@@ -1,6 +1,8 @@
 // Where a thread went that isn't where it was (`thread.where`): a start to the thread it became, a thread to the copy kept
 // of it once its machine is gone. Each step is written in the transaction that makes it so.
-import type { ThreadPlace } from '@superegotools/protocol'
+import { RpcError, type ThreadId, type ThreadPlace } from '@superegotools/protocol'
+import { buildSiblingHandoff } from '../handoff.ts'
+import type { CopyStore } from './copies.ts'
 import type { Store } from './parts.ts'
 
 const SCHEMA = `CREATE TABLE IF NOT EXISTS went (
@@ -35,5 +37,28 @@ export function createWent(store: Store) {
       }
       return found ?? null
     },
+  }
+}
+
+/** `thread.handoffDraft` of a thread kept here for good: from its copy, as a thread here is drafted from its transcript. */
+export function draftOfKept(copies: Pick<CopyStore, 'info' | 'history'>, thread: ThreadId, at?: number) {
+  const info = copies.info('', thread)
+  if (!info) throw new RpcError('not_found', `No thread ${thread}`)
+  type Entries = Parameters<typeof buildSiblingHandoff>[0]
+  let entries: Entries = []
+  let before = at === undefined ? Number.MAX_SAFE_INTEGER : at + 1
+  for (;;) {
+    const page = copies.history('', thread, before, 200)
+    entries = [...page.entries as unknown as Entries, ...entries]
+    if (!page.more || !page.entries.length) break
+    before = page.entries[0]!.id
+  }
+  if (at !== undefined && Number(entries.at(-1)?.id) !== at) throw new RpcError('not_found', `No entry ${at} in thread ${thread}'s transcript`)
+  const runtime = info.agent?.title ?? 'Superego'
+  const built = buildSiblingHandoff(entries, { title: info.title, runtime, ...(at !== undefined ? { at } : {}) })
+  return {
+    title: info.title.endsWith(' (handoff)') ? info.title : `${info.title} (handoff)`,
+    cwd: info.copy?.ended?.next?.cwd ?? '', prompt: built.prompt,
+    source: { thread, title: info.title, runtime, ...(at !== undefined ? { at } : {}) }, omitted: built.omitted,
   }
 }

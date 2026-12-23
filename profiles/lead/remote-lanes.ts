@@ -199,7 +199,7 @@ export function createRemoteLanes<S extends RemoteState>({
 
   /** The machines a project's lanes may be set to run on (Project settings → Lanes run on). */
   // Only machines reached over ssh: git can't reach one reached through a command (`via`), so lanes can't run there.
-  const lanesMachineChoices = () => superego.machines.list().filter((m) => m.machine && m.remote?.ssh && mayRunOn(allowedOn(), m))
+  const lanesMachineChoices = () => superego.machines.list().filter((m) => m.machine && m.thread === undefined && m.remote?.ssh && mayRunOn(allowedOn(), m))
   /** Project settings naming a machine that's no longer a choice, by `project:machine`: said once each. */
   const staleChoice = new Set<string>()
 

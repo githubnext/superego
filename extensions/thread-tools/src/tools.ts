@@ -7,7 +7,7 @@
 // Plain tools on a host, so the Superego agent's own (`thread_read`, `thread_list`, its `thread_start`) are built from the same parts.
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
 import { bool, obj, opt, str } from '@earendil-works/pi-schema'
-import { linkTo, machineNamed, offers, type Json, type MachineEntry, type ThreadInfo } from '@superegotools/protocol'
+import { isShared, linkTo, machineNamed, offers, type Json, type MachineEntry, type ThreadInfo } from '@superegotools/protocol'
 
 /** A thread to start, as `thread.start` takes it. */
 type NewChild = { prompt: string; title?: string; cwd?: string; profile?: string; model?: string; thinking?: string; options?: Record<string, Json> }
@@ -80,13 +80,18 @@ function placeOf(host: Pick<ThreadsHost, 'info' | 'list' | 'answer' | 'hostname'
   if (!wanted || wanted === 'local' || wanted === host.hostname?.().toLowerCase()) return local
   const all = host.machines?.() ?? []
   const found = machineNamed(all, machine!.trim())
-  if (!found || !host.remote) throw new Error(`No machine ${machine} here${all.length ? `: ${all.map((m) => m.label).join(', ')}` : '; this machine reaches no others'}`)
+  const offered = all.filter(isShared)
+  if (!found || !host.remote) throw new Error(`No machine ${machine} here${offered.length ? `: ${offered.map((m) => m.label).join(', ')}` : '; this machine reaches no others'}`)
   if (found.state !== 'connected') throw new Error(`${found.label} is ${found.state}${found.error ? ` (${found.error})` : ''}`)
   const call = <T,>(method: string, params: unknown) => host.remote!(found.id, method, params) as Promise<T>
   const list = () => call<ThreadInfo[]>('thread.list', {})
   return {
     away: found.label,
-    start: (params) => call<ThreadInfo>('thread.start', params),
+    // One that belongs to a thread is read by name (a mention of a thread there, say), and is no other's to start on.
+    start: async (params) => {
+      if (!isShared(found)) throw new Error(`${found.label} belongs to one thread, and goes with it: no other starts there`)
+      return call<ThreadInfo>('thread.start', params)
+    },
     list,
     info: async (id) => (await list()).find((t) => t.id === id),
     answer: async (id) => (await call<{ text: string | null }>('thread.lastAnswer', { thread: id })).text ?? undefined,
@@ -226,7 +231,7 @@ export function threadTools(host: ThreadsHost) {
         description: 'The other machines this one reaches, for the thread tools\' `machine`: name, id, host and whether it is connected.',
         parameters: obj({}),
         async execute() {
-          const all = host.machines?.() ?? []
+          const all = (host.machines?.() ?? []).filter(isShared)
           if (!all.length) return text('This machine reaches no others.')
           return text(all.map((m) => `- ${m.label} (id ${m.id}${m.machine ? `, ${m.machine.hostname}` : ''}): ${m.state}${m.error && m.state !== 'connected' ? `, ${m.error}` : ''}`).join('\n'))
         },
@@ -259,7 +264,7 @@ export function threadTools(host: ThreadsHost) {
       const self = await host.info(String(conversationId))
       if (!self) return undefined
       const parent = self.parent ? await host.info(self.parent) : undefined
-      const others = host.machines?.() ?? []
+      const others = (host.machines?.() ?? []).filter(isShared)
       return [
         `This thread is ${linkTo(self)}${parent ? `, started by ${linkTo(parent)}` : ''}.`,
         'Name a thread in a message as a link, [its title](thread:<id>): it shows as one, to open.',

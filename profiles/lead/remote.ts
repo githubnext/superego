@@ -44,6 +44,8 @@ export function mayRunOn(setting: string | null | undefined, machine: MachineEnt
 
 /** The machine a lane may start on now, by name: refused, saying why, unless it's reached, allowed, connected and new enough. */
 export function laneMachine(machines: readonly MachineEntry[], name: string, setting: string | null | undefined): MachineEntry & { machine: { id: string; hostname: string } } {
+  // One that belongs to a thread is no other's to run lanes on.
+  machines = machines.filter((m) => m.thread === undefined)
   const found = machineNamed(machines, name)
   if (!found) throw new Error(`No machine ${name} here${machines.length ? `: ${machines.map((m) => m.label).join(', ')}` : '; this machine reaches no others'}`)
   if (!mayRunOn(setting, found)) throw new Error(`Lanes may not run on ${found.label} (Settings → Agents & Profiles → Lanes may run on)`)

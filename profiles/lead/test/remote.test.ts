@@ -388,6 +388,8 @@ it('lets lanes run on the machines Settings → Agents & Profiles → Lanes may 
   expect(() => laneMachine([{ ...box, features: [] }], 'box', '')).toThrow('Box runs a Superego too old for lanes (it lacks parent-at, thread-activity): update it there')
   expect(() => laneMachine([box], 'nowhere', '')).toThrow('No machine nowhere here: Box')
   expect(laneMachine([box], 'BOX', '').id).toBe('m1')
+  // One that belongs to a thread is no other's.
+  expect(() => laneMachine([{ ...box, thread: '7' }], 'box', '')).toThrow('No machine box here; this machine reaches no others')
 })
 
 it("tells the lead of a lane there's report once though the tick failed after recording it: on the next, the board saying why it was behind", async () => {

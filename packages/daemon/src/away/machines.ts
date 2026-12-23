@@ -118,6 +118,8 @@ export type MachineUse = {
    * Called with the machine to itself: it reserves it and answers at once, throwing why it can't.
    */
   archive?(machine: Owned): void
+  /** What a call to it is taken for by the threads' half instead of passed on (its thread archived, or started over), if it is. */
+  takes?(machine: Owned, method: string, params: unknown): Promise<unknown> | undefined
 }
 
 /** A machine, as this process has it. */
@@ -683,6 +685,8 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
     const row = need(id)
     const live = liveOf(id)
     if (row.state === 'deleting') throw goneError(row)
+    const taken = use.takes?.(ownedOf(row), method, params)
+    if (taken) return taken
     if (row.state !== 'up') throw new RpcError('asleep', `${labelOf(row)} is asleep`, { hint: 'Ask the user to wake it.' })
     const meant = method === 'relay.as' ? (params as { method?: string }).method ?? '' : method
     if (row.reserved && !READS.has(meant)) throw new RpcError('busy', 'Archiving…')

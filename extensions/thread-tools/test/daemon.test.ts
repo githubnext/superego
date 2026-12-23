@@ -217,6 +217,16 @@ it("reads a thread elsewhere with its daemon's thread.read, which waits there; a
   await expect(run(away, 'thread_read', { thread: '7', machine: 'box' })).rejects.toThrow("box runs a Superego that can't read its threads from here: update it")
 })
 
+it('leaves out a machine that belongs to one thread, and starts none there; one there is read by name', async () => {
+  const h = host()
+  const machines: MachineEntry[] = [{ id: 'm1', label: 'box', state: 'connected', features: ['thread-read'] }, { id: 'm2', label: 'Fix the seeds', state: 'connected', features: ['thread-read'], thread: '7' }]
+  const away = { ...h, machines: () => machines, remote: async (_machine: string, method: string) => method === 'thread.list' ? [{ ...h.threads[1]!, id: '7' }] : { thread: { ...h.threads[1]!, id: '7' }, answer: 'Shipped.' } }
+  expect(await run(away, 'thread_machines', {})).toBe('- box (id m1): connected')
+  await expect(run(away, 'thread_start', { prompt: 'Go', machine: 'Fix the seeds' })).rejects.toThrow('belongs to one thread')
+  await expect(run(away, 'thread_start', { prompt: 'Go', machine: 'nope' })).rejects.toThrow('No machine nope here: box')
+  expect(await run(away, 'thread_read', { thread: '7', machine: 'm2' })).toContain('Shipped.')
+})
+
 it('notes what a thread read, for its reports (threads.noteRead)', async () => {
   const reads: [string, ThreadInfo][] = []
   const h = { ...host(), read: async (reader: string, read: ThreadInfo) => { reads.push([reader, read]) } }

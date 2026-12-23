@@ -79,6 +79,9 @@ class NotStarted extends Error {
 }
 const reason = (error: unknown) => error instanceof Error ? error.message : String(error)
 const LOCAL = 'local'
+/** How often, and how far apart, an extension that's there again is asked before it's taken for not being. */
+const OWNER_TRIES = 20
+const OWNER_WAIT = 250
 const UNTITLED = 'New thread'
 /** Refused before anything looked at it: no thread was made. */
 const REFUSED = new Set(['invalid_params', 'unknown_method', 'unknown_action', 'consent', 'not_exposed', 'not_allowed'])
@@ -415,6 +418,12 @@ export function createStarts({ store, machines, queue, places, jobs, went, madeF
           const now = rowOf(id)!
           const kind = error instanceof RpcError ? error.kind : undefined
           // Nobody to run its machine now: it goes on once there is.
+          if (kind === 'unowned' && now.phase === 'making' && places.get(now.place) && tries < OWNER_TRIES) {
+            // Just back, its link asked before it was.
+            await pause(OWNER_WAIT, run.signal)
+            run.check()
+            continue
+          }
           if (kind === 'unowned' && now.phase === 'making') throw new NotStarted(reason(error), { absent: true, cause: error })
           if (!now.here && (kind === 'gone' || (now.machine && !machines.get(now.machine)))) {
             const asked = now.phase === 'issued'

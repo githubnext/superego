@@ -98,8 +98,7 @@ const landed = await superego.machines.git.fetch(link, { project: 'acme', branch
 
 ## Machines you make
 
-(API ^5.96. In part: starts, sleep and `secrets.move` work; archiving a thread with its machine refuses with
-`not_built`, and no window shows a start yet. A daemon that has it all announces the features `places` and `away`.)
+(API ^5.96. No window shows a start yet. A daemon that has it all announces the features `places` and `away`.)
 
 An extension that makes machines (cloud VMs, say) offers a place to start a thread, and owns the machines it adds. The
 core knows nothing of clouds: it lists the place, keeps the start, shows how it goes and moves the thread over.
@@ -117,6 +116,11 @@ Only this computer's daemon links to an owned machine; windows, phones and the c
 no `machines.json`, and `machines.update` and `remove` refuse it (`owned`). Its `MachineEntry`'s `state` may be `asleep` or
 `waking`, and it says its `owner`, `kind`, `thread` and `sleep`. One with a `thread` belongs to it: leave it out where a
 thread picks a machine.
+
+`archive` runs for a thread's machine as that's archived, and for a kept one (no `thread`) as the user deletes it. The
+core then checks every commit it names is in a branch or tag of `checkout`, copies the conversations, and takes one last
+`print` with everything there stopped: not the one `archive` answered, and it starts over. `start` puts back what that
+stopped.
 
 `prepare` and `archive` are jobs (`JobHandle`): `step` and `log` say how it goes, `ask` waits for the user's answer
 however long, `signal` aborts when they give it up. A job is kept on disk and its handler run again from the top after a

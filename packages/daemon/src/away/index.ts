@@ -1,6 +1,6 @@
 // Threads that aren't at hand (see the protocol's away.ts): what this computer's daemon does of it, as the rest of the
 // daemon reaches it. The machines extensions own, their links, sleep and copies: machines.ts, link.ts, copies.ts, over
-// one database (store.ts). Places, starts and jobs: local.ts. Archiving isn't built yet: what acts refuses, saying so.
+// one database (store.ts). Places, starts, jobs and archives: local.ts.
 // How it's divided: parts.ts. The design: the "Cloud VMs: the contract" document.
 import { defineAction, nullable, obj, RpcError, str, type MachineEntry, type Router } from '@superegotools/protocol'
 import type { MachineDraft, MachineReach } from '../relay.ts'

@@ -215,6 +215,12 @@ export function createJobs({ store, dir, publish, ending = ENDING }: {
       for (const row of store.all<Row>('SELECT * FROM jobs')) if ((JSON.parse(row.shown) as Shown).state === 'running') drive(row.id)
       changed()
     },
+    /** It's another thread's from now, and about something else: the run it's in goes on. Inside a `Store.transaction`. */
+    become(id: string, { at, what, title, choices }: { at: ThreadPlace; what: Job['what']; title: string; choices: JobChoice[] }) {
+      store.run('UPDATE jobs SET machine = ?, thread = ?, what = ? WHERE id = ?', at.machine, at.thread, what, id)
+      steps.delete(id)
+      run(id, { title, choices })
+    },
     /** What may be done while it runs, from now. */
     choices(id: string, choices: JobChoice[]) {
       const row = rowOf(id)

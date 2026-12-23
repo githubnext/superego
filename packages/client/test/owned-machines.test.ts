@@ -228,7 +228,6 @@ it('is kept under a name, with a colour, and removed only as the asker saw it', 
   await expect(h.away.machines.keep(id, 'Builds')).rejects.toMatchObject({ kind: 'busy' })
   const thread = await talk(h, id, 'Fix it')
   h.away.store.transaction(() => h.away.machines.change(id, { thread }))
-  await expect(h.away.machines.remove(id, thread)).rejects.toMatchObject({ kind: 'not_built' })
   await until(() => h.entry(id).label === 'Fix it', 'it to be called what its thread is')
   h.away.store.transaction(() => h.away.machines.change(id, { reserved: 'job1' }))
   await expect(h.away.machines.keep(id, 'Builds')).rejects.toMatchObject({ kind: 'busy' })

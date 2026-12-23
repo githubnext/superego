@@ -4,12 +4,14 @@
 import { join } from 'node:path'
 import { defineAction, int, isKept, isStart, obj, opt, RpcError, str, type Job, type Router, type StartRefused, type ThreadId, type ThreadInfo, type ThreadPlace } from '@superegotools/protocol'
 import type { CopyStore } from './copies.ts'
-import { createWent } from './ended.ts'
+import { createArchives } from './archive.ts'
+import { createWent, draftOfKept } from './ended.ts'
 import { createJobs } from './jobs.ts'
-import type { MachineUse, Owners } from './machines.ts'
-import type { Machines, Store } from './parts.ts'
+import type { MachineUse, OwnedMachines, Owners } from './machines.ts'
+import type { Store } from './parts.ts'
 import { createPlaces } from './places.ts'
 import { canStart, createStarts, type StartParams, type StartQueue } from './starts.ts'
+import { createSuccessors } from './successors.ts'
 
 const LOCAL = 'local'
 /** How long an extension is given to stop what it made for a start, before it's asked to delete it all the same. */
@@ -31,7 +33,7 @@ export type Here = {
 export type LocalHalf = ReturnType<typeof createLocal>
 
 export function createLocal({ store, dataDir, machines, copies, owners, use, here, times }: {
-  store: Store; dataDir: string; machines: Machines; copies: Pick<CopyStore, 'keptOf' | 'forget'>; owners: Owners; use: MachineUse; here: Here
+  store: Store; dataDir: string; machines: OwnedMachines; copies: CopyStore; owners: Owners; use: MachineUse; here: Here
   times?: Parameters<typeof createStarts>[0]['times']
 }) {
   const places = createPlaces()
@@ -55,7 +57,18 @@ export function createLocal({ store, dataDir, machines, copies, owners, use, her
     stop: (extension, machine) => owners.ask(extension, (owner, call) => owner.stop(machine, call), STOPPING), ...(times ? { times } : {}),
   })
 
-  use.stays = (machine) => starts.using(machine) ? 'Its thread is being started' : undefined
+  const archives = createArchives({ store, machines, copies, jobs, owners, extensionTitle: here.extensionTitle })
+  const successors = createSuccessors({ store, machines, archive: archives.begin })
+
+  use.stays = (machine) => starts.using(machine) ? 'Its thread is being started' : archives.using(machine) ? 'It is being put away' : undefined
+  use.archive = archives.begin
+  use.takes = successors.take
+  let ended = false
+  machines.onEvent((machine, method, params) => {
+    if (ended) return
+    if (method === '$machines') { archives.sweep(); successors.sweep() }
+    if (method === '$connection' && (params as { state?: string }).state === 'connected') successors.linked(machine)
+  })
 
   /** `thread.where`: a machine by its link's id, or its daemon's. */
   function where({ machine, thread }: ThreadPlace): ThreadPlace | null {
@@ -77,7 +90,9 @@ export function createLocal({ store, dataDir, machines, copies, owners, use, her
   }
 
   return {
-    places, jobs, starts, went, where, forget,
+    places, jobs, starts, archives, went, where, forget,
+    /** `thread.handoffDraft` of a thread kept here for good. */
+    draft: (thread: ThreadId, at?: number) => draftOfKept(copies, thread, at),
     register(router: Pick<Router<never>, 'register'>): () => void {
       const at = { cwd: str({ minLength: 1 }), project: opt(str()) }
       const both = ['ui', 'cli'] as const
@@ -92,7 +107,7 @@ export function createLocal({ store, dataDir, machines, copies, owners, use, her
       return () => { for (const off of offs) off() }
     },
     /** What was under way as this daemon last stopped goes on: once its extensions are set up, and its own threads there. */
-    resume() { starts.resume(); jobs.resume() },
-    async end() { starts.end(); await jobs.end() },
+    resume() { starts.resume(); archives.resume(); jobs.resume() },
+    async end() { ended = true; starts.end(); archives.end(); await jobs.end() },
   }
 }

@@ -13,7 +13,7 @@ import { createReadTool } from '@earendil-works/pi-durable/tools'
 import { listTool, MODEL, readTool, THINKING, type ThreadsHost } from '@superegotools/thread-tools/tools'
 import { SECRET_FILES, type DaemonApi } from '@superegotools/daemon'
 import { bool, lit, obj, opt, str, union, unknown } from '@earendil-works/pi-schema'
-import { linkTo, type ActionInfo, type Exposure, type Json, type MachineEntry, type SettingsSnapshot, type ThreadInfo } from '@superegotools/protocol'
+import { isShared, linkTo, type ActionInfo, type Exposure, type Json, type MachineEntry, type SettingsSnapshot, type ThreadInfo } from '@superegotools/protocol'
 import { about } from './shared.ts'
 
 /** The machines this computer reaches, as the daemon has them (`superego.machines`): to list and change. */
@@ -264,10 +264,12 @@ export function agentTools({ dir, secrets = () => [], dispatch, actions, snapsho
     async execute(params) {
       const { op, machine, target, name } = params
       if ('via' in params || 'command' in params) throw new Error('A machine reached through a command (via, or a command run over ssh) runs that command on this computer: only the user adds one, in Settings → Manage machines… or with `superego machines add` in their own terminal.')
-      const list = () => machines.list().map(briefMachine)
+      // Not those that belong to one thread: they come and go with it.
+      const shared = () => machines.list().filter(isShared)
+      const list = () => shared().map(briefMachine)
       if (op === 'list') return json(list())
       if (op === 'add') return json(briefMachine(await machines.add({ ...(target ? { target } : {}), ...(name ? { label: name } : {}) })))
-      const all = machines.list()
+      const all = shared()
       const found = all.find((m) => m.id === machine) ?? all.filter((m) => m.label.toLowerCase() === machine?.toLowerCase()).at(0)
       if (!found) throw new Error(`No machine ${machine ?? '(none given)'}: ${all.map((m) => m.label).join(', ') || 'none added yet'}`)
       if (op === 'remove') await machines.remove(found.id)
