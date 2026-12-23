@@ -23,11 +23,13 @@ export function createThreadNotices({
   updateMeta,
   ready,
   input,
+  write: writing,
 }: {
   get(id: string): Promise<Mounted>
   updateMeta(id: string, edit: (meta: ThreadMeta) => void): Promise<void>
   ready(id: string, m: Mounted, doing: string): Promise<void>
   input<A extends unknown[], R>(run: (id: string, ...args: A) => Promise<R>): (thread: string, ...args: A) => Promise<R>
+  write<R>(run: () => Promise<R>): Promise<R>
 }) {
   /** Each thread's wakes, one at a time: a wake is counted against its budget, and done, before the next is weighed. */
   const waking = new Map<string, Promise<unknown>>()
@@ -71,7 +73,7 @@ export function createThreadNotices({
     const write = async (held?: string) => {
       const data: Note = { ...said, by: by.name, ...(held ? { held } : {}) }
       const model: UserMessage[] | undefined = told ? [{ role: 'user', content: [{ type: 'text', text: noticeForAgent(by.title, told) }], timestamp: Date.now() }] : undefined
-      await m.conversation.submit({ type: 'write', entry: { kind: NOTE_ENTRY, data: clone(data) as Json, ...(model ? { model } : {}) } }, context)
+      await writing(() => m.conversation.submit({ type: 'write', entry: { kind: NOTE_ENTRY, data: clone(data) as Json, ...(model ? { model } : {}) } }, context))
     }
     if (!wake) { await write(); return { woke: false } }
     // One that wakes the agent is its input: a run on it starts (after the one going), as a message's would. Past the

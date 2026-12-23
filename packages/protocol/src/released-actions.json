@@ -1480,5 +1480,14 @@
       "answer"
     ],
     "additionalProperties": false
+  },
+  "machine.quiesce": {
+    "type": "object",
+    "properties": {
+      "off": {
+        "type": "boolean"
+      }
+    },
+    "additionalProperties": false
   }
 }

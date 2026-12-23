@@ -4,8 +4,8 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { defineApp, type Hello, MESSAGE_ENTRY, PROTOCOL_VERSION, type RpcPeer, type ThreadInfo } from '@superegotools/protocol'
-import { connectSocket, type DaemonExtension, defineDaemonExtension, listen, openDaemon } from '../src/index.ts'
+import { defineApp, type Hello, MESSAGE_ENTRY, PROTOCOL_VERSION, type RpcPeer, type StartRefused, type ThreadInfo } from '@superegotools/protocol'
+import { connectSocket, type DaemonApi, type DaemonExtension, defineDaemonExtension, listen, openDaemon } from '../src/index.ts'
 import { until } from './until.ts'
 
 for (const key of ['ANTHROPIC_API_KEY', 'ANTHROPIC_OAUTH_TOKEN', 'OPENAI_API_KEY']) delete process.env[key]
@@ -19,7 +19,14 @@ async function open(extensions: DaemonExtension[] = []) {
   const server = await listen(daemon, join(dir, 'superego.sock'))
   const { peer, socket } = await connectSocket(join(dir, 'superego.sock'))
   const hello = await peer.call<Hello>('hello', { client: 'test', version: PROTOCOL_VERSION })
-  return { peer, hello, close: async () => { socket.destroy(); server.close(); await daemon.close() } }
+  const connect = async (client: string, from?: string) => {
+    const other = await connectSocket(join(dir, 'superego.sock'))
+    sockets.push(other.socket)
+    await other.peer.call('hello', { client, version: PROTOCOL_VERSION, ...(from ? { from } : {}) })
+    return other.peer
+  }
+  const sockets = [socket]
+  return { peer, hello, connect, close: async () => { for (const s of sockets) s.destroy(); server.close(); await daemon.close() } }
 }
 type Replaced = { created: ThreadInfo; notes?: Record<string, string>; archiveError?: string }
 const ids = async (peer: RpcPeer, archived = false) => (await peer.call<ThreadInfo[]>('thread.list', { archived })).map((t) => t.id)
@@ -156,5 +163,76 @@ it('hands a thread off once, going on from where a stopped daemon got to', async
   expect(await said(second.peer, made[0]!)).toHaveLength(1)
   expect((await ids(second.peer)).sort()).toEqual([old.id, made[0]].sort())
   await expect(second.peer.call('thread.handoff', { thread: old.id })).rejects.toThrow(/continued in thread/)
+  await second.close()
+})
+
+it('answers which thread it made when its first message was refused, and sends it when asked again', async () => {
+  let refuse = true
+  const { peer, close } = await open([defineDaemonExtension({ name: 'reject', setup(s) { s.beforeSend(() => { if (refuse) throw new Error('Not sent') }) } })])
+  const ask = { cwd: dir, prompt: 'hello', requestId: 'r1' }
+  const answer = await peer.call<StartRefused>('thread.start', ask)
+  expect(answer.refused).toMatch(/Not sent/)
+  expect(await ids(peer)).toEqual([answer.thread.id])
+  refuse = false
+  expect(await peer.call('thread.start', ask)).toMatchObject({ id: answer.thread.id })
+  await done(peer, answer.thread.id)
+  expect(await said(peer, answer.thread.id)).toEqual(['hello'])
+  // Without one, a failure, as ever.
+  refuse = true
+  await expect(peer.call('thread.start', { cwd: dir, prompt: 'hello' })).rejects.toThrow(/Not sent/)
+  await close()
+})
+
+it('puts a machine to rest for the daemon that reaches it: nothing begins in any thread, all are read, until off or a restart', async () => {
+  let api!: DaemonApi
+  let hold: Promise<void> | undefined
+  const ext = () => defineDaemonExtension({ name: 'ext', setup(s) { api = s; s.beforeSend(async () => { await hold }) } })
+  const first = await open([ext()])
+  const { peer } = first
+  const home = await first.connect('superego-daemon')
+  const thread = await peer.call<ThreadInfo>('thread.start', { cwd: dir, prompt: 'hello' })
+  await done(peer, thread.id)
+  // Home's link alone: not a window, the command line, an agent's shell, an extension, nor anyone it's passed on for.
+  const denied = { kind: 'denied' }
+  await expect(peer.call('machine.quiesce', {})).rejects.toMatchObject(denied)
+  await expect((await first.connect('superego-daemon', thread.id)).call('machine.quiesce', {})).rejects.toMatchObject(denied)
+  await expect(home.call('relay.as', { caller: { from: thread.id }, method: 'machine.quiesce', params: {} })).rejects.toMatchObject(denied)
+  await expect(home.call('relay.as', { caller: { extension: 'x' }, method: 'action.run', params: { id: 'machine.quiesce' } })).rejects.toMatchObject(denied)
+  for (const exposure of ['ui', 'cli', 'outside']) await expect(home.call('action.run', { id: 'machine.quiesce', exposure })).rejects.toMatchObject({ kind: 'not_exposed' })
+  await expect(api.dispatch('machine.quiesce', {})).rejects.toMatchObject(denied)
+  // A message on its way in is work: refused, and nothing rests.
+  let release!: () => void
+  hold = new Promise((resolve) => { release = resolve })
+  const sending = peer.call('thread.send', { thread: thread.id, text: 'more' })
+  await until(async () => (await home.call('machine.quiesce', {}).catch((e: { kind: string; data?: unknown }) => e) as { kind?: string })?.kind === 'busy')
+  release()
+  await sending
+  await until(async () => (await said(peer, thread.id)).length === 2)
+  await done(peer, thread.id)
+  hold = undefined
+
+  await home.call('machine.quiesce', {})
+  const busy = { kind: 'busy', message: expect.stringContaining('put away') }
+  const before = JSON.stringify(await api.threads.entries(thread.id, 100))
+  await expect(peer.call('thread.send', { thread: thread.id, text: 'late' })).rejects.toMatchObject(busy)
+  await expect(peer.call('thread.start', { cwd: dir })).rejects.toMatchObject({ ...busy, data: { threadNotCreated: true } })
+  await expect(peer.call('thread.retry', { thread: thread.id })).rejects.toMatchObject(busy)
+  await expect(peer.call('thread.archive', { thread: thread.id })).rejects.toMatchObject(busy)
+  await expect(api.threads.send(thread.id, 'late')).rejects.toMatchObject(busy)
+  await expect(api.threads.start({ prompt: 'late' })).rejects.toMatchObject(busy)
+  await expect(api.threads.notice(thread.id, { text: 'late' })).rejects.toMatchObject(busy)
+  await expect(api.threads.conversation(thread.id)).rejects.toMatchObject(busy)
+  await api.threads.archive(thread.id, { whenIdle: true })
+  expect(JSON.stringify(await api.threads.entries(thread.id, 100))).toBe(before)
+  expect(await ids(peer)).toEqual([thread.id])
+  expect(await said(peer, thread.id)).toEqual(['hello', 'more'])
+  // Off, what waited for a thread to be done goes on.
+  await home.call('machine.quiesce', { off: true })
+  await until(async () => (await ids(peer, true)).includes(thread.id))
+  await home.call('machine.quiesce', {})
+  await first.close()
+  const second = await open()
+  const next = await second.peer.call<ThreadInfo>('thread.start', { cwd: dir, prompt: 'again' })
+  await done(second.peer, next.id)
   await second.close()
 })

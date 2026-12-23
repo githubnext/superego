@@ -139,7 +139,8 @@ export function unsigned(text: string, from: ThreadId): string {
  * `client.view` method, what a window shows beside a thread, by which acts in a pane go to the window the user is in.
  * `pane-claim`: a window takes an act (`pane.answer`'s `claim`) before doing it, and is asked by its own id
  * (`PaneActRequest.window`, `WindowView.window`); a checkpoint says what the pane showed (`PaneCheckpointWrite.shows`).
- * `start-once`: `requestId` on `thread.start`, `thread.replace` and `thread.handoff`, and `thread.start`'s `conversation: false`.
+ * `start-once`: `requestId` on `thread.start`, `thread.replace` and `thread.handoff`, `thread.start`'s
+ * `conversation: false` and `refused`, and `machine.quiesce`.
  */
 export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity', 'project-folder-create', 'thread-fork', 'withdraw-returned', 'project-clone', 'project-delete-folders', 'ui-problems', 'thread-replace', 'thread-snooze', 'thread-model', 'thread-handoff-draft', 'pane-layout', 'file-folders', 'pane-view', 'pane-acts', 'pane-resume', 'client-view', 'pane-claim', 'start-once'] as const
 export type Feature = (typeof FEATURES)[number]
@@ -688,6 +689,12 @@ export type NewThread = {
 }
 
 /**
+ * (`start-once`) What `thread.start` with a `requestId` answers for a thread that was made, but whose first message was
+ * refused (`refused`, why): not a failure, as there is one. The message wasn't sent; asked again, it's tried again.
+ */
+export type StartRefused = { thread: ThreadInfo; refused: string }
+
+/**
  * Whether a daemon will still be there after the user logs out or the machine reboots: the service that runs it (systemd
  * or launchd; null when it is only a process the first connection started), and whether that service survives a logout
  * (lingering on Linux; null when not known, as for a launchd agent, which lasts as long as the login session).
@@ -843,6 +850,7 @@ export type Methods = {
    * them (all, without), and how many there are in all.
    */
   'thread.archived': { params: { limit?: number }; result: { threads: ThreadInfo[]; total: number } }
+  /** The thread started. (`start-once`) Asked for with a `requestId`, it may be a `StartRefused` instead. */
   'thread.start': { params: NewThread; result: ThreadInfo }
   /** Predict the resolved profile, runtime and model for a new thread, draft, or project conversation. */
   'thread.resolve': { params: ThreadResolveParams; result: ThreadResolution }
@@ -1058,6 +1066,12 @@ export type Methods = {
   /** Drop a link and connect again, as after a login or a reinstall there. */
   'machine.reconnect': { params: { id: string }; result: null }
 
+  /**
+   * (`start-once`) Put this machine to rest, for the daemon that puts it away: no run, message, start or note begins in any
+   * thread, all of which can be read, until `off` or a restart. `busy`, its data's `threads` naming them, if any works.
+   * That daemon's own link alone.
+   */
+  'machine.quiesce': { params: { off?: boolean }; result: null }
   /** (`away`) Wake a sleeping machine: answered once it's linked and what was held for it is sent. The user's alone (consent). */
   'machine.wake': { params: { id: string }; result: null }
   /**

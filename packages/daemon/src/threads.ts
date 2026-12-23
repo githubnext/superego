@@ -116,7 +116,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       if (m) archiveIfDone(id, m)
     },
   })
-  const { input, reserved } = gate
+  const { input, reserved, making, write } = gate
   const requests = createThreadRequests({ harness })
   const resume = input(async (_id, m: Mounted) => m.conversation.submit({ type: 'continue' }, context))
   /** The transcript watches open on each thread, to end when it's cleared (clients then watch again). */
@@ -848,7 +848,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     invalidateInfo: (id) => { infoCache.delete(id) },
     catalogEntryOf, note, tell, profileFor, claimConversation, runnerOf, submit,
     archive: (thread) => archive(thread),
-    complete, input, reserved, requests,
+    complete, input, reserved, making, requests,
   })
 
   /**
@@ -1048,9 +1048,10 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
   const { stop, withdraw, steer } = createThreadInbox({ harness, dataDir: options.dataDir, get, info, note, tellLater })
   /** A line in a thread's transcript from Superego itself, not the agent's (`superego.note`): for the user, not the model. */
   async function note(id: string, text: string) {
-    await (await get(id)).conversation.submit({ type: 'write', entry: { kind: NOTE_ENTRY, data: { text } } }, context)
+    const { conversation } = await get(id)
+    await write(() => conversation.submit({ type: 'write', entry: { kind: NOTE_ENTRY, data: { text } } }, context))
   }
-  const { notice, wakeNotice, budgeted } = createThreadNotices({ get, updateMeta, ready, input })
+  const { notice, wakeNotice, budgeted } = createThreadNotices({ get, updateMeta, ready, input, write })
 
   /** Whether a thread has a conversation: a message, to or from its agent, since it was last started over. */
   async function conversed(id: string) {
@@ -1185,7 +1186,8 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     return {
       list: (options) => list(options),
       get: (id) => infoOf(id),
-      conversation: async (id) => (await get(id)).conversation,
+      // Written to as it likes: not while nothing begins here.
+      conversation: async (id) => { gate.awake(); return (await get(id)).conversation },
       of: (conversationId) => threadOf(conversationId),
       attachments: (id) => attachmentsDir(options.dataDir, id),
       // An extension's attachments are inline: it has no connection to upload on.
@@ -1223,6 +1225,19 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     }
   }
 
+  /**
+   * Put this machine to rest (`machine.quiesce`), before the machine it is is put away with its threads: no run, send,
+   * start or note begins in any thread, all of which can be read, until `off` or this daemon stops. `busy`, with the
+   * `threads`, if any works now.
+   */
+  async function quiesce(off = false) {
+    if (!off) return gate.quiesce([...mounted.keys()])
+    if (!gate.resting()) return
+    gate.unrest()
+    // One to be archived once it was done, and done meanwhile.
+    for (const [id, m] of mounted) archiveIfDone(id, m)
+  }
+
   const watchList = createThreadListWatch({ list, onChanged: host.onChanged })
 
   return {
@@ -1231,7 +1246,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       inFolder: (cwd: string) => gate.archivingInFolder(cwd, (id) => mounted.get(id)?.meta.cwd),
     },
     snooze: snoozes.snooze, unsnooze: snoozes.unsnooze, lookedAt: snoozes.lookedAt, stopSnoozes: snoozes.stopAll,
-    list, archived, get, metaOf, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, setModel, tellPaneClosed, submit, compact, retry, handoff, handoffDraft, fork, complete, stop, withdraw, steer, startThread, resolveStart, archive, replace, unarchive, openPane, placePane, history, lastAnswer: answerOf, read, activity,
+    list, archived, get, infoOf, metaOf, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, setModel, tellPaneClosed, submit, compact, retry, handoff, handoffDraft, fork, complete, stop, withdraw, steer, quiesce, startThread, resolveStart, archive, replace, unarchive, openPane, placePane, history, lastAnswer: answerOf, read, activity,
     watchTranscript, watchList, imageBlock, apiFor, retrySignIn, rejectedNow, learnConversations, threadOf,
   }
 }

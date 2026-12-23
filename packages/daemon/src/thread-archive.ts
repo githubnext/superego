@@ -125,7 +125,7 @@ type Gate = ReturnType<typeof createThreadGate>
 type Hooks = ReturnType<typeof createThreadHooks>
 
 export function createThreadArchive({
-  gate: { reserved, markProgress, isHeld, input },
+  gate: { reserved, markProgress, isHeld, input, resting },
   hooks: { withProfile, ask, tell, abandonUnarchive },
   get,
   info,
@@ -137,7 +137,7 @@ export function createThreadArchive({
   madeFor,
   requests,
 }: {
-  gate: Pick<Gate, 'reserved' | 'markProgress' | 'isHeld' | 'input'>
+  gate: Pick<Gate, 'reserved' | 'markProgress' | 'isHeld' | 'input' | 'resting'>
   hooks: Pick<Hooks, 'withProfile' | 'ask' | 'tell' | 'abandonUnarchive'>
   get(id: string): Promise<Mounted>
   info(id: string, m: Mounted): ThreadInfo
@@ -229,7 +229,7 @@ export function createThreadArchive({
   function archiveIfDone(id: string, m: Mounted) {
     if (archiveStateOf(m.meta) !== 'whenDone') return
     markProgress(id)
-    if (m.live?.run || isHeld(id)) return
+    if (m.live?.run || isHeld(id) || resting()) return
     // What it did, or that it was refused (an extension's `archiving`) or failed and given up: said in the thread, where
     // the agent said it would be archived. Its turn is over, so there's no one else to tell.
     const admission = busyError()

@@ -1,13 +1,14 @@
 // The core's own actions: starting threads and what's done with one (send, stop, archive, its panes, its profile), and
 // this machine's (settings, sign-in, a restart, a machine it reaches). Extensions' are theirs (`superego.action`).
 import { randomUUID } from 'node:crypto'
-import { arr, bool, int, lit, num, obj, opt, PANE_ANSWER_CHARS, PANE_REFUSAL_CHARS, RpcError, str, union, unknown, type Json, type MachineInfo, type Pane, type PaneActAnswer, type PaneView } from '@superegotools/protocol'
+import { arr, bool, int, lit, num, obj, opt, PANE_ANSWER_CHARS, PANE_REFUSAL_CHARS, RpcError, str, union, unknown, type Json, type MachineInfo, type Pane, type PaneActAnswer, type PaneView, type StartRefused } from '@superegotools/protocol'
 import { ATTACHMENT } from './attachments.ts'
 import { PANE_VIEW } from './pane-context.ts'
 import { defineAction } from './extension.ts'
 import { listFolders, type threadFiles } from './files.ts'
 import { clone, type DaemonContext, type Host, type ThreadMeta } from './host.ts'
 import type { Relay } from './relay.ts'
+import { PromptRefused } from './thread-start.ts'
 import { paneParams, type Threads, type ThreadStart } from './threads.ts'
 import { actText, type PaneActs } from './pane-acts.ts'
 import { dropCheckpoint } from './pane-resume.ts'
@@ -69,14 +70,19 @@ export function registerCoreActions(host: Host, { machine, threads, files, relay
   }))
   router.register(defineAction({
     id: 'thread.start', title: 'Start a thread (no dialog)', expose: ['ui', 'cli', 'outside'],
-    description: 'Start a thread: an agent working in `cwd` (default: the machine\'s), with `prompt` as its first message. Its id comes back; thread.send sends it more. `profile` by name; unset, the default there (profile.default); `noProfile`, none. `without`: optional extensions it goes without for its life. `requestId`: asked again with the same one, the thread made the first time.',
+    description: 'Start a thread: an agent working in `cwd` (default: the machine\'s), with `prompt` as its first message. Its id comes back; thread.send sends it more. `profile` by name; unset, the default there (profile.default); `noProfile`, none. `without`: optional extensions it goes without for its life. `requestId`: asked again with the same one, the thread made the first time; one made whose first message was refused is answered as `{ thread, refused }`.',
     params: obj(startFields),
     // An extension's (`machines.call` from another machine, say): its first message is that extension's, not the user's.
-    run(params, { exposure, from, by }) {
+    async run(params, { exposure, from, by }) {
       if (exposure === 'outside' && !outsideMayStart()) {
         throw new RpcError('not_allowed', "Outside agents can't start threads on this machine", { hint: 'Turn on Settings → Agents & Profiles → Outside agents → Can start threads.' })
       }
-      return threads.startThread({ ...params as ThreadStart, ...(exposure ? { exposure } : {}), ...(from ? { from } : {}), ...(by ? { by } : {}) })
+      try {
+        return await threads.startThread({ ...params as ThreadStart, ...(exposure ? { exposure } : {}), ...(from ? { from } : {}), ...(by ? { by } : {}) })
+      } catch (error) {
+        if (!(error instanceof PromptRefused)) throw error
+        return { thread: await threads.infoOf(error.thread), refused: error.message } satisfies StartRefused
+      }
     },
   }))
   router.register(defineAction({
@@ -452,6 +458,16 @@ export function registerCoreActions(host: Host, { machine, threads, files, relay
     description: 'Drop the link to a machine this one reaches and connect again, as after logging in there.',
     params: obj({ id: str() }),
     run({ id }) { relay.reconnect(id); return null },
+  }))
+  router.register(defineAction({
+    id: 'machine.quiesce', title: 'Put this machine to rest', runs: 'machine', expose: [],
+    description: "For the daemon that puts this machine away with its threads: no run, message, start or note begins in any thread from here, though all can be read, until `off` or a restart. `busy`, with the `threads`, if any is working.",
+    params: obj({ off: opt(bool()) }),
+    async run({ off }, { source, exposure, from, by }) {
+      if (source !== `${options.app.id}-daemon` || exposure || from || by) throw new RpcError('denied', 'Only the daemon this machine is reached from puts it to rest')
+      await threads.quiesce(off)
+      return null
+    },
   }))
   return { outsideMayStart }
 }

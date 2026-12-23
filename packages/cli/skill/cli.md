@@ -60,7 +60,7 @@ superego actions log                            # the latest runs, from anywhere
 
 | Action | Does |
 |---|---|
-| `thread.start` `cwd? title? prompt? profile? noProfile? model? thinking? attachments? parent? options?` | start a thread; without `profile`, the folder's default (`noProfile`: none); `options: { worktrees: true }` gives it a worktree; also `without` (optional extensions it goes without for life), `parentAt` ([machines](machines.md#a-thread-there-for-one-here)), `requestId` (asked again with the same one, as after a lost connection: the thread made the first time; `thread.replace` and `thread.handoff` take it too) |
+| `thread.start` `cwd? title? prompt? profile? noProfile? model? thinking? attachments? parent? options?` | start a thread; without `profile`, the folder's default (`noProfile`: none); `options: { worktrees: true }` gives it a worktree; also `without` (optional extensions it goes without for life), `parentAt` ([machines](machines.md#a-thread-there-for-one-here)), `requestId` (asked again with the same one, as after a lost connection: the thread made the first time; `thread.replace` and `thread.handoff` take it too; one made whose first message was refused answers `{ thread, refused }`) |
 | `thread.send` `thread text whenBusy?=steer\|followUp` | send a message |
 | `thread.stop` `thread` | stop the agent and its queued messages. Answers `{ returned }`: the user's own (each its `content` and `attachments`), to write again; others' are withdrawn, and the transcript says so |
 | `thread.compact` `thread instructions?` | summarize the conversation so far to free its context, `instructions` saying what to keep. Waits until it's done; refused while it's too short to compact |

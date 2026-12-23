@@ -37,6 +37,15 @@ export type Made = {
   note?: string
 }
 
+/** A thread made for a request, its first message refused (`cause`): `thread.start` answers so, rather than failing. */
+export class PromptRefused extends Error {
+  readonly thread: string
+  constructor(thread: string, cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause })
+    this.thread = thread
+  }
+}
+
 export function createThreadStart({
   host,
   harness,
@@ -60,6 +69,7 @@ export function createThreadStart({
   complete,
   input,
   reserved,
+  making,
   requests,
 }: {
   host: Pick<Host, 'agent' | 'mounted' | 'changed' | 'profileSources' | 'folderOf' | 'projects' | 'machine'>
@@ -96,6 +106,7 @@ export function createThreadStart({
     run: (id: string, archived: boolean) => Promise<R>,
     options?: { refused?: RpcError; purpose?: ReservePurpose; onBusyWithProgress?: () => void },
   ): Promise<R>
+  making<R>(run: () => Promise<R>): Promise<R>
   requests: ThreadRequests
 }) {
   const { agent, mounted, changed, profileSources, folderOf } = host
@@ -118,7 +129,7 @@ export function createThreadStart({
    * it hears from it, though no list shows it there); `hidden`, in no list and the extension's of that name. Extensions' `starting` hooks
    * may move it (a worktree) and give it state. With a `requestId`, asked again it's the thread made the first time.
    */
-  function startThread({ requestId, ...params }: ThreadStart, how: Made = {}) {
+  function startThread({ requestId, ...params }: ThreadStart, how: Made = {}): Promise<ThreadInfo> {
     if (how.request || !requestId) return startOrSay(params, how)
     const request = requestOf(requestId, params)
     return requests.once(request, () => startOrSay(params, { ...how, request }))
@@ -139,7 +150,7 @@ export function createThreadStart({
     // Tell callers when they can safely retire a pending start, even across RPC.
     let creating = false
     try {
-      return await start(params, how, () => { creating = true })
+      return await making(() => start(params, how, () => { creating = true }))
     } catch (error) {
       if (!(error instanceof RpcError)) throw error
       const { threadNotCreated: _, ...data } = error.data ?? {}
@@ -169,6 +180,8 @@ export function createThreadStart({
             throw new Error(`${error}. Could not archive thread ${id}: ${cleanup}`)
           }
         }
+        // Asked for once: which thread it is, whatever became of its message.
+        else if (request) throw new PromptRefused(id, error)
         throw error
       }
     }
@@ -217,6 +230,8 @@ export function createThreadStart({
       // Its profile's, then what it was started with.
       options: { ...clone(loaded?.spec.options), ...clone(asked) },
     }
+    // Never its project's conversation, nor what its agent starts from its shell.
+    const apart = conversation === false || Boolean(from && (await metaOf(from).catch(() => undefined))?.conversation === false)
     const ext: Record<string, Json> = {}
     const meta = { ...(ref ? { profile: ref } : {}), ...(without.length ? { without } : {}) } as ThreadMeta
     // A first message no model could answer: refused before anything is made, rather than leaving an empty thread.
@@ -246,7 +261,7 @@ export function createThreadStart({
         ...(ownModel ? { model: ownModel } : {}), ...(thinking ? { thinking } : {}), ...(ref ? { profile: ref } : {}), ...(kind ? { agent: kind } : {}), ...(parent ? { parent } : {}),
         ...(parentAt ? { parentAt: { machine: parentAt.machine, thread: parentAt.thread } } : {}),
         ...(without.length ? { without } : {}), ...(hidden ? { hidden: true, owner: hidden } : {}),
-        ...(conversation === false ? { conversation } : {}),
+        ...(apart ? { conversation: false as const } : {}),
       }, { conversation: Boolean(conversation) && !by && !exposure && !from, ...how })
     } catch (error) {
       for (const hook of took.reverse()) {
