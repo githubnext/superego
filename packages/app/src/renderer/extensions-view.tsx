@@ -4,6 +4,7 @@
 import { useState, type ReactNode } from 'react'
 import { inPreset, type ExtensionPreset, type Json, type SectionInfo } from '@superegotools/protocol'
 import { Button, CheckIcon, SegmentedControl, Switch } from '@superegotools/ui'
+import { isLive } from './machine-state.ts'
 import { useSettings } from './client.ts'
 import { changes, customLine, extensionsOf, grouped, picked, PRESET_TITLES, presetLine, type ExtensionRow, type Extensions, type Picked } from './extension-presets.ts'
 import { useUnloadedUis } from './profile-ui.ts'
@@ -148,7 +149,7 @@ const SEGMENTS: { value: Picked; label: string }[] = [{ value: 'core', label: 'C
  */
 export function ExtensionsSettings({ target }: { target: string; section: SectionInfo }) {
   // Watched while the machine is connected: a watch wanted regardless would outlive its connection (a restarted daemon).
-  const snapshot = useSettings(target, useMachines().find((m) => m.id === target)?.state === 'connected')
+  const snapshot = useSettings(target, isLive(useMachines().find((m) => m.id === target)))
   const registry = useRegistry()
   useRegistryVersion(registry)
   const unloaded = [...useUnloadedUis().values()].filter((u) => u.machine === target && u.profile.extension)

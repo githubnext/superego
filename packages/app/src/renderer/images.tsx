@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { GlobeIcon, ImageBrokenIcon } from '@superegotools/ui'
 import type { ImageRef, ThreadInfo } from '@superegotools/protocol'
+import { isReadable } from './machine-state.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { has } from './client.ts'
 import { cachedImage, onImageChange as onImageChange_, readAlready, recheckImages, type ImageSize } from './image-cache.ts'
@@ -158,7 +159,7 @@ export type LoadedImage = { src?: string; broken: boolean; problem?: string; hel
  */
 export function useImageSource(machine: MachineEntry, thread: string, image: ImageItem | undefined, wanted: boolean, size: ImageSize = 'thumbnail'): LoadedImage {
   const [loaded, setLoaded] = useState<LoadedImage & { for?: string }>({ broken: false })
-  const connected = machine.state === 'connected'
+  const connected = isReadable(machine)
   const key = image && `${keyOf(image)}\u0000${size}`
   const held = useHeld(image)
   useEffect(() => {

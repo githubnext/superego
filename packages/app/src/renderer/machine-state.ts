@@ -1,0 +1,42 @@
+// How near a machine is, in the two ways the window needs to know, and in no other:
+//
+// - readable: its threads can be read and written to. It's connected, or it sleeps (or wakes): this computer's daemon
+//   then answers from its copies and holds what's written (protocol's away.ts). Lists, transcripts, models, sending.
+// - live: it's there to do something now. Actions, panes, extensions' slots, a profile's UI, terminals, its settings.
+//
+// Every place that asks after a machine's `state` asks one of these. A thread can be out of reach by itself too: one
+// shown from a copy, one still being made (`isStart`), one kept when its machine went (`isKept`). `isLive` takes the
+// thread for that.
+import { isAway, isShared, type ThreadInfo } from '@superegotools/protocol'
+import type { MachineEntry } from '../shared/bridge.ts'
+
+type Stated = Pick<MachineEntry, 'state'>
+
+/** Its threads can be read and written to: connected, asleep or waking. */
+export const isReadable = (machine: Stated | undefined) =>
+  machine?.state === 'connected' || machine?.state === 'asleep' || machine?.state === 'waking'
+
+/** The thread is told by its own machine, not from a copy, and is a thread there: not a start, nor one kept here alone. */
+export const atHand = (thread: Pick<ThreadInfo, 'id' | 'copy'>) => !thread.copy && !isAway(thread.id)
+
+/** It can be asked to do something now: connected, and (given one) the thread is at hand there. */
+export const isLive = (machine: Stated | undefined, thread?: Pick<ThreadInfo, 'id' | 'copy'>) =>
+  machine?.state === 'connected' && (!thread || atHand(thread))
+
+/** At rest, or on its way up. */
+export const resting = (machine: Stated | undefined) => machine?.state === 'asleep' || machine?.state === 'waking'
+
+/** The machines any thread may start on or go to: not one that belongs to a thread. */
+export const sharedOf = <M extends Pick<MachineEntry, 'thread'>>(machines: readonly M[]) => machines.filter(isShared)
+
+/** What one is called in a sentence: "the VM", as its kind says; else its name. */
+export const nounOf = (machine: Pick<MachineEntry, 'label' | 'kind' | 'thread'>) =>
+  machine.kind && !isShared(machine) ? `the ${machine.kind.noun}` : machine.label
+
+/** Machines named as they're shown: one that belongs to a thread goes by that thread's title, wherever it is (a start's is here). */
+export function named(machines: readonly MachineEntry[], titleOf: (machine: string, thread: string) => string | undefined): MachineEntry[] {
+  return machines.map((m) => {
+    const title = m.thread === undefined ? undefined : titleOf(m.id, m.thread) ?? titleOf('local', m.thread)
+    return title === undefined || title === m.label ? m : { ...m, label: title }
+  })
+}

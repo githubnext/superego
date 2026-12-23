@@ -23,7 +23,8 @@ import { SNOOZE, unsnooze, untilWords } from './snooze.tsx'
 import { ProjectIcon } from './project-icon.tsx'
 import { focusColumn } from './focus.ts'
 import { fieldKeys, keyLabel, shortcutOf, useClaimedKeys } from './keys.ts'
-import { Chip, useOpenProject, useSidebarModel } from './sidebar/Sidebar.tsx'
+import { MachineMark } from './machine-mark.tsx'
+import { useOpenProject, useSidebarModel } from './sidebar/Sidebar.tsx'
 import { ago, homely, isLane, keyOf, type ProjectRow, type Source } from './sidebar/model.ts'
 import { sayFailure } from './sidebar/state.ts'
 
@@ -140,7 +141,7 @@ export function allThreadsKey(event: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlK
 
 /** Where a thread lives, as its row ends: its project's icon and name ("· lane"), else its folder; and its machine's chip. */
 function Where({ place, machine }: { place: Place; machine: MachineEntry | undefined }) {
-  const chip = machine && machine.id !== 'local' ? <Chip seat={{ id: machine.id, label: machine.label, ...(machine.colour !== undefined ? { colour: machine.colour } : {}) }} /> : null
+  const chip = machine && machine.id !== 'local' ? <MachineMark machine={machine} /> : null
   if ('project' in place) {
     const { project } = place
     const on = (project.machines.find((m) => m.online) ?? project.machines[0])?.id ?? 'local'

@@ -1,0 +1,60 @@
+// The machines' threads as the window lists them, given the jobs there are for them (protocol's away.ts): a job that
+// asks or failed is the thread's status, whatever its own is; and a start that has become a thread somewhere goes, once
+// that one is listed, whoever had it shown going on to it. Pure (tests in test/away-threads.test.ts).
+import { isStart, placeKey, type Job, type ThreadInfo, type ThreadPlace } from '@superegotools/protocol'
+import type { MachineEntry } from '../shared/bridge.ts'
+
+type Lists = Record<string, ThreadInfo[] | undefined>
+
+/** A thread with its job's say: waiting on the user while the job asks, failed as it did. One at work leaves it as it is (`doingOf` says it). */
+export function withJob(thread: ThreadInfo, job: Job | undefined): ThreadInfo {
+  if (!job || job.state === 'running') return thread
+  const had = over.get(thread)
+  if (had?.job === job) return had.as
+  const as: ThreadInfo = {
+    ...thread,
+    status: job.state === 'asking' ? { state: 'blocked', kind: 'question', msg: job.title } : { state: 'error', msg: job.detail ? `${job.title}: ${job.detail}` : job.title },
+  }
+  over.set(thread, { job, as })
+  return as
+}
+/** What each thread is with its job, kept so one that hasn't changed is the same object. */
+const over = new WeakMap<ThreadInfo, { job: Job; as: ThreadInfo }>()
+
+/**
+ * The lists as shown, and where each start left out of them is now (by its `placeKey`): one with `movedTo`, once that
+ * thread is listed. Until then it stays, so nothing's ever missing in between.
+ */
+export function asShown(threads: Lists, jobs: Readonly<Record<string, Job>>): { threads: Lists; moved: ReadonlyMap<string, ThreadPlace> } {
+  const moved = new Map<string, ThreadPlace>()
+  const next: Lists = {}
+  let changed = false
+  for (const [machine, list] of Object.entries(threads)) {
+    if (!list) { next[machine] = list; continue }
+    const kept = list.flatMap((thread) => {
+      const to = thread.movedTo
+      if (to && threads[to.machine]?.some((t) => t.id === to.thread)) { moved.set(placeKey({ machine, thread: thread.id }), to); return [] }
+      return [withJob(thread, jobs[placeKey({ machine, thread: thread.id })])]
+    })
+    const same = kept.length === list.length && kept.every((t, i) => t === list[i])
+    next[machine] = same ? list : kept
+    if (!same) changed = true
+  }
+  return { threads: changed ? next : threads, moved }
+}
+
+export type Doing = 'starting' | 'waking' | 'archiving'
+
+/**
+ * What's being done about a thread now, in a word, for its row: its job at work, else its machine on its way up for it (the thread it
+ * belongs to, or one something's held for: `held`).
+ */
+export function doingOf(machine: Pick<MachineEntry, 'state' | 'thread'> | undefined, thread: Pick<ThreadInfo, 'id'>, job: Job | undefined, held: boolean): Doing | undefined {
+  if (job?.state === 'running' && job.what !== 'delete') return job.what === 'archive' ? 'archiving' : 'starting'
+  if (!job && machine?.state === 'waking' && (machine.thread === thread.id || held)) return 'waking'
+  return undefined
+}
+
+/** A start the user gave up: listed still, for a window to take its messages back, with nothing being done about it. */
+export const isCancelled = (thread: ThreadInfo, job: Job | undefined) =>
+  isStart(thread.id) && !thread.movedTo && !job && thread.status.state === 'idle'

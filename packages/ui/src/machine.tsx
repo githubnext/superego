@@ -2,6 +2,7 @@
 // another from.
 import type { CSSProperties } from 'react'
 import { MACHINE_COLOURS } from '@superegotools/protocol'
+import { MoonIcon } from './icons.tsx'
 
 /** A slot's colour, as CSS; none without one (a machine from an older Superego's list). */
 export const machineColour = (slot: number | undefined) => slot ? `var(--superego-machine-${slot})` : undefined
@@ -9,9 +10,9 @@ export const machineColour = (slot: number | undefined) => slot ? `var(--supereg
 /** The style that draws in a machine's colour, for what isn't its name (its dot, say). */
 export const machineStyle = (slot: number | undefined): CSSProperties | undefined => slot ? { color: machineColour(slot) } : undefined
 
-/** A machine's name, in its colour. */
-export function MachineName({ machine, className = '' }: { machine: { label: string; colour?: number | undefined }; className?: string }) {
-  return <span className={`superego-machine ${className}`} style={machineStyle(machine.colour)}>{machine.label}</span>
+/** A machine's name, in its colour; asleep (`state`), a moon after it. */
+export function MachineName({ machine, className = '' }: { machine: { label: string; colour?: number | undefined; state?: string }; className?: string }) {
+  return <span className={`superego-machine ${className}`} style={machineStyle(machine.colour)}>{machine.label}{machine.state === 'asleep' && <MoonIcon className="superego-machine__moon" size="0.9em" role="img" aria-label="Asleep" />}</span>
 }
 
 /** The palette's swatches, the one chosen ringed; picked, `onPick` with its slot. Arrow keys move along them. */

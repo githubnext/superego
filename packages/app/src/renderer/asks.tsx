@@ -8,7 +8,7 @@ import type { MachineEntry } from '../shared/bridge.ts'
 import type { Ask } from './extension-api.ts'
 import type { Waiting, WaitingBoard } from './waiting.tsx'
 import { Contained } from './contained.tsx'
-import { seenIn, useRegistry, useRegistryVersion, type Owned, type Owner, type Registry, styleScope } from './registry.tsx'
+import { drawnIn, useRegistry, useRegistryVersion, type Owned, type Owner, type Registry, styleScope } from './registry.tsx'
 import { useHidden, useMachines, useThreads } from './state.tsx'
 
 /**
@@ -66,7 +66,7 @@ export const AskHosts = memo(function AskHosts({ board, machine, thread }: { boa
   useRegistryVersion(registry)
   return (
     <>
-      {seenIn(registry.asks, { machine: machine.id, thread }).map((entry) => (
+      {drawnIn(registry.asks, { machine: machine.id, thread }).map((entry) => (
         <Contained key={hostKey(entry)} name={entry.owner.extension} scope={styleScope(entry.owner)}>
           <AskHost board={board} entry={entry} machine={machine} thread={thread} />
         </Contained>

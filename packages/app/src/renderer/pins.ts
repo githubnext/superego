@@ -2,6 +2,7 @@
 // are yours, not a thread's: an app setting (`app.pins`), the same in every window, each a thread's machine and id. A
 // thread that stops being listed (archived) leaves them.
 import { offers, type ThreadInfo } from '@superegotools/protocol'
+import { isReadable } from './machine-state.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 
 /** The app setting the pins are kept in: `Pin[]`, first pinned first. */
@@ -38,7 +39,7 @@ export function stillListed(pins: readonly Pin[], machines: readonly MachineEntr
     const list = threads[pin.machine]
     const machine = machines.find((m) => m.id === pin.machine)
     const away = snoozed[pin.machine]
-    if (!list || machine?.state !== 'connected' || (!away && offers(machine, 'thread-snooze'))) return true
+    if (!list || !isReadable(machine) || (!away && offers(machine, 'thread-snooze'))) return true
     return list.some((t) => t.id === pin.thread) || Boolean(away?.some((t) => t.id === pin.thread))
   })
 }

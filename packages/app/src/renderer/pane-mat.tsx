@@ -17,7 +17,7 @@ import { Contained } from './contained.tsx'
 import { useShortcut } from './keys.ts'
 import { paneKind } from './lookups.ts'
 import { paneMenu, useLayout } from './placement.tsx'
-import { seenIn, useRegistry, useRegistryVersion, type Owned, type Registry, styleScope } from './registry.tsx'
+import { drawnIn, useRegistry, useRegistryVersion, type Owned, type Registry, styleScope } from './registry.tsx'
 
 /** What the ask puts in the thread's composer, unsent. */
 export const ASK_TEXT = 'Show me your work in a pane.'
@@ -55,7 +55,7 @@ function MatOffers({ machine, thread }: { machine: MachineEntry; thread: ThreadI
   const keys = useShortcut('pane.pick')
   // Each suggestion as its hook says now (`SuggestionHost`), by its registration.
   const [said, setSaid] = useState<ReadonlyMap<Entry, PaneSuggestion>>(new Map())
-  const hosts = seenIn(registry.paneSuggestions, where)
+  const hosts = drawnIn(registry.paneSuggestions, where)
   const onSuggest = (entry: Entry, suggestion: PaneSuggestion | undefined) => setSaid((all) => {
     if (all.get(entry) === suggestion) return all
     const next = new Map(all)

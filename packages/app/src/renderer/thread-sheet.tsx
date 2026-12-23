@@ -11,6 +11,7 @@ import type { ThreadInfo } from '@superegotools/protocol'
 import { ArchiveIcon, ArrowCounterClockwiseIcon, ArrowElbowDownRightIcon, AtIcon, BaseUI, CaretLeftIcon, ClockIcon, CommandIcon, CurrencyDollarIcon, IdentificationBadgeIcon, PencilSimpleIcon, popupFocus, PushPinIcon, SquareSplitHorizontalIcon } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { has } from './client.ts'
+import { MachineWhere } from './machine-mark.tsx'
 import type { ViewProps } from './extension-api.ts'
 import { useRegistry, type Registry, styleScope } from './registry.tsx'
 import { paneMenu, PlacedViews, Slot, useLayout, viewsIn, ViewScopeProvider } from './placement.tsx'
@@ -104,8 +105,8 @@ export function ThreadSheet({ machine, thread, open, onOpenChange, handle, conta
                       ? <TitleField machine={machine} thread={thread} className="thread-sheet__field" source="sheet" onEnter={close} />
                       : <div className="thread-sheet__title">{conversation?.name ?? thread.title}</div>}
                     {conversation
-                      ? machine.id !== 'local' && <div className="thread-sheet__project">{machine.label}</div>
-                      : <div className="thread-sheet__project">{machine.id !== 'local' && `${machine.label} · `}{thread.project.name}</div>}
+                      ? machine.id !== 'local' && <div className="thread-sheet__project"><MachineWhere machine={machine} /></div>
+                      : <div className="thread-sheet__project">{machine.id !== 'local' && <><MachineWhere machine={machine} /> · </>}{thread.project.name}</div>}
                   </div>
                   {tiles && tiles.length > 0 && <div className="thread-sheet__tiles" role="group" aria-label="Thread actions">{tiles}</div>}
                   <div className="thread-sheet__group" role="group" aria-label="Thread">

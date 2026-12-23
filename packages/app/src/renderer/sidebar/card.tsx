@@ -1,8 +1,10 @@
 // A thread, summed up in a few short lines: the card its line in the sidebar shows while pointed at (or focused), and
 // its button in the collapsed column. Each line only when it has something to say.
 import { rollup, statusShape, statusWord, type ThreadInfo } from '@superegotools/protocol'
-import { IdentificationBadgeIcon, MachineName, modelName, ProviderMark, StatusGlyph } from '@superegotools/ui'
+import { IdentificationBadgeIcon, modelName, ProviderMark, StatusGlyph } from '@superegotools/ui'
 import type { MachineEntry } from '../../shared/bridge.ts'
+import { sharedOf } from '../machine-state.ts'
+import { MachineWhere } from '../machine-mark.tsx'
 import { SpelledBadges } from '../marks.tsx'
 import { Slot } from '../placement.tsx'
 import { useMachines, useProjects } from '../state.tsx'
@@ -17,7 +19,7 @@ import './card.css'
  */
 export function ThreadCard({ machine, thread, tucked = [] }: { machine: MachineEntry; thread: ThreadInfo; tucked?: ThreadInfo[] }) {
   const { projects } = useProjects()
-  const several = useMachines().filter((m) => m.state !== 'disabled').length > 1
+  const several = sharedOf(useMachines()).filter((m) => m.state !== 'disabled').length > 1
   const here = projects.filter((p) => p.machine.id === machine.id).flatMap((p) => p.threads)
   const parent = thread.parent ? here.find((t) => t.id === thread.parent) : undefined
   const children = here.filter((t) => t.parent === thread.id).length
@@ -38,7 +40,7 @@ export function ThreadCard({ machine, thread, tucked = [] }: { machine: MachineE
         </div>
       )}
       <div className="thread-card__line">
-        {thread.project.name}{named && <> · <MachineName machine={machine} /></>}
+        {thread.project.name}{named && <> · <MachineWhere machine={machine} /></>}
         <SpelledBadges><Slot name="thread.badge" props={{ machine, thread }} /></SpelledBadges>
       </div>
       {(thread.model || thread.profile) && (

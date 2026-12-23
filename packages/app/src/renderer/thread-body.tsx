@@ -4,6 +4,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { EntryRecord, InboxState, LiveState } from '@earendil-works/pi-durable'
 import type { ThreadInfo } from '@superegotools/protocol'
+import { isReadable } from './machine-state.ts'
 import { ThreadConnection } from './MachineAuthNotice.tsx'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { machine as client, keepThreadWarm, useSettings, useThreadView } from './client.ts'
@@ -86,7 +87,7 @@ function mergeEntries(prev: readonly EntryRecord[], incoming: readonly EntryReco
  * it asks still shows, its options and forms answerable there, but nothing's typed to it.
  */
 export const ThreadBody = memo(function ThreadBody({ machine, thread, readOnly = false }: { machine: MachineEntry; thread: ThreadInfo; readOnly?: boolean }) {
-  const connected = machine.state === 'connected'
+  const connected = isReadable(machine)
   const detail = useSettings(APP, true)?.values[THREAD_DETAIL]
   const watched = useThreadView(machine.id, connected, thread.id)
   // Kept watched after it's put away, as one of the threads shown lately: going back to it draws it at once.

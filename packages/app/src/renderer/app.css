@@ -2446,3 +2446,11 @@ a.pane-header__url:hover { color: var(--superego-link); }
 /* Snooze's field to pick a time in. */
 .snooze-time__field { width: 100%; height: 32px; padding: 0 8px; border: 1px solid var(--superego-border); border-radius: var(--superego-radius); background: var(--superego-surface); color: var(--superego-text); font: inherit; color-scheme: light dark; }
 .snooze-time__problem { margin: 8px 0 0; color: var(--superego-status-error-text); font-size: var(--superego-text-sm); }
+
+/* ── Machines of a thread's own, and machines asleep (machine-mark.tsx) ── */
+.own-mark { flex: none; display: inline-flex; align-items: center; color: var(--superego-faint); }
+.own-where { display: inline-flex; align-items: center; gap: var(--superego-space-1); }
+.own-where .own-mark, .own-tag .own-mark { color: inherit; }
+.machine-moon { flex: none; display: inline-grid; place-items: center; width: 8px; color: var(--superego-muted); }
+.pane-asleep { display: grid; justify-items: center; align-content: center; gap: var(--superego-space-3); }
+.pane-asleep p { margin: 0; }

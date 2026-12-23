@@ -1,4 +1,5 @@
 import { memo } from 'react'
+import { isLive } from './machine-state.ts'
 import { useValue } from './client.ts'
 import { PROFILE_CHANGED, type ProfileChange, PROFILES_ALLOWED, type ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
@@ -11,6 +12,6 @@ export const ThreadView = memo(function ThreadView({ machine, thread }: { machin
   // The thread's profile may bring UI of its own (header, beside, composer, tool renderers, panes).
   // A CLI reload (even a refusal) never passes through this window's action router.
   const change = useValue<ProfileChange>(machine, PROFILE_CHANGED)
-  useProfileUi(machine.state === 'connected' ? machine.id : undefined, thread, useValue(machine, PROFILES_ALLOWED), change?.revision)
+  useProfileUi(isLive(machine, thread) ? machine.id : undefined, thread, useValue(machine, PROFILES_ALLOWED), change?.revision)
   return <ThreadPanes machine={machine} thread={thread} main={<ThreadBody machine={machine} thread={thread} />} />
 })

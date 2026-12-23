@@ -9,6 +9,7 @@
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { revOf, type Json, type PaneActAnswer, type PaneSelection, type ThreadInfo } from '@superegotools/protocol'
 import { Button, Menu } from '@superegotools/ui'
+import { isLive } from './machine-state.ts'
 import { FILE_AUTOSAVE } from '../shared/app-settings.ts'
 import { keyLabel, shortcutOf } from '../shared/shortcuts.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
@@ -281,7 +282,7 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile, 
   }, [machine.id, thread.id, path])
 
   // The file on disk as it changes, whoever changes it (the agent, another editor, git), watched on its machine.
-  const connected = machine.state === 'connected'
+  const connected = isLive(machine, thread)
   const watching = useFileWatch(machine.id, connected, thread.id, path)
   useEffect(() => {
     editor.current = watching.value?.editor

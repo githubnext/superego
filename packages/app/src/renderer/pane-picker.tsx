@@ -4,6 +4,7 @@
 import { useEffect, useRef, type PointerEvent } from 'react'
 import type { ThreadInfo } from '@superegotools/protocol'
 import { SquareSplitHorizontalIcon } from '@superegotools/ui'
+import { isLive } from './machine-state.ts'
 import { useRegistry } from './registry.tsx'
 import { paneMenu, useLayout } from './placement.tsx'
 import { paneKind } from './lookups.ts'
@@ -32,7 +33,7 @@ export function PanePicker({ machine, thread, onClose }: { machine: string; thre
   useEffect(() => () => clearTimeout(dwell.current?.timer), [])
   const preload = (kind: string) => {
     const pane = paneKind(registry, kind, where)
-    if (!pane?.preload || entry?.state !== 'connected' || preloaded.current.has(kind)) return
+    if (!pane?.preload || !entry || !isLive(entry, thread) || preloaded.current.has(kind)) return
     preloaded.current.add(kind)
     try { pane.preload({ machine: entry, thread }) } catch (error) { console.error(`Preloading ${kind}`, error) }
   }

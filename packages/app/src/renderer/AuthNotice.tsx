@@ -2,6 +2,7 @@
 // how many wait, and signing in again (or retrying now). The threads go on by themselves once it's signed in again.
 // Dismissed, it stays away until the provider rejects them again. At the sidebar's foot.
 import { Button, IconButton, XIcon } from '@superegotools/ui'
+import { isLive } from './machine-state.ts'
 import { waitingPhrase } from '../shared/notifications.ts'
 import { useRegistry } from './registry.tsx'
 import { useLocalState } from './local-state.ts'
@@ -23,7 +24,7 @@ export function AuthNotice() {
   const dispatch = useRegistry().router.dispatch
   const [dismissed, setDismissed] = useLocalState<string[]>('auth.dismissed', [], { shared: true })
   // The machines whose rejections are known now: connected, and heard.
-  const known = machines.filter((machine) => machine.state === 'connected' && rejections[machine.id])
+  const known = machines.filter((machine) => isLive(machine) && rejections[machine.id])
   const all = known.flatMap((machine) => rejections[machine.id]!.map((rejection) => ({
     machine, rejection, key: `${machine.id}/${rejection.provider}/${rejection.since}`,
   })))

@@ -5,7 +5,9 @@
 // the connected ones without it yet, each with Clone… (CloneProject.tsx) onto it from the machine it was opened for.
 import { useState, type FormEvent } from 'react'
 import type { MachineEntry, Project } from '@superegotools/protocol'
-import { Button, Dialog, machineStyle } from '@superegotools/ui'
+import { Button, Dialog } from '@superegotools/ui'
+import { isLive, sharedOf } from './machine-state.ts'
+import { MachineDot } from './machine-mark.tsx'
 import { has } from './client.ts'
 import { CloneProjectDialog } from './CloneProject.tsx'
 import { DeleteProjectDialog } from './DeleteProject.tsx'
@@ -17,7 +19,7 @@ export function EditProjectDialog({ at, onClose }: { at: ProjectAt; onClose(): v
   const machine = useMachines().find((m) => m.id === at.machine)
   const list = useAllProjects()[at.machine]
   const project = list?.find((p) => p.id === at.id)
-  const why = !machine || machine.state !== 'connected' ? `${machine?.label ?? at.machine} isn't connected.`
+  const why = !machine || !isLive(machine) ? `${machine?.label ?? at.machine} isn't connected.`
     : !has(machine, 'projects') ? `${machine.label} doesn't have projects.`
     : list && !project ? `No project ${at.id} on ${machine.label}.` : undefined
   if (why || !project || !machine) {
@@ -89,12 +91,12 @@ function EditProjectForm({ machine, project, onClose }: { machine: MachineEntry;
  * the machine it was opened for), each as the window lists them. None while it's on one machine and there's no other to clone it onto.
  */
 function ProjectMachines({ project, onClone }: { project: Project; onClone(machine: string): void }) {
-  const machines = useMachines().filter((m) => m.state !== 'disabled')
+  const machines = sharedOf(useMachines()).filter((m) => m.state !== 'disabled')
   const lists = useAllProjects({ offline: true })
   const rows = machines.flatMap((m): { machine: MachineEntry; path?: string }[] => {
     const there = lists[m.id]?.find((p) => p.id === project.id)
     if (there) return [{ machine: m, path: there.paths[0] ?? '' }]
-    return m.state === 'connected' && has(m, 'project-clone') ? [{ machine: m, path: undefined }] : []
+    return isLive(m) && has(m, 'project-clone') ? [{ machine: m, path: undefined }] : []
   })
   if (rows.length < 2) return null
   return (
@@ -103,7 +105,7 @@ function ProjectMachines({ project, onClone }: { project: Project; onClone(machi
       <ul>
         {rows.map(({ machine: m, path }) => (
           <li key={m.id} className="edit-project__machine" data-machine={m.id}>
-            <span className="machine-dot" style={machineStyle(m.colour)} aria-hidden />
+            <MachineDot machine={m} />
             <span className="edit-project__machine-name">{m.label}</span>
             {path !== undefined
               ? <span className="edit-project__machine-path superego-selectable" title={path}><bdi>{path}</bdi></span>

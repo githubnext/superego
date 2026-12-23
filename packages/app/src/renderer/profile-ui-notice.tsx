@@ -6,6 +6,7 @@
 // See profile-ui.ts.
 import { Fragment, useState, type ReactNode } from 'react'
 import { Button, FileTextIcon } from '@superegotools/ui'
+import { isLive } from './machine-state.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import type { PaneProps, UiApi } from './extension-api.ts'
 import type { ThreadInfo } from '@superegotools/protocol'
@@ -131,7 +132,7 @@ function PaneIssue({ issue, thread, machine }: { issue: UnloadedUi; thread: Thre
           : <><b>{profile.name}</b>{problems.map((problem, i) => <div key={i}>{problem}</div>)}</>}
         {error && <div className="setting__error">{error}</div>}
       </div>
-      <Button disabled={busy || machine.state !== 'connected'} onClick={() => void retry()}>{approvalHash ? 'Allow profile' : 'Retry'}</Button>
+      <Button disabled={busy || !isLive(machine)} onClick={() => void retry()}>{approvalHash ? 'Allow profile' : 'Retry'}</Button>
     </div>
   )
 }

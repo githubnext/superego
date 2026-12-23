@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { bool, createRouter, int, lit, obj, offers, opt, str, type Router, union, type ActionDef, type ActionInfo, type ActionLogEntry, type AppConfig, type SettingsSnapshot, type Exposure, type Json, type JsonSchema, type Static } from '@superegotools/protocol'
 import { Dialog } from '@superegotools/ui'
 import type { HandoffDraftResult, ReturnedMessage, ThreadInfo } from '@superegotools/protocol'
+import { isLive } from './machine-state.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { APP, PANE_KEEP_THREAD, PANE_LAYOUT, type PaneLayout } from '../shared/app-settings.ts'
 import type { NewProjectStart, NewThreadStart, ProjectAt, Selection, ThreadDraft } from './state.tsx'
@@ -356,7 +357,7 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
   defineWindowAction({
     id: 'machine.update', title: `Update ${app.name} on a machine`,
     params: obj({ machine: opt(str()) }),
-    when: (c) => c.machines.some((m) => m.remote && m.state === 'connected'),
+    when: (c) => c.machines.some(updates),
     run: async ({ machine }, c) => {
       const id = machine ?? updatable(c)
       // Settings, at Machines, where the update's output shows.
@@ -537,14 +538,17 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
   }),
 ]
 
+/** A machine this app can update: another one, reached now, not one an extension looks after (that one's page does). */
+const updates = (m: MachineEntry) => Boolean(m.remote) && isLive(m) && !m.owner
+
 /**
  * The machine Update means without one named: the selected thread's, when it's another machine; else the one machine
  * running an older Superego than this computer. None when that's not one machine: Settings → Manage machines… lists them all.
  */
 function updatable(c: WindowContext): string | undefined {
-  const selected = c.machines.find((m) => m.id === c.selection?.machine && m.remote && m.state === 'connected')
+  const selected = c.machines.find((m) => m.id === c.selection?.machine && updates(m))
   if (selected) return selected.id
-  const behind = c.machines.filter((m) => m.remote && m.state === 'connected' && (m.drift?.state === 'behind' || m.drift?.state === 'unknown'))
+  const behind = c.machines.filter((m) => updates(m) && (m.drift?.state === 'behind' || m.drift?.state === 'unknown'))
   return behind.length === 1 ? behind[0]!.id : undefined
 }
 

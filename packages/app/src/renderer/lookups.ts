@@ -3,10 +3,10 @@
 // first, else the app's (`preferProfile`).
 import { type Pane } from '@superegotools/protocol'
 import type { LinkHandler, LinkWhere, PaneKind, ToolRow, WorkPart, WorkRun } from './extension-api.ts'
-import { drawsFor, lookUp, preferProfile, scopeIsOn, scopeOf, seenIn, type On, type Owner, type Registry, type Where } from './registry.tsx'
+import { drawnIn, drawsFor, lookUp, preferProfile, scopeIsOn, scopeOf, seenIn, type On, type Owner, type Registry, type Where } from './registry.tsx'
 
 /** The composer's completion providers for `where`, in the order registered; for no thread yet, the app's on its machine. */
-export const completionsIn = (registry: Registry, where: On | undefined) => seenIn(registry.completions, where)
+export const completionsIn = (registry: Registry, where: On | undefined) => drawnIn(registry.completions, where)
 
 /** The mention sources the composer has (`mentionSourcesIn`, the registry's: its `composer.mentionSources` answers with it). */
 export { mentionSourcesIn } from './registry.tsx'
@@ -304,7 +304,7 @@ export function paneKind(registry: Registry, kind: string, where: Where): PaneRe
 
 /** The pane kinds opened beside `where`'s thread as its project's row opens it (`PaneKind.conversation`): its profile's first. */
 export const conversationPanes = (registry: Registry, where: Where): string[] =>
-  [...seenIn(registry.panes, where).filter((p) => p.conversation)].sort((a, b) => Number(Boolean(b.owner.profile)) - Number(Boolean(a.owner.profile))).map((p) => p.kind)
+  [...drawnIn(registry.panes, where).filter((p) => p.conversation)].sort((a, b) => Number(Boolean(b.owner.profile)) - Number(Boolean(a.owner.profile))).map((p) => p.kind)
 
 /** A pane's title: its own, else its kind's. */
 export function paneTitle(registry: Registry, pane: Pane, where: Where): string {

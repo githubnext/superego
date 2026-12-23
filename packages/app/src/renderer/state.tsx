@@ -2,9 +2,12 @@
 // number of components show them), what the main area shows (the selected thread, or a draft), and the Settings
 // dialog; those kept in the window across reloads; and where the window has been, to go back and forward.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { AUTH_REJECTED, DATA_VIEWS, INSTALLED_UIS, PROFILE_CHANGED, type ProfileChange, PROFILES_ALLOWED, PROJECTS, type Json, type ProfileRef, type Project as ProjectInfo, type ProviderRejection, type ThreadInfo } from '@superegotools/protocol'
+import { JOBS, placeKey, type Job, AUTH_REJECTED, DATA_VIEWS, INSTALLED_UIS, PROFILE_CHANGED, type ProfileChange, PROFILES_ALLOWED, PROJECTS, type Json, type ProfileRef, type Project as ProjectInfo, type ProviderRejection, type ThreadInfo } from '@superegotools/protocol'
+import { isLive, named, isReadable } from './machine-state.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { has, machine as client, useAppSetting, useHiddenThreads, useMachineList, useSnoozedThreads, useThreads as useThreadsWatch, useValue } from './client.ts'
+import { hasAway } from './away.tsx'
+import { asShown } from './away-threads.ts'
 import { checkDataViews, warnDropped } from './data-view-check.ts'
 import { clearProblem, reportProblem } from './machine-problems.ts'
 import { drawsFor, uiProblemsOf, useRegistry, useRegistryVersion, type Owned } from './registry.tsx'
@@ -177,7 +180,7 @@ export const useThreads = (machine: string) => useShellState().threads[machine]
 export function useAllThreads(): Record<string, ThreadInfo[] | undefined> {
   const { machines, threads, heard } = useShellState()
   return useMemo(() => {
-    const remembered = machines.filter((m) => m.state !== 'connected' && !threads[m.id] && heard[m.id])
+    const remembered = machines.filter((m) => !isReadable(m) && !threads[m.id] && heard[m.id])
     return remembered.length ? { ...threads, ...Object.fromEntries(remembered.map((m) => [m.id, heard[m.id]!.threads])) } : threads
   }, [machines, threads, heard])
 }
@@ -189,8 +192,8 @@ export function useAllThreads(): Record<string, ThreadInfo[] | undefined> {
  */
 export function useAllProjects({ offline = false }: { offline?: boolean } = {}): Record<string, readonly ProjectInfo[] | undefined> {
   const { machines, projectLists, heard } = useShellState()
-  return useMemo(() => Object.fromEntries(machines.filter((m) => offline ? m.state !== 'disabled' : m.state === 'connected')
-    .map((m) => [m.id, m.state === 'connected' ? (has(m, 'projects') ? projectLists[m.id] : []) : projectLists[m.id] ?? heard[m.id]?.projects])), [machines, projectLists, heard, offline])
+  return useMemo(() => Object.fromEntries(machines.filter((m) => offline ? m.state !== 'disabled' : isReadable(m))
+    .map((m) => [m.id, isReadable(m) ? (has(m, 'projects') ? projectLists[m.id] : []) : projectLists[m.id] ?? heard[m.id]?.projects])), [machines, projectLists, heard, offline])
 }
 /** A machine's threads that no list shows (extensions' own, like the Superego agent's). */
 export const useHidden = (machine: string) => useShellState().hiddenAll[machine]
@@ -280,6 +283,10 @@ function findThread({ threads, hiddenAll, snoozedAll, archived }: ThreadSources,
     ?? (archived?.id === id ? archived : undefined)
 }
 
+/** The title of the thread a machine belongs to: there, or a start's, here. */
+const titleIn = (threads: Record<string, ThreadInfo[] | undefined>, m: MachineEntry) =>
+  (threads[m.id]?.find((t) => t.id === m.thread) ?? threads.local?.find((t) => t.id === m.thread))?.title ?? ''
+
 /** Replace one machine's entry in a per-machine map only when its reference changed. */
 const setByMachine = <T,>(machine: string, list: T) => (all: Record<string, T>) =>
   all[machine] === list ? all : { ...all, [machine]: list }
@@ -288,8 +295,14 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   // What each machine said when the window last heard it (heard.ts): who it is, for one offline since it loaded.
   const [heard] = useState(readHeard)
   const listed = useMachineList()
-  const machines = useMemo(() => listed.map((m) => asHeard(m, heard[m.id])), [listed])
-  const [threads, setThreads] = useState<Record<string, ThreadInfo[] | undefined>>({})
+  const [heardThreads, setThreads] = useState<Record<string, ThreadInfo[] | undefined>>({})
+  // A thread's own machine is called what the thread is: again only as such a title changes, not with every thread.
+  const titles = listed.filter((m) => m.thread !== undefined).map((m) => titleIn(heardThreads, m)).join('\0')
+  const machines = useMemo(() => named(listed.map((m) => asHeard(m, heard[m.id])), (id, thread) => heardThreads[id]?.find((t) => t.id === thread)?.title), [listed, titles])
+  // The lists as shown: a job's question or failure is its thread's, and a start goes as what it became is listed (away-threads.ts).
+  const home = machines.find((m) => m.id === 'local')
+  const jobs = useValue<Record<string, Job>>(hasAway(home, 'places') ? home : undefined, JOBS)
+  const { threads, moved } = useMemo(() => asShown(heardThreads, jobs ?? {}), [heardThreads, jobs])
   // What the main area shows (the selected thread, or a draft), and whether Settings is open: as the window was left,
   // after a reload too.
   const [held, keep] = useLocalState<Held | null>('shown', null)
@@ -297,14 +310,22 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   const registry = useRegistry()
   useRegistryVersion(registry)
   const pages = useMemo(() => registry.destinations.filter(({ owner }) => !owner.optional ||
-    machines.some((m) => m.state === 'connected' && has(m, `ext:${owner.extension}`))), [registry.version, machines])
+    machines.some((m) => isLive(m) && has(m, `ext:${owner.extension}`))), [registry.version, machines])
   const [requested, request] = useState<Owned<Destination>>()
   const active = requested && pages.includes(requested) ? requested : undefined
   useEffect(() => { if (requested && !active) request(undefined) }, [requested, active])
-  const previous = useMemo(() => ({
-    selection: held && 'thread' in held ? held.thread : undefined,
-    draft: held && 'draft' in held ? held.draft : undefined,
-  }), [held])
+  const previous = useMemo(() => {
+    const at = held && 'thread' in held ? held.thread : undefined
+    return { selection: at && (moved.get(placeKey(at)) ?? at), draft: held && 'draft' in held ? held.draft : undefined }
+  }, [held, moved])
+  // A start shown became a thread: that one, in its place (back doesn't go to the start again).
+  const replacing = useRef(false)
+  useEffect(() => {
+    const at = held && 'thread' in held ? held.thread : undefined
+    if (!at || !previous.selection || at === previous.selection) return
+    replacing.current = true
+    keep({ thread: previous.selection })
+  }, [held, previous])
   const setHeld = useCallback((next: Held | null) => { request(undefined); keep(next) }, [keep])
   const { selection, draft } = active ? {} : previous
   const [settingsOpen, setSettingsOpen] = useLocalState('settings.open', false)
@@ -420,7 +441,7 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
     for (const listener of storeListeners.current) listener()
   }, [threads, hiddenAll, snoozedAll, archived])
   useEffect(() => {
-    if (!selection || !list || shown || isHidden || selectedMachine?.state !== 'connected') return setArchived(undefined)
+    if (!selection || !list || shown || isHidden || !isReadable(selectedMachine)) return setArchived(undefined)
     let alive = true
     void (window.superego.call(selection.machine, 'thread.list', { archived: true }) as Promise<ThreadInfo[]>)
       .then((all) => { if (alive) setArchived(all.find((t) => t.id === selection.thread)) }, () => {})
@@ -446,7 +467,6 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   const place: Place | undefined = settingsOpen ? { settings: true } : active ? { destination: active.id } : draft ? { draft }
     : selection ? { thread: { machine: selection.machine, thread: selection.thread } } : undefined
   // A draft that started its thread: that thread takes its place in history.
-  const replacing = useRef(false)
   useEffect(() => {
     if (!place) return
     const instead = replacing.current
@@ -538,13 +558,15 @@ function MachineThreads({ machine, onThreads, onHidden, onSnoozed, onRejections,
   onRejections(machine: string, list: ProviderRejection[] | undefined): void
   onProjects(machine: string, list: ProjectInfo[] | undefined): void
 }) {
-  const connected = machine.state === 'connected'
+  const connected = isLive(machine)
+  // Its lists are followed asleep too, from the copies here; what's asked of it or run for it waits until it's up.
+  const listed = isReadable(machine)
   // What it offers, to follow as it changes: its features and extensions, each at its version.
   const offered = JSON.stringify([machine.features, machine.extensions])
-  const threads = useThreadsWatch(machine.id, connected)
-  const hidden = useHiddenThreads(machine.id, connected)
+  const threads = useThreadsWatch(machine.id, listed)
+  const hidden = useHiddenThreads(machine.id, listed)
   useEffect(() => { if (hidden) onHidden(machine.id, hidden) }, [hidden])
-  const snoozed = useSnoozedThreads(machine, connected)
+  const snoozed = useSnoozedThreads(machine, listed)
   useEffect(() => { if (snoozed) onSnoozed(machine.id, snoozed) }, [snoozed])
   const rejected = useValue<ProviderRejection[]>(machine, AUTH_REJECTED)
   useEffect(() => { onRejections(machine.id, rejected ?? undefined) }, [rejected])

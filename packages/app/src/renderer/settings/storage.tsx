@@ -5,6 +5,7 @@
 import { useState, type ReactNode } from 'react'
 import type { SectionInfo } from '@superegotools/protocol'
 import { Button } from '@superegotools/ui'
+import { isLive } from '../machine-state.ts'
 import { useMethod, type MethodState } from '../client.ts'
 import { useRegistry } from '../registry.tsx'
 import { useMachines } from '../state.tsx'
@@ -36,7 +37,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 const changesOf = (tree: Leftover) => tree.changes === null ? "changes can't be told" : tree.changes === 0 ? 'clean' : `${plural(tree.changes, 'uncommitted change')}`
 
 export function Storage({ target }: { target: string; section: SectionInfo }) {
-  const connected = useMachines().find((m) => m.id === target)?.state === 'connected'
+  const connected = isLive(useMachines().find((m) => m.id === target))
   const usage = useMethod<StorageUsage>(target, 'storage.usage', {}, { enabled: connected })
   const { dispatch } = useRegistry().router
   return <StorageCard usage={usage} connected={connected} run={(id, params) => dispatch(id, params, { machine: target, source: 'settings' })} />

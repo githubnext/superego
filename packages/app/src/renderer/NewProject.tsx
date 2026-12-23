@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { PROJECTS, type Project, type ProjectFolder, type ProjectRecord, type ThreadInfo } from '@superegotools/protocol'
 import { Button, Dialog, Select } from '@superegotools/ui'
+import { isLive, sharedOf } from './machine-state.ts'
 import { onWindowsDrive } from '../shared/wslg.ts'
 import { has, useValue } from './client.ts'
 import { FolderField, recentFolders } from './folder-field.tsx'
@@ -43,7 +44,7 @@ export function sameRepo(remote: string | undefined, lists: Record<string, reado
 const folderName = (path: string) => path.trim().replace(/\/+$/, '').split('/').at(-1) ?? ''
 
 export function NewProjectDialog({ start, onClose }: { start: NewProjectStart; onClose(): void }) {
-  const machines = useMachines().filter((m) => m.state === 'connected' && has(m, 'projects'))
+  const machines = sharedOf(useMachines()).filter((m) => isLive(m) && has(m, 'projects'))
   const threads = useAllThreads()
   const allProjects = useAllProjects()
   const { selection } = useSelection()

@@ -35,12 +35,17 @@
 // right-click, or `project.focus`) narrows this window's sidebar to it: its row and its pinned threads, a "Focused on"
 // bar above them; × on the bar, Esc in the sidebar, or the action again, out of it.
 // The spacing is the sidebar's custom properties (styles.css).
+import { isLive, sharedOf } from '../machine-state.ts'
+import { useDoing, useJob } from '../away.tsx'
+import type { Doing } from '../away-threads.ts'
+import { MachineDot, MachineMark, OwnMark } from '../machine-mark.tsx'
+import type { MachineEntry } from '../../shared/bridge.ts'
 import { machineAuthUrl } from '../MachineAuthNotice.tsx'
 import { memo, useCallback, useEffect, useState, type CSSProperties, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
-import { statusShape, unread, type ThreadInfo } from '@superegotools/protocol'
+import { isStart, statusShape, unread, type ThreadInfo } from '@superegotools/protocol'
 import {
   ArchiveIcon, Button, CaretRightIcon, ContextMenu, Dialog, DotsThreeIcon, FolderSimpleIcon, Glyph, HoverCard, IconButton, List, ListItem, machineStyle,
-  MagnifyingGlassIcon, Menu, PlusIcon, PushPinIcon, PushPinSlashIcon, shortcutAttributes, StatusGlyph, Tooltip, XIcon, type GlyphShape,
+  MagnifyingGlassIcon, Menu, PlusIcon, PushPinIcon, PushPinSlashIcon, shortcutAttributes, StatusGlyph, XIcon, type GlyphShape,
 } from '@superegotools/ui'
 import { has, useAppSetting } from '../client.ts'
 import { useNarrow } from '../media.ts'
@@ -62,7 +67,7 @@ import { BackMark, SnoozeMenu, snoozable } from '../snooze.tsx'
 import { conversationOn } from './conversation.ts'
 import { leadDraft, otherLeads } from './draft.ts'
 import {
-  ago, draftedRow, focusOn, foldable, homely, INACTIVE, inactive, initials, isLane, keyOf, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned,
+  ago, draftedRow, focusOn, foldable, homely, INACTIVE, inactive, isLane, keyOf, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned,
   shownRows, sidebarSteps, threadFold, treeLines,
   under, usedFolders, wordOf, type At, type Folded, type Line, type PinnedAt, type ProjectRow, type Recent, type Seat, type Sort,
   type Source, type Tone, type TreeLine, type Word,
@@ -406,19 +411,25 @@ const MARKED = new Set(['working', 'done', 'question', 'permission', 'signin', '
  * What a thread's line marks before its title (`MARKED`), in a column every line keeps, marked or not (a lead's too),
  * as Threads keeps its status column: titles one above another line up, a lane's a step in from its lead's.
  */
-export function Mark({ thread }: { thread?: ThreadInfo }) {
+export function Mark({ thread, doing }: { thread?: ThreadInfo; doing?: Doing | undefined }) {
+  if (thread && doing) return <Glyph shape="working" quiet label={doing} />
   return thread && MARKED.has(statusShape(thread.status, thread.quiet)) ? <StatusGlyph status={thread.status} quiet={thread.quiet} /> : null
 }
 
+/** A machine's mark by its seat in a project: as the window has the machine now (asleep, say). */
+function SeatMark({ seat }: { seat: Seat | undefined }) {
+  const machine = useMachines().find((m) => m.id === seat?.id)
+  return <MachineMark machine={machine ?? seat} />
+}
+
 /**
- * A machine, after what's on it: a chip of two letters (told apart from the window's other machines', `initials`) in its
- * colour (the muted text's, without one), its whole name a tooltip; none for this computer (what isn't named is here).
+ * A thread's row's end: how long ago it was last active, or what's being done about it in a word (`doing`); before it,
+ * where it is on a machine of its own, or on its way to one (a start's), its icon.
  */
-export function Chip({ seat }: { seat: Pick<Seat, 'id' | 'label' | 'colour'> | undefined }) {
-  const labels = useMachines().map((m) => m.label)
-  return seat && seat.id !== 'local'
-    ? <Tooltip content={seat.label} side="top"><span className="psb-chip" role="img" aria-label={seat.label} data-machine={seat.id} style={machineStyle(seat.colour)}>{initials(seat.label, labels)}</span></Tooltip>
-    : null
+function RowEnd({ machine, thread, doing }: { machine: MachineEntry | undefined; thread: ThreadInfo; doing: Doing | undefined }) {
+  const job = useJob(machine?.id ?? '', thread.id)
+  const own = machine?.thread !== undefined ? machine : isStart(thread.id) && job?.kind ? { id: 'local', kind: job.kind, state: 'connected' as const } : undefined
+  return <>{own && <OwnMark machine={own} />}{doing ?? ago(thread.activeAt)}</>
 }
 
 /** A word as a row says it: its glyph and its text; quiet, how long ago (`at`). */
@@ -497,7 +508,7 @@ function ProjectLines({ row: given, index, folds, folded, word, failed, attempt 
             <span className="psb-row__name">
               <span className="psb-row__title">{row.name}</span>
               {row.pinned && <PushPinIcon className="psb-pin" size={10} weight="fill" aria-label="Pinned project" />}
-              {!lines && <Chip seat={seat} />}
+              {!lines && <SeatMark seat={seat} />}
             </span>
             <span className="psb-row__line">
               {lines
@@ -621,7 +632,7 @@ function LeadLine({ project, seat, line, tree, selected, onOpen }: { project: st
         <span className={`psb-other__title ${unread(lead.thread) && seat.online ? 'is-unread' : ''}`}>{seat.label}</span>
         <PinMark at={lead} />
         <BackMark thread={lead.thread} />
-        <Chip seat={seat} />
+        <SeatMark seat={seat} />
       </span>
       <LineCaret line={line} />
     </ListItem>
@@ -638,21 +649,21 @@ export function ThreadLine({ line, tree, seat, chip, lane, selected, onOpen }: {
   const { thread } = line.at
   // Its machine's chip even where the project has no folder there the window has heard of.
   const machine = useMachines().find((m) => m.id === line.at.machine)
-  const named = seat ?? (machine && { id: machine.id, label: machine.label, ...(machine.colour !== undefined ? { colour: machine.colour } : {}) })
+  const doing = useDoing(machine, thread)
   const swipe = useLineSwipe(line.at)
   const held = heldClass(useHeldRow(keyOf(line.at)))
   return (
     <Carded at={line.at}>
-      <ListItem {...threadDrop(line.at, onOpen)} {...swipe.rowProps} className={`psb-other ${lane ? 'psb-lane' : ''} ${seat?.online === false ? 'is-stale' : ''} ${line.folded ? 'is-folded' : ''} ${held} ${swipe.rowProps.className ?? ''}`} selected={selected}
+      <ListItem {...threadDrop(line.at, onOpen)} {...swipe.rowProps} className={`psb-other ${lane ? 'psb-lane' : ''} ${line.at.offline ? 'is-stale' : ''} ${line.folded ? 'is-folded' : ''} ${held} ${swipe.rowProps.className ?? ''}`} selected={selected}
         data-thread={keyOf(line.at)} data-hold={keyOf(line.at)} {...placed(line, tree)}
-        leading={<Mark thread={thread} />}
-        onKeyDown={(event) => lineKeys(event, line)} onClick={onOpen} trailing={ago(thread.activeAt)}>
+        leading={<Mark thread={thread} doing={doing} />}
+        onKeyDown={(event) => lineKeys(event, line)} onClick={onOpen} trailing={<RowEnd machine={machine} thread={thread} doing={doing} />}>
         <span className="psb-other__name">
-          <span className={`psb-other__title ${unread(thread) && seat?.online !== false ? 'is-unread' : ''}`}>{thread.title}</span>
+          <span className={`psb-other__title ${unread(thread) && !line.at.offline ? 'is-unread' : ''}`}>{thread.title}</span>
           <PinMark at={line.at} />
           <BackMark thread={thread} />
           {machine && <Slot name="thread.badge" props={{ machine, thread }} />}
-          {chip && <Chip seat={named} />}
+          {chip && machine?.thread === undefined && <MachineMark machine={machine ?? seat} />}
         </span>
         <LineCaret line={line} />
         {swipe.actions}
@@ -755,7 +766,7 @@ function RowMenuItems({ row, failed, onLead, onSettings, onClone, onDelete }: {
   const machines = useMachines()
   const record = useAllProjects()[home?.id ?? '']?.find((p) => p.id === row.id)
   // The machines it could be cloned onto (from `home`).
-  const targets = home ? machines.filter((m) => m.state === 'connected' && has(m, 'project-clone') && !row.machines.some((s) => s.id === m.id)) : []
+  const targets = home ? sharedOf(machines).filter((m) => isLive(m) && has(m, 'project-clone') && !row.machines.some((s) => s.id === m.id)) : []
   const focused = focusStore.use() === row.id
   const [projectPins, setProjectPins] = useAppSetting<string[]>(PROJECT_PINS)
   const togglePin = () => {
@@ -781,7 +792,7 @@ function RowMenuItems({ row, failed, onLead, onSettings, onClone, onDelete }: {
           <Menu.SubmenuPopup className="psb-lead-menu">
             {targets.map((m) => (
               <Menu.Item key={m.id} data-machine={m.id} onClick={() => onClone(m.id)}>
-                <span className="psb-dot" style={machineStyle(m.colour)} aria-hidden />{m.label}…
+                <MachineDot className="psb-dot" machine={m} />{m.label}…
               </Menu.Item>
             ))}
           </Menu.SubmenuPopup>
@@ -791,6 +802,12 @@ function RowMenuItems({ row, failed, onLead, onSettings, onClone, onDelete }: {
       {home && <Menu.Item className="psb-menu-danger" onClick={onDelete}>Delete project…</Menu.Item>}
     </>
   )
+}
+
+/** A seat's dot in a menu, in its machine's colour; a moon asleep. */
+function SeatDot({ seat }: { seat: Seat }) {
+  const machine = useMachines().find((m) => m.id === seat.id)
+  return machine ? <MachineDot className="psb-dot" machine={machine} /> : <span className="psb-dot" style={machineStyle(seat.colour)} aria-hidden />
 }
 
 /** The row menu's conversations: on several machines, Open on ▸ and Start on ▸ (`RowMenu`); on one, its item alone. */
@@ -806,7 +823,7 @@ function Conversations({ seats, onLead }: { seats: readonly Seat[]; onLead(seat:
       <Menu.SubmenuPopup className="psb-lead-menu">
         {list.map((seat) => (
           <Menu.Item key={seat.id} data-machine={seat.id} disabled={!seat.online} onClick={() => onLead(seat)} hint={seat.online ? undefined : 'offline'}>
-            <span className="psb-dot" style={machineStyle(seat.colour)} aria-hidden />{seat.label}
+            <SeatDot seat={seat} />{seat.label}
           </Menu.Item>
         ))}
       </Menu.SubmenuPopup>
@@ -937,22 +954,23 @@ function Pinned({ pinned, rows, folded }: { pinned: readonly PinnedAt[]; rows: r
 
 /** One pinned thread's row, skipped when its thread, place, machine and selection haven't changed. */
 const PinnedRow = memo(function PinnedRow({ at, where, machine, selected, failed, onSelect }: {
-  at: PinnedAt; where: string; machine: { id: string; label: string; colour?: number | undefined } | undefined
+  at: PinnedAt; where: string; machine: MachineEntry | undefined
   selected: boolean; failed(doing: string): (error: unknown) => void; onSelect(selection: { machine: string; thread: string }): void
 }) {
   const open = () => onSelect({ machine: at.machine, thread: at.thread.id })
   const held = heldClass(useHeldRow(keyOf(at)))
+  const doing = useDoing(machine, at.thread)
   return (
     <ThreadMenu at={at} failed={failed}>
       <Carded at={at}>
       <ListItem className={`psb-other psb-pin-row ${at.online ? '' : 'is-stale'} ${held}`} selected={selected} data-pin={`${at.machine}/${at.thread.id}`} data-hold={keyOf(at)}
-        leading={<Mark thread={at.thread} />}
-        {...threadDrop(at, open)} onKeyDown={lineKeys} onClick={open} trailing={ago(at.thread.activeAt)}>
+        leading={<Mark thread={at.thread} doing={doing} />}
+        {...threadDrop(at, open)} onKeyDown={lineKeys} onClick={open} trailing={<RowEnd machine={machine} thread={at.thread} doing={doing} />}>
         <span className="psb-other__name">
           <span className={`psb-other__title ${unread(at.thread) && at.online ? 'is-unread' : ''}`}>{at.thread.title}</span>
           <BackMark thread={at.thread} />
           <span className="psb-other__where">{where}</span>
-          {machine && <Chip seat={{ id: machine.id, label: machine.label, ...(machine.colour !== undefined ? { colour: machine.colour } : {}) }} />}
+          {machine && machine.thread === undefined && <MachineMark machine={machine} />}
         </span>
       </ListItem>
       </Carded>

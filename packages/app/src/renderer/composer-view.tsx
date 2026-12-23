@@ -5,6 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { InboxState } from '@earendil-works/pi-durable'
 import { MESSAGE_ENTRY, type Attachment, type MessageOrigin, type Result, type ThreadInfo } from '@superegotools/protocol'
 import { autoFocusOnOpen, ArrowDownIcon, ArrowElbowRightIcon, Button, ContextMenu, IconButton, ListIcon, Menu, useUnderFinger, XIcon } from '@superegotools/ui'
+import { isReadable } from './machine-state.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { extensionCommands, useRegistry } from './registry.tsx'
 import { sentWithIn, shownPanes } from './lookups.ts'
@@ -224,7 +225,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
   })
   // Archived, it can be read, not written to, until it's brought back (the Unarchive button where Send would be).
   const archived = Boolean(thread.archived)
-  const disabled = machine.state !== 'connected' || archived
+  const disabled = !isReadable(machine) || archived
   // Opened, it takes the keyboard while the thread is its focused column (not from a dialog open over it); a pane
   // focused, that pane does (panes.tsx).
   const registry = useRegistry()

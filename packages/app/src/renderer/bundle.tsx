@@ -9,6 +9,8 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { statusShape, statusWord, threadPaneParams, type ThreadInfo } from '@superegotools/protocol'
 import { ArchiveIcon, ClockIcon, ColumnsIcon, Menu, StatusGlyph, XIcon } from '@superegotools/ui'
+import { sharedOf } from './machine-state.ts'
+import { MachineWhere } from './machine-mark.tsx'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { eachThread, errorWords, ThreadsFailed, type EachResult } from './each-thread.ts'
 import { createStore } from './local-state.ts'
@@ -222,7 +224,7 @@ function BundleCard({ item, machines }: { item: Bundled; machines: readonly Mach
   const shape = statusShape(thread.status, thread.quiet)
   const word = statusWord(thread.status, thread.quiet)
   const machine = machines.find((m) => m.id === item.machine)
-  const named = item.machine !== 'local' || machines.filter((m) => m.state !== 'disabled').length > 1
+  const named = item.machine !== 'local' || sharedOf(machines).filter((m) => m.state !== 'disabled').length > 1
   const marked = shape !== 'idle'
   return (
     <div className="bundle__card">
@@ -233,7 +235,7 @@ function BundleCard({ item, machines }: { item: Bundled; machines: readonly Mach
       <div className="bundle__where">
         <ProjectIcon machine={item.machine} project={thread.project} size={12} />
         <span>{thread.project.name}</span>
-        {named && machine && <><span aria-hidden>·</span><span>{machine.label}</span></>}
+        {named && machine && <><span aria-hidden>·</span><MachineWhere machine={machine} /></>}
         {word && <><span aria-hidden>·</span><span className={TONE[shape] ?? ''}>{word}</span></>}
         {ago(thread.activeAt) && <><span aria-hidden>·</span><span>{ago(thread.activeAt)}</span></>}
       </div>

@@ -16,8 +16,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import type { Attachment, Json, ThreadInfo } from '@superegotools/protocol'
 import { styleScope, useRegistry, type Registry } from './registry.tsx'
 import { Contained } from './contained.tsx'
-import { autoFocusOnOpen, Button, CaretRightIcon, Dialog, FolderSimpleIcon, MachineName, machineStyle, Menu, PlusIcon, SegmentedControl, Select } from '@superegotools/ui'
+import { autoFocusOnOpen, Button, CaretRightIcon, Dialog, FolderSimpleIcon, MachineName, Menu, PlusIcon, SegmentedControl, Select } from '@superegotools/ui'
 import { CloneProjectDialog } from './CloneProject.tsx'
+import { MachineDot } from './machine-mark.tsx'
 import { has, machine as client } from './client.ts'
 import { startMachines } from './machine-pick.tsx'
 import { NO_PROFILE, ProfileSelect } from './profile-pick.tsx'
@@ -417,7 +418,7 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
                       <Menu.Popup className="machine-menu">
                         {cloneTargets.map((m) => (
                           <Menu.Item key={m.id} data-machine={m.id} onClick={() => setCloneTo(m.id)}>
-                            <span className="machine-dot" style={machineStyle(m.colour)} aria-hidden />{m.label}
+                            <MachineDot machine={m} />{m.label}
                           </Menu.Item>
                         ))}
                       </Menu.Popup>

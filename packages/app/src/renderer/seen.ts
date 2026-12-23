@@ -4,6 +4,8 @@
 // instead. One back from a snooze by itself is seen whatever it's doing: its mark goes. And one opened while snoozed
 // is no longer snoozed: opening it is attending to it. (One snoozed while it's shown, from elsewhere, stays snoozed
 // until it's opened again: its title bar says so.) What fails is said in the window.
+import { isAway } from '@superegotools/protocol'
+import { isReadable } from './machine-state.ts'
 import type { UiApi } from './extension-api.ts'
 import { sayFailure } from './sidebar/state.ts'
 
@@ -13,8 +15,10 @@ export function registerSeen(core: UiApi) {
   const look = () => {
     const { focused, visible, selection, thread, machines } = core.window
     if (!focused || !visible || !selection || thread?.id !== selection.thread) return
-    // A machine away can't be told; it's looked at again as the window comes to the front.
-    if (machines.find((m) => m.id === selection.machine)?.state !== 'connected') return
+    // A start, and a thread kept here alone, aren't their machine's to mark.
+    if (isAway(thread.id)) return
+    // A machine away can't be told; it's looked at again as the window comes to the front. (Asleep, its copy is told.)
+    if (!isReadable(machines.find((m) => m.id === selection.machine))) return
     const opening = opened === `${selection.machine}/${selection.thread}`
     opened = undefined
     if (!(opening && thread.snoozed) && thread.status.state !== 'done' && thread.status.state !== 'error' && !thread.unsnoozed) return

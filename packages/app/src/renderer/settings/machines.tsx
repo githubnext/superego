@@ -5,6 +5,7 @@ import { remoteCommand, type Json, type ProfileRef, type SettingsSnapshot } from
 import { Button, CaretRightIcon, ColourSwatches, DotsThreeIcon, Glyph, IconButton, machineStyle, Menu, Popover, Select, TextField, Tooltip, type GlyphShape } from '@superegotools/ui'
 import type { AllowedUi } from '@superegotools/client'
 import type { MachineEntry } from '../../shared/bridge.ts'
+import { isLive } from '../machine-state.ts'
 import { useSettings } from '../client.ts'
 import { useApp, useRegistry } from '../registry.tsx'
 import { driftNote, MachineDrift } from '../machine-drift.tsx'
@@ -19,7 +20,7 @@ import { sectionPage, type MachinePage } from './tabs.ts'
 
 /** A machine's connection, as a status glyph. */
 export const machineGlyph = (state: MachineEntry['state']): GlyphShape =>
-  state === 'connected' || state === 'disabled' ? 'idle' : state === 'connecting' ? 'connecting' : 'offline'
+  state === 'connected' || state === 'disabled' || state === 'asleep' ? 'idle' : state === 'connecting' || state === 'waking' ? 'connecting' : 'offline'
 
 /** What failed between this window and a connected machine (see machine-problems.ts), on its row. */
 function MachineProblems({ machine }: { machine: string }) {
@@ -142,7 +143,7 @@ function MachineRow({ m, web, onOpen }: { m: MachineEntry; web: boolean; onOpen(
   const update = () => void act('machine.update', { machine: m.id }).catch(() => {})
   // Running another Superego than this computer's, older or not known: Update is what it needs.
   const stale = updatable && m.drift && (m.drift.state === 'behind' || m.drift.state === 'differs' || m.drift.state === 'unknown')
-  const stopsEarly = m.remote && m.state === 'connected' && m.keepsRunning && (m.keepsRunning.service === null || m.keepsRunning.afterLogout === false)
+  const stopsEarly = m.remote && isLive(m) && m.keepsRunning && (m.keepsRunning.service === null || m.keepsRunning.afterLogout === false)
   const install = () => {
     setInstalling(true)
     setSaid(undefined)
@@ -183,9 +184,9 @@ function MachineRow({ m, web, onOpen }: { m: MachineEntry; web: boolean; onOpen(
         <MachineMenu m={m} web={web} offerUpdate={updatable && !stale && !updating} update={update} act={act} onOpen={onOpen} />
       </div>
       <div className="machine-row__notes">
-        {m.error && m.state !== 'connected' && <div className="settings__note machine-row__warning">{m.error}</div>}
-        {m.state === 'connected' && <MachineProblems machine={m.id} />}
-        {m.state === 'connected' && m.problems?.map((problem) => <div key={problem} className="settings__note machine-row__warning">{problem}</div>)}
+        {m.error && !isLive(m) && <div className="settings__note machine-row__warning">{m.error}</div>}
+        {isLive(m) && <MachineProblems machine={m.id} />}
+        {isLive(m) && m.problems?.map((problem) => <div key={problem} className="settings__note machine-row__warning">{problem}</div>)}
         {m.update?.state === 'failed' && <div className="settings__note machine-row__warning">{drift?.text}</div>}
         {m.update && m.update.state !== 'done' && m.update.log && <pre className="machine-row__log">{m.update.log.trimEnd().split('\n').slice(-12).join('\n')}</pre>}
         {stopsEarly && (
@@ -217,7 +218,7 @@ function MachineMenu({ m, web, offerUpdate, update, act, onOpen }: {
       </Menu.Trigger>
       <Menu.Popup align="end">
         {m.remote && <Menu.Group><Menu.GroupLabel className="superego-menu__label machine-row__route">{m.remote.route}</Menu.GroupLabel></Menu.Group>}
-        <Menu.Item disabled={m.state !== 'connected'} onClick={() => onOpen(m.id)}>Settings</Menu.Item>
+        <Menu.Item disabled={!isLive(m)} onClick={() => onOpen(m.id)}>Settings</Menu.Item>
         {offerUpdate && <Menu.Item onClick={update}>Update {appConfig.name}</Menu.Item>}
         {web && m.remote && m.state !== 'disabled' && <Menu.Item onClick={() => void act('machine.reconnect', { id: m.id }).catch(() => {})}>Reconnect</Menu.Item>}
         {m.remote && !web && <>
@@ -280,7 +281,7 @@ export function Machines({ machines, onOpen }: { machines: MachineEntry[]; onOpe
 
 /** Report a machine's settings snapshot up, so the parent can merge them; hooks can't run in a loop. */
 function MachineSnapshot({ machine, onSnapshot }: { machine: MachineEntry; onSnapshot(id: string, snapshot: SettingsSnapshot | undefined): void }) {
-  const snapshot = useSettings(machine.id, machine.state === 'connected')
+  const snapshot = useSettings(machine.id, isLive(machine))
   useEffect(() => { onSnapshot(machine.id, snapshot) }, [snapshot])
   useEffect(() => () => onSnapshot(machine.id, undefined), [])
   return null

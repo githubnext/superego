@@ -1,6 +1,7 @@
 // Settings → Remote & Access → Connected: who is using the machine right now (its daemon's client list, `clients.watch`).
 import { useEffect, useRef, useState } from 'react'
 import type { ClientInfo, SectionInfo } from '@superegotools/protocol'
+import { isLive } from './machine-state.ts'
 import { useClients } from './client.ts'
 import { useMachines } from './state.tsx'
 import { ago } from './web-access.tsx'
@@ -97,7 +98,7 @@ export function ConnectedClientsCard({ list, error }: { list: ClientInfo[] | und
 }
 
 export function ConnectedClients({ target }: { target: string; section: SectionInfo }) {
-  const connected = useMachines().find((m) => m.id === target)?.state === 'connected'
+  const connected = isLive(useMachines().find((m) => m.id === target))
   const { value: list, error } = useClients(target, connected)
   const settled = useSettledClients(list, target)
   return <ConnectedClientsCard list={settled} error={error} />

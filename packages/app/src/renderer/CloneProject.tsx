@@ -10,6 +10,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { MACHINE_PROJECTS_DIR, type Project, type ProjectClone, type ProjectCloneTarget, type ProjectFolder, type ProjectRecord } from '@superegotools/protocol'
 import { Button, Dialog, machineStyle, TextField } from '@superegotools/ui'
+import { isLive } from './machine-state.ts'
 import { APP } from '../shared/app-settings.ts'
 import { has } from './client.ts'
 import { ProjectIcon } from './project-icon.tsx'
@@ -44,8 +45,8 @@ export function CloneProjectDialog({ projectId, sourceMachine, targetMachine, on
   const project = useAllProjects()[sourceMachine]?.find((p) => p.id === projectId)
   const name = project?.name ?? projectId
   const label = to?.label ?? targetMachine
-  const why = !from || from.state !== 'connected' ? `${from?.label ?? sourceMachine} isn't connected.`
-    : !to || to.state !== 'connected' ? `${label} isn't connected.`
+  const why = !from || !isLive(from) ? `${from?.label ?? sourceMachine} isn't connected.`
+    : !to || !isLive(to) ? `${label} isn't connected.`
     : !has(to, 'project-clone') ? `${label} can't clone projects: it needs a newer Superego.` : undefined
 
   const [source, setSource] = useState<Source>()

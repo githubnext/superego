@@ -6,6 +6,7 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import { PROJECTS, projectIconKind, type Project as ProjectInfo } from '@superegotools/protocol'
 import { FolderSimpleIcon, NamedIcon } from '@superegotools/ui'
+import { isLive } from './machine-state.ts'
 import { call, has, useValue } from './client.ts'
 import { useMachines } from './state.tsx'
 
@@ -59,7 +60,7 @@ export function ProjectIcon({ machine, project: given, size = 14, className = ''
  */
 function useCurrent(machine: string, project: ProjectIconOf | undefined): ProjectIconOf | undefined {
   const entry = useMachines().find((m) => m.id === machine)
-  const ask = Boolean(project?.id) && project?.updatedAt === undefined && has(entry, 'projects') && entry?.state === 'connected'
+  const ask = Boolean(project?.id) && project?.updatedAt === undefined && has(entry, 'projects') && isLive(entry)
   const records = useValue<ProjectInfo[]>(ask ? entry : undefined, PROJECTS)
   const record = ask && Array.isArray(records) ? records.find((p) => p.id === project!.id) : undefined
   return record ? { id: record.id, ...(record.icon ? { icon: record.icon } : {}), updatedAt: record.updatedAt } : project
@@ -67,7 +68,7 @@ function useCurrent(machine: string, project: ProjectIconOf | undefined): Projec
 
 function ProjectImage({ machine, project, icon, size, className, folder }: { machine: string; project: ProjectIconOf; icon: string; size: number; className: string; folder: ReactElement }) {
   const entry = useMachines().find((m) => m.id === machine)
-  const can = Boolean(project.id) && has(entry, 'project-icon') && entry?.state === 'connected'
+  const can = Boolean(project.id) && has(entry, 'project-icon') && isLive(entry)
   // An image replaced by another of its kind has the same path: when the project last changed tells them apart.
   const updatedAt = project.updatedAt
   const [shown, setShown] = useState<{ key: string; src?: string; problem?: string }>()

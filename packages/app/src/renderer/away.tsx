@@ -1,0 +1,56 @@
+// What this computer's daemon says of threads that aren't at hand (protocol's away.ts), as the window reads it: the jobs
+// the user follows (a start, an archive, a deletion) and the messages held for a thread, each by where the thread is
+// (`placeKey`); and what the user does about them. All of it is asked of `local`, whichever machine the thread is on.
+import { useCallback, useState } from 'react'
+import { HELD, JOBS, placeKey, type Feature, type HeldMessage, type Job, type Json, type ThreadInfo } from '@superegotools/protocol'
+import type { MachineEntry } from '../shared/bridge.ts'
+import { doingOf, type Doing } from './away-threads.ts'
+import { has, useValue } from './client.ts'
+import { errorWords } from './each-thread.ts'
+import { useRegistry } from './registry.tsx'
+import { useMachines } from './state.tsx'
+
+/** What a daemon that has it announces: owned machines, copies and held messages (`away`), places and jobs (`places`), starts asked once (`start-once`). */
+export const hasAway = (machine: MachineEntry | undefined, feature: 'away' | 'places' | 'start-once') => has(machine, feature as Feature)
+
+/** This computer (in a browser, the one serving the page), when its daemon has `feature`. */
+export function useHome(feature: 'away' | 'places') {
+  const home = useMachines().find((m) => m.id === 'local')
+  return hasAway(home, feature) ? home : undefined
+}
+
+const NO_JOBS: Record<string, Job> = {}
+/** Every job there is now, by its thread's place. */
+export const useJobs = (): Record<string, Job> => useValue<Record<string, Job>>(useHome('places'), JOBS) ?? NO_JOBS
+/** A thread's job, if it has one. */
+export const useJob = (machine: string, thread: string): Job | undefined => useJobs()[placeKey({ machine, thread })]
+
+/** Every thread's held messages, by its place. */
+const NO_HELD: Record<string, HeldMessage[]> = {}
+const useHeldAll = () => useValue<Record<string, HeldMessage[]>>(useHome('away'), HELD) ?? NO_HELD
+
+/** What's being done about a thread, in a word (`doingOf`). */
+export function useDoing(machine: MachineEntry | undefined, thread: ThreadInfo): Doing | undefined {
+  const job = useJob(machine?.id ?? '', thread.id)
+  const held = useHeldAll()
+  return doingOf(machine, thread, job, Boolean(machine && held[placeKey({ machine: machine.id, thread: thread.id })]?.length))
+}
+
+const NONE_HELD: HeldMessage[] = []
+/** What's held here for a thread, oldest first. */
+export const useHeldMessages = (machine: string, thread: string): readonly HeldMessage[] =>
+  useValue<HeldMessage[]>(useHome('away'), HELD, { scope: placeKey({ machine, thread }) }) ?? NONE_HELD
+
+/** Wake a machine as the user asks to; `failure`, why it couldn't be (its entry's `sleep.problem` says it too, once tried). */
+export function useWake(machine: Pick<MachineEntry, 'id'>) {
+  const dispatch = useRegistry().router.dispatch
+  const [failure, setFailure] = useState<string>()
+  const wake = useCallback(() => {
+    setFailure(undefined)
+    dispatch('machine.wake', { id: machine.id } satisfies Record<string, Json>, { machine: 'local', source: 'wake' }).catch((error: unknown) => {
+      console.error(`Waking ${machine.id} failed`, error)
+      setFailure(errorWords(error))
+    })
+  }, [dispatch, machine.id])
+  return { wake, failure }
+}

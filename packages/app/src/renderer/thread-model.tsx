@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { nearestThinking, type ModelCatalog, type ThreadInfo } from '@superegotools/protocol'
 import { CaretDownIcon, Menu } from '@superegotools/ui'
+import { isReadable } from './machine-state.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { has, machine as client } from './client.ts'
 import { ModelPicker, withFavourites } from './model-picker.tsx'
@@ -108,7 +109,7 @@ export function ThreadModelChips({ machine, thread, busy, disabled, onError, onC
   }, [])
 
   const refresh = useCallback(({ clearApplyError = false }: { clearApplyError?: boolean } = {}) => {
-    if (!supported || machine.state !== 'connected') return
+    if (!supported || !isReadable(machine)) return
     const seq = ++refreshSeq.current
     client(machine.id).call('agent.models', {}).then((next) => {
       if (!mounted.current || seq !== refreshSeq.current) return

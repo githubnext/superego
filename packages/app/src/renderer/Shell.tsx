@@ -3,6 +3,7 @@
 // its projects, Superego and Settings; collapsed to a column of them; on a phone, a drawer), the selected thread and its panes, the views the layout
 // puts in the title bar and beside the thread, Settings, and the app-wide reactions (fonts, ⌘, , threads shown from
 // the command line or a notification). It knows no extension: what's where is the layout's (see shared/layout.ts).
+import { isLive, isReadable } from './machine-state.ts'
 import { UnsavedFiles } from './unsaved-files.tsx'
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
@@ -75,9 +76,9 @@ export function Shell() {
   const [log, setLog] = useState(false)
   const machines = useMachines()
   // Each machine that takes it is told what this window shows beside its threads (window-lease.ts), afresh as it connects.
-  const viewing = machines.map((m) => `${m.id}:${m.state === 'connected' && has(m, 'client-view') ? 1 : 0}`).join()
+  const viewing = machines.map((m) => `${m.id}:${isLive(m) && has(m, 'client-view') ? 1 : 0}`).join()
   useEffect(() => {
-    for (const m of machines) viewTo(m.id, m.state === 'connected' && has(m, 'client-view') ? (view) => call(m.id, 'client.view', view) : undefined)
+    for (const m of machines) viewTo(m.id, isLive(m) && has(m, 'client-view') ? (view) => call(m.id, 'client.view', view) : undefined)
   }, [viewing])
   const { selection, machine, thread } = useSelection()
   // A project's conversation is titled with the project's name, as the title bar wide does.
@@ -287,9 +288,9 @@ export function Shell() {
               </SwipeEdgeRef.Provider></StripSlot.Provider>
             )
             // The sidebar can select a remembered thread before its machine has sent a list this session.
-            : selection && machine && (machine.state !== 'connected' || !allThreads[machine.id])
+            : selection && machine && (!isReadable(machine) || !allThreads[machine.id])
             ? <div className="sheet sheet--page"><div className="app__empty">
-                {machine.state === 'connected' ? 'Loading…' : <ThreadConnection key={machine.id} machine={machine} />}
+                {isReadable(machine) ? 'Loading…' : <ThreadConnection key={machine.id} machine={machine} />}
               </div></div>
             : setup ? <div className="sheet sheet--page"><SetupPage key={setup} machine={setup} /></div>
             : <div className="sheet sheet--page"><div className="app__empty">Select or start a thread.</div></div>}

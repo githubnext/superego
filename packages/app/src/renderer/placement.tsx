@@ -12,10 +12,11 @@ import { Inspected, viewInfo } from './inspect.tsx'
 import { Contained } from './contained.tsx'
 import type { BehaviourSlot, SlotProps, View, ViewProps } from './extension-api.ts'
 import { paneKind } from './lookups.ts'
-import { parentScopeOf, scopeOf, seenIn, useRegistry, useRegistryVersion, type On, type Owned, type Registry, type Where, styleScope } from './registry.tsx'
+import { atHand } from './machine-state.ts'
+import { parentScopeOf, scopeOf, drawnIn, useRegistry, useRegistryVersion, type On, type Owned, type Registry, type Where, styleScope } from './registry.tsx'
 
 /**
- * Draw every component in `slot` that its thread sees (`seenIn`), with `props`; each in its `frame`, if given, by a key
+ * Draw every component in `slot` that its thread sees (`drawnIn`), with `props`; each in its `frame`, if given, by a key
  * of its own. With a profile's that reach its threads' children (`children`), those too where its thread was started by
  * one of that profile's (`ChildSlot`).
  */
@@ -26,7 +27,7 @@ export function Slot<S extends BehaviourSlot>(props: SlotDrawn<S>) {
   const list = registry.slots[props.name] as SlotEntry<S>[]
   // Only a child, and only where some profile's reach children: what draws every other slot needn't follow every thread.
   if (thread && (thread.parent || thread.parentAt) && list.some((e) => e.children)) return <ChildSlot {...props} list={list} />
-  return <Drawn {...props} entries={seenIn(list, whereOf(props.props))} />
+  return <Drawn {...props} entries={drawnIn(list, whereOf(props.props))} />
 }
 
 type SlotEntry<S extends BehaviourSlot> = Owned<{ component: ComponentType<SlotProps[S]>; children?: true }>
@@ -45,13 +46,13 @@ function ChildSlot<S extends BehaviourSlot>({ list, ...props }: SlotDrawn<S> & {
 }
 
 /**
- * What a child thread (`where`) sees of a slot's `list`: what it sees itself (`seenIn`), and the components of its
+ * What a child thread (`where`) sees of a slot's `list`: what it sees itself (`drawnIn`), and the components of its
  * parent's profile (`parent`, its scope) that reach children, unless the child goes without their extension (its
  * `without`: for the child they're another's, whether or not their own profile can do without them).
  */
 export function childSees<T extends { children?: true }>(list: Owned<T>[], where: Where, parent: string | undefined): Owned<T>[] {
-  const seen = new Set(seenIn(list, where))
-  return list.filter((e) => seen.has(e) || (e.children && parent !== undefined && e.owner.profile === parent && !where.thread.without?.includes(e.owner.extension)))
+  const seen = new Set(drawnIn(list, where))
+  return list.filter((e) => seen.has(e) || (e.children && atHand(where.thread) && parent !== undefined && e.owner.profile === parent && !where.thread.without?.includes(e.owner.extension)))
 }
 
 function Drawn<S extends BehaviourSlot>({ name, props, frame, entries }: SlotDrawn<S> & { entries: SlotEntry<S>[] }) {
@@ -89,7 +90,7 @@ export function scopedViews(registry: Registry, where?: Where): Registry['views'
   // A data view shows a thread only from that thread's machine: another's has nothing to say of it.
   const on = (view: Registry['views'][number]) => !where || !view.machines || view.machines.includes(where.machine)
   const byId = new Map<string, Registry['views'][number]>()
-  for (const view of seenIn(registry.views, where)) {
+  for (const view of drawnIn(registry.views, where)) {
     if (!on(view)) continue
     const had = byId.get(view.id)
     if (!had || (!had.owner.profile && view.owner.profile)) byId.set(view.id, view)
@@ -109,7 +110,7 @@ export function useLayout(where?: Where): { placed: Placed; narrow: boolean } {
   const narrow = useNarrow()
   const key = JSON.stringify(stored ?? null)
   // What it's resolved for: the machine and profile (`scopeOf`), and the extensions the thread goes without.
-  const scope = where ? `${scopeOf(where) ?? where.machine}\u0000${where.thread.without?.join() ?? ''}` : ''
+  const scope = where ? `${scopeOf(where) ?? where.machine}\u0000${where.thread.without?.join() ?? ''}\u0000${atHand(where.thread)}` : ''
   const placed = useMemo(() => placedFor(registry, layoutOf(stored), { narrow, where }), [version, key, narrow, scope])
   return { placed, narrow }
 }

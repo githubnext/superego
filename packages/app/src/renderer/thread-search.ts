@@ -2,6 +2,7 @@
 // sits and what it's called ("superego login": a project's name, then a thread's title, then a pane's); the matches best
 // first (score.ts), by the title alone between equals, the archived after the rest however well they match.
 import type { ThreadInfo } from '@superegotools/protocol'
+import { isReadable } from './machine-state.ts'
 import { call, has } from './client.ts'
 import { score } from './score.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
@@ -31,7 +32,7 @@ const byArchived = (a: { thread: ThreadInfo }, b: { thread: ThreadInfo }) => arc
 
 /** Each connected machine's answer to `ask`, or why it couldn't (said to the console too). */
 async function askEach<T>(machines: readonly MachineEntry[], ask: (machine: MachineEntry) => Promise<T>) {
-  return Promise.all(machines.filter((m) => m.state === 'connected').map((machine) => ask(machine).then(
+  return Promise.all(machines.filter(isReadable).map((machine) => ask(machine).then(
     (answer) => ({ machine, answer }),
     (error: unknown) => {
       console.error(`Listing ${machine.label}'s archived threads`, error)

@@ -3,11 +3,14 @@
 // drawn below their settings; the Providers section is one. A search over them all at the side's top.
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
+import { isShared } from '@superegotools/protocol'
 import type { Json, SectionInfo, SettingInfo, SettingsSnapshot } from '@superegotools/protocol'
 import {
   BaseUI, BellIcon, CaretRightIcon, Dialog, Glyph, GlobeIcon, HardDrivesIcon, IdentificationBadgeIcon, KeyboardIcon, LayoutIcon, MagnifyingGlassIcon,
   machineStyle, PaletteIcon, PuzzlePieceIcon, Select, SparkleIcon, TerminalWindowIcon, XIcon,
 } from '@superegotools/ui'
+import { isLive, sharedOf } from './machine-state.ts'
+import { MachineDot, OwnMark } from './machine-mark.tsx'
 import { APP } from '../shared/app-settings.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { THEME } from '../shared/themes.ts'
@@ -24,7 +27,7 @@ import {
   ALL, APP_TABS, appTarget, MACHINE_PAGES, MACHINES, machineTarget, openTarget, pageTitle, readTarget, sectionPage, sectionTab,
   type MachinePage,
 } from './settings/tabs.ts'
-import { useSettingsDialog, useSettingsTarget } from './state.tsx'
+import { useSettingsDialog, useSelectedMachine, useSettingsTarget } from './state.tsx'
 import { ThemeTools } from './themes.tsx'
 
 /** Each page's icon, down the side. */
@@ -57,8 +60,10 @@ export const SettingsView = memo(function SettingsView({ machines, onClose, plac
   const [kept, setTarget] = useSettingsTarget()
   const target = openTarget(kept, machines)
   const at = readTarget(target)!
-  const enabled = machines.filter((m) => m.state !== 'disabled')
-  const editable = machines.filter((m) => m.state === 'connected')
+  // A thread's own machine is listed while that thread (or one it started there) is shown: its models are signed in here.
+  const shown = useSelectedMachine()
+  const enabled = machines.filter((m) => m.state !== 'disabled' && (isShared(m) || m.id === shown))
+  const editable = sharedOf(machines).filter((m) => isLive(m))
   // The Machine group's machine (or All machines) and page: the target's, or as it was last left for an app page.
   const [keptMachine, setKeptMachine] = useLocalState('settings.machine', machineTarget(enabled.find((m) => m.id === 'local')?.id ?? enabled[0]?.id ?? 'local'))
   useEffect(() => { if ('machine' in at && target !== keptMachine) setKeptMachine(target) }, [target])
@@ -82,7 +87,7 @@ export const SettingsView = memo(function SettingsView({ machines, onClose, plac
   const machine = 'machine' in at && at.machine !== ALL ? machines.find((m) => m.id === at.machine) : undefined
   const title = 'tab' in at ? APP_TABS.find((t) => t.tab === at.tab)!.title : 'machines' in at ? 'Machines' : pageTitle(at.page)
   const content = searching ? <SettingsSearch query={query} machines={searched} onGo={(to) => { setQuery(''); setTarget(to) }} />
-    : 'machines' in at ? <><PageHeader title="Machines" /><Machines machines={machines} onOpen={setTarget} /></>
+    : 'machines' in at ? <><PageHeader title="Machines" /><Machines machines={sharedOf(machines)} onOpen={setTarget} /></>
     : 'tab' in at ? <AppPage tab={at.tab} title={title} />
     : at.machine === ALL ? <><PageHeader title={title} subtitle="On every connected machine" /><AllMachines machines={editable} page={at.page} /></>
     : machine ? <MachinePageView machine={machine} page={at.page} title={title} />
@@ -210,7 +215,7 @@ export const SettingsView = memo(function SettingsView({ machines, onClose, plac
 
 /** A machine's settings, watched while it's connected (and kept as they were while it isn't). */
 function HeldSettings({ machine }: { machine: MachineEntry }) {
-  useSettings(machine.id, machine.state === 'connected')
+  useSettings(machine.id, isLive(machine))
   return null
 }
 
@@ -235,15 +240,17 @@ function MachinePicker({ machines, all, value, onPick }: { machines: MachineEntr
   const options = [...machines.map((m) => ({ value: m.id, label: m.label })), ...(all ? [{ value: ALL, label: 'All machines' }] : [])]
   return (
     <span className="settings__machine">
-      <span className="settings__machine-mark" aria-hidden>{picked ? <MachineMark machine={picked} /> : <HardDrivesIcon size={13} />}</span>
+      <span className="settings__machine-mark" aria-hidden>{picked ? <MachineState machine={picked} /> : <HardDrivesIcon size={13} />}</span>
       <Select aria-label="Machine" options={options} value={value} onChange={(id) => { if (id) onPick(id) }} />
     </span>
   )
 }
 
-/** A machine as its colour's dot, or its state's glyph when it's other than connected. */
-function MachineMark({ machine }: { machine: MachineEntry }) {
-  return machine.state === 'connected'
+/** A machine as its colour's dot (a moon asleep; its kind's icon where it's a thread's own), or its state's glyph when it's other than connected. */
+function MachineState({ machine }: { machine: MachineEntry }) {
+  if (machine.thread !== undefined) return <OwnMark machine={machine} />
+  if (machine.state === 'asleep') return <MachineDot machine={machine} />
+  return isLive(machine)
     ? <span className="settings__machine-dot" style={machineStyle(machine.colour)} />
     : <span className="settings__machine-state" style={machineStyle(machine.colour)}><Glyph shape={machineGlyph(machine.state)} /></span>
 }
@@ -278,13 +285,13 @@ function AppPage({ tab, title }: { tab: SectionInfo['tab']; title: string }) {
  * way to a line and back.
  */
 function MachinePageView({ machine, page, title }: { machine: MachineEntry; page: MachinePage; title: string }) {
-  const connected = machine.state === 'connected'
+  const connected = isLive(machine)
   const snapshot = useSettings(machine.id, connected)
   const stale = !connected
   const sections = snapshot?.sections.filter((s) => sectionPage(s) === page && shows(s))
   return (
     <>
-      <PageHeader title={title} subtitle={<><MachineMark machine={machine} />On {machine.label}</>} />
+      <PageHeader title={title} subtitle={<><MachineState machine={machine} />On {machine.label}</>} />
       {!sections ? <p className="settings__note">{stale ? `${machine.label} is ${machine.state}. Its settings live on it, so they show once it is back.` : 'Loading…'}</p> : <>
         {stale && <p className="settings__note settings__stale" role="status">{machine.label} is {machine.state}: its settings as they were, to change once it’s back.</p>}
         {sections.length === 0 && <p className="settings__note">Nothing here on {machine.label}.</p>}
@@ -323,7 +330,7 @@ function AppFound({ words, onGo }: { words: string[]; onGo(target: string): void
 }
 
 function MachineFound({ machine, words, onGo }: { machine: MachineEntry; words: string[]; onGo(target: string): void }) {
-  const snapshot = useSettings(machine.id, machine.state === 'connected')
+  const snapshot = useSettings(machine.id, isLive(machine))
   if (!snapshot) return null
   return MACHINE_PAGES.map((p) => (
     <Found key={p.page} where={<>{p.title} <span className="settings__found-machine">· {machine.label}</span></>} title={p.title} target={machineTarget(machine.id, p.page)}
@@ -385,7 +392,7 @@ type SectionProps = { machine: MachineEntry | undefined; section: SectionInfo; v
  */
 const Section = memo(function Section({ machine, section, values, heading }: SectionProps) {
   const target = machine?.id ?? APP
-  const stale = machine !== undefined && machine.state !== 'connected'
+  const stale = machine !== undefined && !isLive(machine)
   const registry = useRegistry()
   const custom = section.ui ? settingsEntry(registry, section.ui, target) : undefined
   const Custom = custom?.component

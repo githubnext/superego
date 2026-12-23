@@ -25,6 +25,7 @@ import type {
   BehaviourSlot, Destination, CodeBlockProps, EntryProps, LinkHandler, NewThreadField, PaneKind, PaneProps, PaneSuggestion, SettingsComponentProps, SidebarFilter, SlotProps, ToolCallProps, ToolGroup, ToolRow, UiApi,
   UiExtension, View, ViewProps, WindowEvent, WindowEvents, WindowState, WorkPart, WorkRun,
 } from './extension-api.ts'
+import { atHand } from './machine-state.ts'
 import type { Ask } from './extension-api.ts'
 
 /**
@@ -753,6 +754,14 @@ export const seenIn = <T,>(list: Owned<T>[], where: On | undefined, project: InP
 }
 
 /**
+ * What's drawn for `where` of what does something on its machine (slots, views, asks, commands, completions): all it
+ * sees (`seenIn`), but with its thread shown from a copy, or not a thread of a machine's (a start, one kept here alone:
+ * `atHand`), the window's own alone. An extension's would call a machine that isn't there to answer.
+ */
+export const drawnIn = <T,>(list: Owned<T>[], where: On | undefined) =>
+  seenIn(list, where).filter(({ owner }) => !where?.thread || atHand(where.thread) || owner.extension === 'core')
+
+/**
  * Whether an app's extension draws for a thread on `machine` (unknown here: as far as the machine says): not when the
  * thread goes without it, nor when the machine runs it at a major its UI half doesn't speak, nor an installed one's
  * for another machine's threads (that machine's own draws there).
@@ -780,7 +789,7 @@ export function mentionSourcesIn(registry: Registry, { machine, thread }: { mach
  */
 export function extensionCommands(registry: Pick<Registry, 'commands'>, machine: string, thread: ThreadInfo | undefined): Owned<ComposerCommand>[] {
   if (!thread) return []
-  const seen = seenIn(registry.commands, { machine, thread }).filter((c) => {
+  const seen = drawnIn(registry.commands, { machine, thread }).filter((c) => {
     try { return c.takes ? c.takes(thread) : !thread.archived } catch (error) {
       console.error(`Extension ${c.owner.extension}: whether /${c.name} takes thread ${thread.id} failed:`, error)
       return false

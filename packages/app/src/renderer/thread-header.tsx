@@ -3,12 +3,13 @@
 // pane menu). A project's conversation is the project ("🐹 Hamster Farm · Question": its icon and name, no profile), and
 // Superego's own is Superego (its mark and name).
 import { useLayoutEffect, useRef, type ComponentType } from 'react'
-import type { ThreadInfo } from '@superegotools/protocol'
+import { isShared, type ThreadInfo } from '@superegotools/protocol'
 import { ArchiveIcon, ArrowElbowDownRightIcon, AtIcon, ClockIcon, IconButton, IdentificationBadgeIcon, MachineName, Menu, PencilSimpleIcon, PanePlusIcon, PushPinIcon, SquareSplitHorizontalIcon, StatusGlyph, StatusWord, SuperegoMark, Tooltip } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { useRegistry, styleScope } from './registry.tsx'
 import { paneMenu, PlacedViews, Slot, useLayout, ViewScopeProvider } from './placement.tsx'
 import { ViewContextPopup, withContextMenu } from './view-menu.tsx'
+import { kindWords, OwnMark } from './machine-mark.tsx'
 import { hasParent, ParentRef } from './thread-ref.tsx'
 import { ArchiveButton, CopyRefButton, PinButton, UnarchiveButton } from './thread-actions.tsx'
 import { askSnooze, SnoozeButton, snoozable, SnoozedNote } from './snooze.tsx'
@@ -42,7 +43,8 @@ export function ThreadTitle({ machine, thread }: { machine: MachineEntry; thread
   // A new title (or the field for one) asks for room again: squeezed, its box may not change size with it.
   const overflow = useOverflow()
   useLayoutEffect(() => overflow?.dirty(), [overflow, thread.id, thread.title, editing, conversation?.name])
-  const where = machine.id !== 'local' && <><MachineName machine={machine} /><span className="titlebar__dot">·</span></>
+  // Its own machine is said after its name, by its kind: it's called what the thread is.
+  const where = machine.id !== 'local' && isShared(machine) && <><MachineName machine={machine} /><span className="titlebar__dot">·</span></>
   const name = conversation ? conversation.name : thread.title.replace(/\.$/, '')
   return (
     <span className="titlebar__crumb">
@@ -68,6 +70,7 @@ export function ThreadTitle({ machine, thread }: { machine: MachineEntry; thread
               )
               : <span className="thread__title" title={thread.title} onDoubleClick={() => startRename(machine.id, thread.id)}>{name}</span>}
         </span>
+        {!isShared(machine) && <span className="titlebar__archived own-tag"><OwnMark machine={machine} size={12} />{kindWords(machine)}</span>}
         {!editing && (
           <>
             {thread.status.state !== 'done' && <StatusWord status={thread.status} quiet={thread.quiet} className="titlebar__word" />}

@@ -1,0 +1,95 @@
+// @vitest-environment happy-dom
+// A machine that sleeps, in the window: readable (its lists, transcripts, projects and models, from this computer's
+// copies; what's written to it) but not live (its panes, extensions' slots and actions wait for it). A machine that
+// belongs to one thread: under its project with a cloud or a moon, never a place another thread may go. And the two
+// predicates themselves.
+import { afterEach, expect, it } from 'vitest'
+import { createElement } from 'react'
+import { defineUiExtension } from '../src/renderer/extension-api.ts'
+import { atHand, isLive, isReadable, named, sharedOf } from '../src/renderer/machine-state.ts'
+import { mountUi, type TestWindow } from '../../sdk/src/testing.ts'
+import { $, $$, asked, box, home, inFarm, kept, vm } from './away-fakes.ts'
+
+let ui: TestWindow | undefined
+afterEach(async () => { await ui?.unmount(); ui = undefined; localStorage.clear() })
+
+it('reads a machine at rest, and asks one that is up', () => {
+  const states = ['connected', 'asleep', 'waking', 'connecting', 'disconnected', 'needs-login', 'host-key', 'disabled'] as const
+  expect(states.filter((state) => isReadable({ state }))).toEqual(['connected', 'asleep', 'waking'])
+  expect(states.filter((state) => isLive({ state }))).toEqual(['connected'])
+  expect([isReadable(undefined), isLive(undefined)]).toEqual([false, false])
+  // A thread can be out of reach by itself: a copy of it, one being made, one kept here alone.
+  expect([{ id: '12' }, { id: '12', copy: { at: 1 } }, { id: 'start.7' }, { id: 'kept.d.12' }].map(atHand)).toEqual([true, false, false, false])
+  expect(isLive({ state: 'connected' }, { id: 'start.7' })).toBe(false)
+})
+
+it("calls a thread's own machine what the thread is, a start's too", () => {
+  const machines = [{ id: 'local', label: 'Mac', state: 'connected' as const }, { id: 'a', label: 'x', state: 'connected' as const, thread: '12' }, { id: 'b', label: 'y', state: 'connected' as const, thread: 'start.7' }]
+  const titles: Record<string, string> = { 'a/12': 'Fix it', 'local/start.7': 'Make it' }
+  expect(named(machines, (m, t) => titles[`${m}/${t}`]).map((m) => m.label)).toEqual(['Mac', 'Fix it', 'Make it'])
+  expect(sharedOf(machines).map((m) => m.id)).toEqual(['local'])
+})
+
+/** An extension with something in each place a thread has: a chip, a badge, a pane. */
+const extension = defineUiExtension({
+  name: 'chips', version: '0.0.0', api: '^5.75',
+  setup(superego) {
+    superego.slot('header.chips', () => createElement('span', { className: 'chip-of-theirs' }, 'chip'))
+    superego.pane('notes', { title: 'Notes', component: () => createElement('span', { className: 'pane-of-theirs' }, 'notes') })
+  },
+})
+
+it('shows a thread asleep as any other, readable and to be written to, what needs its machine waiting for it', async () => {
+  const machine = vm({
+    texts: ['Two bugs in the wheel'],
+    threads: [inFarm('12', 'Fix the offline earnings', { copy: { at: 1 }, panes: [{ id: 'p1', kind: 'notes' }] }, '/home/me/farm')],
+  })
+  const here = home({ methods: { 'machine.wake': () => null } })
+  ui = await mountUi({ window: true, extensions: [extension], machines: [here, machine], select: { machine: 'vm', thread: '12' } })
+  await ui.until(() => Boolean($('.transcript')?.textContent?.includes('Two bugs in the wheel')), 'its transcript')
+
+  // In the sidebar under its project, at full strength, a moon at its end.
+  const row = $('[data-thread="vm/12"]')!
+  expect(row.closest('[data-of="farm"]')).not.toBeNull()
+  expect(row.classList.contains('is-stale')).toBe(false)
+  expect(row.querySelector('.own-mark')?.getAttribute('aria-label')).toBe('Cubicle, asleep')
+  // Never the project's conversation, nor a machine it runs on.
+  expect($('.psb-row')?.textContent).toContain('Not started')
+  // Over it, whose it is; not a machine's name.
+  expect($('.titlebar__crumb')?.textContent).toContain('Cubicle, asleep')
+  expect($('.titlebar__crumb')?.textContent).not.toContain('cubicle-7f3')
+  // Written to as ever.
+  expect(box().disabled).toBe(false)
+  expect(box().placeholder).toBe('Reply…')
+  // No extension's part in it; its pane says why, and wakes it.
+  expect($('.chip-of-theirs')).toBeNull()
+  expect($('.pane-of-theirs')).toBeNull()
+  expect($('.pane-asleep')?.textContent).toContain('Asleep')
+  await ui.window!.click('Wake')
+  expect(asked(here.calls, 'machine.wake')).toEqual([{ id: 'vm' }])
+
+  await ui.setMachine('vm', { state: 'waking' })
+  await ui.until(() => $('.pane-asleep')?.textContent === 'Waking…', 'on its way up')
+})
+
+it('draws it all once the machine is up', async () => {
+  const machine = vm({ state: 'connected', threads: [inFarm('12', 'Fix the offline earnings', { panes: [{ id: 'p1', kind: 'notes' }] }, '/home/me/farm')] })
+  ui = await mountUi({ window: true, extensions: [extension], machines: [home(), machine], select: { machine: 'vm', thread: '12' } })
+  await ui.until(() => Boolean($('.pane-of-theirs') && $('.chip-of-theirs')), 'its pane and chip')
+  expect($('[data-thread="vm/12"] .own-mark')?.getAttribute('aria-label')).toBe('Cubicle')
+})
+
+it("offers a thread's own machine to no other thread; a kept one everywhere, a moon by it asleep", async () => {
+  ui = await mountUi({ window: true, machines: [home({ threads: [inFarm('1', 'Here')] }), vm(), kept()], select: { thread: '1' } })
+  await ui.until(() => Boolean($('[data-thread="vm/12"]')), 'the threads')
+  await ui.key('mod+n')
+  await ui.until(() => Boolean($('.new-thread__machines')), 'New thread')
+  expect($$('.new-thread__machines .superego-machine').map((el) => el.textContent)).toEqual(['This computer', 'hetzner'])
+  expect($('.new-thread__machines .superego-machine [aria-label="Asleep"]')).not.toBeNull()
+  await ui.key('escape')
+  await ui.key('mod+,')
+  await ui.until(() => Boolean($('.settings__nav')), 'Settings')
+  await ui.window!.click('Manage machines…')
+  await ui.until(() => $$('.machine-row').length > 0, 'the machines')
+  expect($$('.machine-row').map((el) => el.dataset.machine)).toEqual(['local', 'kept'])
+})

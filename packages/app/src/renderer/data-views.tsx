@@ -11,6 +11,7 @@ import {
   ArchiveIcon, BellIcon, ChatsIcon, CheckIcon, ColumnsIcon, FileTextIcon, FolderSimpleIcon, GearSixIcon, GlobeIcon, ListIcon,
   SparkleIcon, TableIcon, TerminalIcon, WrenchIcon,
 } from '@superegotools/ui'
+import { isLive, resting } from './machine-state.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { Blocks, type BlocksHost } from './blocks/blocks.tsx'
 import { call, useMethod, useValue } from './client.ts'
@@ -60,7 +61,7 @@ export function DataViewBody({ id, place, machine, thread }: { id: string; place
 }
 
 function Source({ info, machine, thread }: { info: DataViewInfo; machine: MachineEntry; thread?: ThreadInfo }) {
-  if (machine.state === 'disconnected') return <div className="data-view__empty">{machine.label} is offline.</div>
+  if (machine.state === 'disconnected' || resting(machine)) return <div className="data-view__empty">{machine.label} is {resting(machine) ? 'asleep' : 'offline'}.</div>
   return info.value
     ? <FromValue info={info} value={info.value} machine={machine} thread={thread} />
     : <FromMethod info={info} method={info.method!} machine={machine} thread={thread} />
@@ -77,7 +78,7 @@ function FromValue({ info, value, machine, thread }: { info: DataViewInfo; value
 
 /** Fed by a method: read again as the thread moves on (a window view: any thread on the machine), and after a button ran. */
 function FromMethod({ info, method, machine, thread }: { info: DataViewInfo; method: string; machine: MachineEntry; thread?: ThreadInfo }) {
-  const connected = machine.state === 'connected'
+  const connected = isLive(machine, thread)
   const threads = useAllThreads()[machine.id]
   const moved = info.context === 'thread' ? `${thread?.id}:${thread?.activeAt}:${thread?.status.state}` : (threads ?? []).map((t) => `${t.id}:${t.activeAt}:${t.status.state}`).join()
   const { data, error, refetch } = useMethod<Json>(machine.id, method, info.context === 'thread' ? { thread: thread?.id } : {}, { enabled: connected, refresh: moved })

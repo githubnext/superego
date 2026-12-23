@@ -3,7 +3,8 @@
 // or as `open` says, given one (a link handler's, to open it beside the thread the link is in).
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react'
 import { threadPaneParams, type ThreadInfo } from '@superegotools/protocol'
-import { MachineName, StatusGlyph } from '@superegotools/ui'
+import { StatusGlyph } from '@superegotools/ui'
+import { MachineWhere } from './machine-mark.tsx'
 import { keyLabel } from './keys.ts'
 import { useRegistry } from './registry.tsx'
 import { useHidden, useMachines, useSelection, useThreads } from './state.tsx'
@@ -77,7 +78,7 @@ export function ParentRef({ machine, thread }: { machine: string; thread: Pick<T
       {thread.parent ? <ThreadRef machine={machine} id={thread.parent} />
         : !thread.parentAt ? null
         : !there ? 'a thread on another machine'
-        : <><ThreadRef machine={there.id} id={thread.parentAt.thread} /> on <MachineName machine={there} /></>}
+        : <><ThreadRef machine={there.id} id={thread.parentAt.thread} /> on <MachineWhere machine={there} /></>}
     </span>
   )
 }

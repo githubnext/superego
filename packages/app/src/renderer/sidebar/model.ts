@@ -7,16 +7,19 @@
 // offline. Then what a row says: the project's unread (the one rule, protocol's `unreadThreads`) and what waits on the
 // user in its threads (`facts.waiting`), else what its leads and lanes are doing. Pure: the components read the machines and hand it here (tests in
 // test/sidebar-model.test.ts).
-import { rollup, statusShape, unreadThreads, waitingIn, type Project, type StatusShape, type ThreadInfo } from '@superegotools/protocol'
+import { isStart, rollup, statusShape, unreadThreads, waitingIn, type Project, type StatusShape, type ThreadInfo } from '@superegotools/protocol'
+import { isReadable } from '../machine-state.ts'
+import type { MachineEntry } from '../../shared/bridge.ts'
 import { conversationOn } from './conversation.ts'
 
 /**
  * A machine's say: its id, label and colour (and its daemon's id, `machine.id`, as projects name machines), whether
  * the window reaches it now (`state`, connected unless given), its projects (the `projects` value, the last heard
- * while it's offline) and its threads in use.
+ * while it's offline) and its threads in use. One that belongs to a thread (`thread`: a cloud VM made for it) is no
+ * place the project runs, only where that thread is.
  */
 export type Source = {
-  machine: { id: string; label: string; colour?: number | undefined; state?: string; signIn?: boolean; machine?: { id: string } | undefined }
+  machine: { id: string; label: string; colour?: number | undefined; state?: string; signIn?: boolean; machine?: { id: string } | undefined; thread?: string | undefined }
   projects: readonly Project[] | undefined
   threads: readonly ThreadInfo[] | undefined
 }
@@ -24,9 +27,10 @@ export type Source = {
 /**
  * A thread where it is. `parent`: the key (`machine/thread`, as `keyOf`) of the thread that started it, wherever that
  * is: on its machine (`thread.parent`), or on another the window reaches (`thread.parentAt`, a lead's lane there).
- * Worked out by `projectRows`; absent, `parentOf` reads `thread.parent` alone.
+ * Worked out by `projectRows`; absent, `parentOf` reads `thread.parent` alone. `offline`: the window doesn't reach its
+ * machine now, asleep or not (one that sleeps is reached: its threads are read from here).
  */
-export type At = { machine: string; thread: ThreadInfo; parent?: string }
+export type At = { machine: string; thread: ThreadInfo; parent?: string; offline?: true }
 
 /** A selection: a thread on a machine. */
 export type Picked = { machine: string; thread: string }
@@ -94,7 +98,7 @@ export type Sort = 'created' | 'name'
 /** The lead last opened in each project, by its id (what `recent` holds). */
 export type Recent = Readonly<Record<string, Picked>>
 
-const reachable = (machine: Source['machine']) => (machine.state ?? 'connected') === 'connected'
+const reachable = (machine: Source['machine']) => machine.state === undefined || isReadable(machine as { state: MachineEntry['state'] })
 
 /**
  * A project's lead on a machine (`at`, the window's id for it): the thread that machine names as the project's
@@ -122,7 +126,7 @@ function placed(sources: readonly Source[]): At[] {
   return sources.flatMap(({ machine, threads }) => (threads ?? []).filter((thread) => !thread.archived).map((thread): At => {
     const far = thread.parentAt && byDaemon.get(thread.parentAt.machine)
     const parent = thread.parent ? `${machine.id}/${thread.parent}` : far ? `${far}/${thread.parentAt!.thread}` : undefined
-    return { machine: machine.id, thread, ...(parent ? { parent } : {}) }
+    return { machine: machine.id, thread, ...(parent ? { parent } : {}), ...(reachable(machine) ? {} : { offline: true as const }) }
   }))
 }
 
@@ -224,7 +228,7 @@ export function projectRows(sources: readonly Source[], selection: Picked | unde
     on.sort((a, b) => Number(b.machine.id === 'local') - Number(a.machine.id === 'local'))
     // Each machine's lead, as that machine's own record of the project names it, and nothing else: what's shown never
     // makes a thread it (a conversation started is named before `thread.start` answers).
-    const machines = on.map(({ project, machine }): Seat => {
+    const machines = on.filter(({ machine }) => machine.thread === undefined).map(({ project, machine }): Seat => {
       const lead = leadOf(project, machine, mine)
       return {
         id: machine.id, label: machine.label, ...(machine.colour ? { colour: machine.colour } : {}), path: project.paths[0] ?? '',
@@ -235,7 +239,8 @@ export function projectRows(sources: readonly Source[], selection: Picked | unde
     const leads = machines.flatMap((m) => m.lead ? [m.lead] : [])
     const { others, children } = tree(mine, leads)
     // A lane another machine's lead started there runs for that lead: it doesn't make the project run there.
-    const running = machines.filter((m) => m.lead || others.some((at) => at.machine === m.id))
+    // Nor does a start: it's listed here, and becomes a thread elsewhere.
+    const running = machines.filter((m) => m.lead || others.some((at) => at.machine === m.id && !isStart(at.thread.id)))
     const last = recent[project.id]
     const lead = leads.find((l) => isAt(last, l)) ?? leads.find((l) => machines.find((m) => m.id === l.machine)?.online) ?? leads[0]
     const lanes = mine.filter((at) => isLane(at, leads)).map(({ thread }) => thread)
@@ -243,7 +248,7 @@ export function projectRows(sources: readonly Source[], selection: Picked | unde
       id: project.id, name: project.name, ...(project.icon ? { icon: project.icon } : {}),
       machines, running, leads, ...(lead ? { lead } : {}), lanes, others, children, threads: mine,
       open: mine.some((at) => isAt(selection, at)),
-      offline: !machines.some((m) => m.online),
+      offline: !machines.some((m) => m.online) && !mine.some((at) => !at.offline),
       idle: mine.length === 0,
       pinned: pins.includes(project.id),
       createdAt: project.createdAt,
@@ -422,7 +427,7 @@ export function sidebarSteps(rows: readonly ProjectRow[], selection: Picked | un
   }
   for (const row of rows) {
     // A machine offline's threads aren't there to go to: stepping skips them.
-    const online = (at: At) => row.machines.some((m) => m.id === at.machine && m.online)
+    const online = (at: At) => !at.offline
     const own = row.lead && (!several(row) || folded.has(row.id)) ? [row.lead] : []
     const mine = new Set<string>()
     const steps = [...own, ...under(row, folded, selection).map((line) => line.at)].filter(online).filter((s) => {
@@ -470,8 +475,9 @@ export function initials(label: string, labels: readonly string[] = []): string 
 export function usedFolders(sources: readonly Source[], most = 5): { machine: string; path: string }[] {
   const seen = new Map<string, { machine: string; path: string; at: number }>()
   for (const { machine, threads } of sources) {
+    if (machine.thread !== undefined) continue
     for (const thread of threads ?? []) {
-      if (thread.project.id || thread.parent) continue
+      if (thread.project.id || thread.parent || isStart(thread.id)) continue
       const key = `${machine.id}\u0000${thread.project.root}`
       const at = Math.max(seen.get(key)?.at ?? 0, thread.activeAt)
       seen.set(key, { machine: machine.id, path: thread.project.root, at })
@@ -514,7 +520,7 @@ export function wordOf(project: { leads: readonly At[]; threads: readonly At[] }
  * leads. Leads only on machines offline say so, "workbox · offline", as a project only there does: not "new".
  */
 export function rowWord(row: ProjectRow, shown?: Picked): Word {
-  const online = (at: At) => row.machines.some((m) => m.id === at.machine && m.online)
+  const online = (at: At) => !at.offline
   const leads = row.leads.filter(online)
   const away = row.offline ? row.machines : leads.length ? [] : row.machines.filter((m) => m.lead && !m.online)
   if (away.length) return { tone: 'none', text: `${away.map((m) => m.label).join(', ')} · ${away.every((m) => m.signIn) ? 'sign in' : 'offline'}` }

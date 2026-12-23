@@ -4,13 +4,14 @@
 import { useState } from 'react'
 import { KEY_ASKS, type KeyAsk } from '@superegotools/protocol'
 import { Button } from '@superegotools/ui'
+import { isLive } from './machine-state.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { useValue } from './client.ts'
 import { useRegistry } from './registry.tsx'
 import { useMachines } from './state.tsx'
 
 export function KeyAskNotice() {
-  const machines = useMachines().filter((machine) => machine.state === 'connected')
+  const machines = useMachines().filter((machine) => isLive(machine))
   return <>{machines.map((machine) => <MachineKeyAsks key={machine.id} machine={machine} />)}</>
 }
 

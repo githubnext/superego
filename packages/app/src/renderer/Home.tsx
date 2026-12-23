@@ -8,6 +8,7 @@
 import { createContext, useContext, type ReactNode } from 'react'
 import type { Attachment, ThreadInfo } from '@superegotools/protocol'
 import { Popover } from '@superegotools/ui'
+import { isLive, sharedOf } from './machine-state.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { useLocalState } from './local-state.ts'
 import { startFrom, startParams } from './NewThread.tsx'
@@ -25,7 +26,7 @@ type Last = { machine?: string }
  */
 export function homeStart(machines: readonly MachineEntry[], threads: Record<string, ThreadInfo[] | undefined>, last: Last, like: (machine: string, thread: ThreadInfo) => NewThreadStart):
   { machine: MachineEntry; thread?: ThreadInfo; start: NewThreadStart } | undefined {
-  const connected = machines.filter((m) => m.state === 'connected')
+  const connected = sharedOf(machines).filter((m) => isLive(m))
   const machine = connected.find((m) => m.id === last.machine) ?? connected.find((m) => m.id === 'local') ?? connected[0]
   if (!machine) return undefined
   const thread = (threads[machine.id] ?? []).slice().sort((a, b) => b.activeAt - a.activeAt)[0]
@@ -51,7 +52,7 @@ export function useStartThread(machines: readonly MachineEntry[]) {
   const { select } = useSelection()
   const [last, setLast] = useLocalState<Last>('newThread', {}, { shared: true })
   const target = homeStart(machines, threads, last, (machine, thread) => startFrom(registry, machine, thread))
-  const where = target ? [target.thread?.project.name, machines.filter((m) => m.state !== 'disabled').length > 1 || target.machine.id !== 'local' ? target.machine.label : undefined].filter(Boolean).join(' · ') : ''
+  const where = target ? [target.thread?.project.name, sharedOf(machines).filter((m) => m.state !== 'disabled').length > 1 || target.machine.id !== 'local' ? target.machine.label : undefined].filter(Boolean).join(' · ') : ''
   return {
     ready: Boolean(target), where, at: target?.start,
     async start(text: string): Promise<ThreadInfo> {

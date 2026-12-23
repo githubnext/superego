@@ -23,7 +23,10 @@ import { flushSync } from 'react-dom'
 import { mentionRef, type Pane, type ThreadInfo } from '@superegotools/protocol'
 import { ArrowSquareOutIcon, AtIcon, Button, autoFocusOnOpen, ChatTextIcon, CornersInIcon, CornersOutIcon, FileTextIcon, Menu, Popover, Tooltip, XIcon } from '@superegotools/ui'
 import { PANE_KEEP_THREAD, PANE_LAYOUT, PANE_MAT, type PaneLayout } from '../shared/app-settings.ts'
+import type { MachineEntry } from '../shared/bridge.ts'
+import { useWake } from './away.tsx'
 import { has, useAppSetting } from './client.ts'
+import { isLive, resting } from './machine-state.ts'
 import type { PaneProps, UiApi } from './extension-api.ts'
 import { useRegistry, whose, styleScope } from './registry.tsx'
 import { fileKind, paneKind, paneTitle, shownPanes } from './lookups.ts'
@@ -41,7 +44,7 @@ import { showsThread } from './window-lease.ts'
 import { HeaderSlot, PANE_PRIORITY, PaneHeader, PaneItem, PaneNote } from './pane-header.tsx'
 import { insertInComposer } from './composer-items.ts'
 import { noteEngaged } from './pane-target.ts'
-import { useLocalFocus } from './pane-focus.ts'
+import { noteLocalFocus, useLocalFocus } from './pane-focus.ts'
 import { BRING_FORWARD, focusRegion, passFocusOn } from './focus.ts'
 import { bringColumnIntoView } from './column-view.ts'
 import { scrollBehavior } from './scroll.ts'
@@ -205,7 +208,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
       })
   }
   // A machine that can't (an older daemon): kept in this window instead, by thread, the same factors of its width.
-  const withThread = has(machine, 'pane-resize')
+  const withThread = has(machine, 'pane-resize') && isLive(machine, thread)
   const [inWindow, setInWindow] = useLocalState<Record<string, WindowWidths>>('pane.columnWidths', {})
   const keepHere = async (index: number, last: boolean, width: number | undefined) => {
     setInWindow((all) => {
@@ -323,7 +326,10 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
   const focus = (pane?: string) => {
     // The pane the user last worked in, kept in this window for their next message (pane-target.ts).
     if (pane) noteEngaged({ machine: machine.id, thread: thread.id }, pane)
-    if (pane !== focused) void dispatch('pane.focus', { thread: thread.id, ...(pane ? { pane } : {}) }, { machine: machine.id, source: 'panes' })
+    if (pane === focused) return
+    // Asleep, its machine isn't told: where this window is is its own to know.
+    if (!isLive(machine, thread)) return noteLocalFocus({ machine: machine.id, thread: thread.id }, pane)
+    void dispatch('pane.focus', { thread: thread.id, ...(pane ? { pane } : {}) }, { machine: machine.id, source: 'panes' })
   }
   // A click on a column's own parts that leaves the focus outside it, or on its title (which a click focuses): the
   // focus goes to what's used there, the editor's text or the page, as the keyboard takes it there. Shown as a click's
@@ -337,7 +343,11 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
   // Its edits not yet saved asked about first (unsaved-files.tsx).
   const close = async (pane: Pane) => {
     if (!await leaveUnsaved(unsavedInPane(machine.id, thread.id, pane.id))) return
-    await dispatch('pane.close', { thread: thread.id, pane: pane.id }, { machine: machine.id, source: 'panes' })
+    setFailed(undefined)
+    await dispatch('pane.close', { thread: thread.id, pane: pane.id }, { machine: machine.id, source: 'panes' }).catch((error: Error) => {
+      console.error(`Closing pane ${pane.id}`, error)
+      setFailed({ column: pane.id, message: `Couldn't close it: ${error.message}` })
+    })
   }
   // A pane moved to `to` among those shown, from the strip: shown there at once, while the thread is told. Its place
   // among all the thread's panes is before the one shown there now (one of a kind not drawn here keeps its own).
@@ -945,6 +955,9 @@ export function PaneBody({ machine, thread, pane }: PaneProps) {
   const registry = useRegistry()
   const kind = paneKind(registry, pane.kind, { machine: machine.id, thread })
   if (!kind) return <MissingPane machine={machine} thread={thread} kind={pane.kind} />
+  // Its machine at rest, nothing answers a pane: it waits in its place, as it was, for the machine to be up.
+  // One with edits not yet saved stays drawn: they're only there.
+  if (resting(machine) && !unsavedInPane(machine.id, thread.id, pane.id).length) return <PaneAsleep machine={machine} />
   const Component = kind.component
   const scope = styleScope(kind.owner)
   // A view open as a pane is drawn for its thread: its placement hooks read and change that thread's places. A web page
@@ -958,6 +971,18 @@ export function PaneBody({ machine, thread, pane }: PaneProps) {
         </PaneParams.Provider>
       </WebViewPane.Provider>
     </ViewScopeProvider>
+  )
+}
+
+/** A pane whose machine sleeps, or is on its way up: a word, and the way to wake it. */
+function PaneAsleep({ machine }: { machine: MachineEntry }) {
+  const { wake, failure } = useWake(machine)
+  return (
+    <div className="pane-empty pane-asleep">
+      <p>{machine.state === 'waking' ? 'Waking…' : 'Asleep'}</p>
+      {machine.state === 'asleep' && <Button onClick={wake}>Wake</Button>}
+      {failure && <p className="setting__error superego-selectable" role="alert">{failure}</p>}
+    </div>
   )
 }
 

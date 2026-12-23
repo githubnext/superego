@@ -3,8 +3,9 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { applyImmutable, type Op } from '@earendil-works/chord/delta'
 import type { ConversationView } from '@earendil-works/pi-durable'
-import { extensionVersion, offers } from '@superegotools/protocol'
+import { extensionVersion, offers, PROJECTS } from '@superegotools/protocol'
 import type { Client, ClientInfo, Feature, Json, MethodName, Notifications, Params, Result, ThreadInfo, SettingsSnapshot } from '@superegotools/protocol'
+import { isLive, isReadable } from './machine-state.ts'
 import type { BridgeChannel, MachineEntry, MachineId, SuperegoBridge } from '../shared/bridge.ts'
 import { useRegistry } from './registry.tsx'
 import { APP } from '../shared/app-settings.ts'
@@ -110,7 +111,7 @@ export class SharedWatch<T> {
     // Follow the bridge directly: React can batch a drop and return, and a preload never drops demand.
     if (this.machineId !== APP) this.#offMachines ??= window.superego.onEvent((event) => {
       if (event.method !== '$machines') return
-      const offline = !(event.params as MachineEntry[]).some((m) => m.id === this.machineId && m.state === 'connected')
+      const offline = !(event.params as MachineEntry[]).some((m) => m.id === this.machineId && isReadable(m))
       if (offline === this.#offline) return
       this.#offline = offline
       this.#update()
@@ -374,7 +375,7 @@ export function useValue<T>(machine: MachineEntry | undefined, key: string, { sc
 /** A live value including watch failures and whether the answer came from an earlier subscription. */
 export function useValueState<T>(machine: MachineEntry | undefined, key: string, { scope }: { scope?: string } = {}): WatchState<T | null> {
   const params = machine && (scope !== undefined ? { key, scope } : { key })
-  return useWatchState<Json>(machine?.id ?? '', machine?.state === 'connected', 'value.watch', params, foldValue(key), ['value.changed'], KEEP) as WatchState<T | null>
+  return useWatchState<Json>(machine?.id ?? '', key === PROJECTS ? isReadable(machine) : isLive(machine), 'value.watch', params, foldValue(key), ['value.changed'], KEEP) as WatchState<T | null>
 }
 const foldValue = (key: string) => (value: Json, _method: string, params: Notifications['value.changed']) => params.key === key ? params.value : value
 
@@ -671,7 +672,7 @@ function follow() {
   if (following) return
   following = window.superego.onEvent((event) => {
     if (event.method === '$machines') {
-      const on = new Set((event.params as MachineEntry[]).filter((m) => m.state === 'connected').map((m) => m.id))
+      const on = new Set((event.params as MachineEntry[]).filter(isReadable).map((m) => m.id))
       for (const kept of [...recent.values()]) if (!on.has(kept.machineId)) forgetThread(kept.machineId, kept.thread)
     } else if (event.method === 'threads.changed') {
       // After the lists' own watches have folded it in.

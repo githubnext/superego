@@ -5,6 +5,7 @@
 // whole list. A machine offline since before the window loaded still shows what it had then (`useMachines`' `machine`,
 // `useAllProjects({ offline })`, `useAllThreads`), greyed by whoever lists it.
 import type { Project, ThreadInfo } from '@superegotools/protocol'
+import { isReadable } from './machine-state.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { readLocalState, setLocalState } from './local-state.ts'
 
@@ -22,7 +23,7 @@ export function heardNow(machines: readonly MachineEntry[], projects: Record<str
   for (const m of machines) {
     const list = threads[m.id]
     const own = projects[m.id]
-    if (m.state === 'connected' && m.machine && own && list) {
+    if (isReadable(m) && m.machine && own && list) {
       now[m.id] = { machine: { id: m.machine.id, hostname: m.machine.hostname }, projects: own, threads: namedThreads(own, m.machine.id, list) }
     }
   }

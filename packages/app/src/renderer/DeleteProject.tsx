@@ -3,7 +3,9 @@
 // `project-delete-folders`. Cleans up sidebar focus and project pins when removed.
 import { useState } from 'react'
 import type { MachineEntry, Project } from '@superegotools/protocol'
-import { Button, Dialog, machineStyle } from '@superegotools/ui'
+import { Button, Dialog } from '@superegotools/ui'
+import { isLive, resting, sharedOf } from './machine-state.ts'
+import { MachineDot } from './machine-mark.tsx'
 import { has, useAppSetting } from './client.ts'
 import { ProjectIcon } from './project-icon.tsx'
 import { useRegistry } from './registry.tsx'
@@ -23,13 +25,13 @@ type Target = { machine: MachineEntry; project: Project; online: boolean }
 
 export function DeleteProjectDialog({ projectId, name, iconMachine, onDeleted, onClose }: DeleteProjectProps) {
   const dispatch = useRegistry().router.dispatch
-  const machines = useMachines().filter((m) => m.state !== 'disabled')
+  const machines = sharedOf(useMachines()).filter((m) => m.state !== 'disabled')
   const lists = useAllProjects({ offline: true })
   const [projectPins, setProjectPins] = useAppSetting<string[]>(PROJECT_PINS)
 
   const targets: Target[] = machines.flatMap((machine) => {
     const project = lists[machine.id]?.find((p) => p.id === projectId)
-    return project ? [{ machine, project, online: machine.state === 'connected' }] : []
+    return project ? [{ machine, project, online: isLive(machine) }] : []
   })
   const online = targets.filter((t) => t.online)
   const offline = targets.filter((t) => !t.online)
@@ -102,19 +104,19 @@ export function DeleteProjectDialog({ projectId, name, iconMachine, onDeleted, o
             <ul className="delete-project__machines">
               {targets.map(({ machine, project, online: isOnline }) => (
                 <li key={machine.id} className={`delete-project__machine ${isOnline ? '' : 'is-offline'}`} data-machine={machine.id}>
-                  <span className="machine-dot" style={machineStyle(machine.colour)} aria-hidden />
+                  <MachineDot machine={machine} />
                   <span className="delete-project__machine-name">{machine.label}</span>
                   <span className="delete-project__machine-path superego-selectable" title={project.paths.join(', ')}>
                     <bdi>{project.paths[0] ?? ''}</bdi>
                   </span>
-                  {!isOnline && <span className="delete-project__offline">offline</span>}
+                  {!isOnline && <span className="delete-project__offline">{resting(machine) ? 'asleep' : 'offline'}</span>}
                 </li>
               ))}
             </ul>
           )}
           {offline.length > 0 && (
             <p className="delete-project__note">
-              Offline {offline.length === 1 ? 'machine' : 'machines'} ({offline.map((t) => t.machine.label).join(', ')}) won’t be changed until removed there.
+              {offline.every((t) => resting(t.machine)) ? 'Sleeping' : 'Offline'} {offline.length === 1 ? 'machine' : 'machines'} ({offline.map((t) => t.machine.label).join(', ')}) won’t be changed until removed there.
             </p>
           )}
           {canDeleteFolders && paths.length > 0 && (

@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { PROFILE_DEVELOPMENT, type ProfileDevelopment } from '@superegotools/protocol'
 import { Button } from '@superegotools/ui'
+import { isLive } from './machine-state.ts'
 import { useHeardValue } from './client.ts'
 import { useRegistry } from './registry.tsx'
 import { useMachines } from './state.tsx'
 
 export function useLocalDesktop(target: string) {
   const machines = useMachines()
-  if (target === 'local' && !window.superego.web) return machines.find(m => m.id === target && m.state === 'connected')
+  if (target === 'local' && !window.superego.web) return machines.find(m => m.id === target && isLive(m))
 }
 
 export function DevelopmentButton({ dir, hash, start }: { dir: string; hash: string; start: boolean }) {

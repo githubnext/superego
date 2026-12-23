@@ -12,6 +12,7 @@
 //   pane, until dismissed or the pane's used.
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Json, PaneCheckpoint, PaneCheckpointResult } from '@superegotools/protocol'
+import { isLive } from './machine-state.ts'
 import { call, has } from './client.ts'
 import { readLocalState, setLocalState } from './local-state.ts'
 import { useMachinesIfAny } from './state.tsx'
@@ -127,7 +128,7 @@ export function usePaneResume<A extends Record<string, Json>>(owner: PaneResumeO
   const machines = useMachinesIfAny()
   const machine = where && machines.find((m) => m.id === where.machine)
   const resumes = has(machine, 'pane-resume')
-  const connected = machine?.state === 'connected'
+  const connected = isLive(machine)
   // What it shows, said with each place (none to a machine that doesn't check it): {} for a pane of no params.
   const params = useContext(PaneParams)
   const shows = has(machine, 'pane-claim') ? params ?? {} : undefined

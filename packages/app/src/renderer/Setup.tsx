@@ -19,6 +19,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { extensionSwitch, ONBOARDED, type ModelCatalog, type ModelTest, type ProviderAuthInfo, type SettingsSnapshot, type SetupProbe } from '@superegotools/protocol'
 import { Button, CheckIcon, GlobeIcon, KeyIcon, LaptopIcon, MagnifyingGlassIcon, Select, StarIcon, TerminalIcon, TextField, WarningIcon } from '@superegotools/ui'
+import { isLive, sharedOf } from './machine-state.ts'
 import { has, machine as client, useSettings } from './client.ts'
 import { keyProblem, keyProvider, pastedKey } from './key-shapes.ts'
 import { useApp, useRegistry } from './registry.tsx'
@@ -63,7 +64,7 @@ export const placeName = (machine: Pick<MachineEntry, 'id' | 'label'>) => machin
  */
 export function useSetup(): string | undefined {
   const local = useMachines().find((m) => m.id === LOCAL)
-  const snapshot = useSettings(LOCAL, local?.state === 'connected')
+  const snapshot = useSettings(LOCAL, isLive(local))
   const wanted = useSyncExternalStore(subscribe, () => asked)
   const { selection } = useSelection()
   const settings = useSettingsDialog()
@@ -129,9 +130,9 @@ function howSignedIn(info: ProviderAuthInfo | undefined): string {
 export function SetupPage({ machine: machineId }: { machine: string }) {
   const app = useApp()
   const dispatch = useRegistry().router.dispatch
-  const machines = useMachines().filter((m) => m.state === 'connected' && has(m, 'model-setup'))
+  const machines = sharedOf(useMachines()).filter((m) => isLive(m) && has(m, 'model-setup'))
   const machine = useMachines().find((m) => m.id === machineId)
-  const snapshot = useSettings(machineId, machine?.state === 'connected')
+  const snapshot = useSettings(machineId, isLive(machine))
   const { select } = useSelection()
   const shell = useShell()
   const [probe, setProbe] = useState<SetupProbe | Failure>()
@@ -152,7 +153,7 @@ export function SetupPage({ machine: machineId }: { machine: string }) {
   const on = { machine: machineId, source: 'setup' }
 
   // Connected, and new enough for setup: looked at once it is.
-  const settable = machine?.state === 'connected' && has(machine, 'model-setup')
+  const settable = isLive(machine) && has(machine, 'model-setup')
   const look = () => client(machineId).call('setup.probe', {}).then((found) => { setProbe(found); return found }, (error: Error) => {
     console.error(`Looking at what ${machineId} has for models failed`, error)
     setProbe({ message: error.message })
@@ -261,7 +262,7 @@ export function SetupPage({ machine: machineId }: { machine: string }) {
     then?.()
   }
 
-  if (!machine || machine.state !== 'connected') return <div className="setup"><p className="setup__error">{machine?.label ?? machineId} isn't connected.</p></div>
+  if (!machine || !isLive(machine)) return <div className="setup"><p className="setup__error">{machine?.label ?? machineId} isn't connected.</p></div>
   if (!has(machine, 'model-setup')) {
     return (
       <div className="setup">
