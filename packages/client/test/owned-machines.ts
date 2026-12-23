@@ -106,7 +106,12 @@ export async function home({ dir, cleanups }: Workspace, owner?: Owner, times = 
   const dataDir = join(dir, 'home')
   await mkdir(dataDir, { recursive: true })
   const self = { id: 'home', hostname: 'home', platform: 'test', pid: 1, dataDir, build: 'b' }
-  const away = createAway({ dataDir, times, reach: machineHub({ app: homeApp, dataDir, self }) })
+  // It has no threads of its own, nor apps connected: the machines alone.
+  const none = async () => { throw new Error('not here') }
+  const away = createAway({
+    dataDir, times, reach: machineHub({ app: homeApp, dataDir, self }), clients: { offering: () => [] },
+    here: { id: '', start: none, dispatch: none, projectOf: async (cwd) => ({ root: cwd, name: cwd }), modelLabel: () => undefined, extensionTitle: (name) => name, publish: () => {}, hold: () => {} },
+  })
   const relay = createRelay(away.reach, () => ({ id: 'local', label: 'home', state: 'connected' }), { consentOf: () => undefined })
   away.machines.begin()
   const release = owner && away.own('vms', owner, [])

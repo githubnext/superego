@@ -95,7 +95,6 @@ function home(w: World, { absent = 40 }: { absent?: number } = {}) {
     exclusive(id, work) {
       const at: AtMachine = {
         async up() { w.calls.push(`up ${id}`); if (!w.machines.has(id)) throw new RpcError('gone', 'No such machine') },
-        look: async () => 'running',
         async call(method, params) {
           if (method === 'profile.list') return w.profiles.map((name) => ({ name }))
           return w.startThread(id, params as StartParams)

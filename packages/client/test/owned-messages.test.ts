@@ -401,3 +401,49 @@ it("gives back a cancelled start's first message, the same each time, until it i
   expect(await take({ done: true })).toEqual({ status: 'settled' })
   expect(await take()).toEqual({ status: 'settled' })
 })
+
+it('sends what is held once a machine is back from rest, with nobody writing again', async () => {
+  const b = await box(w)
+  let h = await home(w, b.owner)
+  const id = await linked(h, b)
+  const thread = await talk(h, id, 'one')
+  // Written to as it settled, its Superego at rest already, and home killed there.
+  await h.away.machines.exclusive(id, async (at) => { await at.call('machine.quiesce', {}); await at.bar() })
+  h.away.store.run("UPDATE machines SET state = 'settling', wanted = 1 WHERE id = ?", id)
+  h.away.store.run('INSERT INTO held (machine, thread, id, at, params) VALUES (?, ?, ?, 1, ?)', id, thread, 'two', JSON.stringify({ text: 'two' }))
+  await h.close()
+  h = await home(w, b.owner)
+  await until(() => held(h, id, thread).length === 0, 'it to go')
+  await until(async () => (await said(h, id, thread)).length === 2)
+})
+
+it('holds what was written behind a message that turns out refused, which stays at their head', async () => {
+  const b = await box(w)
+  const h = await home(w, b.owner)
+  const id = await linked(h, b)
+  const thread = await talk(h, id, 'one')
+  // Refused by its thread: asked for as it's no window's to say.
+  const first = h.call(id, 'action.run', { id: 'thread.send', params: { thread, text: 'two', requestId: 'two', whenBusy: 'never' } })
+  const second = send(h, id, thread, 'three')
+  expect(await first).toEqual({ submission: 'two' })
+  await second
+  expect(held(h, id, thread)).toMatchObject([{ id: 'two', failed: expect.any(String) }, { id: 'three' }])
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  expect(await said(h, id, thread)).toEqual(['one'])
+  await h.call(id, 'thread.withdraw', { thread, submission: 'two' })
+  await until(async () => (await said(h, id, thread)).length === 2)
+  expect(await said(h, id, thread)).toEqual(['one', 'three'])
+})
+
+it('takes a message sent again for the same one, whatever the window shows beside it by then', async () => {
+  const b = await box(w)
+  const h = await home(w, b.owner)
+  const id = await linked(h, b)
+  const thread = await talk(h, id, 'one')
+  await asleep(h, id)
+  b.owner.start = async () => { throw new Error('no capacity') }
+  await send(h, id, thread, 'two')
+  expect(await h.call(id, 'thread.send', { thread, text: 'two', requestId: 'two', whenBusy: 'steer', view: { panes: [] } })).toEqual({ submission: 'two' })
+  await expect(h.call(id, 'thread.send', { thread, text: 'two', requestId: 'two', attachments: [{ name: 'a', mimeType: 'text/plain', data: 'aGk=' }] })).rejects.toMatchObject({ kind: 'conflict' })
+  expect(held(h, id, thread)).toHaveLength(1)
+})

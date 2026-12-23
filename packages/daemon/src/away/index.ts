@@ -27,21 +27,8 @@ export type Away = {
   refresh(extension: string, id: string): Promise<void>
 }
 
-/** Said by what isn't built: the contract is, for what uses it to be written against. */
-export const notBuilt = (what: string) => new RpcError('not_built', `${what}: this Superego can't yet`)
-
-/** A daemon with no threads of its own to speak of (a test of the machines alone). */
-const NOWHERE: Here = {
-  id: '', start: async () => { throw notBuilt('Starting a thread here') }, projectOf: async (cwd) => ({ root: cwd, name: cwd }),
-  modelLabel: () => undefined, extensionTitle: (name) => name, publish: () => {}, hold: () => {},
-  dispatch: async () => { throw notBuilt('A thread here') },
-}
-
-/** No app is connected (a test of the machines alone). */
-const NOBODY: Offering = { offering: () => [] }
-
 /** `clients`: who's connected here. `reach`: how this daemon reaches other machines, if it does. `here`: what its own threads are to this. */
-export function createAway({ dataDir, reach, times, here = NOWHERE, clients = NOBODY }: { dataDir: string; reach: MachineReach | undefined; times?: Partial<typeof TIMES>; here?: Here; clients?: Offering }) {
+export function createAway({ dataDir, reach, times, here, clients }: { dataDir: string; reach: MachineReach | undefined; times?: Partial<typeof TIMES>; here: Here; clients: Offering }) {
   const store = openStore(dataDir)
   const copies = createCopies(store)
   const owners = createOwners(here.extensionTitle)

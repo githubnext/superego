@@ -362,7 +362,7 @@ it('gives what needs it the machine to itself, up, and links to it again after',
   const order: string[] = []
   const work = h.away.machines.exclusive(id, async (at) => {
     await at.up()
-    order.push(await at.look())
+    order.push('up')
     expect(await at.threads()).toEqual([])
     expect((await at.models()).models.length).toBeGreaterThan(0)
     const thread = await at.call('thread.start', { title: 'By the core' }) as { id: string }
@@ -375,7 +375,7 @@ it('gives what needs it the machine to itself, up, and links to it again after',
   await work
   await until(() => h.state(id) === 'connected' || order.length > 2)
   await slept
-  expect(order.slice(0, 2)).toEqual(['running', 'unlinked'])
+  expect(order.slice(0, 2)).toEqual(['up', 'unlinked'])
   await expect(h.away.machines.exclusive('nowhere', async () => {})).rejects.toMatchObject({ kind: 'not_found' })
 })
 

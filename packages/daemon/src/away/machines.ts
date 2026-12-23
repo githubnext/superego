@@ -399,7 +399,6 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
 
   const at = (live: Live): AtMachine => ({
     up: () => raise(live),
-    look: () => look(need(live.id)),
     call: (method, params, caller) => callAs(live, method, params, caller),
     models: () => ask(live)('agent.models', {}) as Promise<ModelCatalog>,
     threads: () => allThreads(ask(live)),
@@ -426,7 +425,11 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
   /** And back: a machine stopped as it rested may wake as it was. One that can't be told would refuse every message, so it's said, and tried again. */
   async function unrest(live: Live) {
     if (!rowOf(live.id)?.resting || stateOf(live) !== 'connected') return
-    try { await callAs(live, 'machine.quiesce', { off: true }) } catch (error) {
+    try {
+      await callAs(live, 'machine.quiesce', { off: true })
+      // What was held meanwhile couldn't go before this.
+      void queue.pump(live.id)
+    } catch (error) {
       if (closed || stateOf(live) !== 'connected') return
       console.error(`Bringing machine ${live.id} back from rest:`, error)
       live.problem = `It's up, but its threads can't start work yet: ${reason(error)}`
@@ -1009,8 +1012,7 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
         if (row.state === 'deleting') throw goneError(row)
         if (row.thread !== thread) throw new RpcError('stale', row.thread ? `${labelOf(row)} belongs to a thread now` : `${labelOf(row)} is kept now, and stays when its thread is archived`)
         if (row.reserved || (row.thread && isStart(row.thread))) throw new RpcError('busy', row.reserved ? 'Archiving…' : 'Its thread is still being started')
-        if (!use.archive) throw new RpcError('not_built', "Archiving a machine: this Superego can't yet")
-        use.archive(ownedOf(row))
+        use.archive!(ownedOf(row))
       })
     },
     async close() {

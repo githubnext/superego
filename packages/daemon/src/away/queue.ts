@@ -28,6 +28,8 @@ const AGAIN = 1_000
 /** Errors that say nothing of the message: it's sent again once its machine can take it. */
 const LATER = new Set(['undecided', 'disconnected', 'asleep', 'restarting', 'closed', 'unowned'])
 
+/** Whether two are the same message: its words and files. How it's to be sent, and what showed beside it, may have changed since. */
+const same = (a: Sent, b: Sent) => a.text === b.text && JSON.stringify((a.attachments ?? []).map(({ name, data }) => [name, data])) === JSON.stringify((b.attachments ?? []).map(({ name, data }) => [name, data]))
 const reason = (error: unknown) => error instanceof Error ? error.message : String(error)
 const bytesOf = (data: string) => Math.floor(data.length * 3 / 4) - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0)
 const messageOf = (row: Row): HeldMessage => {
@@ -96,12 +98,14 @@ export function createQueue({ store, onItsWay = ON_ITS_WAY }: { store: Store; on
           if (kind !== 'undecided' && !row.sending) store.run('UPDATE held SET sending = 0 WHERE seq = ?', row.seq)
           return 'later'
         }
-        // Its sender is told, and has it still.
-        if (direct.has(row.seq)) store.run('DELETE FROM held WHERE seq = ?', row.seq)
+        // Its sender is told, and has it still. Not with another written behind it by now: that one isn't to go before it, so
+        // it's held after all, refused, at their head.
+        if (direct.has(row.seq) && rowsOf(at).length === 1) store.run('DELETE FROM held WHERE seq = ?', row.seq)
         else {
           console.error(`A message held for thread ${at.thread} was refused:`, error)
           // Refused by a thread another has taken the place of: it's that one's to show, and the user's to take back there.
           store.run('UPDATE held SET sending = 0, failed = ?, thread = ? WHERE seq = ?', reason(error), lastOf(at), row.seq)
+          if (direct.has(row.seq)) return 'later'
         }
         return { refused: error }
       } finally {
@@ -154,7 +158,7 @@ export function createQueue({ store, onItsWay = ON_ITS_WAY }: { store: Store; on
       if (was !== undefined) return { submission: was }
       const before = byId(at, id)
       if (before) {
-        if (before.params !== JSON.stringify(message)) throw new RpcError('conflict', `Message ${id} was another one`)
+        if (!same(JSON.parse(before.params) as Sent, message)) throw new RpcError('conflict', `Message ${id} was another one`)
         // One taken back, sent after all: as one just written.
         if (before.taken !== null) store.run('UPDATE held SET taken = NULL, failed = NULL, seq = (SELECT max(seq) FROM held) + 1 WHERE seq = ?', before.seq)
         // One refused, sent again as it was: tried again.

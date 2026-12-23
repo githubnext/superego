@@ -2,7 +2,6 @@
 // one link, copies, held messages) gives the threads' half (starts, archives, what's kept for good), and what that gives
 // back (`Synthetic`: the threads that are only here). Types alone; each half is written and tested against the other's.
 import type { Attachment, Caller, HeldMessage, MachineEntry, MachineKind, ModelCatalog, ThreadEnded, ThreadId, ThreadInfo, ThreadPlace } from '@superegotools/protocol'
-import type { MachineStands } from './extension.ts'
 
 /** The database both write in (`away.sqlite`): what must be true together is written in one `transaction`, synchronous. */
 export type Store = {
@@ -48,7 +47,6 @@ export type Machines = {
 export type AtMachine = {
   /** Up and linked: started if it's asleep. Rejects `gone`, or with why it can't be. What's held isn't sent by this. */
   up(): Promise<void>
-  look(): Promise<MachineStands>
   /** A call over its link, for `caller` (none: the user's). `undecided` when it was sent and its answer never came. */
   call(method: string, params: unknown, caller?: Caller): Promise<unknown>
   models(): Promise<ModelCatalog>
