@@ -102,14 +102,14 @@ export type Box = Awaited<ReturnType<typeof box>>
 export const SHORT = { gate: [30, 60], look: 500, link: 5_000, settle: 300, copy: 5_000, again: [40, 80], start: 5_000, stop: 5_000, delete: 5_000 }
 
 /** What this computer's daemon has of owned machines, over real links: `owner` is extension `vms`'s, unless it isn't set up. */
-export async function home({ dir, cleanups }: Workspace, owner?: Owner, times = SHORT) {
+export async function home({ dir, cleanups }: Workspace, owner?: Owner, times = SHORT, limits: Parameters<typeof createAway>[0]['limits'] = {}) {
   const dataDir = join(dir, 'home')
   await mkdir(dataDir, { recursive: true })
   const self = { id: 'home', hostname: 'home', platform: 'test', pid: 1, dataDir, build: 'b' }
   // It has no threads of its own, nor apps connected: the machines alone.
   const none = async () => { throw new Error('not here') }
   const away = createAway({
-    dataDir, times, reach: machineHub({ app: homeApp, dataDir, self }), clients: { offering: () => [] },
+    dataDir, times, limits, reach: machineHub({ app: homeApp, dataDir, self }), clients: { offering: () => [] },
     here: { id: '', start: none, dispatch: none, projectOf: async (cwd) => ({ root: cwd, name: cwd }), modelLabel: () => undefined, extensionTitle: (name) => name, publish: () => {}, hold: () => {} },
   })
   const relay = createRelay(away.reach, () => ({ id: 'local', label: 'home', state: 'connected' }), { consentOf: () => undefined })

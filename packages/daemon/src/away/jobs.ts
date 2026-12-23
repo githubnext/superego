@@ -16,6 +16,8 @@ const LOG_KEPT = 2_000_000
 const LOG_GIVEN = 400_000
 /** How long the daemon, closing, waits for handlers to stop. */
 const ENDING = 5_000
+/** What the ids of jobs for what's left of a start begin with. */
+export const LEFT = 'left.'
 
 const SCHEMA = `CREATE TABLE IF NOT EXISTS jobs (
   id TEXT PRIMARY KEY, machine TEXT NOT NULL, thread TEXT NOT NULL, what TEXT NOT NULL, kind TEXT, token TEXT NOT NULL,
@@ -39,6 +41,8 @@ export type JobRun = JobHandle & {
   question(question: CoreQuestion): Promise<Answer>
   /** Forget an answer: it turned out not to do. */
   forget(question: string): void
+  /** Aborted as this run is over: given up, or a question asked. */
+  readonly over: AbortSignal
   /** Throws if this run is over (given up, or suspended by a question a handler caught): called after what it waited on. */
   check(): void
 }
@@ -53,6 +57,19 @@ export type Flow = {
   pick(job: string, choice: string): void | Promise<void>
   /** Given up, by a `cancel` choice. */
   cancel(job: string): void | Promise<void>
+}
+
+/**
+ * `work`, an extension's, for as long as its run goes on. The run over, it's given `ms` to stop, and isn't waited for
+ * after that: whoever began it sees that it isn't begun again beside itself.
+ */
+export async function whileOn<T>(work: Promise<T>, run: Pick<JobRun, 'over'>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let over!: () => void
+  const left = new Promise<never>((_done, fail) => { over = () => { timer = setTimeout(() => fail(new Error("It hasn't stopped")), ms) } })
+  if (run.over.aborted) over()
+  else run.over.addEventListener('abort', over, { once: true })
+  try { return await Promise.race([work, left]) } finally { clearTimeout(timer); run.over.removeEventListener('abort', over) }
 }
 
 /** Thrown through a run that's over: at a question, or given up. */
@@ -70,7 +87,9 @@ export function createJobs({ store, dir, publish, ending = ENDING }: {
 }) {
   store.run(SCHEMA)
   mkdirSync(dir, { recursive: true, mode: 0o700 })
-  const flows = new Map<Job['what'], Flow>()
+  const flows = new Map<string, Flow>()
+  /** Whose a job is: by what it is, or, for what a start left behind, by its id. */
+  const flowOf = (row: Pick<Row, 'id' | 'what'>) => flows.get(row.id.startsWith(LEFT) ? LEFT : row.what)
   /** What each is at, by its id: said as it runs, not kept. */
   const steps = new Map<string, string>()
   const listeners = new Set<() => void>()
@@ -136,7 +155,7 @@ export function createJobs({ store, dir, publish, ending = ENDING }: {
       await before?.settled
       const row = rowOf(id)
       if (closed || stop.signal.aborted || !row) return
-      const flow = flows.get(row.what)
+      const flow = flowOf(row)
       if (!flow) throw new Error(`Nothing runs a job that's a ${row.what}`)
       try {
         await flow.run(id, runOf(id, mine))
@@ -156,6 +175,7 @@ export function createJobs({ store, dir, publish, ending = ENDING }: {
   function runOf(id: string, mine: Live): JobRun {
     const over = () => closed || mine.over || mine.stop.signal.aborted || !rowOf(id)
     const check = () => { if (over()) throw new Ended('This run of the job is over') }
+    const ended = new AbortController()
     /** Asked in this run already: a question that says what failed is asked anew when it fails again. */
     const seen = new Set<string>()
     async function question({ id: name, failed, choices, title, detail, items, dialog, models }: CoreQuestion): Promise<Answer> {
@@ -167,6 +187,7 @@ export function createJobs({ store, dir, publish, ending = ENDING }: {
       if (given && !(failed && seen.has(name)) && choices.some((c) => c.id === given.choice)) { seen.add(name); return given }
       if (!choices.length) throw new Error(`${name}: a question with nothing to pick`)
       mine.over = true
+      ended.abort()
       show(id, {
         state: failed ? 'failed' : 'asking', title, ...(detail ? { detail } : {}), ...(items ? { items } : {}), choices,
         ...(dialog ? { dialog } : {}), ...(models ? { models } : {}), since: Date.now(),
@@ -174,7 +195,7 @@ export function createJobs({ store, dir, publish, ending = ENDING }: {
       throw new Ended(`Asked ${name}: the job goes on once it's answered`)
     }
     return {
-      id, signal: mine.stop.signal, check, question,
+      id, signal: mine.stop.signal, over: AbortSignal.any([ended.signal, mine.stop.signal]), check, question,
       step(text) { if (over()) return; steps.set(id, text); changed() },
       log(text) { if (!over()) log(id, text) },
       forget(name) {
@@ -195,7 +216,7 @@ export function createJobs({ store, dir, publish, ending = ENDING }: {
   }
 
   return {
-    flow(what: Job['what'], flow: Flow) { flows.set(what, flow) },
+    flow(what: Job['what'] | typeof LEFT, flow: Flow) { flows.set(what, flow) },
     get: (id: string): Job | undefined => { const row = rowOf(id); return row && said(row) },
     onChange(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } },
     /** A job there's to be, not run yet: inside a `Store.transaction`, with what it's about. */
@@ -210,6 +231,8 @@ export function createJobs({ store, dir, publish, ending = ENDING }: {
       run(id, { title, choices })
       drive(id)
     },
+    /** It couldn't be done, and says so, though nothing's running it: what's been tried without a word. */
+    fail(id: string, { title, detail, choices }: Failure) { show(id, { state: 'failed', title, ...(detail ? { detail } : {}), choices, since: Date.now() }) },
     /** Those cut short by the daemon stopping go on; one asking, or failed, waits as it did. */
     resume() {
       for (const row of store.all<Row>('SELECT * FROM jobs')) if ((JSON.parse(row.shown) as Shown).state === 'running') drive(row.id)
@@ -254,7 +277,7 @@ export function createJobs({ store, dir, publish, ending = ENDING }: {
       const picked = shown.choices?.find((c) => c.id === choice)
       if (!picked) throw new RpcError('invalid', `${choice} isn't one of its choices`)
       if (picked.pick && !value) throw new RpcError('invalid', `${picked.label} needs what was picked`)
-      const flow = flows.get(row.what)!
+      const flow = flowOf(row)!
       if (!picked.cancel && row.question) {
         const asked = JSON.parse(row.question) as Asked
         const answers = { ...JSON.parse(row.answers) as Record<string, Answer>, [asked.id]: { choice, ...(value !== undefined ? { value } : {}) } }

@@ -236,3 +236,24 @@ it('puts a machine to rest for the daemon that reaches it: nothing begins in any
   await done(second.peer, next.id)
   await second.close()
 })
+
+it("answers which thread it handed off to when the handoff's message was refused, keeping what it said", async () => {
+  let refuse = false
+  const { peer, close } = await open([defineDaemonExtension({ name: 'reject', setup(s) { s.beforeSend(() => { if (refuse) throw new Error('Not sent') }) } })])
+  const old = await peer.call<ThreadInfo>('thread.start', { cwd: dir, prompt: 'hello' })
+  await done(peer, old.id)
+  refuse = true
+  const ask = { thread: old.id, requestId: 'handoff.1' }
+  const answer = await peer.call<{ thread: string; refused?: string }>('thread.handoff', ask)
+  expect(answer.refused).toMatch(/Not sent/)
+  expect((await peer.call<ThreadInfo[]>('thread.list', {})).find((t) => t.id === old.id)?.continuedIn).toBe(answer.thread)
+  const { value } = await peer.call<{ value: unknown }>('thread.watch', { thread: answer.thread })
+  expect(JSON.stringify(value)).toContain('Not sent')
+  expect(JSON.stringify(value)).toContain('hello')
+  // Asked again, it's the same thread, and the message tried again.
+  refuse = false
+  expect(await peer.call('thread.handoff', ask)).toEqual({ thread: answer.thread })
+  await done(peer, answer.thread)
+  expect(await said(peer, answer.thread)).toHaveLength(1)
+  await close()
+})

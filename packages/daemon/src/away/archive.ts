@@ -9,18 +9,20 @@ import { git } from '../git.ts'
 import { shortPath } from '../host.ts'
 import { isBusy, type CopyStore } from './copies.ts'
 import type { Brought, JobHandle } from './extension.ts'
-import type { Failure, JobRun, Jobs } from './jobs.ts'
+import { whileOn, type Failure, type JobRun, type Jobs } from './jobs.ts'
 import type { Owners } from './machines.ts'
 import type { AtMachine, Machines, Owned, Store } from './parts.ts'
 
 /** How long an owner has to put back what a last look stopped, and to print what's there. */
 const STARTING = 5 * 60_000
 const PRINTING = 10 * 60_000
+/** How long it has to bring home what's there, while it asks nothing. */
+const ARCHIVING = 60 * 60_000
 /** Before a machine that wasn't deleted is asked to be again, the last repeated. */
 const AGAIN_IN = [60_000, 300_000, 900_000]
 /** How often what's there may change under a last look, before it's the user's to say. */
 const ROUNDS = 3
-/** How long a handler whose extension went is waited for, before it's run again in the next. */
+/** How long a handler is waited for once its run is over, or its extension went. */
 const SETTLING = 30_000
 /** How often, and how far apart, one that's there again is asked before it's taken for not being. */
 const OWNER_TRIES = 20
@@ -54,17 +56,19 @@ const kindOf = (error: unknown) => error instanceof RpcError ? error.kind : unde
 
 export type Archives = ReturnType<typeof createArchives>
 
-export function createArchives({ store, machines, copies, jobs, owners, extensionTitle, times = {} }: {
+export function createArchives({ store, machines, copies, jobs, owners, starting, extensionTitle, times = {} }: {
   store: Store
   machines: Machines
   copies: Pick<CopyStore, 'keep' | 'keptOf'>
   jobs: Jobs
   owners: Pick<Owners, 'ask' | 'has' | 'onChange'>
+  /** Whether a thread was asked for on a machine, and may be starting there. */
+  starting(machine: string): boolean
   extensionTitle(name: string): string
-  times?: { again?: number[]; settling?: number }
+  times?: { again?: number[]; settling?: number; archiving?: number }
 }) {
   store.run(SCHEMA)
-  const { again = AGAIN_IN, settling = SETTLING } = times
+  const { again = AGAIN_IN, settling = SETTLING, archiving = ARCHIVING } = times
   let closed = false
   const retries = new Map<string, { tries: number; timer?: ReturnType<typeof setTimeout> }>()
 
@@ -80,6 +84,7 @@ export function createArchives({ store, machines, copies, jobs, owners, extensio
   /** Begin: called with the machine to itself (`Machines.exclusive`), and there from as it returns. */
   function begin(machine: Owned) {
     if (of(machine.id)) return
+    if (starting(machine.id)) throw new RpcError('busy', `A thread is being started on the ${machine.kind.noun}`, { hint: 'Try again once it has.' })
     const id = randomUUID()
     store.transaction(() => {
       store.run("INSERT INTO archives (id, machine, owner, thread, label, kind, phase) VALUES (?, ?, ?, ?, ?, ?, 'bringing')", id, machine.id, machine.owner, machine.thread ?? null, machine.label, JSON.stringify(machine.kind))
@@ -106,11 +111,19 @@ export function createArchives({ store, machines, copies, jobs, owners, extensio
   const working = (row: Row, threads: Pick<ThreadInfo, 'title'>[]) =>
     new NotPutAway(threads.length === 1 && threads[0]!.title ? `“${threads[0]!.title}” is working on the ${nounOf(row)}` : `${threads.length || 'Some'} threads are working there`)
 
+  /** The handlers not over yet, by machine: one that never ends holds up its own, not the machine. */
+  const handling = new Map<string, Promise<unknown>>()
+  const waited = (work: Promise<unknown>) => Promise.race([work.then(() => {}, () => {}), new Promise<void>((resolve) => { setTimeout(resolve, settling).unref?.() })])
+
   /** Its owner's `archive`, run as a job's handler. */
   async function bring(row: Row, threads: ThreadInfo[], run: JobRun): Promise<Brought> {
+    const before = handling.get(row.machine)
+    if (before) await waited(before)
+    run.check()
+    if (handling.has(row.machine)) throw new NotPutAway(`${extensionTitle(row.owner)} hasn't stopped what it was at the last time`)
     let handler: Promise<Brought> | undefined
     try {
-      const brought = await owners.ask(row.owner, (owner, call) => {
+      const brought = await whileOn(owners.ask(row.owner, (owner, call) => {
         const signal = AbortSignal.any([run.signal, call.signal])
         const told = <A extends unknown[]>(tell: (...args: A) => void) => (...args: A) => { if (!signal.aborted) tell(...args) }
         const handle: JobHandle = {
@@ -119,13 +132,17 @@ export function createArchives({ store, machines, copies, jobs, owners, extensio
         }
         const thread = row.thread ? threads.find((t) => t.id === row.thread) : undefined
         if (row.thread && !thread) throw new Error("Its thread isn't there any more")
-        return handler = owner.archive({ machine: row.machine, ...(thread ? { thread } : {}), threads }, handle, call)
-      })
+        const begun = handler = owner.archive({ machine: row.machine, ...(thread ? { thread } : {}), threads }, handle, call)
+        handling.set(row.machine, begun)
+        const ended = () => { if (handling.get(row.machine) === begun) handling.delete(row.machine) }
+        void begun.then(ended, ended)
+        return begun
+      }, archiving), run, settling)
       run.check()
       return brought
     } catch (error) {
       // Not run again beside itself, in the next of its extension.
-      if (kindOf(error) === 'unowned' && handler) await Promise.race([handler.then(() => {}, () => {}), new Promise<void>((resolve) => { setTimeout(resolve, settling).unref?.() })])
+      if (kindOf(error) === 'unowned' && handler) await waited(handler)
       // Suspended by a question, or given up: that, not what came through its extension.
       run.check()
       throw error

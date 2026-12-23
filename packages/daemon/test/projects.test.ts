@@ -543,8 +543,7 @@ it("names as the conversation only the window's empty conversation as it starts,
 })
 
 it("never makes a thread started with `conversation: false` its project's, as it runs or in what takes its place", async () => {
-  let api: DaemonApi | undefined
-  const { peer, close } = await open([defineDaemonExtension({ name: 'grab', version: '1.0.0', api: '^5.74', setup(superego) { api = superego } })])
+  const { peer, close } = await open()
   const made = await run<Project>(peer, 'project.create', { path: repo, name: 'Acme' })
   const me = (await readFile(join(home, 'machine-id'), 'utf8')).trim()
   const named = async () => (await run<Project>(peer, 'project.get', { id: made.id })).conversations?.[me]
@@ -559,13 +558,11 @@ it("never makes a thread started with `conversation: false` its project's, as it
   const { thread } = await peer.call<{ thread: string }>('thread.handoff', { thread: created.id })
   await idle(thread)
   expect(await named()).toBeUndefined()
-  // Beside it, nor is what an extension starts by itself (a schedule's), once it runs.
-  const scheduled = await api!.threads.start({ cwd: repo, profile: 'lead', prompt: 'Nightly check' })
-  await idle(scheduled.id)
+  // Nor what it starts, a child of its.
+  const child = await peer.call<ThreadInfo>('thread.start', { cwd: repo, profile: 'lead', parent: thread, prompt: 'Go' })
+  await idle(child.id)
   expect(await named()).toBeUndefined()
-  // With it put away, one that didn't say so, on the same profile, is it once it runs.
-  await peer.call('thread.archive', { thread })
-  await peer.call('thread.archive', { thread: created.id })
+  // It's no matter to any other: one that didn't say so, on the same profile, is it once it runs, with it there.
   const other = await peer.call<ThreadInfo>('thread.start', { cwd: repo, profile: 'lead', prompt: 'Go' })
   await until(async () => await named() === other.id)
   await close()

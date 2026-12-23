@@ -8,7 +8,7 @@ import { createCarry, type Offering } from './carry.ts'
 import { createCopies } from './copies.ts'
 import type { MachineClaim, MachineOwner, PlaceSpec, Slept } from './extension.ts'
 import { withOwned } from './link.ts'
-import { createLocal, type Here } from './local.ts'
+import { createLocal, type Here, type Limits } from './local.ts'
 import { createMachines, createOwners, type MachineUse, type TIMES } from './machines.ts'
 import { createQueue } from './queue.ts'
 import { createKept, createSynthetic } from './serve.ts'
@@ -28,7 +28,7 @@ export type Away = {
 }
 
 /** `clients`: who's connected here. `reach`: how this daemon reaches other machines, if it does. `here`: what its own threads are to this. */
-export function createAway({ dataDir, reach, times, here, clients }: { dataDir: string; reach: MachineReach | undefined; times?: Partial<typeof TIMES>; here: Here; clients: Offering }) {
+export function createAway({ dataDir, reach, times, limits, here, clients }: { dataDir: string; reach: MachineReach | undefined; times?: Partial<typeof TIMES>; limits?: Limits; here: Here; clients: Offering }) {
   const store = openStore(dataDir)
   const copies = createCopies(store)
   const owners = createOwners(here.extensionTitle)
@@ -39,7 +39,7 @@ export function createAway({ dataDir, reach, times, here, clients }: { dataDir: 
   /** What the machines' daemons ask of the user's apps, through here. */
   const carry = createCarry(clients)
   const machines = createMachines({ carry, store, copies, queue, reach: reach?.own, owners, use, ...(times ? { times } : {}) })
-  const local = createLocal({ store, dataDir, machines, copies, owners, use, here })
+  const local = createLocal({ store, dataDir, machines, copies, owners, use, here, ...(limits ? { times: limits } : {}) })
   /** Take back a message, wherever its thread is. */
   const withdraw = async ({ machine, thread }: ThreadPlace, submission: string, done: boolean): Promise<unknown> => {
     if (machine !== LOCAL) return machines.withdraw({ machine, thread }, submission, done)

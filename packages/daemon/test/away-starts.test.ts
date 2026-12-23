@@ -68,6 +68,8 @@ function world() {
       machines.set(id, { id, owner: 'vms', label: start.title, kind, thread: start.id })
       return id
     },
+    /** Why it can't be stopped, while it can't. */
+    stuck: undefined as string | undefined,
     async startThread(machine: string, params: StartParams): Promise<ThreadInfo | StartRefused> {
       const how = w.next.shift()
       if (how === 'refused') throw new RpcError('profile_not_allowed', 'Not allowed there', { data: { threadNotCreated: true } })
@@ -123,15 +125,15 @@ function home(w: World, { absent = 40 }: { absent?: number } = {}) {
   const jobs = createJobs({ store, dir: join(dir, 'away'), publish: (value) => { shown = value }, ending: 50 })
   const went = createWent(store)
   const starts = createStarts({
-    store, machines, queue, places, jobs, went, madeFor: (start) => [...w.machines.values()].find((m) => m.thread === start)?.id, stop: async (_extension, machine) => { w.calls.push(`stop ${machine}`) },
+    store, machines, queue, places, jobs, went, madeFor: (start) => [...w.machines.values()].find((m) => m.thread === start)?.id, stop: async (_extension, machine) => { w.calls.push(`stop ${machine}`); if (w.stuck) throw new Error(w.stuck) },
     startHere: (params) => w.startThread('local', params),
     projectOf: async (cwd) => ({ root: cwd, name: 'Farm' }), modelLabel: (model) => model === 'anthropic/opus' ? 'Claude Opus' : undefined,
     extensionTitle: () => 'Cloud machines',
-    times: { absent, askAgain: [5], discardAgain: 20, handover: 10_000 },
+    times: { absent, askAgain: [5], discardAgain: 60_000, handover: 10_000, settling: 30 },
   })
   let over = false
   const it = {
-    places, jobs, starts, went,
+    places, jobs, starts, went, all: () => shown,
     job: (id: string) => shown[`local/${id}`],
     info: (id: string) => starts.synthetic.list({ archived: false }).find((t) => t.id === id),
     answer: (id: string, choice: string, value?: string) => {
@@ -521,4 +523,113 @@ it("keeps the newest of a job's output, by where it was in all there ever was, i
   const { size, mode } = statSync(join(dir, 'away', `${id}.log`))
   expect(size).toBeLessThan(3_000_001)
   expect(mode & 0o777).toBe(0o600)
+})
+
+it('given up twice, keeps its messages until it is forgotten: archived by two windows at once, and again after a restart', async () => {
+  const w = world()
+  let h = home(w)
+  h.places.add('vms', place(w, { prepare: (_start, job) => new Promise((_done, fail) => { job.signal.addEventListener('abort', () => fail(new Error('stopped'))) }) }))
+  const { id } = await h.starts.start(ask())
+  await until(() => h.job(id) !== undefined)
+  const archive = () => h.starts.synthetic.answer(id, 'thread.archive', { thread: id }, {})
+  expect(await Promise.all([archive(), archive()])).toEqual([{ notes: {} }, { notes: {} }])
+  await h.end()
+  h = home(w).boot()
+  expect(await archive()).toEqual({ notes: {} })
+  expect(h.starts.prompt(id)?.text).toBe(ask().prompt)
+  expect(w.calls).not.toContain(`drop ${id}`)
+})
+
+it('starts nothing on a kept machine that is being put away: asked for then, or waiting to be tried again', async () => {
+  const w = world(), h = home(w)
+  w.machines.set('box', { id: 'box', owner: 'vms', label: 'Beefy', kind })
+  w.next = ['refused']
+  const { id } = await h.starts.start({ cwd: '/home/me/x', place: 'box', prompt: 'Go' })
+  await failed(h, id)
+  w.machines.set('box', { ...w.machines.get('box')!, reserved: 'job' })
+  await expect(h.starts.start({ cwd: '/home/me/x', place: 'box', prompt: 'Go' })).rejects.toMatchObject({ kind: 'busy' })
+  const ups = w.calls.length
+  await h.answer(id, 'again')
+  await until(() => h.job(id)?.detail === 'Beefy is being deleted')
+  expect(w.threads).toEqual([])
+  expect(w.calls).toHaveLength(ups)
+})
+
+it('says what of a given up start is left, and may cost, until it is gone: forgotten or run here, with Try again', async () => {
+  for (const how of ['cancel', 'here'] as const) {
+    const w = world(), h = home(w)
+    let broken = true
+    h.places.add('vms', place(w, { async discard() { if (broken) throw new Error('Cubicle answered 500') } }))
+    w.next = ['refused']
+    w.stuck = 'no answer'
+    const { id } = await h.starts.start(ask())
+    await failed(h, id)
+    await h.answer(id, how)
+    if (how === 'here') await movedTo(h, id)
+    const at = how === 'here' ? 'local/12' : `local/${id}`
+    await until(() => h.all()[at]?.state === 'failed')
+    expect(h.all()[at]).toMatchObject({ what: 'delete', title: "The VM isn't deleted yet, and may still cost", detail: 'Cubicle answered 500', choices: [{ id: 'again', label: 'Try again' }] })
+    if (how === 'cancel') {
+      // Its messages taken back, it stays listed for what's left of it alone.
+      await h.starts.synthetic.answer(id, 'thread.forget', { thread: id }, {})
+      expect(h.info(id)?.status).toMatchObject({ state: 'error', msg: expect.stringContaining('may still cost') })
+      expect(h.starts.prompt(id)).toBeUndefined()
+    }
+    // Stopped, it costs nothing: only that it's there is said.
+    w.stuck = undefined
+    const again = () => { const { id: job, token } = h.all()[at]!; return h.jobs.answer({ job, token, choice: 'again' }) }
+    await again()
+    await until(() => h.all()[at]?.title === "The VM isn't deleted yet" && h.all()[at]?.state === 'failed')
+    broken = false
+    await again()
+    await until(() => h.all()[at] === undefined)
+    if (how === 'cancel') await until(() => h.info(id) === undefined)
+    expect(store.all('SELECT * FROM discards')).toEqual([])
+    expect(store.all('SELECT * FROM jobs')).toEqual([])
+    await h.end()
+  }
+})
+
+it("says what's left is there while its extension isn't on, or what was making it won't stop, and runs here all the same", async () => {
+  const w = world(), h = home(w)
+  const off = h.places.add('vms', place(w))
+  w.next = ['refused']
+  const { id } = await h.starts.start(ask())
+  await failed(h, id)
+  off()
+  await h.answer(id, 'cancel')
+  await until(() => h.all()[`local/${id}`]?.state === 'failed')
+  expect(h.all()[`local/${id}`]?.detail).toBe("Cloud machines isn't on")
+  h.places.add('vms', place(w))
+  await until(() => h.all()[`local/${id}`] === undefined)
+  // Deaf to being given up: it's not waited for to go on here, only to delete what it makes.
+  let making!: (at: { machine: string; cwd: string }) => void
+  h.places.add('deaf', place(w, { id: 'deaf', prepare: () => new Promise((resolve) => { making = resolve }) }))
+  const other = await h.starts.start(ask({ place: 'deaf' }))
+  await until(() => making !== undefined)
+  await h.answer(other.id, 'here')
+  await movedTo(h, other.id)
+  await until(() => h.all()['local/12']?.state === 'failed')
+  expect(h.all()['local/12']?.detail).toBe("What was making it hasn't stopped yet")
+  expect(w.calls).not.toContain(`discard ${other.id}`)
+  making({ machine: 'none', cwd: '/' })
+  await until(() => w.calls.includes(`discard ${other.id}`))
+  await until(() => h.all()['local/12'] === undefined)
+})
+
+it('lists the starts there are without reading those long gone over, nor their files, each time it is asked', async () => {
+  const w = world(), h = home(w)
+  h.places.add('vms', place(w))
+  const { id } = await h.starts.start(ask())
+  await movedTo(h, id)
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  store.run('UPDATE starts SET went = 1')
+  const { id: other } = await h.starts.start(ask({ title: 'Other' }))
+  await movedTo(h, other)
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  const reads = vi.spyOn(store, 'all')
+  expect(h.starts.synthetic.list({ archived: false }).map((t) => t.id)).toEqual([other])
+  h.starts.synthetic.list({ archived: false })
+  h.starts.synthetic.list({ archived: false })
+  expect(reads.mock.calls.filter(([sql]) => /FROM starts/.test(sql)).length).toBeLessThanOrEqual(1)
 })

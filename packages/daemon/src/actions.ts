@@ -109,7 +109,7 @@ export function registerCoreActions(host: Host, { machine, threads, files, relay
   }))
   router.register(defineAction({
     id: 'thread.handoff', title: 'Start a fresh thread from this one', expose: ['ui', 'cli', 'outside'], ...thread,
-    description: 'Continue a thread that can\'t go on (its request too large for its provider, say) in a fresh one: same folder, profile, model and parent, starting from a handoff its model writes (goal, what\'s done, decisions, what\'s open). The old thread links to it; its children move to it. Answers with the new `thread`. `requestId`: asked again with the same one, the same thread.',
+    description: 'Continue a thread that can\'t go on (its request too large for its provider, say) in a fresh one: same folder, profile, model and parent, starting from a handoff its model writes (goal, what\'s done, decisions, what\'s open). The old thread links to it; its children move to it. Answers with the new `thread`. `requestId`: asked again with the same one, the same thread; when its first message was refused, `refused` says why, and what it said is noted there.',
     params: obj({ thread: str(), requestId: opt(REQUEST_ID) }),
     run: ({ thread: id, requestId }) => threads.handoff(id, requestId),
   }))

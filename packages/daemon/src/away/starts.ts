@@ -12,7 +12,7 @@ import { slugOf, titleOf } from '../names.ts'
 import { oneAtATime, requestOf } from '../thread-requests.ts'
 import type { Went } from './ended.ts'
 import type { JobHandle, PlaceStart } from './extension.ts'
-import type { Failure, JobRun, Jobs } from './jobs.ts'
+import { LEFT, whileOn, type Failure, type JobRun, type Jobs } from './jobs.ts'
 import type { AtMachine, Machines, Owned, Store, Synthetic } from './parts.ts'
 import type { Places } from './places.ts'
 
@@ -24,13 +24,16 @@ const ASK_AGAIN = [5_000, 30_000, 120_000]
 const DISCARD_AGAIN = 60 * 60_000
 /** How long a start that became a thread is still listed, for windows to go over to it. */
 const HANDOVER = 10 * 60_000
+/** How long what makes a machine is waited for once it's not wanted: then its start goes on without it, and what it makes is deleted once it has stopped. */
+const SETTLING = 30_000
 
 /**
  * `place`: a place's id, or (`owned` 0) a kept machine's that sleeps. `params`: as it was asked for, its attachments inline.
  * `commit_id`, `branch`, `own_branch`: what its folder was at, and the branch it's to work on. `machine`, `there`: made,
  * and the folder in it. `sent`: what the thread was asked for with, the same each time. `went`: when it became the thread.
  * `absent`: it failed for its extension not being on, and goes on by itself once it is. A row stays once it's the thread,
- * without its message: asked for again under the same `request`, it's the answer.
+ * without its message: asked for again under the same `request`, it's the answer. `forgotten`: its messages are gone with
+ * the user, and it stays for what was made for it alone, until that's deleted.
  */
 const STARTS = `CREATE TABLE IF NOT EXISTS starts (
   id TEXT PRIMARY KEY, request TEXT, asked TEXT, at INTEGER NOT NULL, title TEXT NOT NULL, cwd TEXT NOT NULL, project TEXT, params TEXT NOT NULL,
@@ -44,7 +47,7 @@ type Words = { extension: string; kind: MachineKind; starting: string; failed: s
 type Row = {
   id: string; request: string | null; asked: string | null; at: number; title: string; cwd: string; project: string | null; params: string
   place: string; owned: number; words: string; repo: string | null; commit_id: string | null; branch: string | null; own_branch: string | null
-  phase: 'making' | 'issued' | 'moved' | 'cancelled'; here: number; machine: string | null; there: string | null; sent: string | null; absent: number; went: number | null
+  phase: 'making' | 'issued' | 'moved' | 'cancelled' | 'forgotten'; here: number; machine: string | null; there: string | null; sent: string | null; absent: number; went: number | null
 }
 type Discard = { start: string; place: string; extension: string; machine: string | null; problem: string | null }
 /** `thread.start`'s params once its uploads are inline. */
@@ -77,6 +80,7 @@ class NotStarted extends Error {
     this.absent = absent
   }
 }
+const NOT_STOPPED = "What was making it hasn't stopped yet"
 const reason = (error: unknown) => error instanceof Error ? error.message : String(error)
 const LOCAL = 'local'
 /** How often, and how far apart, an extension that's there again is asked before it's taken for not being. */
@@ -111,14 +115,16 @@ export function createStarts({ store, machines, queue, places, jobs, went, madeF
   /** A model's name here, for one that isn't there. */
   modelLabel(model: string): string | undefined
   extensionTitle(name: string): string
-  times?: { absent?: number; askAgain?: number[]; discardAgain?: number; handover?: number }
+  times?: { absent?: number; askAgain?: number[]; discardAgain?: number; handover?: number; settling?: number }
 }) {
   store.run(STARTS)
   store.run(DISCARDS)
-  const { absent = ABSENT, askAgain = ASK_AGAIN, discardAgain = DISCARD_AGAIN, handover = HANDOVER } = times
+  const { absent = ABSENT, askAgain = ASK_AGAIN, discardAgain = DISCARD_AGAIN, handover = HANDOVER, settling = SETTLING } = times
   const once = oneAtATime()
   const listeners = new Set<() => void>()
-  const changed = () => { for (const listener of listeners) listener() }
+  /** The list as last told, until something changes. */
+  let list: ThreadInfo[] | undefined
+  const changed = () => { list = undefined; for (const listener of listeners) listener() }
   jobs.onChange(changed)
   const closing = new AbortController()
 
@@ -131,17 +137,19 @@ export function createStarts({ store, machines, queue, places, jobs, went, madeF
 
   // ── As a thread ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-  function statusOf(row: Row): ThreadInfo['status'] {
-    if (row.phase === 'cancelled') return { state: 'idle', msg: 'Not started' }
+  function statusOf(row: Pick<Row, 'id' | 'phase'>): ThreadInfo['status'] {
     if (row.phase === 'moved') return { state: 'idle' }
-    const job = jobs.get(row.id)
-    if (!job) return { state: 'working' }
+    const over = row.phase === 'cancelled' || row.phase === 'forgotten'
+    const job = jobs.get(over ? leftOf(row.id) : row.id)
+    if (!job) return over ? { state: 'idle', msg: 'Not started' } : { state: 'working' }
     if (job.state === 'asking') return { state: 'blocked', kind: 'question', msg: job.title }
     if (job.state === 'failed') return { state: 'error', msg: job.detail ? `${job.title}: ${job.detail}` : job.title }
     return { state: 'working', msg: job.title }
   }
-  const infoOf = (row: Row): ThreadInfo => {
-    const { model, thinking } = paramsOf(row)
+  type Listed = Pick<Row, 'id' | 'at' | 'title' | 'cwd' | 'project' | 'phase'> & { model: string | null; thinking: string | null }
+  const LISTED = "SELECT id, at, title, cwd, project, phase, params ->> '$.model' AS model, params ->> '$.thinking' AS thinking FROM starts"
+  const infoOf = (row: Listed): ThreadInfo => {
+    const { model, thinking } = row
     const now = row.phase === 'moved' ? went.where({ machine: LOCAL, thread: row.id }) : null
     return {
       id: row.id, title: row.title, cwd: row.cwd, createdAt: row.at, activeAt: row.at, status: statusOf(row),
@@ -150,7 +158,10 @@ export function createStarts({ store, machines, queue, places, jobs, went, madeF
       ...(now ? { movedTo: now } : {}),
     }
   }
-  const listed = () => store.all<Row>('SELECT * FROM starts ORDER BY at DESC').filter((row) => row.phase !== 'moved' || row.went! + handover > Date.now())
+  const infoFor = (id: string) => infoOf(store.all<Listed>(`${LISTED} WHERE id = ?`, id)[0]!)
+  const listed = () => list ??= store.all<Listed>(`${LISTED} WHERE phase <> 'moved' OR went > ? ORDER BY at DESC`, Date.now() - handover)
+    // One forgotten is there only for what's left of it to be seen.
+    .filter((row) => row.phase !== 'forgotten' || jobs.get(leftOf(row.id))).map(infoOf)
   /** One gone over is listed no more once every window has had its time to follow. */
   function letGo(row: Row) {
     if (row.went! + handover < Date.now()) return
@@ -204,7 +215,7 @@ export function createStarts({ store, machines, queue, places, jobs, went, madeF
       const before = request && store.all<Row>('SELECT * FROM starts WHERE request = ?', request.id)[0]
       if (before) {
         if (before.asked !== request.asked) throw new RpcError('conflict', `Request ${request.id} was for something else already (${before.id})`)
-        return infoOf(before)
+        return infoFor(before.id)
       }
       const { place: placeId, cwd, prompt, attachments } = params
       if (params.conversation || params.parent || params.parentAt) throw new RpcError('invalid', "A thread started at a place is no project's conversation, nor another's child")
@@ -212,6 +223,7 @@ export function createStarts({ store, machines, queue, places, jobs, went, madeF
       const place = places.get(placeId)
       const kept = place ? undefined : machines.get(placeId)
       if (!place && !kept) throw new RpcError('not_found', `No place ${placeId} here`, { hint: 'The extension that offers it may be off.' })
+      if (kept?.reserved) throw new RpcError('busy', putAway(kept))
       if (kept?.thread) throw new RpcError('invalid', `This ${kept.kind.noun} belongs to another thread`)
       const id = `${START_ID}${randomUUID()}`
       const title = params.title?.trim() || (prompt?.trim() ? titleOf(prompt) : attachments?.[0]?.name) || UNTITLED
@@ -230,9 +242,11 @@ export function createStarts({ store, machines, queue, places, jobs, went, madeF
       })
       go(rowOf(id)!)
       changed()
-      return infoOf(rowOf(id)!)
+      return infoFor(id)
     })
   }
+
+  const putAway = (machine: Owned) => `${machine.label} is being deleted`
 
   /** What may be done while it's being made: a kept machine's folder is its own, so it can't be run here instead. */
   const meanwhile = (owned: boolean): JobChoice[] => owned ? [HERE, CANCEL] : [CANCEL]
@@ -240,6 +254,9 @@ export function createStarts({ store, machines, queue, places, jobs, went, madeF
   const go = (row: Row) => jobs.go(row.id, row.here ? 'Starting it on this computer' : wordsOf(row).starting, row.phase === 'issued' ? [] : row.here ? [CANCEL] : meanwhile(Boolean(row.owned)))
 
   // ── Made, and gone over to ──────────────────────────────────────────────────────────────────────────────────────
+
+  /** What makes machines now, by start: until it has stopped, whether or not it's still wanted. */
+  const preparing = new Map<string, Promise<unknown>>()
 
   /** A machine for it, as its extension makes one: again from the top if that's reloaded meanwhile. */
   async function prepare(row: Row, run: JobRun) {
@@ -258,8 +275,17 @@ export function createStarts({ store, machines, queue, places, jobs, went, madeF
         id: row.id, title: row.title, cwd: row.cwd, ...(paramsProject(row)),
         ...(row.commit_id ? { from: { commit: row.commit_id, ...(row.branch ? { branch: row.branch } : {}) }, branch: row.own_branch! } : {}),
       }
+      // One before it that won't stop: not begun again beside itself.
+      const before = preparing.get(row.id)
+      if (before) await waited(before)
+      run.check()
+      if (preparing.has(row.id)) throw new NotStarted(NOT_STOPPED)
       try {
-        const made = await place.spec.prepare(start, handle)
+        const making = (async () => place.spec.prepare(start, handle))()
+        preparing.set(row.id, making)
+        const ended = () => { if (preparing.get(row.id) === making) preparing.delete(row.id) }
+        void making.then(ended, ended)
+        const made = await whileOn(making, run, settling)
         run.check()
         if (place.signal.aborted) continue
         const machine = machines.get(made.machine)
@@ -272,6 +298,7 @@ export function createStarts({ store, machines, queue, places, jobs, went, madeF
       }
     }
   }
+  const waited = (work: Promise<unknown>) => Promise.race([work.then(() => {}, () => {}), new Promise<void>((resolve) => { setTimeout(resolve, settling).unref?.() })])
   const paramsProject = (row: Row) => { const { id } = JSON.parse(row.project!) as ThreadInfo['project']; return id ? { project: id } : {} }
 
   const every = (catalog: ModelCatalog) => [
@@ -373,6 +400,8 @@ export function createStarts({ store, machines, queue, places, jobs, went, madeF
     letGoOf(moved)
     letGo(moved)
     changed()
+    // Run here, and what was made for it couldn't be deleted yet: said where it is now.
+    showLeft(id)
   }
 
   /** One go at the last mile: on its machine, with it to itself. Whether the thread's there. */
@@ -380,7 +409,12 @@ export function createStarts({ store, machines, queue, places, jobs, went, madeF
     const { machine } = rowOf(id)!
     return machines.exclusive(machine!, async (at) => {
       run.check()
-      if (rowOf(id)!.phase === 'making') run.step('Connecting')
+      if (rowOf(id)!.phase === 'making') {
+        // Put away since, and that waiting on the user: nothing's begun there.
+        const now = machines.get(machine!)
+        if (now?.reserved) throw new NotStarted(putAway(now))
+        run.step('Connecting')
+      }
       await at.up()
       run.check()
       const row = rowOf(id)!
@@ -467,7 +501,7 @@ export function createStarts({ store, machines, queue, places, jobs, went, madeF
   /** Only before the thread was asked for: after, it may be there. */
   function making(id: string): Row {
     const row = there(id)
-    if (row.phase !== 'making') throw new RpcError('too_late', row.phase === 'cancelled' ? 'It was cancelled already' : 'It has started, or may have')
+    if (row.phase !== 'making') throw new RpcError('too_late', row.phase === 'cancelled' || row.phase === 'forgotten' ? 'It was cancelled already' : 'It has started, or may have')
     return row
   }
   const toDiscard = (row: Row) => {
@@ -481,7 +515,8 @@ export function createStarts({ store, machines, queue, places, jobs, went, madeF
       toDiscard(row)
       store.run('UPDATE starts SET here = 1, machine = NULL, there = NULL WHERE id = ?', id)
     })
-    void discard(id, jobs.stop(id))
+    void jobs.stop(id)
+    void discard(id)
     go(rowOf(id)!)
   }
   /** Given up: it stays listed, Not started, with its messages, until it's forgotten. */
@@ -494,45 +529,105 @@ export function createStarts({ store, machines, queue, places, jobs, went, madeF
     })
     letGoOf(row)
     changed()
-    void discard(id, jobs.stop(id))
+    void jobs.stop(id)
+    void discard(id)
   }
 
   // ── Discarded ───────────────────────────────────────────────────────────────────────────────────────────────────
 
-  const discarding = new Set<string>()
-  /** Delete whatever was made for a start, once what was making it is over (`made`); tried again until there's nothing left. */
-  async function discard(id: string, made?: Promise<void>) {
-    const row = store.all<Discard>('SELECT * FROM discards WHERE start = ?', id)[0]
-    if (!row || discarding.has(id) || closing.signal.aborted) return
-    discarding.add(id)
-    try {
-      await made
+  /** The job that says what's left of a start, while something is. */
+  const leftOf = (id: string) => `${LEFT}${id}`
+  const recordOf = (id: string) => store.all<Discard>('SELECT * FROM discards WHERE start = ?', id)[0]
+  /** The tries under way, by start; and those whose machine is known to have stopped: it's there, but costs nothing. */
+  const discarding = new Map<string, Promise<void>>()
+  const stoppedFor = new Set<string>()
+
+  /** Delete whatever was made for a start, once what was making it is over: rejects with why there may be something left. */
+  function clean(id: string): Promise<void> {
+    const under = discarding.get(id)
+    if (under) return under
+    const work = (async () => {
+      const row = recordOf(id)
+      if (!row) return
+      const making = preparing.get(id)
+      if (making) {
+        await waited(making)
+        if (preparing.has(id)) {
+          void making.then(() => discard(id), () => discard(id))
+          throw new Error(NOT_STOPPED)
+        }
+      }
       const place = places.get(row.place)
-      // Not on now: once it is.
-      if (!place) return
-      const remove = async () => place.spec.discard(id)
+      if (!place) throw new Error(`${extensionTitle(row.extension)} isn't on`)
       // One added, and what made it cut short or failed before it said so: that one.
       const machine = row.machine && machines.get(row.machine) ? row.machine : madeFor(id)
       if (machine) {
         await machines.exclusive(machine, async (at) => {
           await at.unlink()
           // Stopped first, so one that can't be deleted yet doesn't cost meanwhile.
-          await stop(row.extension, machine).catch((error: unknown) => console.error(`Start ${id}: stopping what was made for it:`, error))
-          await remove()
-          store.transaction(() => { machines.change(machine, 'removed'); store.run('DELETE FROM discards WHERE start = ?', id) })
+          await stop(row.extension, machine).then(() => { stoppedFor.add(id) }, (error: unknown) => { stoppedFor.delete(id); console.error(`Start ${id}: stopping what was made for it:`, error) })
+          await place.spec.discard(id)
+          store.transaction(() => { machines.change(machine, 'removed'); cleaned(id) })
         })
       } else {
-        await remove()
-        store.run('DELETE FROM discards WHERE start = ?', id)
+        await place.spec.discard(id)
+        store.transaction(() => cleaned(id))
       }
-    } catch (error) {
-      if (closing.signal.aborted) return
+      stoppedFor.delete(id)
+      changed()
+    })().finally(() => { discarding.delete(id) })
+    discarding.set(id, work)
+    return work
+  }
+  /** There's nothing left of it: inside a transaction, with what says so. */
+  function cleaned(id: string) {
+    store.run('DELETE FROM discards WHERE start = ?', id)
+    store.run("DELETE FROM starts WHERE id = ? AND phase = 'forgotten'", id)
+    if (jobs.get(leftOf(id))) jobs.close(leftOf(id))
+  }
+
+  const leftFailure = (id: string, error: unknown): Failure => {
+    const { kind } = wordsOf(rowOf(id)!)
+    return { title: `The ${kind.noun} isn't deleted yet${stoppedFor.has(id) ? '' : ', and may still cost'}`, detail: reason(error), choices: [AGAIN] }
+  }
+  const againLeft = (id: string) => jobs.go(leftOf(id), `Deleting the ${wordsOf(rowOf(id)!).kind.noun}`)
+  /**
+   * What couldn't be deleted is said where the start is now: on itself while it's Not started, forgotten or not, else on
+   * the thread it became. While it's still being started, once it's over.
+   */
+  function showLeft(id: string) {
+    const problem = recordOf(id)?.problem
+    const row = rowOf(id)
+    if (!problem || !row || row.phase === 'making' || row.phase === 'issued') return
+    const at = (row.phase === 'moved' ? went.where({ machine: LOCAL, thread: id }) : undefined) ?? { machine: LOCAL, thread: id }
+    store.transaction(() => {
+      const failure = leftFailure(id, new Error(problem))
+      if (!jobs.get(leftOf(id))) jobs.open({ id: leftOf(id), at, what: 'delete', kind: wordsOf(row).kind, title: failure.title, choices: [] })
+      jobs.fail(leftOf(id), failure)
+    })
+    changed()
+  }
+  /** Tried without a word the first time, which is most often all it takes; from then on, where the user sees it. */
+  async function discard(id: string) {
+    if (closing.signal.aborted || !recordOf(id)) return
+    if (jobs.get(leftOf(id))) return againLeft(id)
+    try { await clean(id) } catch (error) {
+      if (closing.signal.aborted || !recordOf(id)) return
       console.error(`Start ${id}: deleting what was made for it failed; it's tried again:`, error)
       store.run('UPDATE discards SET problem = ? WHERE start = ?', reason(error), id)
-    } finally {
-      discarding.delete(id)
+      showLeft(id)
     }
   }
+  const startOf = (job: string) => job.slice(LEFT.length)
+  jobs.flow(LEFT, {
+    async run(job, run) { await clean(startOf(job)); run.check() },
+    failed(job, error) {
+      store.run('UPDATE discards SET problem = ? WHERE start = ?', reason(error), startOf(job))
+      return leftFailure(startOf(job), error)
+    },
+    pick(job) { againLeft(startOf(job)) },
+    cancel() { throw new RpcError('too_late', 'It is being deleted') },
+  })
   const discardAll = () => { for (const { start: id } of store.all<Discard>('SELECT * FROM discards')) void discard(id) }
 
   places.onAdded((place) => {
@@ -544,37 +639,41 @@ export function createStarts({ store, machines, queue, places, jobs, went, madeF
     })
   })
 
-  /** `thread.forget` of one that was cancelled. */
+  /** `thread.forget` of one that was cancelled: kept, without its messages, for as long as something of it is left. */
   function forget(id: string) {
     const row = there(id)
+    if (row.phase === 'forgotten') return
     if (row.phase !== 'cancelled') throw new RpcError('invalid', 'Only a start that was cancelled can be forgotten')
     store.transaction(() => {
       queue.drop(id)
-      store.run('DELETE FROM starts WHERE id = ?', id)
+      if (recordOf(id)) store.run("UPDATE starts SET phase = 'forgotten', params = '{}' WHERE id = ?", id)
+      else store.run('DELETE FROM starts WHERE id = ?', id)
     })
     changed()
   }
 
   const EMPTY = { conversation: null, docs: {}, entries: [] }
   const synthetic: Synthetic = {
-    list: ({ archived }) => archived ? [] : listed().map(infoOf),
+    list: ({ archived }) => archived ? [] : listed(),
     onChange(listener) { listeners.add(listener); return () => { listeners.delete(listener) } },
     answer(thread, method, params) {
       if (!isStart(thread)) return undefined
       const answers: Record<string, () => unknown> = {
         'thread.watch': () => ({ sub: randomUUID(), value: EMPTY }),
         'thread.history': () => ({ entries: [], more: false }),
-        'thread.read': () => ({ thread: infoOf(there(thread)), answer: null }),
+        'thread.read': () => ({ thread: infoFor(there(thread).id), answer: null }),
         'thread.lastAnswer': () => ({ text: null }),
         'thread.activity': () => ({ activity: null }),
         'thread.seen': () => null,
         // Its thread's title too, unless that's asked for already.
         'thread.rename': () => { making(thread); store.run('UPDATE starts SET title = ? WHERE id = ?', String(params.title), thread); changed(); return null },
-        'thread.archive': () => { if (there(thread).phase === 'cancelled') forget(thread); else cancel(thread); return { notes: {} } },
+        // Given up already, it stays as it is, its messages with it: only `thread.forget` lets those go.
+        'thread.archive': () => { if (!['cancelled', 'forgotten'].includes(there(thread).phase)) cancel(thread); return { notes: {} } },
         // Its first message, to be written again once it's cancelled: the same each time it's asked for, until who took it
         // has it safely (`done`), or the start's forgotten.
         ...(params.submission === thread ? { 'thread.withdraw': () => {
           const row = there(thread)
+          if (row.phase === 'forgotten') return { status: 'settled' }
           if (row.phase !== 'cancelled') throw new RpcError('too_late', 'It goes with the start: cancel that to have it back')
           const asked = paramsOf(row)
           const { prompt = '', attachments = [], ...rest } = asked
@@ -610,6 +709,8 @@ export function createStarts({ store, machines, queue, places, jobs, went, madeF
       const rows = store.all<Row>("SELECT * FROM starts WHERE (id = ? OR machine = ?) AND phase IN ('making', 'issued')", machine.thread ?? '', machine.id)
       return rows.some((row) => jobs.get(row.id)?.state === 'running')
     },
+    /** Whether a thread was asked for on a machine, and nobody knows yet that it isn't starting there. */
+    asked: (machine: string) => store.all("SELECT 1 FROM starts WHERE machine = ? AND phase = 'issued'", machine).length > 0,
     /** What couldn't be deleted yet, and why. */
     leftOver: () => store.all<Discard>('SELECT * FROM discards WHERE problem IS NOT NULL'),
     /** Taken up where it was as this daemon last stopped: before `jobs.resume`. */

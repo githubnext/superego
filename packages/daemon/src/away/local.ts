@@ -34,11 +34,14 @@ export type Here = {
   dispatch(id: string, params: Record<string, unknown>, exposure?: Exposure): Promise<unknown>
 }
 
+/** How long things may take, for a test to have them short. */
+export type Limits = NonNullable<Parameters<typeof createStarts>[0]['times']> & NonNullable<Parameters<typeof createArchives>[0]['times']>
+
 export type LocalHalf = ReturnType<typeof createLocal>
 
 export function createLocal({ store, dataDir, machines, copies, owners, use, here, times }: {
   store: Store; dataDir: string; machines: OwnedMachines; copies: CopyStore; owners: Owners; use: MachineUse; here: Here
-  times?: Parameters<typeof createStarts>[0]['times']
+  times?: Limits
 }) {
   const places = createPlaces()
   const jobs = createJobs({ store, dir: join(dataDir, 'away'), publish: here.publish })
@@ -50,7 +53,7 @@ export function createLocal({ store, dataDir, machines, copies, owners, use, her
     stop: (extension, machine) => owners.ask(extension, (owner, call) => owner.stop(machine, call), STOPPING), ...(times ? { times } : {}),
   })
 
-  const archives = createArchives({ store, machines, copies, jobs, owners, extensionTitle: here.extensionTitle })
+  const archives = createArchives({ store, machines, copies, jobs, owners, extensionTitle: here.extensionTitle, starting: starts.asked, ...(times ? { times } : {}) })
   const successors = createSuccessors({ store, machines, archive: archives.begin })
 
   use.stays = (machine) => starts.using(machine) ? 'Its thread is being started' : archives.using(machine) ? 'It is being put away' : undefined

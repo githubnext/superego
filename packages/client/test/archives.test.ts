@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { connectSocket, defineDaemonExtension } from '@superegotools/daemon'
 import { type Caller, type Job, PROTOCOL_VERSION, type ThreadInfo } from '@superegotools/protocol'
-import { box, type Home, home, linked, talk, until, workspace, type Workspace } from './owned-machines.ts'
+import { box, type Home, home, linked, SHORT, talk, until, workspace, type Workspace } from './owned-machines.ts'
 
 let w: Workspace, repo: string
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
@@ -410,4 +410,60 @@ it('follows its thread to the one that takes its place, over a lost answer and a
   await archive(h, id, last)
   await over(h, id)
   expect(h.away.copies.threads('')).toHaveLength(5)
+})
+
+it("follows a handoff whose message was refused: the machine is its successor's", async () => {
+  let refuse = false
+  const v = await vm([defineDaemonExtension({ name: 'reject', setup(s) { s.beforeSend(() => { if (refuse) throw new Error('Not sent') }) } })])
+  const { h, id, thread } = await begin(v)
+  refuse = true
+  const { thread: next, refused } = await h.call<{ thread: string; refused?: string }>(id, 'thread.handoff', { thread })
+  expect(refused).toMatch(/Not sent/)
+  expect(h.away.machines.get(id)!.thread).toBe(next)
+  expect(h.away.store.all('SELECT * FROM successions')).toEqual([])
+})
+
+it('is not deleted while a thread asked for there may be starting', async () => {
+  const v = await vm()
+  const h = await home(w, v.b.owner)
+  const id = await linked(h, v.b)
+  h.away.store.run("INSERT INTO starts (id, at, title, cwd, params, place, owned, words, phase, machine) VALUES ('start.9', 1, 'x', '/', '{}', ?, 0, '{}', 'issued', ?)", id, id)
+  await expect(h.away.machines.remove(id, null)).rejects.toMatchObject({ kind: 'busy' })
+  expect(h.away.machines.get(id)?.reserved).toBeUndefined()
+})
+
+it('is let go of by an owner that never answers: kept working at once, or failed in its time, and nothing it says later counts', async () => {
+  const v = await vm()
+  let finish!: (brought: never) => void
+  let handlers = 0
+  const deaf = () => { handlers++; return new Promise<never>((resolve) => { finish = resolve }) }
+  const real = v.b.owner.archive
+  v.b.owner.archive = deaf
+  const h = await home(w, v.b.owner, SHORT, { archiving: 600, settling: 50 })
+  const id = await linked(h, v.b, 'start.1')
+  const thread = await talk(h, id, 'Fix the seeds')
+  h.away.store.transaction(() => h.away.machines.change(id, { thread }))
+  await archive(h, id, thread)
+  await until(() => handlers === 1)
+  await answer(h, 'keep')
+  await until(() => !jobOf(h), 'it to be kept')
+  await h.call(id, 'thread.rename', { thread, title: 'Go on' })
+  // While the first is still at it, no other's begun beside it.
+  await archive(h, id, thread)
+  await state(h, 'failed')
+  expect(jobOf(h)!.title).toContain("hasn't stopped")
+  expect(handlers).toBe(1)
+  finish({ print: 'x', checkouts: [], ended: { title: 'late' } } as never)
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  expect(jobOf(h)!.state).toBe('failed')
+  // Past its time, it's a failure.
+  await answer(h, 'again')
+  await until(() => handlers === 2)
+  await state(h, 'failed')
+  expect(jobOf(h)!.title).toContain("didn't answer in")
+  finish({ print: 'x', checkouts: [], ended: { title: 'late' } } as never)
+  v.b.owner.archive = real
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  await answer(h, 'again')
+  await over(h, id)
 })

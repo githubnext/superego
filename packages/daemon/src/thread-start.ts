@@ -362,7 +362,7 @@ export function createThreadStart({
    * to it, and it takes over: the old one's children (they report to it now) and its extensions' state (its worktree).
    * With a `requestId`, asked again it goes on from where it got to.
    */
-  const handoff = (thread: string, requestId?: string) => {
+  const handoff = (thread: string, requestId?: string): Promise<{ thread: string; refused?: string }> => {
     const request = requestId ? requestOf(requestId, { handoff: thread }) : undefined
     return requests.once(request, async () => {
       const made = request && await requests.find(request)
@@ -402,7 +402,17 @@ export function createThreadStart({
       changed()
       for (const [child, c] of mounted) if (c.meta.parent === id) await updateMeta(child, (meta) => { meta.parent = fresh.id })
       if (!linked) await note(id, `Continued in ${linkTo(fresh)}.`)
-      await submit(fresh.id, handoffMessage(linkTo(old), written), request?.id ?? randomUUID(), undefined, [], { from: id })
+      const words = handoffMessage(linkTo(old), written)
+      try {
+        await submit(fresh.id, words, request?.id ?? randomUUID(), undefined, [], { from: id })
+      } catch (error) {
+        // It has taken over all the same: whoever asked follows it there, and what it was to be told is there to read.
+        if (!request) throw error
+        console.error(`Handing thread ${id} off to ${fresh.id}: its first message was refused:`, error)
+        const refused = error instanceof Error ? error.message : String(error)
+        await note(next, `The handoff wasn't sent: ${refused}. It said:\n\n${words}`)
+        return { thread: fresh.id, refused }
+      }
       return { thread: fresh.id }
     })
     return transfer(fresh.id)
