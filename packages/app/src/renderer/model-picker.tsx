@@ -35,8 +35,8 @@ type Favourite = NonNullable<ModelCatalog['favourites']>[number]
  * `placed`: the favourites as they were when the list opened, which say where each row goes (the favourites' group, or
  * its provider's), while its star says whether it's starred now: a star never moves a row while the list is open.
  */
-export function modelGroups(catalog: ModelCatalog, { nullLabel, agents, where, placed = catalog.favourites ?? [], starred: heading = 'Favourites' }: {
-  nullLabel?: string | undefined; agents?: 'all' | { only: string } | undefined; where?: string | undefined; placed?: readonly Favourite[]; starred?: string | undefined
+export function modelGroups(catalog: ModelCatalog, { nullLabel, agents, where, abouts, placed = catalog.favourites ?? [], starred: heading = 'Favourites' }: {
+  nullLabel?: string | undefined; agents?: 'all' | { only: string } | undefined; where?: string | undefined; abouts?: Readonly<Record<string, string>> | undefined; placed?: readonly Favourite[]; starred?: string | undefined
 }): Group[] {
   const starred = new Set((catalog.favourites ?? []).map((f) => f.value))
   const atTop = new Set(placed.map((f) => f.value))
@@ -67,7 +67,7 @@ export function modelGroups(catalog: ModelCatalog, { nullLabel, agents, where, p
       if (atTop.has(model.value)) continue
       byProvider.set(model.group, [...byProvider.get(model.group) ?? [], { value: model.value, label: model.label, group: model.group, starred: starred.has(model.value) }])
     }
-    for (const [group, items] of byProvider) out.push({ group, items })
+    for (const [group, items] of byProvider) out.push({ group, items, ...(abouts?.[group] ? { about: abouts[group] } : {}) })
   }
   return out
 }
@@ -79,9 +79,9 @@ export function modelGroups(catalog: ModelCatalog, { nullLabel, agents, where, p
  * ("on this Mac"): all of them (`all`), or one kind's alone, without the providers' (a profile of that kind's picked).
  * `starred`: what the favourites' group is called ("Favourites"). `trigger`: its button's own class, in place of a
  * field's or a chip's (an extension's pill); `side`: where the list opens (below, unless there's no room). `fit`: the field
- * as wide as the longest name it offers, not its column's.
+ * as wide as the longest name it offers, not its column's. `abouts`, `note`: what's said of a provider, and under the list.
  */
-export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label, disabled, placeholder, agents, where, chip, nullShown, starred, trigger, side = 'bottom', showBadge = true, fit = false }: {
+export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label, disabled, placeholder, agents, where, chip, nullShown, starred, trigger, side = 'bottom', showBadge = true, fit = false, abouts, note }: {
   catalog: ModelCatalog | undefined
   value: string | null
   onChange(value: string | null): void
@@ -103,6 +103,10 @@ export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label
   /** Show the agent kind's capability badge on the trigger button (false where the title bar already shows it). */
   showBadge?: boolean
   fit?: boolean
+  /** A line under a provider's name, by its group (where its key is from, for a place's models). */
+  abouts?: Readonly<Record<string, string>>
+  /** Said under the list: why there's no more in it. */
+  note?: string
 }) {
   const marked = usePortalAttributes()
   const popup = useRef<HTMLDivElement>(null)
@@ -121,8 +125,8 @@ export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label
       return next
     })
   }
-  const groups = useMemo<Group[]>(() => catalog ? modelGroups(catalog, { nullLabel, agents, where, starred, ...(placed ? { placed } : {}) }) : [],
-    [catalog, nullLabel, agents && agents !== 'all' ? agents.only : agents, where, placed, starred])
+  const groups = useMemo<Group[]>(() => catalog ? modelGroups(catalog, { nullLabel, agents, where, starred, abouts, ...(placed ? { placed } : {}) }) : [],
+    [catalog, nullLabel, agents && agents !== 'all' ? agents.only : agents, where, placed, starred, abouts])
 
   const shown = useMemo(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
@@ -260,6 +264,7 @@ export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label
                 )
               }}
             </Combobox.List>
+            {note && <div className="model-picker__note">{note}</div>}
           </Combobox.Popup>
         </Combobox.Positioner>
       </Combobox.Portal>

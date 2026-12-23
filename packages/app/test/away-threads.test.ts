@@ -19,8 +19,12 @@ it("makes a job's question or failure its thread's status, over its own", () => 
 it('hands a start over once what it became is listed, and not before', () => {
   const start = inFarm('start.7', 'Fix it', { movedTo: { machine: 'vm', thread: '12' } })
   const before = { local: [start], vm: [] }
-  expect(asShown(before, {})).toEqual({ threads: before, moved: new Map() })
-  const after = asShown({ local: [start], vm: [inFarm('12', 'Fix it')] }, {})
+  expect(asShown(before, {})).toEqual({ threads: before, moved: new Map(), arriving: [] })
+  // Listed, there's what the window has of it to hand over first (what's typed to it); then it's gone.
+  const listed = { local: [start], vm: [inFarm('12', 'Fix it')] }
+  const arriving = asShown(listed, {})
+  expect(arriving).toEqual({ threads: listed, moved: new Map(), arriving: [{ start: { machine: 'local', thread: 'start.7' }, to: { machine: 'vm', thread: '12' } }] })
+  const after = asShown(listed, {}, new Set([at('local', 'start.7')]))
   expect(after.threads.local).toEqual([])
   expect(after.moved.get(at('local', 'start.7'))).toEqual({ machine: 'vm', thread: '12' })
 })

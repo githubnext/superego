@@ -3,7 +3,7 @@
 // can take what's typed (`useComposerClaim`) or put words in it (`useComposer`).
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { InboxState } from '@earendil-works/pi-durable'
-import { MESSAGE_ENTRY, type Attachment, type MessageOrigin, type Result, type ThreadInfo } from '@superegotools/protocol'
+import { MESSAGE_ENTRY, type MessageOrigin, type Result, type ThreadInfo } from '@superegotools/protocol'
 import { autoFocusOnOpen, ArrowDownIcon, ArrowElbowRightIcon, Button, ContextMenu, IconButton, ListIcon, Menu, useUnderFinger, XIcon } from '@superegotools/ui'
 import { isReadable } from './machine-state.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
@@ -18,7 +18,8 @@ import { useLocalState } from './local-state.ts'
 import { splitMessage } from './attachments.ts'
 import { readSent } from './composer.ts'
 import { threadTarget } from './sidebar/drop.ts'
-import { usePromptState } from './prompt-state.ts'
+import { arrived, cameBack, leftOver, sending as sendingAs } from './message-ids.ts'
+import { useDraftFiles } from './prompt-state.ts'
 import { ComposerBox, useAttachmentReads, SendButton } from './composer-box.tsx'
 import { dismissSent, dismissTarget, restoreTarget, selectionsNow, useComposerTarget, viewToSend } from './pane-target.ts'
 import { localFocus } from './pane-focus.ts'
@@ -234,7 +235,15 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
   // Files going with the next message: picked, dropped on the composer or pasted into it.
   const target = threadTarget(machine.id, thread.id)
   const reads = useAttachmentReads(target)
-  const [files, setFiles] = usePromptState<Attachment[]>(target, [])
+  const [files, setFiles] = useDraftFiles(target)
+  // What was on its way as the window last went: in the box again, the same message when it's sent (message-ids.ts).
+  const sent = `thread.${machine.id}.${thread.id}`
+  useEffect(() => {
+    const left = leftOver(sent)
+    if (!left) return
+    setText((typed) => afterTyped(left.text, [typed]))
+    setFiles((was) => [...left.files, ...was])
+  }, [sent])
   // What panes put in it (an element picked in a page), kept for the thread while the window's open; put in, it takes
   // the keyboard.
   const where = useMemo(() => ({ machine: machine.id, thread: thread.id }), [machine.id, thread.id])
@@ -341,13 +350,16 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
       // What this window shows beside the thread goes with it, as it is now: the selection pinned to this message.
       const view = withView ? viewToSend(where, thread.panes, visibleColumns(input.current)) : undefined
       const upTo = selectionsNow()
+      const requestId = sendingAs(sent, [value, attachments], { text: value, files: attachments })
       await dispatch('thread.send', {
-        thread: thread.id, text: value, ...(attachments.length ? { attachments } : {}), requestId: crypto.randomUUID(), ...(busy ? { whenBusy } : {}), ...(view ? { view } : {}),
+        thread: thread.id, text: value, ...(attachments.length ? { attachments } : {}), requestId, ...(busy ? { whenBusy } : {}), ...(view ? { view } : {}),
       }, { machine: machine.id, source: 'composer' })
+      arrived(sent)
       // Sent with it: off the composer until another is selected, as is every other selection then (one made since stays).
       if (view?.selection) dismissSent(where, upTo)
     } catch (error) {
       if (command) console.error('Clearing the thread failed', error)
+      else if (!claim) cameBack(sent)
       // What was typed comes back to try again; but a thread started over took it with it, though this one stays.
       if (!(error instanceof ArchiveFailed)) {
         setText((typed) => typed ? afterTyped(value, [typed]) : value)

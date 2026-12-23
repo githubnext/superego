@@ -13,21 +13,25 @@
 // A project not yet on every connected machine has + beside its machine: Clone it onto another (CloneProject.tsx;
 // + <its name> where there's one), the dialog then on that machine, in the clone.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import type { Attachment, Json, ThreadInfo } from '@superegotools/protocol'
+import type { Attachment, Json, PlaceInfo, ThreadInfo } from '@superegotools/protocol'
 import { styleScope, useRegistry, type Registry } from './registry.tsx'
 import { Contained } from './contained.tsx'
 import { autoFocusOnOpen, Button, CaretRightIcon, Dialog, FolderSimpleIcon, MachineName, Menu, PlusIcon, SegmentedControl, Select } from '@superegotools/ui'
 import { CloneProjectDialog } from './CloneProject.tsx'
 import { MachineDot } from './machine-mark.tsx'
 import { has, machine as client } from './client.ts'
-import { startMachines } from './machine-pick.tsx'
+import { atHand, resting } from './machine-state.ts'
+import { PLACE, PlaceName, startMachines } from './machine-pick.tsx'
+import { folderHere, usePlace, usePlaces } from './places.ts'
+import { startedFrom } from './start-back.ts'
+import { firstRefused, startOnce } from './start-once.ts'
 import { NO_PROFILE, ProfileSelect } from './profile-pick.tsx'
 import { useLocalState } from './local-state.ts'
-import { useAllThreads, useMachines, useSelection, type NewThreadStart } from './state.tsx'
+import { useAllProjects, useAllThreads, useMachines, useSelection, type NewThreadStart } from './state.tsx'
 import { choiceDigit, choiceKeys, keyLabel } from './keys.ts'
 import { ComposerBox, useAttachmentReads } from './composer-box.tsx'
 import { ModelPicker } from './model-picker.tsx'
-import { NO_PICKS, StartSummary, useStartHow, type StartHow } from './start-how.tsx'
+import { modelsOf, NO_PICKS, StartSummary, useStartHow, type StartHow } from './start-how.tsx'
 import { FolderField, recentFolders, type FolderFieldHandle } from './folder-field.tsx'
 import { NoModel } from './Setup.tsx'
 import { useNarrow } from './media.ts'
@@ -36,8 +40,8 @@ import { FilterPill, useTypeFilter, type TypeFilter } from './type-filter.tsx'
 import type { ProjectRow } from './sidebar/model.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 
-/** The machine the last thread started from here was on, and its project (null: any folder). Every window's. */
-type Last = { machine?: string; project?: string | null }
+/** The machine the last thread started from here was on (or the place it was started at), and its project (null: any folder). Every window's. */
+type Last = { machine?: string; place?: string; project?: string | null }
 
 /**
  * Each field's key: ⌃ and its number, in the order they're shown; one not shown skips its number (the machine where the
@@ -165,11 +169,16 @@ function ProjectPills({ choices, value, onChange, filter }: { choices: readonly 
 }
 
 /**
- * The machines a project's in, one picked (a segmented control). Typed over (`filter`), it narrows to those that
+ * The machines a project's in, and the places there are besides (`places`), one picked (a segmented control; a place's
+ * value is its id after `PLACE`). Typed over (`filter`), it narrows to those that
  * match, best first, and the best takes the focus: arrow keys move along them, ⏎ or Space picks one.
  */
-function MachinePick({ seats, value, onChange, filter }: { seats: ProjectChoice['seats']; value: string; onChange(id: string): void; filter: TypeFilter }) {
-  const shown = filter.rank(seats, (s) => s.machine.label)
+function MachinePick({ seats, places, value, onChange, filter }: { seats: ProjectChoice['seats']; places: readonly PlaceInfo[]; value: string; onChange(id: string): void; filter: TypeFilter }) {
+  const all = [
+    ...seats.map(({ machine: m }) => ({ value: m.id, label: m.label, content: <MachineName machine={m} /> })),
+    ...places.map((p) => ({ value: `${PLACE}${p.id}`, label: placeWords(p), disabled: Boolean(p.unavailable), content: p.unavailable ? <span title={p.unavailable}><PlaceName place={p} size={12} /></span> : <PlaceName place={p} size={12} /> })),
+  ]
+  const shown = filter.rank(all, (s) => s.label)
   const row = useRef<HTMLSpanElement>(null)
   const steer = useRef(false)
   const items = () => [...row.current?.querySelectorAll<HTMLElement>('.superego-segmented__item') ?? []]
@@ -188,14 +197,17 @@ function MachinePick({ seats, value, onChange, filter }: { seats: ProjectChoice[
         const seat = shown[Math.max(at, 0)]
         steer.current = true
         filter.clear()
-        if (seat) onChange(seat.machine.id)
+        if (seat && !('disabled' in seat && seat.disabled)) onChange(seat.value)
       }
     }}>
       <SegmentedControl label="Machine" className="new-thread__machines" value={value} onChange={(id) => { filter.clear(); onChange(id) }}
-        options={shown.map(({ machine: m }) => ({ value: m.id, label: m.label, content: <MachineName machine={m} /> }))} />
+        options={shown} />
     </span>
   )
 }
+
+/** A place in words: "New cloud VM · Cubicle". */
+const placeWords = (p: PlaceInfo) => [p.label, p.kind.detail].filter(Boolean).join(' · ')
 
 /** `projects`: the sidebar's rows (`useSidebarModel().all`), the projects to pick from in its order. */
 export function NewThreadDialog({ start: asked, projects = [], onClose }: { start: NewThreadStart; projects?: readonly ProjectRow[]; onClose(): void }) {
@@ -209,6 +221,11 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
   // (the sidebar's + on its project). Asked for another, it starts there; with no thread shown, as last time.
   const [start] = useState(() => {
     if (!selection || !shown) return asked
+    // On a machine of its own, or not a thread of a machine's: only its project is another's to start in, on a machine that has it.
+    if (!machines.some((m) => m.id === selection.machine) || !atHand(shown)) {
+      const seat = projects.find((row) => row.id === shown.project.id)?.machines.find((m) => m.online && machines.some((on) => on.id === m.id))
+      return asked.machine || asked.cwd || !seat ? asked : { machine: seat.id, cwd: seat.path }
+    }
     const like = startFrom(registry, selection.machine, shown)
     return !asked.machine && !asked.cwd ? like : asked.machine === like.machine && asked.cwd === like.cwd ? { ...like, ...asked } : asked
   })
@@ -236,6 +253,8 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
   const row = project && projects.find((r) => r.id === project.id)
   const cloneTargets = seat ? machines.filter((m) => has(m, 'project-clone') && !row?.machines.some((s) => s.id === m.id)) : []
   const [cloneTo, setCloneTo] = useState<string>()
+  // The places to start besides the machines, from the project's folder on this computer (or the folder typed there).
+  const everywhere = useAllProjects({ offline: true })
 
   // The folders each machine's threads worked in, archived ones too (asked for once a machine is picked).
   const [archived, setArchived] = useState<Record<string, ThreadInfo[] | Failure>>({})
@@ -260,6 +279,12 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
   // are listed: the dialog can open before the window has them).
   const [chosen, setCwd] = useState(start.machine === machineId && start.cwd ? start.cwd : undefined)
   const cwd = seat ? seat.path : chosen ?? folders[0] ?? ''
+  const here = folderHere({ machine: machine?.id ?? 'local', cwd: cwd.trim() || undefined }, everywhere)
+  const { places, error: placesFailed } = usePlaces(here)
+  /** The place picked: until one is, or a machine, the last one a thread was started at, where nothing was asked for. */
+  const [placePicked, setPlacePicked] = useState<string | null>()
+  const placeId = placePicked === undefined ? (!start.machine ? last.place : undefined) : placePicked ?? undefined
+  const place = usePlace(places.some((p) => p.id === placeId && !p.unavailable) ? placeId : undefined, here, places)
   const [draft, setDraft] = useLocalState('newThread.draft', '', { shared: true })
   const reads = useAttachmentReads()
   const [files, setFiles] = useState<Attachment[]>([])
@@ -271,7 +296,8 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
   /** What extensions' fields are set to, by extension. */
   const [options, setOptions] = useState<Record<string, Json>>(start.options ?? {})
   // Those the machine picked has (an optional one may be off there).
-  const fields = registry.newThreadFields.filter((f) => has(machine, `ext:${f.name}`))
+  // (At a place, there's no machine yet to have any.)
+  const fields = place ? [] : registry.newThreadFields.filter((f) => has(machine, `ext:${f.name}`))
   const fieldOptions = Object.fromEntries(fields.flatMap((f) => options[f.name] === undefined ? [] : [[f.name, options[f.name]!]]))
   const prompt = useRef<HTMLTextAreaElement>(null)
   const body = useRef<HTMLDivElement>(null)
@@ -305,7 +331,7 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
   /** The machine and folder the profile was last set for. */
   const pickedIn = useRef<string | undefined>(undefined)
   const how = useStartHow({
-    machine, cwd, how: picks, setHow: setPicks, source: 'new thread', onError: (message) => setError({ message }),
+    machine: place ? machines.find((m) => m.id === 'local') : machine, cwd: place && here ? here.cwd : cwd, place, how: picks, setHow: setPicks, source: 'new thread', onError: (message) => setError({ message }),
     // On the machine it started on, the model and thinking it started with, where that machine has them.
     onModels(c, id) {
       const from = id === start.machine && [...c.models, ...(c.agents ?? []).flatMap((a) => a.models)].find((m) => m.value === start.model)
@@ -330,10 +356,19 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
   const advanced = held || leftOpen || peeked
 
   // Clear an earlier start failure once the user changes machine, folder, or picks.
-  useEffect(() => { setError(undefined) }, [machine?.id, cwd, picks.profile, picks.model, picks.thinking])
+  useEffect(() => { setError(undefined) }, [machine?.id, place?.id, cwd, picks.profile, picks.model, picks.thinking])
 
+  /** A machine, or a place (`PLACE` and its id). */
   const pickMachine = (id: string) => {
-    if (id === machine?.id) return
+    if (id.startsWith(PLACE)) {
+      setPlacePicked(id.slice(PLACE.length))
+      setPicks((was) => ({ ...was, model: null, thinking: null }))
+      return
+    }
+    setPlacePicked(null)
+    // One that sleeps is woken as it's picked, to be up by the time it's written to.
+    if (machines.find((m) => m.id === id)?.state === 'asleep') void dispatch('machine.wake', { id }, { machine: 'local', source: 'new thread' }).catch((e: Error) => { console.error(`Waking ${id} failed`, e); setError(e) })
+    if (id === machine?.id && !place) return
     setMachineId(id)
     // Each machine has its own models; what was picked on another doesn't carry over.
     setPicks((was) => ({ ...was, model: null, thinking: null }))
@@ -358,17 +393,22 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
     setError(undefined)
     try {
       if (allow && picked) await dispatch('profile.allow', { ...(cwd.trim() ? { cwd: cwd.trim() } : {}), name: picked.name }, { machine: machine.id, source: 'new thread' })
-      const created = await dispatch('thread.start', {
+      // At a place, or on a machine that sleeps, the start is this computer's until it's a thread there.
+      const at = place?.id ?? (resting(machine) ? machine.id : undefined)
+      const on = at ? 'local' : machine.id
+      const folder = place && here ? here.cwd : cwd.trim()
+      const title = start.title && machine.id === start.machine ? { title: start.title } : {}
+      const { thread: created, refused } = await startOnce(dispatch, 'newThread', machines.find((m) => m.id === on), {
         ...how.params,
-        ...startParams({
-          ...(cwd.trim() ? { cwd: cwd.trim() } : {}),
-          ...(start.title && machine.id === start.machine ? { title: start.title } : {}), options: fieldOptions,
-        }, { prompt: text, attachments: files }),
-      }, { machine: machine.id, source: 'new thread' }) as ThreadInfo
-      setLast({ machine: machine.id, project: project?.id ?? null })
+        ...startParams({ ...(folder ? { cwd: folder } : {}), ...title, options: fieldOptions }, { prompt: text, attachments: files }),
+        ...(at ? { place: at } : {}),
+      }, 'new thread')
+      if (at) startedFrom(created.id, { draft: { machine: place ? 'local' : machine.id, ...(folder ? { cwd: folder } : {}), ...title, ...(place ? { place: place.id } : {}) }, how: picks })
+      if (refused !== undefined) firstRefused({ machine: on, thread: created }, { prompt: text, attachments: files }, refused)
+      setLast({ machine: machine.id, project: project?.id ?? null, ...(place ? { place: place.id } : {}) })
       setDraft('')
       onClose()
-      select({ machine: machine.id, thread: created.id })
+      select({ machine: on, thread: created.id })
     } catch (e) {
       setError(e as Failure)
       how.refresh()
@@ -401,10 +441,10 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
               <ProjectPills choices={choices} value={project?.id ?? null} onChange={pickProject} filter={projectFilter} />
               {seat && (
                 <div className="new-thread__seat" data-field="machine">
-                  {project!.seats.length > 1 ? <>
-                    <MachinePick seats={project!.seats} value={seat.machine.id} onChange={pickMachine} filter={machineFilter} />
+                  {project!.seats.length > 1 || places.length > 0 ? <>
+                    <MachinePick seats={project!.seats} places={places} value={place ? `${PLACE}${place.id}` : seat.machine.id} onChange={pickMachine} filter={machineFilter} />
                     <kbd>{keyLabel(choiceKeys(KEYS.machine))}</kbd>
-                    <FilterPill query={machineFilter.query} none={!machineFilter.rank(project!.seats, (s) => s.machine.label).length} />
+                    <FilterPill query={machineFilter.query} none={!machineFilter.rank([...project!.seats.map((s) => s.machine.label), ...places.map(placeWords)], (label) => label).length} />
                   </> : <MachineName className="new-thread__machine" machine={seat.machine} />}
                   {cloneTargets.length === 1 && (
                     <Button variant="ghost" className="new-thread__clone" title={`Clone ${project!.name} to ${cloneTargets[0]!.label}`}
@@ -424,14 +464,16 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
                       </Menu.Popup>
                     </Menu.Root>
                   )}
-                  <span className="new-thread__path superego-selectable" title={seat.path}><bdi>{seat.path}</bdi></span>
+                  {place
+                    ? <span className="new-thread__path new-thread__from superego-selectable" title={place.description?.note}>{place.description?.note}</span>
+                    : <span className="new-thread__path superego-selectable" title={seat.path}><bdi>{seat.path}</bdi></span>}
                 </div>
               )}
             </div>
           )}
           {!seat && <div className="new-thread__where">
             <Field name="machine" label="Machine">
-              <Select aria-label="Machine" autoFocus={first === 'machine'} options={machines.map((m) => ({ value: m.id, label: m.label }))} value={machine.id}
+              <Select aria-label="Machine" autoFocus={first === 'machine'} options={[...machines.map((m) => ({ value: m.id, label: m.label })), ...places.filter((p) => !p.unavailable).map((p) => ({ value: `${PLACE}${p.id}`, label: placeWords(p) }))]} value={place ? `${PLACE}${place.id}` : machine.id}
                 onChange={(value) => { if (value) pickMachine(value) }} />
             </Field>
             <Field name="folder" label="Folder" className="new-thread__folder">
@@ -458,8 +500,7 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
               <ModelPicker label="Model" fit catalog={models} value={picks.model} nullLabel={defaultLabel}
                 nullShown={how.unavailable && !picks.model ? 'Unavailable' : undefined}
                 placeholder={how.modelsAsked ? 'Unavailable' : 'Loading…'}
-                agents={pickedKind ? { only: pickedKind } : 'all'} {...machine.id === 'local' ? {} : { where: `on ${machine.label}` }} onChange={how.pickModel}
-                onStar={how.star} />
+                agents={pickedKind ? { only: pickedKind } : 'all'} {...machine.id === 'local' ? {} : { where: `on ${machine.label}` }} onChange={how.pickModel} {...modelsOf(how, Boolean(place))} />
             </Field>
             <StartSummary start={how} stacked className="new-thread__summary" />
           </div>
@@ -488,6 +529,8 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
               ))}
             </div>}
           </div>
+          {place?.error && <p className="new-thread__problem">Couldn't ask what {place.info?.label ?? 'it'} starts with: {place.error.message}</p>}
+          {placesFailed && <p className="new-thread__problem">Couldn't list the other places to start: {placesFailed.message}</p>}
           {profilesFailed && <p className="new-thread__problem">Couldn't list the profiles here: {profilesFailed.message}</p>}
           {modelsFailed && <p className="new-thread__problem">Couldn't list {machine.label}'s models: {modelsFailed.message}</p>}
           {how.resolveError && <p className="new-thread__problem">Couldn't check how this thread will start: {how.resolveError.message}</p>}

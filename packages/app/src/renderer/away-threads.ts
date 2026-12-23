@@ -21,26 +21,35 @@ export function withJob(thread: ThreadInfo, job: Job | undefined): ThreadInfo {
 /** What each thread is with its job, kept so one that hasn't changed is the same object. */
 const over = new WeakMap<ThreadInfo, { job: Job; as: ThreadInfo }>()
 
+/** A start and the thread it became. */
+export type Arrival = { start: ThreadPlace; to: ThreadPlace }
+
 /**
- * The lists as shown, and where each start left out of them is now (by its `placeKey`): one with `movedTo`, once that
- * thread is listed. Until then it stays, so nothing's ever missing in between.
+ * The lists as shown. A start that became a thread (`movedTo`) stays until that one is listed, so nothing's ever missing
+ * in between; then it's `arriving`, for the window to hand over what it has of it (what's typed to it, its pin), and
+ * once that's done (`handed`, by its `placeKey`) it's left out, `moved` saying where it is.
  */
-export function asShown(threads: Lists, jobs: Readonly<Record<string, Job>>): { threads: Lists; moved: ReadonlyMap<string, ThreadPlace> } {
+export function asShown(threads: Lists, jobs: Readonly<Record<string, Job>>, handed: ReadonlySet<string> = new Set()): { threads: Lists; moved: ReadonlyMap<string, ThreadPlace>; arriving: Arrival[] } {
   const moved = new Map<string, ThreadPlace>()
+  const arriving: Arrival[] = []
   const next: Lists = {}
   let changed = false
   for (const [machine, list] of Object.entries(threads)) {
     if (!list) { next[machine] = list; continue }
     const kept = list.flatMap((thread) => {
       const to = thread.movedTo
-      if (to && threads[to.machine]?.some((t) => t.id === to.thread)) { moved.set(placeKey({ machine, thread: thread.id }), to); return [] }
-      return [withJob(thread, jobs[placeKey({ machine, thread: thread.id })])]
+      const key = placeKey({ machine, thread: thread.id })
+      if (to && threads[to.machine]?.some((t) => t.id === to.thread)) {
+        if (handed.has(key)) { moved.set(key, to); return [] }
+        arriving.push({ start: { machine, thread: thread.id }, to })
+      }
+      return [withJob(thread, jobs[key])]
     })
     const same = kept.length === list.length && kept.every((t, i) => t === list[i])
     next[machine] = same ? list : kept
     if (!same) changed = true
   }
-  return { threads: changed ? next : threads, moved }
+  return { threads: changed ? next : threads, moved, arriving }
 }
 
 export type Doing = 'starting' | 'waking' | 'archiving'

@@ -1,14 +1,17 @@
 // What this computer's daemon says of threads that aren't at hand (protocol's away.ts), as the window reads it: the jobs
 // the user follows (a start, an archive, a deletion) and the messages held for a thread, each by where the thread is
 // (`placeKey`); and what the user does about them. All of it is asked of `local`, whichever machine the thread is on.
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { HELD, JOBS, placeKey, type Feature, type HeldMessage, type Job, type Json, type ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
-import { doingOf, type Doing } from './away-threads.ts'
+import { doingOf, isCancelled, type Doing } from './away-threads.ts'
 import { has, useValue } from './client.ts'
 import { errorWords } from './each-thread.ts'
+import type { ThreadDraft } from './history.ts'
 import { useRegistry } from './registry.tsx'
-import { useMachines } from './state.tsx'
+import { sayFailure } from './sidebar/state.ts'
+import { draftOf, takeStartBack } from './start-back.ts'
+import { useMachines, useSelection } from './state.tsx'
 
 /** What a daemon that has it announces: owned machines, copies and held messages (`away`), places and jobs (`places`), starts asked once (`start-once`). */
 export const hasAway = (machine: MachineEntry | undefined, feature: 'away' | 'places' | 'start-once') => has(machine, feature as Feature)
@@ -53,4 +56,24 @@ export function useWake(machine: Pick<MachineEntry, 'id'>) {
     })
   }, [dispatch, machine.id])
   return { wake, failure }
+}
+
+/**
+ * A start the user gave up, shown: the draft it was made of again, in its place, with its messages in the box
+ * (start-back.ts). What couldn't be brought back is said, and the start stays to try again.
+ */
+export function useStartsGivenUp(open: (draft: ThreadDraft) => void) {
+  const dispatch = useRegistry().router.dispatch
+  const { selection, thread } = useSelection()
+  const jobs = useValue<Record<string, Job>>(useHome('places'), JOBS)
+  const held = useValue<Record<string, HeldMessage[]>>(useHome('away'), HELD)
+  const key = selection && placeKey(selection)
+  const up = Boolean(thread && key && jobs && held && isCancelled(thread, jobs[key]))
+  useEffect(() => {
+    if (!up || !thread || !key) return
+    const draft = draftOf(thread)
+    takeStartBack(thread, held?.[key] ?? [], dispatch)
+      .catch((error: unknown) => sayFailure('Threads', `Couldn’t take back all of ${thread.title}`, error))
+      .finally(() => open(draft))
+  }, [up, key])
 }

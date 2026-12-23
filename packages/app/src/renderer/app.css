@@ -2454,3 +2454,10 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .machine-moon { flex: none; display: inline-grid; place-items: center; width: 8px; color: var(--superego-muted); }
 .pane-asleep { display: grid; justify-items: center; align-content: center; gap: var(--superego-space-3); }
 .pane-asleep p { margin: 0; }
+
+/* ── A place to start a thread (machine-pick.tsx): its icon and name, then quietly whose it is ── */
+.place-name { display: inline-flex; align-items: center; gap: var(--superego-space-1); min-width: 0; }
+.place-name > svg { flex: none; }
+.place-name__detail { margin-left: 2px; color: var(--superego-faint); font-size: var(--superego-text-sm); }
+[data-highlighted] .place-name__detail { color: inherit; opacity: .75; }
+.new-thread__from { direction: ltr; font-family: var(--superego-font); }

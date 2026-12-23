@@ -11,6 +11,7 @@ import type { SettingsSnapshot } from '@superegotools/protocol'
 import { ArrowLeftIcon, ArrowRightIcon, BaseUI, Button, CaretDownIcon, IconButton, ListIcon, NotePencilIcon, popupFocus, SidebarSimpleIcon, StatusGlyph } from '@superegotools/ui'
 import { APP, INTERFACE_FONT, KEYMAP, MONO_FONT, TEXT_SIZE, textScale } from '../shared/app-settings.ts'
 import { useThemeStyle } from './themes.tsx'
+import { useStartsGivenUp } from './away.tsx'
 import { call, has, useSettings, watched } from './client.ts'
 import { useRegistry, styleScope } from './registry.tsx'
 import { shownPanes } from './lookups.ts'
@@ -93,7 +94,8 @@ export function Shell() {
   const newProject = useNewProjectDialog()
   const editProject = useEditProjectDialog()
   const { openSettings, newThread: openNewThread, newProject: openNewProject, editProject: openEditProject, draftThread } = useShell()
-  const { draft } = useDraft()
+  const { draft, moved: draftInPlace } = useDraft()
+  useStartsGivenUp(draftInPlace)
   useDropDestination(draft ? draftId(draft) : selection && threadTarget(selection.machine, selection.thread))
   const allThreads = useAllThreads()
   const history = useHistory()

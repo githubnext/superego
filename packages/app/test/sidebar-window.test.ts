@@ -164,7 +164,7 @@ it("opens a project's lead with the board beside, its other threads under it; an
   await ui!.type('.thread-draft textarea', 'Index the notes')
   await ui!.key('enter')
   await ui!.until(() => m.calls.some((c) => c.params?.id === 'thread.start'), 'its thread started')
-  expect(m.calls.find((c) => c.params?.id === 'thread.start')?.params.params).toEqual({ cwd: '/dev/field', profile: 'lead', title: 'Field notes', prompt: 'Index the notes', conversation: true })
+  expect(m.calls.find((c) => c.params?.id === 'thread.start')?.params.params).toEqual({ requestId: expect.any(String), cwd: '/dev/field', profile: 'lead', title: 'Field notes', prompt: 'Index the notes', conversation: true })
   // Starting until it's listed (this machine never lists it), never an empty main area.
   await ui!.until(() => $('.thread-draft__starting')?.textContent === 'Starting…', 'starting')
 })

@@ -11,7 +11,9 @@
 // Attach, the machine (machine-pick.tsx): in a project, any with a folder of it; picked, the draft moves there, into
 // the project's folder on it, as another draft (its key's the machine's too), in its place, with what's typed, attached
 // and the profile picked carried over (the model and thinking are that machine's to say), and without its opener's
-// note, which spoke of where it was.
+// note, which spoke of where it was. Among the machines, a place this computer offers (places.ts: "New cloud VM"): the
+// draft stays on this computer, `place` with it, its line what the place says a thread there starts from; its start is a
+// thread of this computer's at once, which becomes the real one.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Attachment, Project, ThreadInfo } from '@superegotools/protocol'
 import { Button } from '@superegotools/ui'
@@ -20,7 +22,12 @@ import { ComposerBox, useAttachmentReads, SendButton } from './composer-box.tsx'
 import { ComposerProvider, type Composer } from './composer-view.tsx'
 import { Slot } from './placement.tsx'
 import { draftId, type ThreadDraft } from './history.ts'
-import { readLocalState, setLocalState, useLocalState } from './local-state.ts'
+import { setLocalState, useLocalState } from './local-state.ts'
+import { isReadable, nounOf, resting } from './machine-state.ts'
+import { folderHere, usePlace, usePlaces } from './places.ts'
+import { setDraftFiles, useDraftFiles } from './prompt-state.ts'
+import { startedFrom } from './start-back.ts'
+import { firstRefused, startOnce } from './start-once.ts'
 import { startParams } from './NewThread.tsx'
 import { NO_PROFILE, profileOf } from './profile-pick.tsx'
 import { StartChips, StartSummary, useStartHow, type StartHow } from './start-how.tsx'
@@ -28,8 +35,8 @@ import { useRegistry } from './registry.tsx'
 import { NoModel } from './Setup.tsx'
 import { shortPath } from './short-path.ts'
 import { conversationOn } from './sidebar/conversation.ts'
-import { draftMachines, MachineMenu, type MachineChoice } from './machine-pick.tsx'
-import { useAllProjects, useAllThreads, useDraft, useMachines } from './state.tsx'
+import { draftMachines, MachineMenu } from './machine-pick.tsx'
+import { useAllProjects, useAllThreads, useDraft, useMachines, type Selection } from './state.tsx'
 
 type Failure = { kind?: string; message: string }
 
@@ -46,40 +53,16 @@ const LISTED_WITHIN = 8000
 const draftKey = (draft: ThreadDraft) => draftId(draft)
 
 /**
- * The files attached to a draft, kept with it as what's typed is: in this window's memory, and in its storage where
- * they fit (a large file may not: then they last until the window reloads).
- */
-const keptFiles = new Map<string, Attachment[]>()
-function keepFiles(key: string, files: Attachment[]) {
-  const stored = `draft.files.${key}`
-  if (files.length) keptFiles.set(stored, files)
-  else keptFiles.delete(stored)
-  setLocalState(stored, files, [], { shared: true })
-}
-function useDraftFiles(key: string): [Attachment[], (next: Attachment[] | ((was: Attachment[]) => Attachment[])) => void] {
-  const stored = `draft.files.${key}`
-  const [files, setFiles] = useState<Attachment[]>(() => keptFiles.get(stored) ?? readLocalState<Attachment[]>(stored, [], { shared: true }))
-  // Persist immediately: starting the thread can unmount this draft before React runs an updater.
-  const latest = useRef(files)
-  const set = (next: Attachment[] | ((was: Attachment[]) => Attachment[])) => {
-    const value = typeof next === 'function' ? next(latest.current) : next
-    latest.current = value
-    keepFiles(key, value)
-    setFiles(value)
-  }
-  return [files, set]
-}
-
-/**
  * `draft` on another machine (`to`): in its folder there, else none (a folder of one machine isn't another's); without
- * its opener's note, which spoke of where it was.
+ * its opener's note, which spoke of where it was. Or at a `place`, from the folder given on this computer.
  */
-export function movedDraft(draft: ThreadDraft, to: MachineChoice): ThreadDraft {
-  const { note: _note, cwd: _cwd, handoff, ...rest } = draft
+export function movedDraft(draft: ThreadDraft, to: { machine: Pick<MachineEntry, 'id'>; cwd?: string; place?: string; online?: boolean }): ThreadDraft {
+  const { note: _note, cwd: _cwd, place: _place, handoff, ...rest } = draft
   return {
     ...rest,
     machine: to.machine.id,
     ...(to.cwd ? { cwd: to.cwd } : {}),
+    ...(to.place ? { place: to.place } : {}),
     ...(handoff ? { handoff: { ...handoff, machine: handoff.machine ?? draft.machine } } : {}),
   }
 }
@@ -97,8 +80,8 @@ function carry(from: ThreadDraft, to: ThreadDraft, { text, files, picks }: { tex
   setLocalState(`draft.new.${was}`, '', '', shared)
   setLocalState(`draft.how.${now}`, { profile: picks.profile, model: null, thinking: null }, draftHow(to), shared)
   setLocalState(`draft.how.${was}`, draftHow(from), draftHow(from), shared)
-  keepFiles(now, files)
-  keepFiles(was, [])
+  setDraftFiles(now, files)
+  setDraftFiles(was, [])
 }
 
 /**
@@ -143,47 +126,71 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
   const [error, setError] = useState<Failure>()
   const input = useRef<HTMLTextAreaElement>(null)
   // The thread started, shown in the draft's place once the window lists it; not listed a while on, said so here.
-  const [made, setMade] = useState<string>()
+  const [made, setMade] = useState<Selection>()
   const [unlisted, setUnlisted] = useState(false)
   const threads = useAllThreads()
   const projects = useAllProjects()
   // Where it could start instead: in a project, the machines with a folder of it (those out of reach as last heard).
   const machines = useMachines()
-  const choices = draftMachines(draft.machine, draft.cwd, machines, useAllProjects({ offline: true }))
-  /** Move it to another machine: another draft, in its place, with what's typed, attached and picked. */
-  const move = (to: MachineChoice) => {
+  const everywhere = useAllProjects({ offline: true })
+  const choices = draftMachines(draft.machine, draft.cwd, machines, everywhere)
+  // And the places besides, for its folder on this computer; the one it's to start at, if one's picked.
+  const here = folderHere(draft, everywhere)
+  const { places, error: placesFailed, again: askPlaces } = usePlaces(here)
+  const place = usePlace(draft.place, here, places)
+  /** Move it to another machine, or a place: another draft, in its place, with what's typed, attached and picked. */
+  const move = (to: Parameters<typeof movedDraft>[1]) => {
     const next = movedDraft(draft, to)
     carry(draft, next, { text: input.current?.value ?? text, files, picks })
     moved(next)
   }
+  /** Wake a machine that sleeps, as it's picked or written to; why it couldn't be, said as the draft's failure. */
+  const wake = (id: string) => void dispatch('machine.wake', { id }, { machine: 'local', source: 'draft' }).catch((failure: Failure) => {
+    console.error(`Waking ${id} failed`, failure)
+    setError(failure)
+  })
   // The machine beside Attach (and wherever it can't start here): where there's another to pick.
-  const where = (value: MachineEntry) => choices.some((c) => c.machine.id !== value.id)
-    ? <MachineMenu choices={choices} value={value} onChange={move} disabled={busy} />
+  const where = (value: MachineEntry) => choices.some((c) => c.machine.id !== value.id) || places.length > 0 || place
+    ? <MachineMenu choices={choices} value={value} disabled={busy} places={places} place={place} onOpen={askPlaces}
+        onChange={(to) => { move(to); if (to.machine.state === 'asleep') wake(to.machine.id) }}
+        onPlace={(to) => { if (here) move({ machine: { id: 'local' }, cwd: here.cwd, place: to.id }) }} />
     : null
-  const listed = Boolean(made && machine && threads[machine.id]?.some((t) => t.id === made))
+  const listed = Boolean(made && threads[made.machine]?.some((t) => t.id === made.thread))
   useEffect(() => {
     if (!made || !machine) return
-    if (listed) return started({ machine: machine.id, thread: made })
+    if (listed) return started(made)
     const timer = setTimeout(() => {
-      console.warn(`${draftTitle(draft)} started on ${machine.label} (${made}), but it isn't listed after ${LISTED_WITHIN / 1000} s`)
+      console.warn(`${draftTitle(draft)} started on ${machine.label} (${made.thread}), but it isn't listed after ${LISTED_WITHIN / 1000} s`)
       setUnlisted(true)
     }, LISTED_WITHIN)
     return () => clearTimeout(timer)
   }, [made, listed])
   // A lead draft whose machine has a lead now (not the one this draft started): open that instead.
-  const since = made || !machine ? undefined : leadSince(draft, machine.machine?.id, projects[machine.id], threads[machine.id])
+  const since = made || !machine || place ? undefined : leadSince(draft, machine.machine?.id, projects[machine.id], threads[machine.id])
   const how = useStartHow({
-    machine: machine?.state === 'connected' ? machine : undefined,
+    machine: isReadable(machine) ? machine : undefined,
     cwd: draft.cwd ?? '',
     how: picks,
     setHow: setPicks,
     source: 'draft',
-    conversation: Boolean(draft.conversation),
+    conversation: Boolean(draft.conversation) && !place,
+    place,
     onError: (message) => setError({ message }),
   })
   // Clear an earlier start error when switching drafts or changing picks.
   useEffect(() => { setError(undefined) }, [draftKey(draft), picks.profile, picks.model, picks.thinking])
-  if (!machine || machine.state !== 'connected') {
+  // A project's conversation is the machine's to start: sent to one that sleeps, it waits until it's up.
+  const [waiting, setWaiting] = useState<{ allow?: boolean; given?: string }>()
+  const problem = machine?.state === 'asleep' ? machine.sleep?.problem : undefined
+  const sendRef = useRef<(how?: { allow?: boolean; given?: string }) => Promise<void>>(async () => {})
+  useEffect(() => {
+    if (!waiting || !machine || (resting(machine) && !problem)) return
+    setWaiting(undefined)
+    setBusy(false)
+    if (problem) setError({ message: problem })
+    else void sendRef.current(waiting)
+  }, [waiting, machine?.state, problem])
+  if (!machine || !isReadable(machine)) {
     return (
       <DraftSheet><div className="app__empty thread-draft--away">
         <p>{machine ? `${machine.label} isn't connected.` : `${draft.machine} isn't one of this window's machines.`}</p>
@@ -210,7 +217,9 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
   const heading = handoff
     ? `${draft.heading?.trim() || `Handoff from ${handoff.title}`}${machine.id === 'local' ? '' : ` on ${machine.label}`}`
     : `${(own && draft.heading?.trim()) || draftTitle(draft)}${machine.id === 'local' ? '' : ` on ${machine.label}`}`
-  const at = [draft.cwd && shortPath(draft.cwd), !handoff && own && draft.note?.trim()].filter(Boolean).join(' · ')
+  // At a place, what it starts from, as the place says; asked, a line kept for it.
+  const at = place ? place.description?.note ?? (place.error ? '' : '\u00a0')
+    : [draft.cwd && shortPath(draft.cwd), !handoff && own && draft.note?.trim()].filter(Boolean).join(' · ')
   const omittedParts = handoff?.omitted ? [
     handoff.omitted.attachments > 0 && `${handoff.omitted.attachments} ${handoff.omitted.attachments === 1 ? 'attachment' : 'attachments'}`,
     handoff.omitted.images > 0 && `${handoff.omitted.images} ${handoff.omitted.images === 1 ? 'image' : 'images'}`,
@@ -235,15 +244,27 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
     if ((!prompt && !files.length) || busy) return
     setBusy(true)
     setError(undefined)
+    if (draft.conversation && !place && resting(machine)) {
+      if (machine.state === 'asleep') wake(machine.id)
+      return setWaiting({ allow, ...(given !== undefined ? { given } : {}) })
+    }
+    // At a place, or on a machine that sleeps, the start is this computer's until it's a thread there.
+    const at = place?.id ?? (resting(machine) ? machine.id : undefined)
+    const on = at ? 'local' : machine.id
     try {
       if (allow && runs) await dispatch('profile.allow', { ...(draft.cwd ? { cwd: draft.cwd } : {}), name: runs }, { machine: machine.id, source: 'draft' })
-      const created = await dispatch('thread.start', {
-        ...how.params, ...startParams(unpicked, { prompt, attachments: files }), ...(draft.conversation ? { conversation: true } : {}),
-      }, { machine: machine.id, source: 'draft' }) as ThreadInfo
+      // A project's conversation at a place is a thread like any, called what it's about; what extensions here were to do is not for there.
+      const { options: _options, title, ...bare } = unpicked
+      const start = place ? { ...bare, ...(title && !draft.conversation ? { title } : {}) } : unpicked
+      const { thread: created, refused } = await startOnce(dispatch, `start.${draftKey(draft)}`, machines.find((m) => m.id === on), {
+        ...how.params, ...startParams(start, { prompt, attachments: files }), ...(draft.conversation && !place ? { conversation: true } : {}), ...(at ? { place: at } : {}),
+      }, 'draft')
+      if (at) startedFrom(created.id, { draft, how: picks })
+      if (refused !== undefined) firstRefused({ machine: on, thread: created }, { prompt, attachments: files }, refused)
       setText('')
       setFiles([])
       setPicks(draftHow(draft))
-      setMade(created.id)
+      setMade({ machine: on, thread: created.id })
     } catch (failure) {
       console.error(`Starting ${draftTitle(draft)} on ${machine.label} failed`, failure)
       // A suggestion picked comes back in the box, to send again (allowed) or change.
@@ -253,6 +274,7 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
       setBusy(false)
     }
   }
+  sendRef.current = send
   // Send, at the box's end as a thread's composer has it: lit once there's something to start it with.
   const sendable = Boolean(text.trim()) || files.length > 0
   // The composer to what's under it (`draft.below`): sending starts the thread. It offers nothing in its placeholder
@@ -297,7 +319,7 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
       <ComposerBox reads={reads} className="thread-draft__composer new-thread__composer" where={{ machine, cwd: draft.cwd ?? '' }} text={text} setText={setText} files={files} setFiles={setFiles}
         inputRef={input} aria-label="Message" autoFocus placeholder={placeholder} disabled={busy}
         action={<SendButton disabled={busy || reads.pending || !sendable || how.blocked} onClick={() => void send()} />}
-        footer={{ start: <>{where(machine)}<StartChips machine={machine} start={how} disabled={busy} profile={!draft.conversation} /></> }}
+        footer={{ start: <>{where(machine)}<StartChips machine={machine} start={how} disabled={busy} profile={!draft.conversation} place={Boolean(place)} /></> }}
         onError={(message) => setError({ message })}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && !event.shiftKey && !event.altKey && !event.nativeEvent.isComposing) {
@@ -313,10 +335,13 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
       </div>
       {made && (unlisted
         ? <div className="thread-draft__unlisted" role="status">
-            <p className="superego-selectable">Started, but not listed yet: {made}</p>
-            <Button onClick={() => started({ machine: machine.id, thread: made })}>Open</Button>
+            <p className="superego-selectable">Started, but not listed yet: {made.thread}</p>
+            <Button onClick={() => started(made)}>Open</Button>
           </div>
         : <p className="thread-draft__starting" role="status">Starting…</p>)}
+      {waiting && <p className="thread-draft__starting" role="status">Waking {nounOf(machine)}…</p>}
+      {place?.error && <p className="thread-draft__problem superego-selectable" role="alert">Couldn't ask what {place.info?.label ?? 'it'} starts with: {place.error.message}</p>}
+      {placesFailed && <p className="thread-draft__problem superego-selectable" role="alert">Couldn't list the other places to start: {placesFailed.message}</p>}
       {how.profilesFailed && <p className="thread-draft__problem superego-selectable" role="alert">Couldn't list the profiles here: {how.profilesFailed.message}</p>}
       {how.modelsFailed && <p className="thread-draft__problem superego-selectable" role="alert">Couldn't list {machine.label}'s models: {how.modelsFailed.message}</p>}
       {how.resolveError && <p className="thread-draft__problem superego-selectable" role="alert">Couldn't check how this thread will start: {how.resolveError.message}</p>}

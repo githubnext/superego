@@ -22,12 +22,13 @@ export type ThreadDraftHandoff = {
  * `heading` and `note`: what its screen says of it, from whoever opened it (its heading, else its title; a line under it,
  * after the folder). They're how it's shown, not which draft it is (`sameDraft`). `conversation`: its project's empty
  * conversation (the sidebar's, `leadDraft`), which the machine makes the project's as it starts (`thread.start`'s).
+ * `place`: started at a place this computer offers (`place.list`), from `cwd` here (`machine` is then `local`).
  * `prompt`: optional initial editable text for the draft composer (not part of `draftId`).
  * `handoff`: source thread metadata when this draft is an editable sibling handoff.
  */
 export type ThreadDraft = {
   machine: string; cwd?: string; profile?: string; model?: string; thinking?: string; title?: string; options?: Record<string, Json>
-  heading?: string; note?: string; conversation?: boolean; prompt?: string; handoff?: ThreadDraftHandoff
+  heading?: string; note?: string; conversation?: boolean; place?: string; prompt?: string; handoff?: ThreadDraftHandoff
 }
 
 /** A place the main area shows: a thread, a draft, Settings, or a destination. */
@@ -39,6 +40,7 @@ export const sameDraft = (a: ThreadDraft | undefined, b: ThreadDraft | undefined
 export const draftId = (d: ThreadDraft) => JSON.stringify([
   d.machine, d.cwd ?? '', d.profile ?? '', d.model ?? '', d.thinking ?? '', d.title ?? '', JSON.stringify(d.options ?? {}),
   ...d.conversation ? ['conversation'] : [],
+  ...d.place ? [`place:${d.place}`] : [],
   ...d.handoff ? [
     `handoff:${d.handoff.thread}:${d.handoff.at ?? ''}`,
     ...(d.handoff.machine && d.handoff.machine !== d.machine ? [`from:${d.handoff.machine}`] : []),

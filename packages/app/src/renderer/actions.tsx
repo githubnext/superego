@@ -446,10 +446,10 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
   // A thread not started yet, in the main area: its first message starts it (thread-draft.tsx).
   defineWindowAction({
     id: 'thread.draft', title: 'Start a thread from an empty conversation',
-    description: '`machine`: where; `cwd`: the folder there; `profile`, `model`, `thinking`, `title`, `options` (for the profile): what it starts with (the user may pick another profile, model and thinking); `heading`, `note`: what its screen says of it (its heading, a line under it); `conversation`: its project\'s empty conversation, made the project\'s as it starts; `prompt`: initial editable composer text; `handoff`: source thread metadata for an editable sibling handoff. Nothing is made until its first message.',
+    description: '`machine`: where; `cwd`: the folder there; `profile`, `model`, `thinking`, `title`, `options` (for the profile): what it starts with (the user may pick another profile, model and thinking); `heading`, `note`: what its screen says of it (its heading, a line under it); `conversation`: its project\'s empty conversation, made the project\'s as it starts; `place`: a place to start it at, by its id, from `cwd` on this computer; `prompt`: initial editable composer text; `handoff`: source thread metadata for an editable sibling handoff. Nothing is made until its first message.',
     params: obj({
       machine: str(), cwd: opt(str()), profile: opt(str()), model: opt(str()), thinking: opt(str()), title: opt(str()),
-      options: opt(obj({}, { open: true })), heading: opt(str()), note: opt(str()), conversation: opt(bool()),
+      options: opt(obj({}, { open: true })), heading: opt(str()), note: opt(str()), conversation: opt(bool()), place: opt(str()),
       prompt: opt(str()),
       handoff: opt(obj({
         machine: opt(str()),

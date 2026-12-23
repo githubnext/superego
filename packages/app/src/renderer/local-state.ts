@@ -140,7 +140,10 @@ function write<T>(key: string, value: T, initial: T) {
   try {
     if (value === undefined || JSON.stringify(value) === JSON.stringify(initial)) localStorage.removeItem(key)
     else localStorage.setItem(key, JSON.stringify(value))
-  } catch { /* storage full or unavailable: it just won't survive a reload */ }
+  } catch {
+    // Storage full or unavailable: it just won't survive a reload; nor will what was there before, which it's not any more.
+    try { localStorage.removeItem(key) } catch { /* unavailable */ }
+  }
 }
 
 /** Kept for this window alone (the default), or `shared` by every window of the app. */

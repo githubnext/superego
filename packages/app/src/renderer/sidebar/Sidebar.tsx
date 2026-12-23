@@ -37,7 +37,7 @@
 // The spacing is the sidebar's custom properties (styles.css).
 import { isLive, sharedOf } from '../machine-state.ts'
 import { useDoing, useJob } from '../away.tsx'
-import type { Doing } from '../away-threads.ts'
+import { isCancelled, type Doing } from '../away-threads.ts'
 import { MachineDot, MachineMark, OwnMark } from '../machine-mark.tsx'
 import type { MachineEntry } from '../../shared/bridge.ts'
 import { machineAuthUrl } from '../MachineAuthNotice.tsx'
@@ -429,7 +429,7 @@ function SeatMark({ seat }: { seat: Seat | undefined }) {
 function RowEnd({ machine, thread, doing }: { machine: MachineEntry | undefined; thread: ThreadInfo; doing: Doing | undefined }) {
   const job = useJob(machine?.id ?? '', thread.id)
   const own = machine?.thread !== undefined ? machine : isStart(thread.id) && job?.kind ? { id: 'local', kind: job.kind, state: 'connected' as const } : undefined
-  return <>{own && <OwnMark machine={own} />}{doing ?? ago(thread.activeAt)}</>
+  return <>{own && <OwnMark machine={own} />}{doing ?? (isCancelled(thread, job) ? 'not started' : ago(thread.activeAt))}</>
 }
 
 /** A word as a row says it: its glyph and its text; quiet, how long ago (`at`). */

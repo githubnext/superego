@@ -1,7 +1,7 @@
 // What the shell knows and shares: the machines, every connected machine's threads (one subscription each, whatever
 // number of components show them), what the main area shows (the selected thread, or a draft), and the Settings
 // dialog; those kept in the window across reloads; and where the window has been, to go back and forward.
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { JOBS, placeKey, type Job, AUTH_REJECTED, DATA_VIEWS, INSTALLED_UIS, PROFILE_CHANGED, type ProfileChange, PROFILES_ALLOWED, PROJECTS, type Json, type ProfileRef, type Project as ProjectInfo, type ProviderRejection, type ThreadInfo } from '@superegotools/protocol'
 import { isLive, named, isReadable } from './machine-state.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
@@ -20,12 +20,13 @@ import { focusProvider } from './provider-focus.ts'
 import { useWindowEvents } from './window-events.ts'
 import { Notifications } from './notifications.tsx'
 import { useProjectList, type Project } from './projects.ts'
-import { PINS, pinsOf, stillListed, type Pin } from './pins.ts'
+import { isPinned, PINS, pinsOf, stillListed, type Pin } from './pins.ts'
 import { showSidebar, sidebarShown, sidebarStateOf, type SidebarMode, type SidebarShown } from './sidebar-mode.ts'
 import { TIGHT, useMedia } from './media.ts'
 import { FIRST } from './settings/tabs.ts'
 import { pruneWebViews } from './kept-web-views.ts'
 import { asHeard, heardNow, readHeard, rememberHeard, type Heard } from './heard.ts'
+import { handOver } from './hand-over.ts'
 import { GONE_FROM_PROJECTS, withGone } from './gone.ts'
 
 /** How long a pinned thread is missing from the lists before it's unpinned (ms): the time for both lists to say. */
@@ -302,7 +303,8 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   // The lists as shown: a job's question or failure is its thread's, and a start goes as what it became is listed (away-threads.ts).
   const home = machines.find((m) => m.id === 'local')
   const jobs = useValue<Record<string, Job>>(hasAway(home, 'places') ? home : undefined, JOBS)
-  const { threads, moved } = useMemo(() => asShown(heardThreads, jobs ?? {}), [heardThreads, jobs])
+  const [handed, setHanded] = useState<ReadonlySet<string>>(new Set())
+  const { threads, moved, arriving } = useMemo(() => asShown(heardThreads, jobs ?? {}, handed), [heardThreads, jobs, handed])
   // What the main area shows (the selected thread, or a draft), and whether Settings is open: as the window was left,
   // after a reload too.
   const [held, keep] = useLocalState<Held | null>('shown', null)
@@ -381,6 +383,14 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   // The pinned threads, in the order they were pinned; one no longer listed (archived) leaves the pins.
   const [pinsValue, setPins] = useAppSetting<Pin[]>(PINS)
   const pins = useMemo(() => pinsOf(pinsValue), [pinsValue])
+  // A start that became a thread: what's typed to it and its pin go to that one, before anything's drawn of it there.
+  useLayoutEffect(() => {
+    if (!arriving.length) return
+    for (const { start, to } of arriving) handOver(start, to)
+    const pinned = arriving.filter(({ start }) => isPinned(pins, start))
+    if (pinned.length) void setPins(pins.map((pin) => pinned.find(({ start }) => start.machine === pin.machine && start.thread === pin.thread)?.to ?? pin)).catch((error) => console.error('Moving a start’s pin to its thread', error))
+    setHanded((was) => new Set([...was, ...arriving.map(({ start }) => placeKey(start))]))
+  }, [arriving])
   // Extensions' narrowings of the list (`superego.sidebarFilter`), as their hooks say now (`FilterHost`): each
   // applies to the threads that have its extension. Narrowed, the Pinned section is left out.
   const [filters, setFilters] = useState<ReadonlyMap<FilterEntry, SidebarFilter>>(new Map())
