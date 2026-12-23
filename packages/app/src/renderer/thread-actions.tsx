@@ -1,14 +1,13 @@
 // Pinning a thread, archiving it and bringing it back, and copying its ref, as buttons: in the title bar and the composer
 // of an archived thread. (A phone's thread sheet has them as rows: thread-sheet.tsx.)
 import { useEffect, useState } from 'react'
-import type { Attachment, HandoffDraftResult, ThreadInfo } from '@superegotools/protocol'
+import type { HandoffDraftResult, ThreadInfo } from '@superegotools/protocol'
 import { ArchiveIcon, ArrowCounterClockwiseIcon, AtIcon, Button, CheckIcon, IconButton, PushPinIcon } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import type { Dispatch } from './actions.tsx'
-import { afterTyped } from './composer-items.ts'
 import { draftId, type ThreadDraft } from './history.ts'
 import { readLocalState, setLocalState } from './local-state.ts'
-import { setDraftFiles } from './prompt-state.ts'
+import { takeBackInto, TooLarge } from './taking.ts'
 import { useRegistry } from './registry.tsx'
 import { sayFailure } from './sidebar/state.ts'
 import { useProjects } from './state.tsx'
@@ -51,24 +50,37 @@ export function UnarchiveButton({ machine, thread, className = '' }: { machine: 
 }
 
 /**
- * Goes on from a thread whose machine went with it, in a new one on this computer: a draft that starts from its branch
- * (`ended.next`), with what was said in the box, to change before it's sent; and `more`, a message it never took.
+ * A draft on this computer that goes on from a thread whose machine went with it: from its branch (`ended.next`), with
+ * what was said in the box, to change before it's sent. With nothing to go on from, an empty one in its project
+ * (`folder`, here), for a message it never took.
  */
-export async function continueThread(dispatch: Dispatch, thread: ThreadInfo, more?: { text: string; files: Attachment[] }) {
+export async function draftAfter(dispatch: Dispatch, thread: ThreadInfo, folder?: string): Promise<ThreadDraft> {
   const next = thread.copy?.ended?.next
-  if (!next) throw new Error(`There's nothing to go on from in ${thread.title}`)
+  if (!next) return { machine: 'local', ...(folder ? { cwd: folder } : {}), title: thread.title, heading: thread.title }
   const built = await dispatch('thread.handoffDraft', { thread: thread.id }, { machine: 'local', source: 'continue' }) as HandoffDraftResult
-  const draft = {
+  return {
     ...next, machine: 'local', title: thread.title, heading: thread.title, prompt: built.prompt,
     handoff: { machine: 'local', thread: thread.id, title: thread.title, runtime: built.source.runtime, omitted: built.omitted },
-  }
-  if (more) {
-    const key = draftId(draft as ThreadDraft)
-    const box = `draft.new.${key}`
-    setLocalState(box, afterTyped(readLocalState(box, '', { shared: true }) || built.prompt, [more.text]), '', { shared: true })
-    setDraftFiles(key, (was) => [...was, ...more.files])
-  }
-  await dispatch('thread.draft', draft, { source: 'continue' })
+  } as ThreadDraft
+}
+
+/** Go on from it, in a new thread. */
+export const continueThread = async (dispatch: Dispatch, thread: ThreadInfo) => { await dispatch('thread.draft', await draftAfter(dispatch, thread), { source: 'continue' }) }
+
+/**
+ * Take back a message a thread kept here alone never took: in a draft that goes on from it, open once it's there. The
+ * draft first: without one, the message stays where it is.
+ */
+export async function takeOnFrom(dispatch: Dispatch, thread: ThreadInfo, message: string, folder?: string) {
+  const draft = await draftAfter(dispatch, thread, folder)
+  const key = draftId(draft)
+  const words = `draft.new.${key}`
+  if (draft.prompt && !readLocalState(words, '', { shared: true })) setLocalState(words, draft.prompt, '', { shared: true })
+  let large: unknown
+  const back = await takeBackInto({ machine: 'local', thread: thread.id }, message, { words, files: key }, dispatch).catch((error: unknown) => { if (error instanceof TooLarge) { large = error; return undefined } throw error })
+  if (large || back?.returned) await dispatch('thread.draft', draft, { source: 'continue' })
+  if (large) sayFailure('Threads', `Took back a message of ${thread.title}`, large)
+  return large ? undefined : back
 }
 
 export function ContinueButton({ thread, className = '' }: { thread: ThreadInfo; className?: string }) {

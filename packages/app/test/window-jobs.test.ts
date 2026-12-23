@@ -158,7 +158,7 @@ it('shows what’s held for a thread that sleeps, and takes one back to the comp
   expect($('[data-thread="vm/12"] .superego-list-item__trailing')?.textContent).toBe('waking')
   await ui!.window!.click('Take back')
   await ui!.until(() => box().value === 'And refuse that', 'in the composer')
-  expect(asked(machine.calls, 'thread.withdraw')).toEqual([{ thread: '12', submission: 'm2' }])
+  expect(asked(machine.calls, 'thread.withdraw')).toEqual([{ thread: '12', submission: 'm2' }, { thread: '12', submission: 'm2', done: true }])
   // Refused, it says why, and holds up what's after it.
   here.setValue('held', { [KEY]: [held('m1', 'Good.', { failed: 'No model' }), held('m2', 'And that')] } as never)
   await ui!.until(() => Boolean($('.held-message__failed')), 'refused')

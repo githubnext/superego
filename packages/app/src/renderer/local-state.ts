@@ -140,9 +140,11 @@ function write<T>(key: string, value: T, initial: T) {
   try {
     if (value === undefined || JSON.stringify(value) === JSON.stringify(initial)) localStorage.removeItem(key)
     else localStorage.setItem(key, JSON.stringify(value))
+    return true
   } catch {
     // Storage full or unavailable: it just won't survive a reload; nor will what was there before, which it's not any more.
     try { localStorage.removeItem(key) } catch { /* unavailable */ }
+    return false
   }
 }
 
@@ -152,7 +154,7 @@ export type LocalStateOptions = { shared?: boolean }
 /** What `useLocalState(key, initial)` has now, outside a component: as stored, another window's write included. */
 export const readLocalState = <T,>(key: string, initial: T, { shared = false }: LocalStateOptions = {}) => read(storageKey(key, shared), initial)
 
-/** Set what `useLocalState(key, initial)` starts with next time a component shows it. */
+/** Set what `useLocalState(key, initial)` starts with next time a component shows it: whether the storage has it. */
 export const setLocalState = <T,>(key: string, value: T, initial: T, { shared = false }: LocalStateOptions = {}) => write(storageKey(key, shared), value, initial)
 
 /**

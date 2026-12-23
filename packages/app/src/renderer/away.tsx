@@ -2,7 +2,7 @@
 // the user follows (a start, an archive, a deletion) and the messages held for a thread, each by where the thread is
 // (`placeKey`); and what the user does about them. All of it is asked of `local`, whichever machine the thread is on.
 import { useCallback, useEffect, useState } from 'react'
-import { HELD, JOBS, placeKey, type Feature, type HeldMessage, type Job, type Json, type ThreadInfo } from '@superegotools/protocol'
+import { HELD, JOBS, placeKey, type HeldMessage, type Job, type Json, type ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { doingOf, isCancelled, type Doing } from './away-threads.ts'
 import type { Dispatch } from './actions.tsx'
@@ -12,26 +12,24 @@ import type { ThreadDraft } from './history.ts'
 import { useRegistry } from './registry.tsx'
 import { sayFailure } from './sidebar/state.ts'
 import { draftOf, takeStartBack } from './start-back.ts'
+import { takeUp } from './taking.ts'
 import { useMachinesIfAny, useSelection } from './state.tsx'
 
-/** What a daemon that has it announces: owned machines, copies and held messages (`away`), places and jobs (`places`), starts asked once (`start-once`). */
-export const hasAway = (machine: MachineEntry | undefined, feature: 'away' | 'places' | 'start-once') => has(machine, feature as Feature)
-
-/** This computer (in a browser, the one serving the page), when its daemon has `feature`. */
-export function useHome(feature: 'away' | 'places') {
+/** This computer (in a browser, the one serving the page), when its daemon has it (`away`). */
+export function useHome() {
   const home = useMachinesIfAny().find((m) => m.id === 'local')
-  return hasAway(home, feature) ? home : undefined
+  return has(home, 'away') ? home : undefined
 }
 
 const NO_JOBS: Record<string, Job> = {}
 /** Every job there is now, by its thread's place. */
-export const useJobs = (): Record<string, Job> => useValue<Record<string, Job>>(useHome('places'), JOBS) ?? NO_JOBS
+export const useJobs = (): Record<string, Job> => useValue<Record<string, Job>>(useHome(), JOBS) ?? NO_JOBS
 /** A thread's job, if it has one. */
 export const useJob = (machine: string, thread: string): Job | undefined => useJobs()[placeKey({ machine, thread })]
 
 /** Every thread's held messages, by its place. */
 const NO_HELD: Record<string, HeldMessage[]> = {}
-const useHeldAll = () => useValue<Record<string, HeldMessage[]>>(useHome('away'), HELD) ?? NO_HELD
+const useHeldAll = () => useValue<Record<string, HeldMessage[]>>(useHome(), HELD) ?? NO_HELD
 
 /** What's being done about a thread, in a word (`doingOf`). */
 export function useDoing(machine: MachineEntry | undefined, thread: ThreadInfo): Doing | undefined {
@@ -64,7 +62,7 @@ export async function keepWorking(dispatch: Dispatch, { key, job }: { key: strin
 const NONE_HELD: HeldMessage[] = []
 /** What's held here for a thread, oldest first. */
 export const useHeldMessages = (machine: string, thread: string): readonly HeldMessage[] =>
-  useValue<HeldMessage[]>(useHome('away'), HELD, { scope: placeKey({ machine, thread }) }) ?? NONE_HELD
+  useValue<HeldMessage[]>(useHome(), HELD, { scope: placeKey({ machine, thread }) }) ?? NONE_HELD
 
 /** Wake a machine as the user asks to; `failure`, why it couldn't be (its entry's `sleep.problem` says it too, once tried). */
 export function useWake(machine: Pick<MachineEntry, 'id'>) {
@@ -87,10 +85,13 @@ export function useWake(machine: Pick<MachineEntry, 'id'>) {
 export function useStartsGivenUp(open: (draft: ThreadDraft) => void) {
   const dispatch = useRegistry().router.dispatch
   const { selection, thread } = useSelection()
-  const jobs = useValue<Record<string, Job>>(useHome('places'), JOBS)
-  const held = useValue<Record<string, HeldMessage[]>>(useHome('away'), HELD)
+  const jobs = useValue<Record<string, Job>>(useHome(), JOBS)
+  const held = useValue<Record<string, HeldMessage[]>>(useHome(), HELD)
   const key = selection && placeKey(selection)
   const up = Boolean(thread && key && jobs && held && isCancelled(thread, jobs[key]))
+  // What a window that's gone was taking back, first.
+  const home = useHome() !== undefined
+  useEffect(() => { if (home) takeUp(dispatch).catch((error: unknown) => sayFailure('Threads', 'Couldn’t take back all of what was being taken back', error)) }, [home])
   useEffect(() => {
     if (!up || !thread || !key) return
     const draft = draftOf(thread)

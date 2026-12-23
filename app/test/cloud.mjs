@@ -22,7 +22,7 @@ const vm = (id, thread, state) => machine(id, { owner: 'cloud-machines', kind: V
 const S = { away: false, machines: [], project: undefined, threads: {}, archived: [], jobs: {}, held: {}, places: [], describe: {}, real: undefined }
 const at = (id, thread) => `${id}/${thread}`
 const others = () => [machine('workbox', { colour: 4 }), ...S.machines]
-const withMachines = (list) => [...list.filter((m) => m.id === 'local').map((m) => S.away ? { ...m, colour: 1, features: [...(m.features ?? []), 'away', 'places'] } : m), ...(S.project ? others() : [])]
+const withMachines = (list) => [...list.filter((m) => m.id === 'local').map((m) => S.away ? { ...m, colour: 1, features: [...(m.features ?? []), 'places'] } : m), ...(S.project ? others() : [])]
 const mine = (list) => [...(S.threads.local ?? []), ...list.filter((t) => t.id !== S.real)]
 const VALUES = { jobs: () => S.jobs, held: () => S.held }
 const part = (value, scope) => scope === undefined ? value : value[scope] ?? null

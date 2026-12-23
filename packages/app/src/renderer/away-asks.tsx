@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { isStart, type Job, type JobChoice } from '@superegotools/protocol'
 import { ConfirmDialog, HardDrivesIcon, PromptDialog, XIcon } from '@superegotools/ui'
 import { forgetAsked, useAskedHere } from './asked-here.ts'
-import { useHome, useJob, useJobs } from './away.tsx'
+import { useJob, useJobs } from './away.tsx'
 import type { SlotProps, UiApi } from './extension-api.ts'
 import { dialogOf, JobAbout, useJobAnswer } from './job-row.tsx'
 import { createStore } from './local-state.ts'
@@ -94,11 +94,10 @@ function Keep() {
 /** In a thread's menu: what may be done about its start meanwhile (Cancel), and keeping the machine that's its own. */
 function AwayMenu({ machine, thread }: SlotProps['thread.menu']) {
   const job = useJob(machine.id, thread.id)
-  const home = useHome('away')
   return (
     <>
       {job && meanwhile(job).map((choice) => <JobItem key={choice.id} job={job} choice={choice} thread={thread.id} />)}
-      {home && machine.thread === thread.id && !job && !thread.archived && (
+      {machine.owner && machine.thread === thread.id && !job && !thread.archived && (
         <ThreadMenuItem icon={HardDrivesIcon} onClick={() => keeping.set({ machine: machine.id, noun: machine.kind?.noun ?? 'machine', name: thread.title })}>Keep this {machine.kind?.noun ?? 'machine'}…</ThreadMenuItem>
       )}
     </>

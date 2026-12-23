@@ -16,6 +16,18 @@ export function giveBack(machine: string, thread: string, returned: readonly Ret
   for (const listener of listeners) listener()
 }
 
+/** Give one back to a composer that's drawn, which takes it now: whether there was one. */
+export function giveBackNow(machine: string, thread: string, returned: ReturnedMessage): boolean {
+  const key = keyOf(machine, thread)
+  const before = waiting.get(key)
+  waiting.set(key, [returned])
+  for (const listener of listeners) listener()
+  const taken = !waiting.has(key)
+  if (before) waiting.set(key, before)
+  else waiting.delete(key)
+  return taken
+}
+
 /** Take what was given back to the thread's composer, if anything: it's the taker's then. */
 export function takeBack(machine: string, thread: string): ReturnedMessage[] {
   const key = keyOf(machine, thread)

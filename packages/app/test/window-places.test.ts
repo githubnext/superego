@@ -118,7 +118,7 @@ it('puts a start given up back in its draft, its messages in the box and their f
   const here = home({
     threads: [inFarm(START, 'Fix the wheel')],
     values: { held: { [at('local', START)]: [held('m1', 'Fix the wheel', { prompt: true }), held('m2', 'like this', { attachments: [{ name: 'wheel.png', mimeType: 'image/png', bytes: 3 }] })] } },
-    methods: { 'place.list': () => [place], 'thread.withdraw': () => ({ status: 'withdrawn', returned: { content: 'like this', attachments: [file] } }), 'thread.forget': () => null },
+    methods: { 'place.list': () => [place], 'thread.withdraw': ({ submission, done }: { submission: string; done?: boolean }) => done ? null : { status: 'withdrawn', returned: submission === 'm1' ? { content: 'Fix the wheel', attachments: [] } : { content: 'like this', attachments: [file] } }, 'thread.forget': () => null },
   })
   ui = await mountUi({ window: true, machines: [here] })
   await ui.until(() => Boolean($(`[data-thread="local/${START}"]`)), 'the start')
@@ -127,7 +127,7 @@ it('puts a start given up back in its draft, its messages in the box and their f
   await ui.until(() => draftBox()?.value === 'Fix the wheel\n\nlike this', 'its messages')
   await ui.until(() => asked(here.calls, 'thread.forget').length === 1, 'forgotten')
   expect($('.thread-draft .attachment__name')?.textContent).toBe('wheel.png')
-  expect(asked(here.calls, 'thread.withdraw')).toEqual([{ thread: START, submission: 'm2' }])
+  expect(asked(here.calls, 'thread.withdraw')).toEqual([{ thread: START, submission: 'm1' }, { thread: START, submission: 'm1', done: true }, { thread: START, submission: 'm2' }, { thread: START, submission: 'm2', done: true }])
 })
 
 it('wakes a kept machine as it’s picked, and starts on it through this computer while it’s not up', async () => {

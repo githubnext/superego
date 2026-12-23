@@ -3,7 +3,7 @@
 // at work, with the step it's at, for how long and what it prints; asking, its choices to pick from; failed, with what
 // to do about it; or its machine on its way up, or not; and how it ended, when its machine went with it.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { isShared, placeKey, type HeldMessage, type Job, type JobChoice, type Json, type Result, type ThreadEnded, type ThreadInfo } from '@superegotools/protocol'
+import { isShared, placeKey, type HeldMessage, type Job, type JobChoice, type Result, type ThreadEnded, type ThreadInfo } from '@superegotools/protocol'
 import { Button, CheckIcon, FileIcon, Glyph } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { useAskedHere } from './asked-here.ts'
@@ -14,10 +14,12 @@ import { choiceDigit } from './keys.ts'
 import { nounOf } from './machine-state.ts'
 import { Markdown } from './Markdown.tsx'
 import { ModelPicker } from './model-picker.tsx'
-import { copyText } from './copy-text.ts'
-import { continueThread } from './thread-actions.tsx'
+import { takeOnFrom } from './thread-actions.tsx'
+import { takeBackInto, TooLarge } from './taking.ts'
+import { threadTarget } from './sidebar/drop.ts'
+import { sayFailure } from './sidebar/state.ts'
+import { useAllProjects } from './state.tsx'
 import { useRegistry } from './registry.tsx'
-import { giveBack } from './returned.ts'
 import { QuestionView } from './waiting.tsx'
 
 // ── Answering a job ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -311,21 +313,22 @@ function HeldBubble({ machine, thread, message, behind }: { machine: MachineEntr
   const dispatch = useRegistry().router.dispatch
   const [problem, setProblem] = useState<string>()
   const [busy, setBusy] = useState(false)
-  // Its thread kept here alone, there's no composer to take it back to: it goes in the new thread that goes on from it,
-  // or, with nothing to go on from, only its words are to be had.
-  const ended = thread.copy?.ended
-  const copy = () => copyText(message.text).then(() => setProblem(undefined), (error: unknown) => { console.error('Copying a held message failed', error); setProblem(errorWords(error)) })
+  const folder = useAllProjects().local?.find((p) => p.id === thread.project.id)?.paths[0]
   const takeBack = async () => {
     setBusy(true)
     setProblem(undefined)
     try {
-      const back = await dispatch('thread.withdraw', { thread: thread.id, submission: message.id } satisfies Record<string, Json>, { machine: machine.id, source: 'transcript' }) as Result<'thread.withdraw'>
-      if (back?.returned && ended) await continueThread(dispatch, thread, { text: message.text, files: back.returned.attachments })
-      else if (back?.returned) giveBack(machine.id, thread.id, [back.returned])
-      else setProblem(back?.status === 'placed' ? 'It went in already.' : 'It isn’t waiting any more.')
+      // Its thread kept here alone, there's no composer to take it back to: it goes in a draft that goes on from it.
+      const at = { machine: machine.id, thread: thread.id }
+      const back = thread.copy?.ended ? await takeOnFrom(dispatch, thread, message.id, folder)
+        : await takeBackInto(at, message.id, { words: `draft.${machine.id}.${thread.id}`, files: threadTarget(machine.id, thread.id), thread: at }, dispatch)
+      if (back !== undefined && !back?.returned) setProblem(back?.status === 'placed' ? 'It went in already.' : 'It isn’t waiting any more.')
     } catch (error) {
-      console.error('Taking a held message back failed', error)
-      setProblem(errorWords(error))
+      if (error instanceof TooLarge) sayFailure('Threads', 'Took it back', error)
+      else {
+        console.error('Taking a held message back failed', error)
+        setProblem(errorWords(error))
+      }
     }
     setBusy(false)
   }
@@ -343,7 +346,7 @@ function HeldBubble({ machine, thread, message, behind }: { machine: MachineEntr
       {(said || !message.prompt || problem) && (
         <div className="held-message__foot">
           {said && <span className={message.failed ? 'held-message__failed superego-selectable' : ''}>{said}</span>}
-          {!message.prompt && !message.sending && <button type="button" className="job-row__log-button held-message__back" disabled={busy} onClick={() => void (ended && !ended.next ? copy() : takeBack())}>{ended && !ended.next ? 'Copy' : 'Take back'}</button>}
+          {!message.prompt && !message.sending && <button type="button" className="job-row__log-button held-message__back" disabled={busy} onClick={() => void takeBack()}>Take back</button>}
           {problem && <span className="held-message__failed superego-selectable" role="alert">{problem}</span>}
         </div>
       )}

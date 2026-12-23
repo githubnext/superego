@@ -13,7 +13,7 @@
 // A project not yet on every connected machine has + beside its machine: Clone it onto another (CloneProject.tsx;
 // + <its name> where there's one), the dialog then on that machine, in the clone.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import type { Attachment, Json, PlaceInfo, ThreadInfo } from '@superegotools/protocol'
+import { isStart, type Attachment, type Json, type PlaceInfo, type ThreadInfo } from '@superegotools/protocol'
 import { styleScope, useRegistry, type Registry } from './registry.tsx'
 import { Contained } from './contained.tsx'
 import { autoFocusOnOpen, Button, CaretRightIcon, Dialog, FolderSimpleIcon, MachineName, Menu, PlusIcon, SegmentedControl, Select } from '@superegotools/ui'
@@ -24,9 +24,10 @@ import { atHand, resting } from './machine-state.ts'
 import { PLACE, PlaceName, startMachines } from './machine-pick.tsx'
 import { folderHere, usePlace, usePlaces } from './places.ts'
 import { startedFrom } from './start-back.ts'
-import { firstRefused, startOnce } from './start-once.ts'
+import { firstRefused, startOnce, unresolvedForm } from './start-once.ts'
+import { filesKept, unkeptNote, useDraftFiles } from './prompt-state.ts'
 import { NO_PROFILE, ProfileSelect } from './profile-pick.tsx'
-import { useLocalState } from './local-state.ts'
+import { readLocalState, useLocalState } from './local-state.ts'
 import { useAllProjects, useAllThreads, useMachines, useSelection, type NewThreadStart } from './state.tsx'
 import { choiceDigit, choiceKeys, keyLabel } from './keys.ts'
 import { ComposerBox, useAttachmentReads } from './composer-box.tsx'
@@ -111,6 +112,11 @@ function Field({ name, label, children, className = '' }: { name: FieldName; lab
 }
 
 type Failure = { kind?: string; message: string }
+
+/** What its draft is kept by. */
+const NEW = 'newThread'
+/** The dialog as it was when a start was asked for: to open so again if nobody ever answered. */
+type Form = { text: string; machine: string; place?: string; project: string | null; cwd?: string; title?: string; picks: StartHow; options: Record<string, Json> }
 
 /**
  * The projects as a row of pills, one picked, and Any folder… after them (`null`): a radio group, arrow keys moving
@@ -219,7 +225,13 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
   const [last, setLast] = useLocalState<Last>('newThread', {}, { shared: true })
   // It starts like the thread shown: asked for nothing in particular (⌘N, the title bar's button), or for its project
   // (the sidebar's + on its project). Asked for another, it starts there; with no thread shown, as last time.
-  const [start] = useState(() => {
+  // First, one asked for and never answered: as it was, its words still in the box, so asked for again it's the same one.
+  const [before] = useState(() => {
+    const form = asked.machine || asked.cwd ? undefined : unresolvedForm(NEW) as Form | undefined
+    return form && form.text === readLocalState('newThread.draft', '', { shared: true }) ? form : undefined
+  })
+  const [start] = useState((): NewThreadStart => {
+    if (before) return { machine: before.machine, ...(before.cwd ? { cwd: before.cwd } : {}), ...(before.title ? { title: before.title } : {}), options: before.options }
     if (!selection || !shown) return asked
     // On a machine of its own, or not a thread of a machine's: only its project is another's to start in, on a machine that has it.
     if (!machines.some((m) => m.id === selection.machine) || !atHand(shown)) {
@@ -235,7 +247,7 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
   // The project picked (null: any folder). Until one is, the one it started in (any folder where its folder is none's),
   // else the last one picked, else the first listed: worked out again as the projects are heard.
   const choices = useProjectChoices(projects, machines)
-  const [projectPicked, setProjectPicked] = useState<string | null>()
+  const [projectPicked, setProjectPicked] = useState<string | null | undefined>(before?.project)
   /** What's typed over the projects and over the machines, narrowing each. */
   const projectFilter = useTypeFilter()
   const machineFilter = useTypeFilter()
@@ -282,15 +294,16 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
   const here = folderHere({ machine: machine?.id ?? 'local', cwd: cwd.trim() || undefined }, everywhere)
   const { places, error: placesFailed } = usePlaces(here)
   /** The place picked: until one is, or a machine, the last one a thread was started at, where nothing was asked for. */
-  const [placePicked, setPlacePicked] = useState<string | null>()
+  const [placePicked, setPlacePicked] = useState<string | null | undefined>(before && (before.place ?? null))
   const placeId = placePicked === undefined ? (!start.machine ? last.place : undefined) : placePicked ?? undefined
   const place = usePlace(places.some((p) => p.id === placeId && !p.unavailable) ? placeId : undefined, here, places)
   const [draft, setDraft] = useLocalState('newThread.draft', '', { shared: true })
   const reads = useAttachmentReads()
-  const [files, setFiles] = useState<Attachment[]>([])
+  // Kept as the prompt is, however it's closed.
+  const [files, setFiles] = useDraftFiles(NEW)
   const [error, setError] = useState<Failure>()
   /** The profile, model and thinking picked (start-how.tsx). */
-  const [picks, setPicks] = useState<StartHow>(NO_PICKS)
+  const [picks, setPicks] = useState<StartHow>(before?.picks ?? NO_PICKS)
   const [busy, setBusy] = useState(false)
   const narrow = useNarrow()
   /** What extensions' fields are set to, by extension. */
@@ -395,22 +408,26 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
       if (allow && picked) await dispatch('profile.allow', { ...(cwd.trim() ? { cwd: cwd.trim() } : {}), name: picked.name }, { machine: machine.id, source: 'new thread' })
       // At a place, or on a machine that sleeps, the start is this computer's until it's a thread there.
       const at = place?.id ?? (resting(machine) ? machine.id : undefined)
-      const on = at ? 'local' : machine.id
       const folder = place && here ? here.cwd : cwd.trim()
       const title = start.title && machine.id === start.machine ? { title: start.title } : {}
-      const { thread: created, refused } = await startOnce(dispatch, 'newThread', machines.find((m) => m.id === on), {
-        ...how.params,
-        ...startParams({ ...(folder ? { cwd: folder } : {}), ...title, options: fieldOptions }, { prompt: text, attachments: files }),
-        ...(at ? { place: at } : {}),
-      }, 'new thread')
-      if (at) startedFrom(created.id, { draft: { machine: place ? 'local' : machine.id, ...(folder ? { cwd: folder } : {}), ...title, ...(place ? { place: place.id } : {}) }, how: picks })
+      const form: Form = { text: prompt.current?.value ?? draft, machine: machine.id, project: project?.id ?? null, ...(place ? { place: place.id } : {}), ...(cwd.trim() ? { cwd: cwd.trim() } : {}), ...title, picks, options: fieldOptions }
+      const { thread: created, refused, on } = await startOnce(dispatch, {
+        key: NEW, to: place ? `${PLACE}${place.id}` : machine.id, on: at ? machines.find((m) => m.id === 'local')! : machine, form, source: 'new thread',
+        params: {
+          ...how.params,
+          ...startParams({ ...(folder ? { cwd: folder } : {}), ...title, options: fieldOptions }, { prompt: text, attachments: files }),
+          ...(at ? { place: at } : {}),
+        },
+      })
+      if (isStart(created.id)) startedFrom(created.id, { draft: { machine: place ? 'local' : machine.id, ...(folder ? { cwd: folder } : {}), ...title, ...(place ? { place: place.id } : {}) }, how: picks })
       if (refused !== undefined) firstRefused({ machine: on, thread: created }, { prompt: text, attachments: files }, refused)
       setLast({ machine: machine.id, project: project?.id ?? null, ...(place ? { place: place.id } : {}) })
       setDraft('')
+      setFiles([])
       onClose()
       select({ machine: on, thread: created.id })
     } catch (e) {
-      setError(e as Failure)
+      setError(unkeptNote(NEW) ? { message: `${(e as Failure).message}${unkeptNote(NEW)}` } : e as Failure)
       how.refresh()
       setBusy(false)
     }
@@ -428,9 +445,9 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
 
   return (
     // On a phone, Start at the bar's trailing edge, as iOS puts a sheet's confirming action, and no foot.
-    // The prompt is kept as a draft however it's closed (`newThread.draft`); attached files aren't, so with any a
-    // phone's swipe asks before throwing them away.
-    <Dialog onClose={onClose} title="New thread" size="medium" flush className="new-thread" unsaved={reads.pending || files.length > 0}
+    // The prompt and its files are kept as a draft however it's closed; with files too large to, a phone's swipe asks
+    // before going.
+    <Dialog onClose={onClose} title="New thread" size="medium" flush className="new-thread" unsaved={reads.pending || !filesKept(NEW)}
       actions={narrow && <Button variant="primary" className="new-thread__start" disabled={!machine || busy || reads.pending || how.blocked} onClick={() => void create()}>Start</Button>}>
       <div ref={body} className="new-thread__body" onKeyDown={onKeyDown}>
         {!machine ? <p className="new-thread__note">No machine is connected.</p> : <>

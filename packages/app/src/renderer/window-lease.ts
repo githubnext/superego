@@ -5,7 +5,7 @@
 // closed or brought forward, the window focused: coalesced over a moment), never as the user types or scrolls; at once
 // as it loses the user (blurred, hidden: a phone put away may not run again to say so), and as it goes (it shows
 // nothing then); again as the machine reconnects. A machine that doesn't take it (older) isn't told.
-import type { WindowView } from '@superegotools/protocol'
+import { isKept, isStart, type WindowView } from '@superegotools/protocol'
 
 /** How long changes are gathered before they're told: a thread switch is one unmount and one mount. */
 const SETTLE = 200
@@ -67,9 +67,9 @@ export function viewTo(machine: string, send: ((view: WindowView) => Promise<unk
   if (send) viewChanged()
 }
 
-/** The thread shown beside its panes in this window, on `machine` (none: no longer). */
+/** The thread shown beside its panes in this window, on `machine` (none: no longer). One that runs nowhere (a start, one kept here) has no agent to ask about them. */
 export function showsThread(machine: string, view: Shown | undefined) {
-  if (view) shown.set(machine, view)
+  if (view && !isStart(view.thread) && !isKept(view.thread)) shown.set(machine, view)
   else shown.delete(machine)
   viewChanged()
 }

@@ -8,7 +8,7 @@ import { useHome } from './away.tsx'
 
 /** A method's answer from this computer, for these params and no others (`useMethod` shows the last thing's meanwhile). */
 function useAnswer<R>(method: string, params: object | undefined) {
-  const home = useHome('places')
+  const home = useHome()
   const entry = methodCache.get('local', method, params ?? {})
   const { data, has, error, loading } = useSyncExternalStore(entry.subscribe, () => entry.state)
   const on = Boolean(home && params)

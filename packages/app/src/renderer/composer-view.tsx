@@ -19,8 +19,11 @@ import { useLocalState } from './local-state.ts'
 import { splitMessage } from './attachments.ts'
 import { readSent } from './composer.ts'
 import { threadTarget } from './sidebar/drop.ts'
-import { arrived, cameBack, leftOver, sending as sendingAs } from './message-ids.ts'
-import { useDraftFiles } from './prompt-state.ts'
+import { sayFailure } from './sidebar/state.ts'
+import { begin, cameBack, leftOver, movedTo, settle, unanswered } from './message-ids.ts'
+import { sentFrom } from './hand-over.ts'
+import { boxSent } from './taking.ts'
+import { unkeptNote, useDraftFiles } from './prompt-state.ts'
 import { ComposerBox, useAttachmentReads, SendButton } from './composer-box.tsx'
 import { dismissSent, dismissTarget, restoreTarget, selectionsNow, useComposerTarget, viewToSend } from './pane-target.ts'
 import { localFocus } from './pane-focus.ts'
@@ -245,12 +248,14 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
   const reads = useAttachmentReads(target)
   const [files, setFiles] = useDraftFiles(target)
   // What was on its way as the window last went: in the box again, the same message when it's sent (message-ids.ts).
-  const sent = `thread.${machine.id}.${thread.id}`
+  const sent = sentFrom({ machine: machine.id, thread: thread.id })
   useEffect(() => {
-    const left = leftOver(sent)
-    if (!left) return
-    setText((typed) => afterTyped(left.text, [typed]))
-    setFiles((was) => [...left.files, ...was])
+    void leftOver(sent).then((left) => {
+      if (!left) return
+      setText((typed) => afterTyped(left.text, [typed]))
+      setFiles((was) => [...left.files, ...was])
+      if (left.lost) setError({ message: `The window closed before this was known to have arrived. ${left.lost.join(', ')} ${left.lost.length === 1 ? 'was' : 'were'} too large to keep.` })
+    })
   }, [sent])
   // What panes put in it (an element picked in a page), kept for the thread while the window's open; put in, it takes
   // the keyboard.
@@ -347,10 +352,17 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
     if (sendingItems.length) setComposerItems(where, [])
     setError(undefined)
     setModelError(undefined)
+    let attempt: string | undefined
     try {
       if (claim) { await claim.submit(value); return }
-      // Kept with its id from here: what follows may take a while.
-      const requestId = command ? undefined : sendingAs(sent, [value, attachments], { text: value, files: attachments })
+      // What this window shows beside the thread goes with it, as it is now: the selection pinned to this message.
+      const view = withView && isLive(machine, thread) ? viewToSend(where, thread.panes, visibleColumns(input.current)) : undefined
+      const upTo = selectionsNow()
+      // Kept until its own answer comes (message-ids.ts): what follows may take a while. Sent again, it's asked for as it was.
+      const sentAs = command ? undefined : begin(sent, [value, attachments], {
+        ask: { ...(busy ? { whenBusy } : {}), ...(view ? { view } : {}) }, draft: { text: value, files: attachments }, again: 'back',
+      })
+      attempt = sentAs?.id
       if (putAway?.job.state === 'failed') {
         await keepWorking(dispatch, putAway)
         focusAt()
@@ -361,18 +373,25 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
         await dispatch('thread.clear', { machine: machine.id, thread: thread.id, ...prompt ? { prompt } : {}, ...attachments.length ? { attachments } : {} }, { source: 'composer' })
         return
       }
-      // What this window shows beside the thread goes with it, as it is now: the selection pinned to this message.
-      const view = withView && isLive(machine, thread) ? viewToSend(where, thread.panes, visibleColumns(input.current)) : undefined
-      const upTo = selectionsNow()
       await dispatch('thread.send', {
-        thread: thread.id, text: value, ...(attachments.length ? { attachments } : {}), requestId: requestId!, ...(busy ? { whenBusy } : {}), ...(view ? { view } : {}),
+        thread: thread.id, text: value, ...(attachments.length ? { attachments } : {}), requestId: sentAs!.id, ...sentAs!.ask,
       }, { machine: machine.id, source: 'composer' })
-      arrived(sent)
+      settle(sentAs!.id)
+      boxSent(target, dispatch)
       // Sent with it: off the composer until another is selected, as is every other selection then (one made since stays).
       if (view?.selection) dismissSent(where, upTo)
     } catch (error) {
       if (command) console.error('Clearing the thread failed', error)
-      else if (!claim) cameBack(sent)
+      if (attempt) {
+        if (unanswered(error)) cameBack(attempt)
+        else settle(attempt)
+        // Its thread is somewhere else by now (a start become one): it comes back there.
+        const to = movedTo(sent)
+        if (to) {
+          giveBack(to.machine, to.thread, [{ content: value, attachments }])
+          return sayFailure('Threads', `A message to ${thread.title} may not have arrived: it’s back in its composer`, error)
+        }
+      }
       // What was typed comes back to try again; but a thread started over took it with it, though this one stays.
       if (!(error instanceof ArchiveFailed)) {
         setText((typed) => typed ? afterTyped(value, [typed]) : value)
@@ -380,7 +399,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
         if (sendingItems.length) setComposerItems(where, [...sendingItems, ...composerItems(where)])
       }
       console.error(`Writing to ${thread.title} failed`, error)
-      setError(error as { kind?: string; message: string })
+      setError(claim || !unkeptNote(target) ? error as { kind?: string; message: string } : { message: `${(error as Error).message}${unkeptNote(target)}` })
     }
   }
   /**

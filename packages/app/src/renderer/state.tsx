@@ -6,7 +6,6 @@ import { JOBS, placeKey, type Job, AUTH_REJECTED, DATA_VIEWS, INSTALLED_UIS, PRO
 import { isLive, named, isReadable } from './machine-state.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { has, machine as client, useAppSetting, useHiddenThreads, useMachineList, useSnoozedThreads, useThreads as useThreadsWatch, useValue } from './client.ts'
-import { hasAway } from './away.tsx'
 import { asShown } from './away-threads.ts'
 import { checkDataViews, warnDropped } from './data-view-check.ts'
 import { clearProblem, reportProblem } from './machine-problems.ts'
@@ -302,7 +301,7 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   const machines = useMemo(() => named(listed.map((m) => asHeard(m, heard[m.id])), (id, thread) => heardThreads[id]?.find((t) => t.id === thread)?.title), [listed, titles])
   // The lists as shown: a job's question or failure is its thread's, and a start goes as what it became is listed (away-threads.ts).
   const home = machines.find((m) => m.id === 'local')
-  const jobs = useValue<Record<string, Job>>(hasAway(home, 'places') ? home : undefined, JOBS)
+  const jobs = useValue<Record<string, Job>>(has(home, 'away') ? home : undefined, JOBS)
   const [handed, setHanded] = useState<ReadonlySet<string>>(new Set())
   const { threads, moved, arriving } = useMemo(() => asShown(heardThreads, jobs ?? {}, handed), [heardThreads, jobs, handed])
   // What the main area shows (the selected thread, or a draft), and whether Settings is open: as the window was left,
@@ -468,7 +467,7 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   // The thread shown isn't on its machine any more, or that machine isn't here: this computer knows where it is now (a
   // start's thread, the copy kept of one whose machine went), and it's shown in its place, what's typed to it with it.
   const lost = selection && (missing === placeKey(selection) || (machines.length > 0 && !selectedMachine)) ? placeKey(selection) : undefined
-  const knows = hasAway(home, 'away')
+  const knows = has(home, 'away')
   useEffect(() => {
     if (!lost || !selection || !knows) return
     let alive = true

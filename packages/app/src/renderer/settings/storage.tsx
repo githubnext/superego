@@ -53,7 +53,7 @@ export function Storage({ target }: { target: string; section: SectionInfo }) {
  * archived threads like any, but nothing else has them.
  */
 function KeptThreads({ run }: { run(id: string, params: Record<string, unknown>): Promise<unknown> }) {
-  const home = useHome('away')
+  const home = useHome()
   const { data, error, refetch } = useMethod<ThreadInfo[]>('local', 'thread.list', { archived: true }, { enabled: Boolean(home) })
   const [confirming, setConfirming] = useState<string>()
   const [busy, setBusy] = useState<string>()

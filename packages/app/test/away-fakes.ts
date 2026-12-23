@@ -31,15 +31,15 @@ export const MODELS = {
 }
 
 type Fake = Omit<FakeMachineOptions, 'values'> & { values?: Record<string, unknown>; texts?: string[] }
-/** This computer, its daemon with all of it (`away`, `places`, `start-once`). */
+/** This computer, its daemon as this build's is (`FEATURES`, no more). */
 export const home = ({ texts = [], values = {}, methods = {}, ...rest }: Fake = {}) => fakeMachine({
-  label: 'This computer', features: [...FEATURES, 'away', 'places', 'start-once'], ...rest,
+  label: 'This computer', features: [...FEATURES], ...rest,
   values: { projects: [farm()], held: {}, [JOBS]: {}, ...values } as never,
   methods: { 'thread.watch': () => watching(texts), 'agent.models': () => MODELS, 'place.list': () => [], ...PROFILES, ...methods },
 })
 
 const theirs = (id: string, { texts = [], values = {}, methods = {}, entry = {}, ...rest }: Fake) => fakeMachine({
-  id, features: [...FEATURES, 'start-once'], ...rest, entry: { owner: 'cloud-machines', kind: VM, ...entry },
+  id, features: [...FEATURES], ...rest, entry: { owner: 'cloud-machines', kind: VM, ...entry },
   values: { projects: [farm('/home/me/farm')], ...values } as never,
   methods: { 'thread.watch': () => watching(texts), 'agent.models': () => MODELS, ...PROFILES, ...methods },
 })

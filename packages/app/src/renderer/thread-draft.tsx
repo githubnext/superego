@@ -15,7 +15,7 @@
 // draft stays on this computer, `place` with it, its line what the place says a thread there starts from; its start is a
 // thread of this computer's at once, which becomes the real one.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { Attachment, Project, ThreadInfo } from '@superegotools/protocol'
+import { isStart, type Attachment, type Project, type ThreadInfo } from '@superegotools/protocol'
 import { Button } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { ComposerBox, useAttachmentReads, SendButton } from './composer-box.tsx'
@@ -23,9 +23,10 @@ import { ComposerProvider, type Composer } from './composer-view.tsx'
 import { Slot } from './placement.tsx'
 import { draftId, type ThreadDraft } from './history.ts'
 import { setLocalState, useLocalState } from './local-state.ts'
-import { isReadable, nounOf, resting } from './machine-state.ts'
+import { isLive, isReadable, nounOf, resting } from './machine-state.ts'
 import { folderHere, usePlace, usePlaces } from './places.ts'
-import { setDraftFiles, useDraftFiles } from './prompt-state.ts'
+import { boxSent } from './taking.ts'
+import { setDraftFiles, unkeptNote, useDraftFiles } from './prompt-state.ts'
 import { startedFrom } from './start-back.ts'
 import { firstRefused, startOnce } from './start-once.ts'
 import { startParams } from './NewThread.tsx'
@@ -39,6 +40,8 @@ import { draftMachines, MachineMenu } from './machine-pick.tsx'
 import { useAllProjects, useAllThreads, useDraft, useMachines, type Selection } from './state.tsx'
 
 type Failure = { kind?: string; message: string }
+/** The first message, as it was sent: whether its profile's allowed with it, and what was picked in place of what's typed. */
+type First = { prompt: string; allow: boolean; given?: string }
 
 /**
  * How long a started thread may take to be listed before the draft says so, with a way to open it all the same. Until
@@ -147,8 +150,15 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
   /** Wake a machine that sleeps, as it's picked or written to; why it couldn't be, said as the draft's failure. */
   const wake = (id: string) => void dispatch('machine.wake', { id }, { machine: 'local', source: 'draft' }).catch((failure: Failure) => {
     console.error(`Waking ${id} failed`, failure)
-    setError(failure)
+    notWoken(failure)
   })
+  const notWoken = (failure: Failure) => {
+    setError(failure)
+    if (!waitingNow.current) return
+    waitingNow.current = undefined
+    setWaiting(undefined)
+    setBusy(false)
+  }
   // The machine beside Attach (and wherever it can't start here): where there's another to pick.
   const where = (value: MachineEntry) => choices.some((c) => c.machine.id !== value.id) || places.length > 0 || place
     ? <MachineMenu choices={choices} value={value} disabled={busy} places={places} place={place} onOpen={askPlaces}
@@ -180,16 +190,20 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
   // Clear an earlier start error when switching drafts or changing picks.
   useEffect(() => { setError(undefined) }, [draftKey(draft), picks.profile, picks.model, picks.thinking])
   // A project's conversation is the machine's to start: sent to one that sleeps, it waits until it's up.
-  const [waiting, setWaiting] = useState<{ allow?: boolean; given?: string }>()
-  const problem = machine?.state === 'asleep' ? machine.sleep?.problem : undefined
-  const sendRef = useRef<(how?: { allow?: boolean; given?: string }) => Promise<void>>(async () => {})
+  const [waiting, setWaiting] = useState<First>()
+  const waitingNow = useRef<First>(undefined)
+  const startRef = useRef<(first: First) => Promise<void>>(async () => {})
+  const wasWaking = useRef(false)
   useEffect(() => {
-    if (!waiting || !machine || (resting(machine) && !problem)) return
+    if (!waiting) { wasWaking.current = false; return }
+    if (machine?.state === 'waking') { wasWaking.current = true; return }
+    // Asleep still, until its wake is under way; asleep again, it couldn't be woken.
+    if (machine?.state === 'asleep') { if (wasWaking.current) notWoken({ message: machine.sleep?.problem ?? `${machine.label} couldn't be woken` }); return }
+    if (!isLive(machine)) return notWoken({ message: `${machine?.label ?? draft.machine} isn't connected` })
+    waitingNow.current = undefined
     setWaiting(undefined)
-    setBusy(false)
-    if (problem) setError({ message: problem })
-    else void sendRef.current(waiting)
-  }, [waiting, machine?.state, problem])
+    void startRef.current(waiting)
+  }, [waiting, machine?.state])
   if (!machine || !isReadable(machine)) {
     return (
       <DraftSheet><div className="app__empty thread-draft--away">
@@ -244,22 +258,30 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
     if ((!prompt && !files.length) || busy) return
     setBusy(true)
     setError(undefined)
+    const first: First = { prompt, allow, ...(given !== undefined ? { given } : {}) }
     if (draft.conversation && !place && resting(machine)) {
+      waitingNow.current = first
+      setWaiting(first)
       if (machine.state === 'asleep') wake(machine.id)
-      return setWaiting({ allow, ...(given !== undefined ? { given } : {}) })
+      return
     }
+    await startIt(first)
+  }
+  /** The start itself, the draft busy with it already. */
+  const startIt = async ({ prompt, allow, given }: First) => {
     // At a place, or on a machine that sleeps, the start is this computer's until it's a thread there.
     const at = place?.id ?? (resting(machine) ? machine.id : undefined)
-    const on = at ? 'local' : machine.id
     try {
       if (allow && runs) await dispatch('profile.allow', { ...(draft.cwd ? { cwd: draft.cwd } : {}), name: runs }, { machine: machine.id, source: 'draft' })
       // A project's conversation at a place is a thread like any, called what it's about; what extensions here were to do is not for there.
       const { options: _options, title, ...bare } = unpicked
       const start = place ? { ...bare, ...(title && !draft.conversation ? { title } : {}) } : unpicked
-      const { thread: created, refused } = await startOnce(dispatch, `start.${draftKey(draft)}`, machines.find((m) => m.id === on), {
-        ...how.params, ...startParams(start, { prompt, attachments: files }), ...(draft.conversation && !place ? { conversation: true } : {}), ...(at ? { place: at } : {}),
-      }, 'draft')
-      if (at) startedFrom(created.id, { draft, how: picks })
+      const { thread: created, refused, on } = await startOnce(dispatch, {
+        key: `start.${draftKey(draft)}`, to: '', on: at ? machines.find((m) => m.id === 'local')! : machine, source: 'draft',
+        params: { ...how.params, ...startParams(start, { prompt, attachments: files }), ...(draft.conversation && !place ? { conversation: true } : {}), ...(at ? { place: at } : {}) },
+      })
+      boxSent(draftKey(draft), dispatch)
+      if (isStart(created.id)) startedFrom(created.id, { draft, how: picks })
       if (refused !== undefined) firstRefused({ machine: on, thread: created }, { prompt, attachments: files }, refused)
       setText('')
       setFiles([])
@@ -269,12 +291,12 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
       console.error(`Starting ${draftTitle(draft)} on ${machine.label} failed`, failure)
       // A suggestion picked comes back in the box, to send again (allowed) or change.
       if (given !== undefined) setText(given)
-      setError(failure as Failure)
+      setError(unkeptNote(draftKey(draft)) ? { message: `${(failure as Failure).message}${unkeptNote(draftKey(draft))}` } : failure as Failure)
       how.refresh()
       setBusy(false)
     }
   }
-  sendRef.current = send
+  startRef.current = startIt
   // Send, at the box's end as a thread's composer has it: lit once there's something to start it with.
   const sendable = Boolean(text.trim()) || files.length > 0
   // The composer to what's under it (`draft.below`): sending starts the thread. It offers nothing in its placeholder
