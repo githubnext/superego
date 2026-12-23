@@ -5,7 +5,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { InboxState } from '@earendil-works/pi-durable'
 import { MESSAGE_ENTRY, type MessageOrigin, type Result, type ThreadInfo } from '@superegotools/protocol'
 import { autoFocusOnOpen, ArrowDownIcon, ArrowElbowRightIcon, Button, ContextMenu, IconButton, ListIcon, Menu, useUnderFinger, XIcon } from '@superegotools/ui'
-import { isReadable } from './machine-state.ts'
+import { useJob } from './away.tsx'
+import { isLive, isReadable } from './machine-state.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { extensionCommands, useRegistry } from './registry.tsx'
 import { sentWithIn, shownPanes } from './lookups.ts'
@@ -32,7 +33,7 @@ import { giveBack, onGivenBack, takeBack } from './returned.ts'
 import { has } from './client.ts'
 import { backToComposer, navStop, stopKey, upFromComposer } from './message-nav.ts'
 import { ProfileSwitch } from './profile-pick.tsx'
-import { UnarchiveButton } from './thread-actions.tsx'
+import { ContinueButton, UnarchiveButton } from './thread-actions.tsx'
 import { ThreadModelChips } from './thread-model.tsx'
 import type { Message } from './transcript.tsx'
 
@@ -226,7 +227,12 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
   })
   // Archived, it can be read, not written to, until it's brought back (the Unarchive button where Send would be).
   const archived = Boolean(thread.archived)
-  const disabled = !isReadable(machine) || archived
+  // Its archive under way, or asking, it takes nothing till that's over; failed, the machine says so itself.
+  const job = useJob(machine.id, thread.id)
+  const archiving = job?.what === 'archive' && job.state !== 'failed'
+  const disabled = !isReadable(machine) || archived || archiving
+  // Kept here alone, its machine gone: it can't be brought back, but its work can be gone on with.
+  const ended = thread.copy?.ended
   // Opened, it takes the keyboard while the thread is its focused column (not from a dialog open over it); a pane
   // focused, that pane does (panes.tsx).
   const registry = useRegistry()
@@ -348,7 +354,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
         return
       }
       // What this window shows beside the thread goes with it, as it is now: the selection pinned to this message.
-      const view = withView ? viewToSend(where, thread.panes, visibleColumns(input.current)) : undefined
+      const view = withView && isLive(machine, thread) ? viewToSend(where, thread.panes, visibleColumns(input.current)) : undefined
       const upTo = selectionsNow()
       const requestId = sendingAs(sent, [value, attachments], { text: value, files: attachments })
       await dispatch('thread.send', {
@@ -471,14 +477,15 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
       {...(paneTarget && withView && !claim ? { target: { selection: paneTarget, onRemove: () => dismissTarget(where, thread.panes) } } : {})}
       open={!claim} disabled={disabled} inputRef={input} onKeyDown={onKeyDown} onSubmit={(typed) => void send('steer', typed)}
       onError={(message) => setError({ message })}
-      placeholder={archived ? 'Archived: read only' : machine.state === 'needs-login' ? 'Sign in to reply' : disabled ? `${machine.label} is ${machine.state}` : claim ? claim.placeholder : busy ? 'Steer the agent…' : suggested ? (finger ? suggested : `${suggested}  ${keyLabel('enter')}`) : 'Reply…'}
+      placeholder={archived ? 'Archived: read only' : archiving ? 'Archiving…' : machine.state === 'needs-login' ? 'Sign in to reply' : disabled ? `${machine.label} is ${machine.state}` : claim ? claim.placeholder : busy ? 'Steer the agent…' : suggested ? (finger ? suggested : `${suggested}  ${keyLabel('enter')}`) : 'Reply…'}
       error={(composerError || modelError) && (
         composerError && modelError
           ? <span className="composer__errors"><span>{composerError}</span><span>{modelError}</span></span>
           : (composerError ?? modelError)
       )}
       action={archived
-        ? <UnarchiveButton machine={machine} thread={thread} className="composer__unarchive" />
+        ? ended ? ended.next && <ContinueButton thread={thread} className="composer__unarchive" />
+          : <UnarchiveButton machine={machine} thread={thread} className="composer__unarchive" />
         : busy && !claim
           ? sendable && (
             <Button variant="primary" className="composer__steer" title={`Steer (${keyLabel('enter')})`} disabled={disabled || reads.pending} onClick={() => void send()}>
@@ -492,7 +499,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
       // right, then what extensions put there (`composer.footer`).
       footer={!archived && {
         start: !claim && (
-          <ThreadModelChips machine={machine} thread={thread} busy={busy} disabled={disabled}
+          <ThreadModelChips machine={machine} thread={thread} busy={busy} disabled={disabled || !isLive(machine, thread)}
             onError={(message) => setModelError(message)} onClearError={() => setModelError(undefined)} />
         ),
         end: <>

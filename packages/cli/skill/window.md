@@ -328,7 +328,7 @@ The window follows every connected machine's threads live. A profile's UI sees t
 | `useAllProjects()` | (API ^5.50) `Record<machineId, ProjectInfo[] \| undefined>`: connected machines' projects, `undefined` until heard; (^5.56) `{ offline: true }`: offline ones' last heard too (^5.59: across reloads, their leads in `useAllThreads()`) |
 | `useProjects()` | `{ projects, pins }`: `projects` by machine and folder, newest first, each `{ key, machine, root, name, id?, icon?, threads, depth, activeAt, status }` (`id`, `icon`: its project's) (`depth`: nesting under the thread that started it; `status`: the most pressing); `pins`: the threads pinned, `{ machine, thread }` each |
 | `useSelection()` | `{ selection, select, machine, thread, draft }`: the thread shown (`selection`: `{ machine, thread }` ids; `thread`: its info); `select({ machine, thread })` or `select(undefined)`; `draft`: the [draft](#drafts) shown |
-| `useMachines()` | every `MachineEntry`: `id`, `label`, `state` (`'connected'`, …), `machine` (its daemon) |
+| `useMachines()` | every `MachineEntry`: `id`, `label`, `state` (`'connected'`, …; `'asleep'` and `'waking'` ^5.96), `machine` (its daemon), and (^5.96) `owner`, `kind`, `thread`, `sleep` of one an extension made |
 | `useThreadAsks(machine.id, id)` | (API ^5.87) what that thread waits on the user for: [another thread's asks](asks.md#another-threads-asks) |
 
 None list archived or hidden threads.
@@ -387,6 +387,13 @@ export default defineUiExtension({ name: 'board', setup: (superego) => superego.
 ```
 
 Every machine's instead: `Object.entries(useAllThreads())`, with `useMachines()` for labels.
+
+A machine an extension made may sleep (^5.96, `state: 'asleep'`, or `'waking'`). Its threads stay listed and readable, from
+copies on this computer (`thread.copy`), and take messages, which wake it. Nothing else of it answers, so in such a thread
+no extension's slots, views, asks or commands are drawn, its panes say "Asleep", and `useValue` keeps what it last heard:
+`state === 'connected'` is right for what calls the machine. One with a `thread` belongs to that thread alone: leave it out
+where another could be started or sent, and don't name it by its `label`, which is that
+thread's title. A thread being started somewhere (`start.…`) is listed as this computer's until it's there, without yours too.
 
 ## Links
 

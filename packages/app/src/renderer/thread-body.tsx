@@ -14,6 +14,7 @@ import { APP, THREAD_DETAIL } from '../shared/app-settings.ts'
 import { Transcript } from './transcript.tsx'
 import { ComposerView } from './composer-view.tsx'
 import { WaitingBoard, WaitingBoardContext, WaitingList } from './waiting.tsx'
+import { EndedRow, HeldMessages, JobRow, MachineRow } from './job-row.tsx'
 import { AskBoard, AskHosts, WaitingAsks } from './asks.tsx'
 import { Slot } from './placement.tsx'
 import { RevealCall, useReveal } from './reveal.ts'
@@ -305,6 +306,10 @@ export const ThreadBody = memo(function ThreadBody({ machine, thread, readOnly =
               {view ? <Transcript detail={detail === 'quiet' || detail === 'detailed' ? detail : 'standard'} machine={machine} thread={thread} view={view} live={live} /> : connected && <div className="transcript__more">Loading…</div>}
             </RevealCall.Provider>
             {/* What waits on the user (a question, a form, a permission): the last thing in it, where it was asked. */}
+            <HeldMessages machine={machine} thread={thread} />
+            <JobRow machine={machine} thread={thread} keys={!readOnly} />
+            <MachineRow machine={machine} thread={thread} />
+            {thread.copy?.ended && <EndedRow ended={thread.copy.ended} />}
             <AskHosts board={asks} machine={machine} thread={thread} />
             <WaitingAsks board={asks} waiting={waiting} machine={machine} thread={thread} />
             <WaitingList keys={!readOnly} />

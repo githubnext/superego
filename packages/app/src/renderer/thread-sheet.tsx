@@ -7,11 +7,15 @@
 // views the layout puts beside the thread, which are panels, not rows.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import type { ThreadInfo } from '@superegotools/protocol'
+import { isStart, type ThreadInfo } from '@superegotools/protocol'
 import { ArchiveIcon, ArrowCounterClockwiseIcon, ArrowElbowDownRightIcon, AtIcon, BaseUI, CaretLeftIcon, ClockIcon, CommandIcon, CurrencyDollarIcon, IdentificationBadgeIcon, PencilSimpleIcon, popupFocus, PushPinIcon, SquareSplitHorizontalIcon } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { has } from './client.ts'
+import { useJob } from './away.tsx'
 import { MachineWhere } from './machine-mark.tsx'
+import { isLive } from './machine-state.ts'
+import { continueThread } from './thread-actions.tsx'
+import { sayFailure } from './sidebar/state.ts'
 import type { ViewProps } from './extension-api.ts'
 import { useRegistry, type Registry, styleScope } from './registry.tsx'
 import { paneMenu, PlacedViews, Slot, useLayout, viewsIn, ViewScopeProvider } from './placement.tsx'
@@ -74,14 +78,21 @@ export function ThreadSheet({ machine, thread, open, onOpenChange, handle, conta
   }
   const close = useCallback(() => onOpenChange(false), [onOpenChange])
   const ref = { machine: machine.id, thread: thread.id }
+  // A start's: where it's to be.
+  const job = useJob(machine.id, thread.id)
+  const own = isStart(thread.id) && job?.kind ? { ...machine, kind: job.kind, thread: thread.id } : undefined
   const cost = thread.cost ? `$${thread.cost.toFixed(2)}` : undefined
+  // Its machine at rest, or gone: what's its to do isn't offered (away.ts).
+  const up = isLive(machine, thread)
+  const ended = thread.copy?.ended
   const tiles = !thread.hidden && [
-    !renaming && <Tile key="rename" id="rename" icon={PencilSimpleIcon} onClick={() => startRename(machine.id, thread.id)}>Rename</Tile>,
+    !renaming && up && <Tile key="rename" id="rename" icon={PencilSimpleIcon} onClick={() => startRename(machine.id, thread.id)}>Rename</Tile>,
     !thread.archived && <Tile key="pin" id="pin" icon={PushPinIcon} pressed={pinned} onClick={() => run(pinned ? 'thread.unpin' : 'thread.pin', ref, {})}>{pinned ? 'Unpin' : 'Pin'}</Tile>,
     thread.snoozed
       ? <Tile key="unsnooze" id="unsnooze" icon={ClockIcon} pressed onClick={() => { close(); void unsnooze(registry.router.dispatch, [ref], 'sheet') }}>Unsnooze</Tile>
-      : snoozable(machine, thread) && <Tile key="snooze" id="snooze" icon={ClockIcon} onClick={() => { close(); askSnooze([ref]) }}>Snooze</Tile>,
-    thread.archived
+      : up && snoozable(machine, thread) && <Tile key="snooze" id="snooze" icon={ClockIcon} onClick={() => { close(); askSnooze([ref]) }}>Snooze</Tile>,
+    ended ? ended.next && <Tile key="continue" id="continue" icon={ArrowElbowDownRightIcon} onClick={() => { close(); void continueThread(registry.router.dispatch, thread).catch((error: unknown) => sayFailure('Threads', `Couldn’t continue ${thread.title}`, error)) }}>Continue</Tile>
+    : thread.archived
       ? <Tile key="unarchive" id="unarchive" icon={ArrowCounterClockwiseIcon} onClick={() => run('thread.unarchive', { thread: thread.id })}>Unarchive</Tile>
       : <Tile key="archive" id="archive" icon={ArchiveIcon} onClick={() => run('thread.archive', { thread: thread.id })}>Archive</Tile>,
   ].filter(Boolean)
@@ -106,7 +117,7 @@ export function ThreadSheet({ machine, thread, open, onOpenChange, handle, conta
                       : <div className="thread-sheet__title">{conversation?.name ?? thread.title}</div>}
                     {conversation
                       ? machine.id !== 'local' && <div className="thread-sheet__project"><MachineWhere machine={machine} /></div>
-                      : <div className="thread-sheet__project">{machine.id !== 'local' && <><MachineWhere machine={machine} /> · </>}{thread.project.name}</div>}
+                      : <div className="thread-sheet__project">{own ? <><MachineWhere machine={own} /> · </> : machine.id !== 'local' && <><MachineWhere machine={machine} /> · </>}{thread.project.name}</div>}
                   </div>
                   {tiles && tiles.length > 0 && <div className="thread-sheet__tiles" role="group" aria-label="Thread actions">{tiles}</div>}
                   <div className="thread-sheet__group" role="group" aria-label="Thread">
@@ -141,7 +152,7 @@ export function ThreadSheet({ machine, thread, open, onOpenChange, handle, conta
                   <div className="thread-sheet__group" role="group" aria-label="Actions">
                     {!thread.hidden && <>
                       <SheetItem id="copy-ref" icon={AtIcon} onClick={() => run('thread.copyRef', ref, {})}>Copy ref</SheetItem>
-                      {!thread.owner && has(machine, 'thread-handoff-draft') && (
+                      {!thread.owner && up && has(machine, 'thread-handoff-draft') && (
                         <SheetItem id="handoff" icon={ArrowElbowDownRightIcon} onClick={() => run('thread.handoffSibling', ref, {})}>
                           Hand off to new thread…
                         </SheetItem>

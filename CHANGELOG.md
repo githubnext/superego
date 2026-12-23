@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Extensions: `secrets.move` (API 5.96) puts a secret of an extension's under another of its keys, so the user isn't asked for it again.
+- A message whose answer was lost (the link dropped, the app closed as it was sent) comes back to the composer and, sent again unchanged, is never delivered twice; files attached to a message survive a reload, as its words do.
+- The window is ready for machines that sleep and places to start a thread: threads there stay listed and readable, writing wakes the machine, and a start, an archive or a deletion says how it goes at the thread's end. Nothing offers one yet.
 - `superego do thread.start`, `thread.replace` and `thread.handoff` take a `requestId`: asked again with the same one (a lost connection, a restart), you get the thread made the first time, its first message sent once.
 - Extensions: API 5.96 lays down places to start a thread and machines that sleep (`superego.place`, `superego.machines.own`), to be written against; nothing uses them yet.
 - `superego project path add <dir> -m <machine>` adds this computer's project on another machine again, instead of refusing with "project.records can't be run from cli".

@@ -1,10 +1,12 @@
 // Pinning a thread, archiving it and bringing it back, and copying its ref, as buttons: in the title bar and the composer
 // of an archived thread. (A phone's thread sheet has them as rows: thread-sheet.tsx.)
 import { useEffect, useState } from 'react'
-import type { ThreadInfo } from '@superegotools/protocol'
+import type { HandoffDraftResult, ThreadInfo } from '@superegotools/protocol'
 import { ArchiveIcon, ArrowCounterClockwiseIcon, AtIcon, Button, CheckIcon, IconButton, PushPinIcon } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
+import type { Dispatch } from './actions.tsx'
 import { useRegistry } from './registry.tsx'
+import { sayFailure } from './sidebar/state.ts'
 import { useProjects } from './state.tsx'
 import { isPinned } from './pins.ts'
 import { useShortcut } from './keys.ts'
@@ -42,6 +44,26 @@ export function UnarchiveButton({ machine, thread, className = '' }: { machine: 
       <ArrowCounterClockwiseIcon size={14} aria-hidden /> Unarchive
     </Button>
   )
+}
+
+/**
+ * Goes on from a thread whose machine went with it, in a new one on this computer: a draft that starts from its branch
+ * (`ended.next`), with what was said in the box, to change before it's sent.
+ */
+export async function continueThread(dispatch: Dispatch, thread: ThreadInfo) {
+  const next = thread.copy?.ended?.next
+  if (!next) throw new Error(`There's nothing to go on from in ${thread.title}`)
+  const built = await dispatch('thread.handoffDraft', { thread: thread.id }, { machine: 'local', source: 'continue' }) as HandoffDraftResult
+  await dispatch('thread.draft', {
+    ...next, machine: 'local', title: thread.title, heading: thread.title, prompt: built.prompt,
+    handoff: { machine: 'local', thread: thread.id, title: thread.title, runtime: built.source.runtime, omitted: built.omitted },
+  }, { source: 'continue' })
+}
+
+export function ContinueButton({ thread, className = '' }: { thread: ThreadInfo; className?: string }) {
+  const dispatch = useRegistry().router.dispatch
+  const go = () => void continueThread(dispatch, thread).catch((error: unknown) => sayFailure('Threads', `Couldn’t continue ${thread.title}`, error))
+  return <Button className={className} onClick={go}>Continue in new thread</Button>
 }
 
 /**

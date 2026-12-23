@@ -2461,3 +2461,39 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .place-name__detail { margin-left: 2px; color: var(--superego-faint); font-size: var(--superego-text-sm); }
 [data-highlighted] .place-name__detail { color: inherit; opacity: .75; }
 .new-thread__from { direction: ltr; font-family: var(--superego-font); }
+
+/* ── At a transcript's end, what this computer says of the thread (job-row.tsx): its job, its machine, how it ended ── */
+.held-message { display: flex; flex-direction: column; align-items: flex-end; margin-top: 14px; }
+.transcript:not(:empty) + .held-message { margin-top: 40px; }
+.transcript:empty + .held-message { margin-top: 0; }
+.held-message__foot { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--superego-space-2); min-height: 20px; padding: var(--superego-space-1) var(--superego-space-1) 0; color: var(--superego-muted); font-size: var(--superego-text-sm); line-height: 1.4; }
+.held-message__failed { color: var(--superego-status-error-text, var(--superego-status-error)); }
+/* A waiting one's Take back shows as it's pointed at or focused, its room kept; under a finger, and refused, always. */
+.held-message[data-state='waiting'] .held-message__back { opacity: 0; }
+.held-message:is(:hover, :focus-within) .held-message__back, :root[data-finger] .held-message__back { opacity: 1; }
+.job-row { display: flex; align-items: flex-start; gap: 10px; margin: var(--superego-space-4) 0; font-size: var(--superego-text-ui); line-height: 20px; }
+.transcript + .job-row, .transcript + .job-ask { margin-top: var(--superego-space-5); }
+.job-row__mark { flex: none; display: inline-grid; place-items: center; width: 13px; height: 20px; color: var(--superego-muted); }
+.job-row__mark .superego-status { font-size: 15px; }
+.job-row__body { flex: 1; min-width: 0; }
+.job-row__title { font-weight: 500; overflow-wrap: anywhere; }
+.job-row--failed .job-row__title, .job-row--failed .job-row__mark { color: var(--superego-status-error-text, var(--superego-status-error)); }
+.job-row__line { color: var(--superego-muted); font-size: var(--superego-text-sm); overflow-wrap: anywhere; }
+.job-row__line > :not(:empty) ~ :not(:empty)::before { content: '·'; margin: 0 5px; color: var(--superego-faint); display: inline-block; }
+.job-row__elapsed { font-variant-numeric: tabular-nums; }
+.job-row__log-button { padding: 0; border: 0; background: none; color: var(--superego-link, var(--superego-accent)); font: inherit; cursor: default; }
+.job-row__log-button:hover { text-decoration: underline; text-underline-offset: 2px; }
+.job-row__log-button:disabled { opacity: .5; }
+.job-row__log { margin: var(--superego-space-2) 0 0; padding: 10px var(--superego-space-3); max-height: 40vh; overflow: auto; border-radius: var(--superego-radius); background: var(--superego-surface); color: var(--superego-text); font: var(--superego-text-mono)/1.45 var(--superego-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.job-row__actions { display: flex; flex-wrap: wrap; gap: var(--superego-space-2); margin-top: var(--superego-space-3); }
+.job-row__danger { color: var(--superego-status-error-text, var(--superego-status-error)); }
+.job-row__problem { margin-top: var(--superego-space-2); color: var(--superego-status-error-text, var(--superego-status-error)); font-size: var(--superego-text-sm); }
+.job-row__behind { margin: var(--superego-space-3) 0 0; color: var(--superego-muted); font-size: var(--superego-text-sm); }
+.job-row__detail { margin: 0; color: var(--superego-muted); font-size: var(--superego-text-ui); line-height: 1.4; }
+.job-row__items { display: grid; gap: 3px; margin: var(--superego-space-2) 0 0; padding: 0; list-style: none; max-height: 30vh; overflow: auto; font: var(--superego-text-xs)/1.4 var(--superego-mono); overflow-wrap: anywhere; }
+.job-ask { margin-top: var(--superego-space-4); }
+.job-ask__models { max-width: 320px; }
+/* The three together at the trailing edge, as the question reads: Cancel, what destroys, what does it. */
+.job-dialog .superego-alert__alternative { margin-right: 0; order: 1; color: var(--superego-status-error-text, var(--superego-status-error)); }
+.job-dialog .superego-alert__actions > :last-child { order: 2; }
+.storage__kept { margin-top: var(--superego-space-4); }

@@ -3,8 +3,9 @@
 // with uncommitted changes only once confirmed), the database compacted. Each says what it freed, or what failed.
 // The rows are there from the start, their numbers filled in as they're measured, and kept while measured again.
 import { useState, type ReactNode } from 'react'
-import type { SectionInfo } from '@superegotools/protocol'
+import { isKept, type SectionInfo, type ThreadInfo } from '@superegotools/protocol'
 import { Button } from '@superegotools/ui'
+import { useHome } from '../away.tsx'
 import { isLive } from '../machine-state.ts'
 import { useMethod, type MethodState } from '../client.ts'
 import { useRegistry } from '../registry.tsx'
@@ -40,7 +41,49 @@ export function Storage({ target }: { target: string; section: SectionInfo }) {
   const connected = isLive(useMachines().find((m) => m.id === target))
   const usage = useMethod<StorageUsage>(target, 'storage.usage', {}, { enabled: connected })
   const { dispatch } = useRegistry().router
-  return <StorageCard usage={usage} connected={connected} run={(id, params) => dispatch(id, params, { machine: target, source: 'settings' })} />
+  const run = (id: string, params: Record<string, unknown>) => dispatch(id, params, { machine: target, source: 'settings' })
+  return <>
+    <StorageCard usage={usage} connected={connected} run={run} />
+    {target === 'local' && <KeptThreads run={run} />}
+  </>
+}
+
+/**
+ * The conversations kept here of threads whose machine went with them (`isKept`), each to be deleted for good: they're
+ * archived threads like any, but nothing else has them.
+ */
+function KeptThreads({ run }: { run(id: string, params: Record<string, unknown>): Promise<unknown> }) {
+  const home = useHome('away')
+  const { data, error, refetch } = useMethod<ThreadInfo[]>('local', 'thread.list', { archived: true }, { enabled: Boolean(home) })
+  const [confirming, setConfirming] = useState<string>()
+  const [busy, setBusy] = useState<string>()
+  const [failed, setFailed] = useState<Record<string, string>>({})
+  const kept = (data ?? []).filter((t) => isKept(t.id))
+  if (!home || (!kept.length && !error)) return null
+  const forget = async (thread: ThreadInfo) => {
+    setBusy(thread.id)
+    setConfirming(undefined)
+    setFailed(({ [thread.id]: _was, ...rest }) => rest)
+    try { await run('thread.forget', { thread: thread.id }) } catch (e) {
+      console.error(`Deleting the kept conversation ${thread.id} failed`, e)
+      setFailed((was) => ({ ...was, [thread.id]: (e as Error).message }))
+    }
+    setBusy(undefined)
+    refetch()
+  }
+  return (
+    <div className="settings-card storage__kept">
+      <Row title="Conversations of deleted machines" detail={error ? `Couldn't list them: ${error.message}` : plural(kept.length, 'thread')} warn={Boolean(error)} />
+      {kept.map((thread) => (
+        <Row key={thread.id} nested title={<span className="superego-selectable">{thread.title}</span>} detail={[thread.project.name, thread.copy?.ended?.title].filter(Boolean).join(' · ')}
+          outcome={failed[thread.id] ? { text: '', errors: [{ path: '', message: failed[thread.id]! }] } : undefined}>
+          {confirming === thread.id
+            ? <Confirm label="Delete" danger onCancel={() => setConfirming(undefined)} onConfirm={() => void forget(thread)} />
+            : <Button disabled={busy !== undefined} onClick={() => setConfirming(thread.id)}>{busy === thread.id ? 'Deleting…' : 'Delete'}</Button>}
+        </Row>
+      ))}
+    </div>
+  )
 }
 
 /** The card, given the measure (`storage.usage`'s, as useMethod has it) and what runs a cleanup on its machine. */

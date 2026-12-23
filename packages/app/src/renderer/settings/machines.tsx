@@ -2,10 +2,11 @@
 // pages (every connected machine's settings at once).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { remoteCommand, type Json, type ProfileRef, type SettingsSnapshot } from '@superegotools/protocol'
-import { Button, CaretRightIcon, ColourSwatches, DotsThreeIcon, Glyph, IconButton, machineStyle, Menu, Popover, Select, TextField, Tooltip, type GlyphShape } from '@superegotools/ui'
+import { Button, CaretRightIcon, ColourSwatches, ConfirmDialog, DotsThreeIcon, Glyph, IconButton, machineStyle, Menu, MoonIcon, Popover, Select, TextField, Tooltip, type GlyphShape } from '@superegotools/ui'
 import type { AllowedUi } from '@superegotools/client'
 import type { MachineEntry } from '../../shared/bridge.ts'
 import { isLive } from '../machine-state.ts'
+import { sayFailure } from '../sidebar/state.ts'
 import { useSettings } from '../client.ts'
 import { useApp, useRegistry } from '../registry.tsx'
 import { driftNote, MachineDrift } from '../machine-drift.tsx'
@@ -104,10 +105,11 @@ function MachineColour({ m, web, act }: { m: MachineEntry; web: boolean; act: Ac
   const shape = machineGlyph(m.state)
   const label = stateWord(m) ?? 'connected'
   // At rest (connected, or switched off), a dot of its colour big enough to see it by; else its state's ring or spinner.
-  const glyph = shape === 'idle' && m.colour
+  const glyph = m.state === 'asleep' ? <MoonIcon size={13} role="img" aria-label={label} />
+    : shape === 'idle' && m.colour
     ? <span className={`machine-row__dot ${m.state === 'disabled' ? 'is-off' : ''}`} role="img" aria-label={label} title={label} />
     : <Glyph shape={shape} label={label} />
-  if (web) return <span className="machine-row__colour" style={machineStyle(m.colour)}>{glyph}</span>
+  if (web || m.owner) return <span className="machine-row__colour" style={machineStyle(m.colour)}>{glyph}</span>
   return (
     <Popover open={open} onOpenChange={setOpen} side="bottom" align="start" className="machine-row__swatches"
       trigger={<button type="button" className="machine-row__colour" style={machineStyle(m.colour)} aria-label={`${m.label}: colour`} title="Colour">{glyph}</button>}>
@@ -126,6 +128,7 @@ function MachineRow({ m, web, onOpen }: { m: MachineEntry; web: boolean; onOpen(
   const [error, setError] = useState<string>()
   const [installing, setInstalling] = useState(false)
   const [said, setSaid] = useState<string>()
+  const [deleting, setDeleting] = useState(false)
   // Its own failures, on its row.
   const act: Act = (id, params) => {
     setError(undefined)
@@ -139,11 +142,12 @@ function MachineRow({ m, web, onOpen }: { m: MachineEntry; web: boolean; onOpen(
   const word = stateWord(m)
   const facts = [m.machine && m.machine.hostname !== m.label ? m.machine.hostname : undefined, word].filter(Boolean).join(' · ')
   const updating = m.update?.state === 'running'
-  const updatable = Boolean(m.remote && m.state !== 'disabled' && !web)
+  // An extension's to look after (its page updates it): woken and deleted here, by this computer's daemon, a browser's window too.
+  const updatable = Boolean(m.remote && m.state !== 'disabled' && !web && !m.owner)
   const update = () => void act('machine.update', { machine: m.id }).catch(() => {})
   // Running another Superego than this computer's, older or not known: Update is what it needs.
   const stale = updatable && m.drift && (m.drift.state === 'behind' || m.drift.state === 'differs' || m.drift.state === 'unknown')
-  const stopsEarly = m.remote && isLive(m) && m.keepsRunning && (m.keepsRunning.service === null || m.keepsRunning.afterLogout === false)
+  const stopsEarly = m.remote && !m.owner && isLive(m) && m.keepsRunning && (m.keepsRunning.service === null || m.keepsRunning.afterLogout === false)
   const install = () => {
     setInstalling(true)
     setSaid(undefined)
@@ -173,7 +177,7 @@ function MachineRow({ m, web, onOpen }: { m: MachineEntry; web: boolean; onOpen(
       <div className="machine-row__head">
         <MachineColour m={m} web={web} act={act} />
         <div className="machine-row__title">
-          {m.remote && !web ? <input className="machine-row__label" defaultValue={m.label} aria-label="Name"
+          {m.remote && !web && !m.owner ? <input className="machine-row__label" defaultValue={m.label} aria-label="Name"
             onBlur={(e) => { if (e.target.value.trim() && e.target.value !== m.label) void act('machine.edit', { id: m.id, label: e.target.value.trim() }).catch(() => {}) }} />
             : <span className="machine-row__name">{m.label}</span>}
           {facts && <span className="machine-row__facts" title={m.remote?.route}>{facts}</span>}
@@ -181,9 +185,10 @@ function MachineRow({ m, web, onOpen }: { m: MachineEntry; web: boolean; onOpen(
           {drift && !stale && !updating && <MachineDrift machine={m} side="top" />}
           {needed}
         </div>
-        <MachineMenu m={m} web={web} offerUpdate={updatable && !stale && !updating} update={update} act={act} onOpen={onOpen} />
+        <MachineMenu m={m} web={web} offerUpdate={updatable && !stale && !updating} update={update} act={act} onOpen={onOpen} onDelete={() => setDeleting(true)} />
       </div>
       <div className="machine-row__notes">
+        {m.sleep?.problem && <div className="settings__note machine-row__warning superego-selectable">{m.sleep.problem}</div>}
         {m.error && !isLive(m) && <div className="settings__note machine-row__warning">{m.error}</div>}
         {isLive(m) && <MachineProblems machine={m.id} />}
         {isLive(m) && m.problems?.map((problem) => <div key={problem} className="settings__note machine-row__warning">{problem}</div>)}
@@ -201,16 +206,22 @@ function MachineRow({ m, web, onOpen }: { m: MachineEntry; web: boolean; onOpen(
         {/* Revoked after it ran here: a reload clears what its code may have left going. */}
         <RevokedUiNotice machine={m.id} />
         {error && <div className="setting__error">{error}</div>}
+        {deleting && (
+          <ConfirmDialog title={`Delete ${m.label}?`} description="Everything on it goes, its threads too." confirmLabel="Delete" tone="danger"
+            onConfirm={async () => { await dispatch('machine.delete', { id: m.id }, { machine: 'local', source: 'settings' }) }} onClose={() => setDeleting(false)} />
+        )}
       </div>
     </div>
   )
 }
 
 /** A machine's ··· menu: its route, its settings, and what's done to it now and then. */
-function MachineMenu({ m, web, offerUpdate, update, act, onOpen }: {
-  m: MachineEntry; web: boolean; offerUpdate: boolean; update(): void; act: Act; onOpen(id: string): void
+function MachineMenu({ m, web, offerUpdate, update, act, onOpen, onDelete }: {
+  m: MachineEntry; web: boolean; offerUpdate: boolean; update(): void; act: Act; onOpen(id: string): void; onDelete(): void
 }) {
   const appConfig = useApp()
+  const dispatch = useRegistry().router.dispatch
+  const wake = () => void dispatch('machine.wake', { id: m.id }, { machine: 'local', source: 'settings' }).catch((error: unknown) => sayFailure('Machines', `Couldn’t wake ${m.label}`, error))
   return (
     <Menu.Root>
       <Menu.Trigger render={<IconButton label={`${m.label}: more`} className="view-menu__button machine-row__menu" />}>
@@ -220,8 +231,13 @@ function MachineMenu({ m, web, offerUpdate, update, act, onOpen }: {
         {m.remote && <Menu.Group><Menu.GroupLabel className="superego-menu__label machine-row__route">{m.remote.route}</Menu.GroupLabel></Menu.Group>}
         <Menu.Item disabled={!isLive(m)} onClick={() => onOpen(m.id)}>Settings</Menu.Item>
         {offerUpdate && <Menu.Item onClick={update}>Update {appConfig.name}</Menu.Item>}
-        {web && m.remote && m.state !== 'disabled' && <Menu.Item onClick={() => void act('machine.reconnect', { id: m.id }).catch(() => {})}>Reconnect</Menu.Item>}
-        {m.remote && !web && <>
+        {m.owner && <>
+          {m.state === 'asleep' && <Menu.Item onClick={wake}>Wake</Menu.Item>}
+          <Menu.Separator />
+          <Menu.Item onClick={onDelete}>Delete…</Menu.Item>
+        </>}
+        {web && m.remote && !m.owner && m.state !== 'disabled' && <Menu.Item onClick={() => void act('machine.reconnect', { id: m.id }).catch(() => {})}>Reconnect</Menu.Item>}
+        {m.remote && !web && !m.owner && <>
           <Menu.CheckboxItem checked={m.remote.enabled} onCheckedChange={(enabled) => void act('machine.edit', { id: m.id, enabled }).catch(() => {})}>Connect</Menu.CheckboxItem>
           <Menu.Separator />
           <Menu.Item onClick={() => void act('machine.remove', { id: m.id }).catch(() => {})}>Remove</Menu.Item>

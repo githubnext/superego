@@ -3,12 +3,14 @@
 // pane menu). A project's conversation is the project ("🐹 Hamster Farm · Question": its icon and name, no profile), and
 // Superego's own is Superego (its mark and name).
 import { useLayoutEffect, useRef, type ComponentType } from 'react'
-import { isShared, type ThreadInfo } from '@superegotools/protocol'
-import { ArchiveIcon, ArrowElbowDownRightIcon, AtIcon, ClockIcon, IconButton, IdentificationBadgeIcon, MachineName, Menu, PencilSimpleIcon, PanePlusIcon, PushPinIcon, SquareSplitHorizontalIcon, StatusGlyph, StatusWord, SuperegoMark, Tooltip } from '@superegotools/ui'
+import { isShared, isStart, type ThreadInfo } from '@superegotools/protocol'
+import { ArchiveIcon, ArrowElbowDownRightIcon, AtIcon, ClockIcon, Glyph, IconButton, IdentificationBadgeIcon, MachineName, Menu, PencilSimpleIcon, PanePlusIcon, PushPinIcon, SquareSplitHorizontalIcon, StatusGlyph, StatusWord, SuperegoMark, Tooltip } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { useRegistry, styleScope } from './registry.tsx'
 import { paneMenu, PlacedViews, Slot, useLayout, ViewScopeProvider } from './placement.tsx'
 import { ViewContextPopup, withContextMenu } from './view-menu.tsx'
+import { useDoing, useJob } from './away.tsx'
+import { isLive } from './machine-state.ts'
 import { kindWords, OwnMark } from './machine-mark.tsx'
 import { hasParent, ParentRef } from './thread-ref.tsx'
 import { ArchiveButton, CopyRefButton, PinButton, UnarchiveButton } from './thread-actions.tsx'
@@ -45,6 +47,12 @@ export function ThreadTitle({ machine, thread }: { machine: MachineEntry; thread
   useLayoutEffect(() => overflow?.dirty(), [overflow, thread.id, thread.title, editing, conversation?.name])
   // Its own machine is said after its name, by its kind: it's called what the thread is.
   const where = machine.id !== 'local' && isShared(machine) && <><MachineName machine={machine} /><span className="titlebar__dot">·</span></>
+  // Its own machine, or the one a start's to have; its machine gone, there's nothing to do to it but read it.
+  const job = useJob(machine.id, thread.id)
+  const doing = useDoing(machine, thread)
+  const own = !isShared(machine) ? machine : isStart(thread.id) && job?.kind ? { id: 'local', kind: job.kind, state: 'connected' as const } : undefined
+  const ended = Boolean(thread.copy?.ended)
+  const up = isLive(machine, thread)
   const name = conversation ? conversation.name : thread.title.replace(/\.$/, '')
   return (
     <span className="titlebar__crumb">
@@ -60,20 +68,21 @@ export function ThreadTitle({ machine, thread }: { machine: MachineEntry; thread
         <span className="titlebar__name">
           {conversation && <span className="titlebar__icon"><ProjectIcon machine={machine.id} project={conversation} size={15} /></span>}
           {superego && <span className="titlebar__icon titlebar__icon--superego"><SuperegoMark className="psb-superego__mark" /></span>}
-          <StatusGlyph status={thread.status} quiet={thread.quiet} />
+          {doing ? <Glyph shape="working" quiet label={doing} /> : <StatusGlyph status={thread.status} quiet={thread.quiet} />}
           {editing ? <TitleField machine={machine} thread={thread} />
             : conversation
               ? (
                 <Tooltip kind="detail" side="bottom" content={`${thread.title}\n${thread.cwd}`}>
-                  <span className="thread__title" data-title={thread.title} onDoubleClick={() => startRename(machine.id, thread.id)}>{name}</span>
+                  <span className="thread__title" data-title={thread.title} onDoubleClick={() => { if (up) startRename(machine.id, thread.id) }}>{name}</span>
                 </Tooltip>
               )
-              : <span className="thread__title" title={thread.title} onDoubleClick={() => startRename(machine.id, thread.id)}>{name}</span>}
+              : <span className="thread__title" title={thread.title} onDoubleClick={() => { if (up) startRename(machine.id, thread.id) }}>{name}</span>}
         </span>
-        {!isShared(machine) && <span className="titlebar__archived own-tag"><OwnMark machine={machine} size={12} />{kindWords(machine)}</span>}
-        {!editing && (
+        {own && !thread.archived && <span className="titlebar__archived own-tag"><OwnMark machine={own} size={12} />{kindWords(own)}</span>}
+        {thread.archived && ended && <span className="titlebar__archived">Archived</span>}
+        {!editing && !ended && (
           <>
-            {thread.status.state !== 'done' && <StatusWord status={thread.status} quiet={thread.quiet} className="titlebar__word" />}
+            {!doing && thread.status.state !== 'done' && <StatusWord status={thread.status} quiet={thread.quiet} className="titlebar__word" />}
             {thread.profile && !conversation && (
               <OverflowBox id="profile" priority={PRIORITY.profile} row={<OverflowRow icon={IdentificationBadgeIcon}>Profile: {thread.profile.name}</OverflowRow>}>
                 <ProfileBadge machine={machine} thread={{ ...thread, profile: thread.profile }} />
@@ -81,7 +90,7 @@ export function ThreadTitle({ machine, thread }: { machine: MachineEntry; thread
             )}
             <span className="titlebar__actions">
               <OverflowBox id="rename" priority={PRIORITY.rename} row={<OverflowRow icon={PencilSimpleIcon}>Rename</OverflowRow>}>
-                <IconButton variant="ghost" label="Rename" className="titlebar__action" onClick={() => startRename(machine.id, thread.id)}>
+                <IconButton variant="ghost" label="Rename" disabled={!up} className="titlebar__action" onClick={() => startRename(machine.id, thread.id)}>
                   <PencilSimpleIcon size={13} aria-hidden />
                 </IconButton>
               </OverflowBox>
@@ -108,8 +117,8 @@ export function ThreadTitle({ machine, thread }: { machine: MachineEntry; thread
           </>
         )}
       </span>
-      {thread.archived && <span className="titlebar__archived">Archived</span>}
-      {thread.archived && !thread.hidden && <UnarchiveButton machine={machine} thread={thread} />}
+      {thread.archived && !ended && <span className="titlebar__archived">Archived</span>}
+      {thread.archived && !ended && !thread.hidden && <UnarchiveButton machine={machine} thread={thread} />}
       {thread.snoozed && <SnoozedNote machine={machine} thread={thread} />}
     </span>
   )

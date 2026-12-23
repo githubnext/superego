@@ -11,14 +11,14 @@ import type { ThreadDraft } from './history.ts'
 import { useRegistry } from './registry.tsx'
 import { sayFailure } from './sidebar/state.ts'
 import { draftOf, takeStartBack } from './start-back.ts'
-import { useMachines, useSelection } from './state.tsx'
+import { useMachinesIfAny, useSelection } from './state.tsx'
 
 /** What a daemon that has it announces: owned machines, copies and held messages (`away`), places and jobs (`places`), starts asked once (`start-once`). */
 export const hasAway = (machine: MachineEntry | undefined, feature: 'away' | 'places' | 'start-once') => has(machine, feature as Feature)
 
 /** This computer (in a browser, the one serving the page), when its daemon has `feature`. */
 export function useHome(feature: 'away' | 'places') {
-  const home = useMachines().find((m) => m.id === 'local')
+  const home = useMachinesIfAny().find((m) => m.id === 'local')
   return hasAway(home, feature) ? home : undefined
 }
 

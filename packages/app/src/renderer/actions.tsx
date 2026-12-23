@@ -2,7 +2,7 @@
 // forwarded to where they run (see `dispatch`). Every dispatch from this window is logged, and the log is one action
 // away (Show action log).
 import { useEffect, useState } from 'react'
-import { bool, createRouter, int, lit, obj, offers, opt, str, type Router, union, type ActionDef, type ActionInfo, type ActionLogEntry, type AppConfig, type SettingsSnapshot, type Exposure, type Json, type JsonSchema, type Static } from '@superegotools/protocol'
+import { bool, createRouter, int, isStart, lit, obj, offers, opt, str, type Router, union, type ActionDef, type ActionInfo, type ActionLogEntry, type AppConfig, type SettingsSnapshot, type Exposure, type Json, type JsonSchema, type Static } from '@superegotools/protocol'
 import { Dialog } from '@superegotools/ui'
 import type { HandoffDraftResult, ReturnedMessage, ThreadInfo } from '@superegotools/protocol'
 import { isLive } from './machine-state.ts'
@@ -23,6 +23,7 @@ import { giveBack } from './returned.ts'
 import { watched } from './client.ts'
 import { clearProblem, reportProblem } from './machine-problems.ts'
 import { openSetup } from './Setup.tsx'
+import { askGiveUp } from './away-asks.tsx'
 import { maximizedStore, THREAD_COLUMN, toggleMaximized } from './maximized.ts'
 import { matchesMedia, NARROW } from './media.ts'
 import { reveal } from './reveal.ts'
@@ -147,6 +148,11 @@ export function createWindowRouter() {
     const action = remote.get(target)?.find((a) => a.id === id)
     const { machine: _machine, ...rest } = params
     let filled: Record<string, unknown> = action?.thread && rest.thread === undefined && context?.selection?.machine === target ? { ...rest, thread: context.selection.thread } : rest
+    // Archiving a start gives it up: asked first while it runs, whoever asks (a menu, a key, a swipe).
+    if (id === 'thread.archive' && typeof filled.thread === 'string' && isStart(filled.thread) && context?.threadOf({ machine: target, thread: filled.thread })?.status.state === 'working') {
+      const start = filled.thread
+      return askGiveUp(start).then((yes) => yes ? router.track(id, filled, `${source} → ${target}`, () => window.superego.call(target, 'action.run', { id, params: filled })) : null)
+    }
     // Through action.run: it finds actions registered after this window connected (a profile's, as it loads).
     // Focus asked for here is this window's (pane-focus.ts): kept by the thread as where the user last was, not followed
     // by other windows (`quiet`, where the machine takes it).
@@ -478,7 +484,7 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
       if (!c.selection) return false
       const info = c.threadOf(c.selection)
       const machine = c.machines.find((m) => m.id === c.selection!.machine)
-      return Boolean(info && !info.hidden && !info.owner && offers(machine, 'thread-handoff-draft'))
+      return Boolean(info && isLive(machine, info) && !info.hidden && !info.owner && offers(machine, 'thread-handoff-draft'))
     },
     run: async ({ machine, thread, at }, c) => {
       const targetMachine = machine ?? c.selection?.machine ?? 'local'

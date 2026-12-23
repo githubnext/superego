@@ -2,7 +2,7 @@
 // number of components show them), what the main area shows (the selected thread, or a draft), and the Settings
 // dialog; those kept in the window across reloads; and where the window has been, to go back and forward.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { JOBS, placeKey, type Job, AUTH_REJECTED, DATA_VIEWS, INSTALLED_UIS, PROFILE_CHANGED, type ProfileChange, PROFILES_ALLOWED, PROJECTS, type Json, type ProfileRef, type Project as ProjectInfo, type ProviderRejection, type ThreadInfo } from '@superegotools/protocol'
+import { JOBS, placeKey, type Job, AUTH_REJECTED, DATA_VIEWS, INSTALLED_UIS, PROFILE_CHANGED, type ProfileChange, PROFILES_ALLOWED, PROJECTS, type Json, type ProfileRef, type Project as ProjectInfo, type ThreadPlace, type ProviderRejection, type ThreadInfo } from '@superegotools/protocol'
 import { isLive, named, isReadable } from './machine-state.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { has, machine as client, useAppSetting, useHiddenThreads, useMachineList, useSnoozedThreads, useThreads as useThreadsWatch, useValue } from './client.ts'
@@ -423,6 +423,8 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   // A selected thread that isn't in its machine's list may be archived: shown from the archived list, read only.
   // Asked again when the list changes (archiving or unarchiving moves threads between the two).
   const [archived, setArchived] = useState<ThreadInfo>()
+  /** The thread shown, by its place, when its machine has it in no list. */
+  const [missing, setMissing] = useState<string>()
   const list = selection ? threads[selection.machine] : undefined
   const selectedMachine = machines.find((m) => m.id === selection?.machine)
   const hidden = selection ? hiddenAll[selection.machine] : undefined
@@ -451,12 +453,33 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
     for (const listener of storeListeners.current) listener()
   }, [threads, hiddenAll, snoozedAll, archived])
   useEffect(() => {
+    setMissing(undefined)
     if (!selection || !list || shown || isHidden || !isReadable(selectedMachine)) return setArchived(undefined)
     let alive = true
     void (window.superego.call(selection.machine, 'thread.list', { archived: true }) as Promise<ThreadInfo[]>)
-      .then((all) => { if (alive) setArchived(all.find((t) => t.id === selection.thread)) }, () => {})
+      .then((all) => {
+        if (!alive) return
+        const found = all.find((t) => t.id === selection.thread)
+        setArchived(found)
+        if (!found) setMissing(placeKey(selection))
+      }, (error: unknown) => console.error(`Listing ${selection.machine}'s archived threads for the one shown failed`, error))
     return () => { alive = false }
   }, [selection?.machine, selection?.thread, list, Boolean(shown), isHidden, selectedMachine?.state])
+  // The thread shown isn't on its machine any more, or that machine isn't here: this computer knows where it is now (a
+  // start's thread, the copy kept of one whose machine went), and it's shown in its place, what's typed to it with it.
+  const lost = selection && (missing === placeKey(selection) || (machines.length > 0 && !selectedMachine)) ? placeKey(selection) : undefined
+  const knows = hasAway(home, 'away')
+  useEffect(() => {
+    if (!lost || !selection || !knows) return
+    let alive = true
+    void (window.superego.call('local', 'thread.where', { machine: selection.machine, thread: selection.thread }) as Promise<ThreadPlace | null>).then((to) => {
+      if (!alive || !to) return
+      handOver(selection, to)
+      replacing.current = true
+      keep({ thread: to })
+    }, (error: unknown) => console.error(`Asking where thread ${selection.thread} is now failed`, error))
+    return () => { alive = false }
+  }, [lost, knows])
   // A pane's kept web page (kept-web-views.ts) goes as the pane closes or its thread is archived; on a machine whose
   // threads aren't known (yet, or while it's away), it stays.
   useEffect(() => pruneWebViews(({ machine, thread, pane }) => {

@@ -8,11 +8,12 @@
 // while it's shown, from elsewhere, says so in its title bar, with Unsnooze; one back by itself has a mark on its line
 // until it's looked at (`BackMark`).
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { arr, int, obj, opt, str, type ThreadInfo } from '@superegotools/protocol'
+import { arr, int, isAway, obj, opt, str, type ThreadInfo } from '@superegotools/protocol'
 import { BellIcon, Button, ClockIcon, Dialog, IconButton, Menu, Tooltip } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { defineWindowAction, type WindowContext } from './actions.tsx'
 import { has } from './client.ts'
+import { isLive } from './machine-state.ts'
 import { eachThread, ThreadsFailed, type EachResult } from './each-thread.ts'
 import type { UiApi } from './extension-api.ts'
 import { useShortcut } from './keys.ts'
@@ -35,9 +36,9 @@ export type SnoozeResult = EachResult<SnoozeTarget> & { until?: number | undefin
 export type OnSnoozed = (result: SnoozeResult) => void
 type Dispatch = (id: string, params: Record<string, unknown>, options: { machine?: string; source: string }) => Promise<unknown>
 
-/** Whether a thread can be snoozed here: its machine snoozes, and it's listed (not archived, nor an extension's own). */
-export const snoozable = (machine: MachineEntry | undefined, thread: Pick<ThreadInfo, 'hidden' | 'archived'>) =>
-  has(machine, SNOOZE) && !thread.hidden && !thread.archived
+/** Whether a thread can be snoozed here: its machine snoozes, and it's listed there (not archived, an extension's own, nor a start). */
+export const snoozable = (machine: MachineEntry | undefined, thread: Pick<ThreadInfo, 'id' | 'hidden' | 'archived'>) =>
+  has(machine, SNOOZE) && !thread.hidden && !thread.archived && !isAway(thread.id)
 
 const HOUR = 60 * 60 * 1000
 /** When the day's choices come back: 9:00. */
@@ -287,7 +288,7 @@ export function SnoozeButton({ machine, thread, className = '' }: { machine: Mac
   if (!snoozable(machine, thread) || thread.snoozed) return null
   return (
     <Menu.Root>
-      <Menu.Trigger render={<IconButton variant="ghost" label="Snooze" keys={keys} className={`thread__snooze ${className}`} />}>
+      <Menu.Trigger disabled={!isLive(machine, thread)} render={<IconButton variant="ghost" label="Snooze" keys={keys} className={`thread__snooze ${className}`} />}>
         <ClockIcon size={14} aria-hidden />
       </Menu.Trigger>
       <Menu.Popup align="end" className="snooze-menu">

@@ -264,7 +264,7 @@ export function Question(props: QuestionProps) {
   return <div className="question"><QuestionView {...props} picked={props.picked ?? -1} /></div>
 }
 
-function QuestionView({ context, question, detail, options, picked, children, keys = false, active, busy = false, pick }: QuestionProps & {
+export function QuestionView({ context, question, detail, options, picked, children, keys = false, active, busy = false, pick }: QuestionProps & {
   keys?: boolean; active?: number | undefined; busy?: boolean; pick?: ((index: number) => void) | undefined
 }) {
   return (

@@ -7,8 +7,8 @@
 // row's. On a phone, in a thread: under the composer, at its footer's right end, a count of what ⌘. goes through, a tap
 // going to the next.
 import { useEffect } from 'react'
-import { defineAction, defineUiExtension, HomeRow, keyLabel, HomeSection, Picker, useAllThreads, useAppSetting, useMachines, useNarrow, useProjects, useSelection, type SlotProps, type Store } from '@superegotools/app/ui'
-import { unread, waitingIn, type ThreadInfo } from '@superegotools/protocol'
+import { defineAction, defineUiExtension, HomeRow, keyLabel, HomeSection, Picker, useAllThreads, useAppSetting, useMachines, useNarrow, useProjects, useSelection, type MachineEntry, type SlotProps, type Store } from '@superegotools/app/ui'
+import { isShared, unread, waitingIn, type ThreadInfo } from '@superegotools/protocol'
 import { ArrowRightIcon, Button, HandIcon, StatusGlyph, StatusWord } from '@superegotools/ui'
 import { about, SCOPE, type Scope } from './shared.ts'
 import { filterUnread, needsYou, nextUnread, shorten, unreadInScope, unreadList, type Unread } from './unread.ts'
@@ -67,7 +67,7 @@ function NothingUnread({ onClose }: { onClose(): void }) {
 function UnreadList({ onClose }: { onClose(): void }) {
   const { projects } = useProjects()
   const { selection, select } = useSelection()
-  const several = useMachines().filter((m) => m.state !== 'disabled').length > 1
+  const several = useMachines().filter((m) => m.state !== 'disabled' && isShared(m)).length > 1
   // Live: one seen elsewhere, or a new one, changes the list while it's open.
   const list = unreadList(projects, selection)
   const go = ({ machine, thread }: Unread) => { onClose(); select({ machine, thread: thread.id }) }
@@ -81,7 +81,7 @@ function UnreadList({ onClose }: { onClose(): void }) {
           <>
             <span className="unread-list__head">
               <span className="unread-list__title">{thread.title}</span>
-              <span className="unread-list__where">{several || machine !== 'local' ? `${project.name} · ${project.machine.label}` : project.name}</span>
+              <span className="unread-list__where">{several || machine !== 'local' ? `${project.name} · ${placeOf(project.machine)}` : project.name}</span>
             </span>
             {thread.status.msg && <span className="unread-list__msg">{shorten(thread.status.msg)}</span>}
           </>
@@ -98,6 +98,9 @@ function Said({ thread }: { thread: ThreadInfo }) {
     : <span className="superego-status-word unread-waiting">Needs you</span>
 }
 
+/** Where a thread is, by its machine's name; on one of its own (a cloud VM), whose that is: it's called what the thread is. */
+const placeOf = (machine: MachineEntry) => isShared(machine) ? machine.label : machine.kind?.detail ?? machine.kind?.noun ?? machine.label
+
 /** How many Needs you lists before "and N more" (⌘U lists them all). */
 const NEEDS_YOU_SHOWN = 8
 
@@ -107,13 +110,13 @@ function NeedsYou({ machines }: SlotProps['home.section']) {
   const { select } = useSelection()
   const list = needsYou(machines, threads)
   if (!list.length) return null
-  const several = machines.length > 1
+  const several = machines.filter(isShared).length > 1
   const where = (machine: string, thread: ThreadInfo) => several ? `${thread.project.name} · ${machine}` : thread.project.name
   return (
     <HomeSection title="Needs you" chip="need you" icon={<HandIcon size={12} />} count={list.length}>
       {list.slice(0, NEEDS_YOU_SHOWN).map(({ machine, thread }) => (
         <HomeRow key={`${machine.id}/${thread.id}`} glyph={<StatusGlyph status={thread.status} />} title={thread.title}
-          detail={thread.status.msg ? shorten(thread.status.msg) : where(machine.label, thread)}
+          detail={thread.status.msg ? shorten(thread.status.msg) : where(placeOf(machine), thread)}
           meta={<Said thread={thread} />} onClick={() => select({ machine: machine.id, thread: thread.id })} />
       ))}
       {list.length > NEEDS_YOU_SHOWN && (

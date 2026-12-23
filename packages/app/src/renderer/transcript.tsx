@@ -23,6 +23,7 @@ import { ImageFrame } from './images.tsx'
 import { Lightbox } from './lightbox.tsx'
 import { RevealCall } from './reveal.ts'
 import { has } from './client.ts'
+import { atHand, isLive } from './machine-state.ts'
 import { copyText } from './copy-text.ts'
 import { writeInComposer } from './composer-items.ts'
 import { composerOf, isReached, navStop, reach, stopKey } from './message-nav.ts'
@@ -40,7 +41,7 @@ const Here = createContext<{ machine: MachineEntry; thread: ThreadInfo }>(undefi
  * or `status` ticks shouldn't invalidate `Here` for every historical item in the transcript.
  */
 function transcriptThreadKey(thread: ThreadInfo): string {
-  return `${thread.id}\0${thread.profile?.dir ?? ''}\0${thread.profile?.scope ?? ''}\0${thread.profile?.name ?? ''}\0${thread.without?.join(',') ?? ''}\0${thread.owner ?? ''}\0${thread.agent ?? ''}\0${thread.hidden ? 1 : 0}\0${thread.archived ? 1 : 0}`
+  return `${thread.id}\0${thread.profile?.dir ?? ''}\0${thread.profile?.scope ?? ''}\0${thread.profile?.name ?? ''}\0${thread.without?.join(',') ?? ''}\0${thread.owner ?? ''}\0${thread.agent ?? ''}\0${thread.hidden ? 1 : 0}\0${thread.archived ? 1 : 0}\0${atHand(thread) ? 1 : 0}`
 }
 
 /** A thread's transcript: `view` as watched (scrolled back), and the run going on (`live`). */
@@ -336,8 +337,8 @@ function YourMessage({ className, entry, text, children }: { className: string; 
   const [said, setSaid] = useState<string>()
   const [problem, setProblem] = useState<string>()
   const words = text.trim()
-  const forkable = has(machine, 'thread-fork') && !thread.agent && !thread.hidden
-  const handoffable = has(machine, 'thread-handoff-draft') && !forkable && !thread.hidden && !thread.owner
+  const forkable = isLive(machine, thread) && has(machine, 'thread-fork') && !thread.agent && !thread.hidden
+  const handoffable = isLive(machine, thread) && has(machine, 'thread-handoff-draft') && !forkable && !thread.hidden && !thread.owner
   const reusable = !thread.archived
   const run = async (what: string, act: () => Promise<unknown>) => {
     setProblem(undefined)
