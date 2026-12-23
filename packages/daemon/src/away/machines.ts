@@ -964,6 +964,12 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
       if (!kind) throw new RpcError('invalid', 'A machine of an extension’s own says its kind')
       const where = target?.trim() ?? ''
       if (!via && (!where || where.startsWith('-'))) throw new RpcError('invalid', 'An ssh target is needed, like user@host or a Host from ~/.ssh/config')
+      // One machine a thread: asked again (its start prepared again, its extension reloaded meanwhile), it's the same.
+      const has = thread ? rows().find((row) => row.owner === extension && row.thread === thread && row.state !== 'deleting') : undefined
+      if (has) {
+        if (has.target !== where || (has.via ?? undefined) !== via) throw new RpcError('conflict', `This thread has a ${nounOf(has)} already, at ${has.via ?? has.target}`)
+        return entryOf(has)
+      }
       const id = randomUUID()
       insert({
         id, owner: extension, label: label?.trim() || where || via!, kind: JSON.stringify(kind), target: where, command: command?.trim() || null, via: via ?? null,

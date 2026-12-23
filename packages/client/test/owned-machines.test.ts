@@ -523,3 +523,15 @@ it('keeps the newest images within its budget', async () => {
   await until(() => h.away.store.all<{ entry: number }>('SELECT entry FROM images').some((row) => row.entry > entry), 'the newer one')
   expect(h.away.store.all('SELECT entry FROM images')).toHaveLength(1)
 })
+
+it('is one machine for a thread, however often it is added', async () => {
+  const b = await box(w)
+  const h = await home(w, b.owner)
+  const add = (more: object = {}) => h.away.add('vms', { label: 'Box', via: b.via, kind: VM, thread: 'start.7', ...more })
+  const { id } = await add()
+  expect((await add()).id).toBe(id)
+  await expect(add({ via: undefined, target: 'me@other' })).rejects.toMatchObject({ kind: 'conflict' })
+  // Another thread's is another, and so is each kept one.
+  expect((await add({ thread: 'start.8' })).id).not.toBe(id)
+  expect((await add({ thread: undefined })).id).not.toBe((await add({ thread: undefined })).id)
+})
