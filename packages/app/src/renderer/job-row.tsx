@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { isShared, type HeldMessage, type Job, type JobChoice, type Json, type Result, type ThreadEnded, type ThreadInfo } from '@superegotools/protocol'
 import { Button, CheckIcon, FileIcon, Glyph } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
-import { useHeldMessages, useJob, useWake } from './away.tsx'
+import { useHeldMessages, useJob, useMachineJob, useWake } from './away.tsx'
 import { call } from './client.ts'
 import { errorWords } from './each-thread.ts'
 import { choiceDigit } from './keys.ts'
@@ -105,6 +105,15 @@ export function JobView({ job, keys, inline = false }: { job: Job; keys: boolean
   if (dialogOf(job)) return null
   if (job.state === 'asking') return <JobAsk key={job.token} job={job} keys={keys} />
   return job.state === 'failed' ? <JobFailed key={job.token} job={job} /> : <JobRunning job={job} inline={inline} />
+}
+
+/**
+ * (API ^5.96) How a machine an extension made is being put away, wherever its machines are listed: archived with the
+ * thread it belongs to, or, a kept one, deleted; at work, asking or failed, with what may be done. Nothing when it isn't.
+ */
+export function MachineJob({ machine }: { machine: Pick<MachineEntry, 'id'> }) {
+  const job = useMachineJob(machine.id)
+  return job ? <JobView job={job} keys={false} inline /> : null
 }
 
 function JobRunning({ job, inline }: { job: Job; inline: boolean }) {

@@ -39,7 +39,7 @@ export function useDoing(machine: MachineEntry | undefined, thread: ThreadInfo):
   return doingOf(machine, thread, job, Boolean(machine && held[placeKey({ machine: machine.id, thread: thread.id })]?.length))
 }
 
-/** The job of a machine that's no thread's: a kept one being deleted. */
+/** The job a machine is being put away by: its thread's archive, or a kept one's deletion (under no thread). */
 export const useMachineJob = (machine: string): Job | undefined =>
   Object.entries(useJobs()).find(([key, job]) => key.startsWith(`${machine}/`) && job.what !== 'start')?.[1]
 

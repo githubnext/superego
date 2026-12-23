@@ -362,6 +362,7 @@ dispatch('thread.send', { thread: thread.id, text: 'Ship it' }, { machine: machi
 | `SignInFlow` | a sign-in flow as Settings → Models & Providers draws one, for an action answering `auth.flow`'s `{ flow }`: `<SignInFlow machine={id} title="Signing in to Linear" start={() => dispatch('x.signIn', { … }, { machine: id })} onClose={…} />`. Starts on mount, opens the browser, asks what the flow asks, has Cancel. On the desktop, a remote flow's loopback `callback` is caught here |
 | `HeaderChip`, `ThreadBadge`, `Chip` | for slots |
 | `ProjectIcon` | (API ^5.48) a project's icon, any kind: `<ProjectIcon machine={id} project={project} size={14} />` ([Projects](window.md#projects)) |
+| `MachineJob` | (API ^5.96) on a page of the machines an extension made, how one is being put away (archived with its thread, or deleted), with its questions and what to do: `<MachineJob machine={machine} />`, nothing when it isn't. Its question over the window is asked by the window |
 | Phosphor icons | `ArchiveIcon`, … |
 
 **Others:** `useShell()` (API ^5.48: `newProject(start)`, `newThread(start)`, `openSettings(at)`; API ^5.53:

@@ -6,7 +6,7 @@ import { Button, CaretRightIcon, ColourSwatches, ConfirmDialog, DotsThreeIcon, G
 import type { AllowedUi } from '@superegotools/client'
 import type { MachineEntry } from '../../shared/bridge.ts'
 import { useMachineJob } from '../away.tsx'
-import { JobView } from '../job-row.tsx'
+import { MachineJob } from '../job-row.tsx'
 import { isLive } from '../machine-state.ts'
 import { sayFailure } from '../sidebar/state.ts'
 import { useSettings } from '../client.ts'
@@ -130,7 +130,8 @@ function MachineRow({ m, web, onOpen }: { m: MachineEntry; web: boolean; onOpen(
   const [error, setError] = useState<string>()
   const [installing, setInstalling] = useState(false)
   const [said, setSaid] = useState<string>()
-  const [deleting, setDeleting] = useState(false)
+  // Asked about: whose it was as the question was put, which is what's agreed to.
+  const [deleting, setDeleting] = useState<{ thread: string | null }>()
   const mine = useMachineJob(m.id)
   const job = m.owner ? mine : undefined
   // Its own failures, on its row.
@@ -189,7 +190,7 @@ function MachineRow({ m, web, onOpen }: { m: MachineEntry; web: boolean; onOpen(
           {drift && !stale && !updating && <MachineDrift machine={m} side="top" />}
           {needed}
         </div>
-        <MachineMenu m={m} web={web} offerUpdate={updatable && !stale && !updating} update={update} act={act} onOpen={onOpen} onDelete={() => setDeleting(true)} busy={Boolean(job)} />
+        <MachineMenu m={m} web={web} offerUpdate={updatable && !stale && !updating} update={update} act={act} onOpen={onOpen} onDelete={() => setDeleting({ thread: m.thread ?? null })} busy={Boolean(job)} />
       </div>
       <div className="machine-row__notes">
         {m.sleep?.problem && <div className="settings__note machine-row__warning superego-selectable">{m.sleep.problem}</div>}
@@ -210,10 +211,16 @@ function MachineRow({ m, web, onOpen }: { m: MachineEntry; web: boolean; onOpen(
         {/* Revoked after it ran here: a reload clears what its code may have left going. */}
         <RevokedUiNotice machine={m.id} />
         {error && <div className="setting__error">{error}</div>}
-        {job && <JobView job={job} keys={false} inline />}
+        {m.owner && <MachineJob machine={m} />}
         {deleting && (
           <ConfirmDialog title={`Delete ${m.label}?`} description="Its branches are brought here and its conversations kept." confirmLabel="Delete" tone="danger"
-            onConfirm={async () => { await dispatch('machine.delete', { id: m.id, thread: m.thread ?? null }, { machine: 'local', source: 'settings' }) }} onClose={() => setDeleting(false)} />
+            onConfirm={async () => {
+              try { await dispatch('machine.delete', { id: m.id, ...deleting }, { machine: 'local', source: 'settings' }) } catch (error) {
+                // Another's by now: said, and asked again for what it is.
+                if ((error as { kind?: string }).kind === 'stale') setDeleting({ thread: m.thread ?? null })
+                throw error
+              }
+            }} onClose={() => setDeleting(undefined)} />
         )}
       </div>
     </div>

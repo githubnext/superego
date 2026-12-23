@@ -200,7 +200,8 @@ it('finds a thread whose machine went, reads it here, and goes on from it in a n
 })
 
 it('wakes and deletes a kept machine from Settings, asking first', async () => {
-  const here = home({ methods: { 'machine.wake': () => null, 'machine.delete': () => null } })
+  let changed = true
+  const here = home({ methods: { 'machine.wake': () => null, 'job.answer': () => null, 'machine.delete': () => { if (changed) { changed = false; throw Object.assign(new Error('It changed'), { kind: 'stale' }) } return null } } })
   ui = await mountUi({ window: true, machines: [here, kept({ entry: { remote: { route: 'x', enabled: true, ssh: false } } })] })
   await ui.key('mod+,')
   await ui.until(() => Boolean($('.settings__nav')), 'Settings')
@@ -213,10 +214,18 @@ it('wakes and deletes a kept machine from Settings, asking first', async () => {
   await ui.window!.click('Delete…')
   await ui.until(() => Boolean($('.superego-confirm')), 'asked')
   await ui.window!.click('Delete')
-  await ui.until(() => asked(here.calls, 'machine.delete').length === 1, 'deleted')
-  expect(asked(here.calls, 'machine.delete')).toEqual([{ id: 'kept', thread: null }])
+  // Not what was agreed to any more: said, and asked again.
+  await ui.until(() => Boolean($('.superego-confirm')?.textContent?.includes('It changed')), 'why not')
+  await ui.window!.click('Delete')
+  await ui.until(() => !$('.superego-confirm'), 'deleted')
+  expect(asked(here.calls, 'machine.delete')).toEqual([{ id: 'kept', thread: null }, { id: 'kept', thread: null }])
   // What's on it comes home first, and is asked about: its job, on its row, as a thread's archive is.
   here.setValue('jobs', { 'kept/': job({ what: 'archive', title: 'Deleting hetzner', detail: 'Bringing its branches to this computer' }) } as never)
   await ui.until(() => Boolean($('[data-machine="kept"] .job-row')), 'how it goes')
   expect($('[data-machine="kept"] .job-row')?.textContent).toContain('Bringing its branches to this computer')
+  // Messages never sent hold it up: taken back from the same row.
+  here.setValue('jobs', { 'kept/': job({ what: 'delete', state: 'failed', token: 't2', title: 'Not deleted: 2 messages weren’t sent', choices: [{ id: 'again', label: 'Try again', style: 'primary' }, { id: 'back', label: 'Take them back' }, { id: 'keep', label: 'Keep it', cancel: true }] }) } as never)
+  await ui.until(() => Boolean($('[data-machine="kept"] .job-row--failed')), 'why it isn’t')
+  await ui.window!.click('Take them back')
+  expect(asked(here.calls, 'job.answer')).toEqual([{ job: 'j1', token: 't2', choice: 'back' }])
 })
