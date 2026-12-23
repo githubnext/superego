@@ -29,10 +29,16 @@ export type TerminalStatus = Status & { app?: string }
 export type TerminalStatuses = Record<string, TerminalStatus>
 
 export const about = {
-  name: 'terminal', version: '1.3.0', api: '^5.92', title: 'Terminal', group: 'beside',
+  name: 'terminal', version: '1.4.0', api: '^5.94', title: 'Terminal', group: 'beside',
   description: 'A shell in a pane (⌃`), run by the machine so it outlives the window.',
-  // What one shows is the user's: the agent is told it's there, nothing more.
-  panes: { [TERMINAL]: { about: '{}: a shell in the working folder, for the user ({ n: 2 } for another beside it); read what one prints only if you opened it or the user mentions it', private: true } },
+  // What one shows is the user's: the agent is told it's there, nothing more; pane_read and pane_act never reach it (no
+  // reveal: that would be keystrokes in the user's shell). terminal_read reads one the agent opened or the user mentions.
+  panes: {
+    [TERMINAL]: {
+      about: '{}: a shell in the working folder, for the user ({ n: 2 } for another beside it)', private: true,
+      instead: `${READ_TOOL} reads one only if you opened it or the user mentions it; nothing types in it for you`,
+    },
+  },
 } satisfies ExtensionAbout
 
 /** A window's reading of a terminal's channel: its header, then what's replayed, then what's live. */

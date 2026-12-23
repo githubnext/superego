@@ -100,3 +100,5 @@
 
 /* A process_* call's row: how it stands, a failure's last line tinted. */
 .processes-said__last { color: var(--processes-red); }
+/* What the agent showed (select, follow): marked as the editor marks lines, until the user takes the pane over. */
+.processes-row.is-marked { background: color-mix(in srgb, var(--superego-accent) 14%, var(--superego-selected)); box-shadow: inset 2px 0 0 var(--superego-accent); }

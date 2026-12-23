@@ -29,12 +29,12 @@ describe('versions and ranges', () => {
 
 describe("an extension's declaration", () => {
   it('needs a host in its api range, and says which side to update', () => {
-    expect(EXTENSION_API).toBe('5.93.0')
+    expect(EXTENSION_API).toBe('5.94.0')
     expect(contractProblem({ name: 'x', version: '1.0.0', api: '^5' })).toBeUndefined()
     expect(contractProblem({ name: 'x' })).toBeUndefined()
-    expect(contractProblem({ name: 'x', api: '^6' })).toBe('Extension x needs extension API ^6, and this Superego has 5.93.0: update Superego')
-    expect(contractProblem({ name: 'x', api: '^5.94' })).toMatch(/update Superego$/)
-    expect(contractProblem({ name: 'x', api: '^2' })).toBe('Extension x needs extension API ^2, and this Superego has 5.93.0: update the extension')
+    expect(contractProblem({ name: 'x', api: '^6' })).toBe('Extension x needs extension API ^6, and this Superego has 5.94.0: update Superego')
+    expect(contractProblem({ name: 'x', api: '^5.95' })).toMatch(/update Superego$/)
+    expect(contractProblem({ name: 'x', api: '^2' })).toBe('Extension x needs extension API ^2, and this Superego has 5.94.0: update the extension')
     expect(contractProblem({ name: 'x', version: '1.0' })).toMatch(/version "1.0" isn't major.minor.patch/)
     expect(contractProblem({ name: 'x', api: 'latest' })).toMatch(/isn't a version range/)
     // A pane kind described as an object, which an older host drops unsaid, asks for one that reads it.
@@ -48,6 +48,10 @@ describe("an extension's declaration", () => {
     expect(contractProblem({ name: 'x', api: '^5.93', panes: acting })).toBeUndefined()
     expect(contractProblem({ name: 'x', api: '^5.92', panes: acting })).toBe('Extension x gives pane kind board a key, read or acts, which need extension API ^5.93: ask for it in its api')
     expect(contractProblem({ name: 'x', api: '^5.92', panes: { board: { about: 'a board', read: 'where it is' } } })).toMatch(/\^5.93/)
+    // What it has instead (5.94).
+    const instead = { board: { about: 'a board', instead: 'board_read reads it' } }
+    expect(contractProblem({ name: 'x', api: '^5.94', panes: instead })).toBeUndefined()
+    expect(contractProblem({ name: 'x', api: '^5.93', panes: instead })).toBe('Extension x says what pane kind board has instead, which needs extension API ^5.94: ask for it in its api')
   })
 
   it('says a version of a text the same way each time, and another for another', () => {

@@ -46,15 +46,17 @@ export function createPaneActs({ windows, panesIn, kindsOf, wait = PANE_ACT_WAIT
     }
     const kind = kindsOf(thread).find((k) => k.kind === pane.kind)
     if (!kind) throw new RpcError('denied', `Pane ${id} is a ${pane.kind} pane, which isn't shown in this thread (its extension is off here).`)
-    if (kind.private) throw new RpcError('denied', `Pane ${id} is a ${pane.kind} pane, which is private: what it shows is the user's.`)
+    // What its owner says reads or acts in it instead, after a refusal.
+    const instead = kind.instead ? ` Instead: ${kind.instead}.` : ''
+    if (kind.private) throw new RpcError('denied', `Pane ${id} is a ${pane.kind} pane, which is private: what it shows is the user's.${instead}`)
     if (act === PANE_READ) {
-      if (!kind.read) throw new RpcError('denied', `${a(pane.kind)} pane can't be read: its kind says nothing of reading it.`)
+      if (!kind.read) throw new RpcError('denied', `${a(pane.kind)} pane can't be read${instead ? ' with pane_read.' : ': its kind says nothing of reading it.'}${instead}`)
       return pane
     }
     const offered = kind.acts?.[act]
     if (!offered) {
       const acts = Object.keys(kind.acts ?? {})
-      throw new RpcError('denied', `${a(pane.kind)} pane doesn't take "${act}"${acts.length ? `: it takes ${acts.map((a) => `"${a}"`).join(', ')}` : ': its kind offers no acts'}.`)
+      throw new RpcError('denied', `${a(pane.kind)} pane doesn't take "${act}"${acts.length ? `: it takes ${acts.map((a) => `"${a}"`).join(', ')}` : ': its kind offers no acts'}.${instead}`)
     }
     if (offered.params) {
       let check = checkers.get(offered)

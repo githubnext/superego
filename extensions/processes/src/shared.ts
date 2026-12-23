@@ -1,13 +1,32 @@
 // processes: what it is, for both halves, and the names and shapes they share.
+import { obj, opt, str, type Static } from '@earendil-works/pi-schema'
 import type { ExtensionAbout } from '@superegotools/protocol'
 
 /** The pane: the processes of a thread and its folder, the selected one's output below. Params: `{}` or `{ id }`. */
 export const PANE = 'processes'
 
+/** What the pane's `select` takes: a process it lists, by its id. */
+export const SELECT = obj({ id: str({ minLength: 1 }) })
+export type SelectArgs = Static<typeof SELECT>
+/** What its `follow` takes: the process whose output to follow (selected first), or the one selected. */
+export const FOLLOW = obj({ id: opt(str({ minLength: 1 })) })
+export type FollowArgs = Static<typeof FOLLOW>
+
 export const about = {
-  name: 'processes', version: '1.8.0', api: '^5.92', title: 'Processes', group: 'beside',
+  name: 'processes', version: '1.9.0', api: '^5.93', title: 'Processes', group: 'beside',
   description: 'Background jobs beside the thread, run by the machine: dev servers, watchers, a long build or test run not to block on. Their output, a wait that ends the moment one does (not a sleep), and a word when one ends after your turn. Not for ordinary commands.',
-  panes: { [PANE]: { about: "the processes of this thread and its folder, the selected one's output below. Params: {} or { id }", shares: ['id'] } },
+  panes: {
+    // One pane shows them all: its `id` is which is selected, not what it is (`key` names none), so opening it with
+    // another keeps the pane and selects that one.
+    [PANE]: {
+      about: "the processes of this thread and its folder, the selected one's output below. Params: {} or { id }", shares: ['id'], key: [],
+      read: 'the processes it lists (id, name, state), the one selected, and whether its output follows the end (process_logs reads the output)',
+      acts: {
+        select: { about: '{ id }: show a process, selected and marked, its output below', params: SELECT },
+        follow: { about: "{ id? }: scroll a process's output (the selected one's, unless id) to its end and follow it", params: FOLLOW },
+      },
+    },
+  },
 } satisfies ExtensionAbout
 
 /** A thread's processes and its folder's, as a live value scoped by the thread's id: `ProcessInfo[]`. */

@@ -3,13 +3,15 @@
 // kind that takes it. Clicking a file in the tree shows it in that editor; ⌘-click opens it beside. A folder a thread
 // names opens in a pane of its own (`folder`), as a tree to open files from, read from disk (ignored files too). The thread's whole folder is a view too
 // (`files.folder`), offered beside the thread or in the pane menu: not placed until the user puts it somewhere.
+// The agent reads a folder pane (the tree as shown) and reveals a file or folder in it (`usePaneActs`): the folders on
+// the way opened, it selected and marked, nothing opened in an editor, the keyboard left where it was.
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import {
-  ContextMenu, defineAction, defineUiExtension, fileKind, has, Menu, PaneHeader, PaneItem, Picker, score, TextField, useAllThreads, useDispatch, useMachines, useMethod,
-  useFileManager, usePaneMention, usePaneScroll, useRegistry, useSelection,
-  type EditorSlotProps, type MachineEntry, type PaneProps, type Store, type ViewProps,
+  call, ContextMenu, defineAction, defineUiExtension, fileKind, has, Menu, PaneHeader, PaneItem, PaneMoved, Picker, refuse, score, TextField, useAllThreads, useDispatch, useMachines, useMethod,
+  useFileManager, usePaneActs, usePaneMention, usePaneScroll, useRegistry, useSelection,
+  type EditorSlotProps, type MachineEntry, type PaneActHow, type PaneProps, type Store, type ViewProps,
 } from '@superegotools/app/ui'
-import type { ThreadInfo } from '@superegotools/protocol'
+import type { PaneActAnswer, ThreadInfo } from '@superegotools/protocol'
 import { CaretRightIcon, FilePlusIcon, FolderOpenIcon, FolderSimpleIcon, FolderSimplePlusIcon, IconButton } from '@superegotools/ui'
 import './styles.css'
 import { about, ENTRIES, FOLDER, LIST, type FileList, type FolderEntries } from './shared.ts'
@@ -221,6 +223,7 @@ function FolderPane({ machine, thread, pane }: PaneProps) {
     if (box.current?.contains(document.activeElement)) box.current.closest<HTMLElement>('[data-column]')?.focus({ preventScroll: true })
     setNaming(undefined)
   }
+  const acts = useFolderActs({ machine, thread, pane, path, box, open, setOpen, selected, setSelected })
   const startRef = useRef(startNaming)
   startRef.current = startNaming
   useEffect(() => {
@@ -231,13 +234,14 @@ function FolderPane({ machine, thread, pane }: PaneProps) {
     return () => el.removeEventListener(NEW_FILE, start)
   }, [creates])
   const level: LevelProps = {
-    machine: machine.id, thread, depth: 0, made, isOpen: (child) => open.has(child), toggle, pick: show, selected: selected?.path,
+    machine: machine.id, thread, depth: 0, made, isOpen: (child) => open.has(child), toggle, pick: show, selected: selected?.path, marked: acts.marked,
     select: (child, folderIn) => setSelected({ path: child, in: folderIn }),
     naming: naming && { ...naming, create, cancel: stopNaming },
     ...(creates ? { startNaming } : {}),
   }
   return (
-    <div className="files-folder" ref={setBox} aria-label={path || 'Files'} data-creates={creates ? '' : undefined}>
+    <div className="files-folder" ref={setBox} aria-label={path || 'Files'} data-creates={creates ? '' : undefined}
+      onPointerDown={acts.take} onKeyDown={() => { if (!acts.moved?.error) acts.take() }}>
       {(creates || files) && (
         <PaneHeader>
           {/* At the header's end (the room before them theirs to give); short of room, they go to its ··· in turn. */}
@@ -260,9 +264,113 @@ function FolderPane({ machine, thread, pane }: PaneProps) {
           )}
         </PaneHeader>
       )}
+      {acts.moved && <PaneMoved onDone={acts.leave} {...(acts.moved.back && !acts.moved.error ? { onBack: acts.moved.back } : {})} {...(acts.moved.error ? { error: true } : {})}>{acts.moved.what}</PaneMoved>}
       <FolderLevel {...level} path={path} />
     </div>
   )
+}
+
+/** How many rows of the tree a read gives, at most. */
+const READ_ROWS = 200
+
+/**
+ * A folder pane read and revealed in (pane-acts: the agent's `pane_read` and `reveal`, the command line's as the
+ * user's): a read is the tree as drawn (its rows by path, the folders open, the one selected, those on screen); a
+ * reveal opens the folders on the way to a file or folder of the pane's, selects and marks it, and scrolls it into
+ * sight, with what the agent showed under the header (Back, ×) until the user's next click or key in the pane. It
+ * opens nothing in an editor and leaves the keyboard where it was. Acts name a path, not a place on screen: no rev.
+ */
+function useFolderActs({ machine, thread, pane, path, box, open, setOpen, selected, setSelected }: {
+  machine: MachineEntry; thread: ThreadInfo; pane: PaneProps['pane']; path: string; box: { current: HTMLDivElement | null }
+  open: Set<string>; setOpen(open: Set<string>): void
+  selected: { path: string; in: string } | undefined; setSelected(selected: { path: string; in: string } | undefined): void
+}) {
+  /** The row the agent showed, marked until the user takes the pane over. */
+  const [marked, setMarked] = useState<string>()
+  const [moved, setMoved] = useState<{ what: ReactNode; back?: () => void; error?: boolean }>()
+  const leave = () => { setMarked(undefined); setMoved(undefined) }
+  const take = () => { if (moved || marked) leave() }
+  const failed = (answer: PaneActAnswer) => {
+    if (!answer.ok && answer.refused !== 'busy') setMoved({ error: true, what: `The agent couldn't show that here: ${answer.message}` })
+    return answer
+  }
+  const rows = () => [...box.current?.querySelectorAll<HTMLElement>('.files-tree__row[data-path]') ?? []]
+  /** A row as it's drawn, once each folder on the way to it is read (a few seconds at most). */
+  const rowOf = async (target: string) => {
+    for (let waited = 0; waited < 5_000; waited += 25) {
+      const row = rows().find((r) => r.dataset.path === target)
+      if (row) return row
+      await new Promise((done) => setTimeout(done, 25))
+    }
+    return undefined
+  }
+  const shown = (p: string, folder: boolean) => `${p}${folder ? '/' : ''}`
+  usePaneActs({
+    read: () => {
+      const all = rows()
+      const el = box.current
+      const frame = el?.getBoundingClientRect()
+      const on = frame ? all.flatMap((row, i) => { const r = row.getBoundingClientRect(); return r.height && r.bottom > frame.top && r.top < frame.bottom ? [i + 1] : [] }) : []
+      const opened = all.filter((r) => r.dataset.folder !== undefined && open.has(r.dataset.path!)).length
+      const lines = [
+        `Pane ${pane.id} (folder): ${path ? `${path}/` : 'the working folder'}, as a tree: ${all.length} row${all.length === 1 ? '' : 's'}, ${opened} folder${opened === 1 ? '' : 's'} open.`,
+        `Selected: ${selected ? selected.path : 'nothing'}.`,
+        on.length ? `On screen: rows ${on[0]}–${on.at(-1)}.` : 'On screen: none (the pane is out of sight).',
+        'Rows, as shown, by path in the working folder (a folder ends in /):',
+        ...all.slice(0, READ_ROWS).map((row) => {
+          const p = row.dataset.path!
+          const folder = row.dataset.folder !== undefined
+          const notes = [folder && open.has(p) && 'open', p === selected?.path && 'selected', p === marked && 'marked'].filter(Boolean)
+          return `${'  '.repeat(Number(row.dataset.depth) || 0)}${shown(p, folder)}${notes.length ? ` (${notes.join(', ')})` : ''}`
+        }),
+        ...(all.length > READ_ROWS ? [`… and ${all.length - READ_ROWS} more rows.`] : []),
+      ]
+      return { ok: true, text: lines.join('\n') }
+    },
+    reveal: async (args, how: PaneActHow) => {
+      const target = String(args.path).replace(/^\.\/+/, '').replace(/\/+$/, '')
+      if (target === path) return failed(refuse('invalid', `${target || 'The working folder'} is the folder pane ${pane.id} shows: name a file or folder in it.`))
+      if (target.startsWith('/') || target.split('/').some((part) => part === '..' || part === '.' || !part)) {
+        return failed(refuse('invalid', `${target} isn't a path in the working folder: give it from there (src/a.ts).`))
+      }
+      if (path && !target.startsWith(`${path}/`)) return failed(refuse('invalid', `Pane ${pane.id} shows ${path}/ only: ${target} isn't in it.`))
+      const slash = target.lastIndexOf('/')
+      const parent = slash < 0 ? '' : target.slice(0, slash)
+      const name = target.slice(slash + 1)
+      let entries: FolderEntries
+      try {
+        entries = await call<FolderEntries>(machine.id, ENTRIES, { thread: thread.id, path: parent })
+      } catch (error) {
+        return failed(refuse('invalid', `Couldn't read ${parent ? `${parent}/` : 'the working folder'}: ${(error as Error).message}`))
+      }
+      const entry = entries.entries.find((e) => e.name === name)
+      if (!entry) return failed(refuse('invalid', `There's no ${name} in ${parent ? `${parent}/` : 'the working folder'}.`))
+      const before = { open, selected, scroll: box.current?.scrollTop ?? 0 }
+      // The folders between the pane's and it, and it, if it's one.
+      const way = target.slice(path ? path.length + 1 : 0).split('/').slice(0, entry.folder ? undefined : -1)
+        .map((_, i, parts) => [path, ...parts.slice(0, i + 1)].filter(Boolean).join('/'))
+      const opening = way.filter((folder) => !open.has(folder))
+      setOpen(new Set([...open, ...way]))
+      setSelected({ path: target, in: entry.folder ? target : parent })
+      setMarked(target)
+      const row = await rowOf(target)
+      const el = box.current
+      if (!row || !el) return failed(refuse('failed', `${shown(target, entry.folder)} didn't show in pane ${pane.id}'s tree.`))
+      // Into the middle of the pane, the pane alone scrolled (not the window around it).
+      const r = row.getBoundingClientRect()
+      const frame = el.getBoundingClientRect()
+      el.scrollTop += r.top - frame.top - (frame.height - r.height) / 2
+      if (how.by === 'agent') {
+        setMoved({
+          what: <>Shown by the agent: <code>{shown(target, entry.folder)}</code></>,
+          back: () => { setOpen(before.open); setSelected(before.selected); requestAnimationFrame(() => { if (box.current) box.current.scrollTop = before.scroll }) },
+        })
+      }
+      const opened = opening.length ? `, ${opening.length === 1 ? 'a folder' : `${opening.length} folders`} on the way opened (${opening.map((f) => `${f}/`).join(', ')})` : ''
+      return { ok: true, text: `Showing ${shown(target, entry.folder)} in pane ${pane.id}'s tree, selected and marked${opened}; nothing opened, the keyboard stays where it was.` }
+    },
+  })
+  return { marked, moved, leave, take }
 }
 
 type LevelProps = {
@@ -271,6 +379,8 @@ type LevelProps = {
   made: number
   isOpen(path: string): boolean; toggle(path: string): void; pick(file: string): void
   selected: string | undefined
+  /** The row the agent showed, marked. */
+  marked: string | undefined
   select(path: string, folderIn: string): void
   /** Name a new file or folder in `at` (none where nothing can be made). */
   startNaming?: (folder: boolean, at: string) => void
@@ -279,7 +389,7 @@ type LevelProps = {
 
 /** One folder's rows in a folder pane, read from the thread's machine as it's shown: folders first, then files. */
 function FolderLevel(props: LevelProps & { path: string }) {
-  const { machine, thread, path, depth, made, isOpen, toggle, pick, selected, select, startNaming, naming } = props
+  const { machine, thread, path, depth, made, isOpen, toggle, pick, selected, marked, select, startNaming, naming } = props
   const { data, error, refetch } = useMethod<FolderEntries>(machine, ENTRIES, { thread: thread.id, path }, { refresh: thread.activeAt })
   // Something made here: read again at once, not throttled as the thread's moving on is.
   const madeWas = useRef(made)
@@ -295,13 +405,16 @@ function FolderLevel(props: LevelProps & { path: string }) {
       {field}
       {data.entries.map(({ name, folder }) => {
         const child = inside(path, name)
-        const current = child === selected ? 'is-current' : ''
+        const current = `${child === selected ? 'is-current' : ''}${child === marked ? ' is-marked' : ''}`
+        // Its path, kind and depth: what a read of the pane says of it, and where a reveal finds it.
+        const said = { 'data-path': child, 'data-depth': depth }
         if (!folder) {
-          return <button key={name} className={`files-tree__row ${current}`} style={{ paddingLeft: 22 + depth * 12 }} title={child}
+          return <button key={name} className={`files-tree__row ${current}`} style={{ paddingLeft: 22 + depth * 12 }} title={child} {...said}
             onClick={() => { select(child, path); pick(child) }}>{name}</button>
         }
         const row = (
-          <button className={`files-tree__row files-tree__folder ${current}`} style={{ paddingLeft: 8 + depth * 12 }} onClick={() => { select(child, child); toggle(child) }}>
+          <button className={`files-tree__row files-tree__folder ${current}`} style={{ paddingLeft: 8 + depth * 12 }} {...said} data-folder=""
+            onClick={() => { select(child, child); toggle(child) }}>
             <CaretRightIcon size={10} weight="bold" className={`files-tree__caret ${isOpen(child) ? 'is-open' : ''}`} aria-hidden />{name}
           </button>
         )

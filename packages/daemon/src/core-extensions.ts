@@ -26,12 +26,12 @@ export const PANE_BLOCKS = 'A message may come with a <panes_open> block (what i
 
 /**
  * What an open pane of a kind can be asked, after its params in the kinds the agent is told of: read with pane_read,
- * and its acts for pane_act, each with what it takes. Nothing for a private kind, or one that offers neither.
+ * and its acts for pane_act, each with what it takes; and where those don't reach it, what its owner says does instead
+ * (`instead`). A private kind is told only the last; one that says nothing, nothing.
  */
 export function canDo(kind: PaneKinds[number]): string {
-  if (kind.private) return ''
-  const acts = Object.entries(kind.acts ?? {}).map(([name, act]) => `${name} ${act.about}`)
-  const parts = [kind.read && `pane_read: ${kind.read}`, acts.length && `pane_act ${acts.join('; ')}`].filter(Boolean)
+  const acts = kind.private ? [] : Object.entries(kind.acts ?? {}).map(([name, act]) => `${name} ${act.about}`)
+  const parts = [!kind.private && kind.read && `pane_read: ${kind.read}`, acts.length && `pane_act ${acts.join('; ')}`, kind.instead && `Not pane_read: ${kind.instead}`].filter(Boolean)
   return parts.length ? `. ${parts.join('. ')}` : ''
 }
 
@@ -167,7 +167,7 @@ export function coreExtensions({ writers, agentsDir, where, panesOf, panesIn, le
       },
     }), defineTool({
       name: 'pane_act',
-      description: "Act in an open pane, as its kind allows (the acts listed under panes): `reveal` shows a place in an editor or Changes in the user's window, marked, without taking their keyboard or opening another pane. Refused, and nothing done, when the pane has unsaved edits, the user is working in it, it shows a newer version than `rev`, or no window draws it.",
+      description: "Act in an open pane, as its kind allows (the acts listed under panes): each shows something in the user's window (`reveal` a place in an editor, Changes or a folder; `select` a process), marked, without taking their keyboard or opening another pane. Refused, and nothing done, when the pane has unsaved edits, the user is working in it, it shows a newer version than `rev`, or no window draws it.",
       parameters: obj({
         pane: str({ minLength: 1, description: 'The pane, by its id.' }),
         act: str({ minLength: 1, description: 'One of the acts its kind lists: "reveal".' }),

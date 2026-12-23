@@ -314,6 +314,24 @@ const badge = await window.render({ slot: 'thread.badge', thread: testThread({ c
 expect(badge.find('.thread-badge')?.title).toBe('database')
 ```
 
+### A pane kind against what it declares
+
+(API ^5.93) A pane kind that tells the agent what it does in an open one ([Read and acted in](ui.md#read-and-acted-in))
+is checked against it with the conformance fixtures, each answering the problems found, saying why (none: it conforms):
+
+| | |
+|---|---|
+| `paneKindProblems(about, kind?, args?)` | how it's described: a read or acts (each with a schema for its args, `args` by act fitting it), or what does `instead`; a private kind's read or acts (never asked); the `api` that asks for them |
+| `askPane(window, { thread, pane, act, args?, rev?, by? })` | a read or an act, asked as the agent's `pane_read` and `pane_act` ask it (`by: 'user'`, the command line's): its answer, or undefined where no pane of that id is drawn (the agent's told no window draws it) |
+| `checkPaneKind(window, { about, kind, thread, pane, args })` | both: a read answered (and none where none is declared), each act with example args done and said in the pane (`PaneMoved`), gone at the user's click there, and a rev its read no longer gives refused as stale |
+
+<!-- check: ui; import { expect } from 'vitest'; import { checkPaneKind, paneKindProblems, type TestWindow } from 'superego/testing'; import type { ExtensionAbout } from 'superego'; declare const window: TestWindow; declare const about: ExtensionAbout -->
+```ts
+expect(paneKindProblems(about)).toEqual([])
+await window.render({ pane: { kind: 'board', params: { id: 'roadmap' } }, thread: 't1' })   // drawn as pane-1
+expect(await checkPaneKind(window, { about, kind: 'board', thread: 't1', pane: 'pane-1', args: { reveal: { card: 'c2' } } })).toEqual([])
+```
+
 Worth a test each (see the kit's own, `packages/sdk/test/kit.test.ts` in Superego's source): teardown (`unmount`, an
 edit and `reload`), set up twice (`installProfile` again), a helper edited, one profile on two machines (two daemons in
 one window), a machine away or older (`setMachine`, `fakeMachine({ features: [], extensions: [{ name, version: '0.9.0' }] })`),

@@ -352,11 +352,13 @@ import type { ExtensionAbout } from './app.ts'
  * 5.93: a `PaneKindAbout`'s `key` (the params that name what an open one shows: opening the same again keeps it),
  * `read` and `acts` (`PaneActAbout`: what `pane_read` and `pane_act` may do in an open one), and the UI's
  * `usePaneActs`, which does them in the window, the user's keys through the same handlers.
+ * 5.94: a `PaneKindAbout`'s `instead`: what reads or acts in an open one where `pane_read` and `pane_act` don't, or why
+ * nothing does, told to the agent with the kind and with their refusal.
  * Minor: something added (an extension that uses it asks for `^5.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.93.0'
+export const EXTENSION_API = '5.94.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */
@@ -445,6 +447,12 @@ export function contractProblem(about: Pick<ExtensionAbout, 'name' | 'version' |
     .find(([, kind]) => typeof kind === 'object' && kind !== null && (kind.key !== undefined || kind.read !== undefined || kind.acts !== undefined))
   if (acting && (about.api === undefined || (validRange(about.api) && satisfies('5.92.0', about.api)))) {
     return `Extension ${about.name} gives pane kind ${acting[0]} a key, read or acts, which need extension API ^5.93: ask for it in its api`
+  }
+  // And its `instead` (5.94).
+  const instead = Object.entries(about.panes && typeof about.panes === 'object' ? about.panes : {})
+    .find(([, kind]) => typeof kind === 'object' && kind !== null && kind.instead !== undefined)
+  if (instead && (about.api === undefined || (validRange(about.api) && satisfies('5.93.0', about.api)))) {
+    return `Extension ${about.name} says what pane kind ${instead[0]} has instead, which needs extension API ^5.94: ask for it in its api`
   }
   if (about.api === undefined) return undefined
   if (!validRange(about.api)) return `Extension ${about.name}'s api "${about.api}" isn't a version range (^1, ^1.2, >=1 <3)`

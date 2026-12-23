@@ -18,3 +18,7 @@
 .files-name__problem { padding: 3px 0 2px 7px; color: var(--superego-status-error-text); font-size: var(--superego-text-sm); }
 /* New file and New folder: a pair, closer than the header's gap. */
 .pane-item:has(> .files-folder__new) + .pane-item:has(> .files-folder__new) { margin-left: -6px; }
+/* What the agent showed (a reveal): marked as the editor marks lines, until the user takes the pane over. */
+.files-tree__row.is-marked { background: color-mix(in srgb, var(--superego-accent) 14%, transparent); box-shadow: inset 2px 0 0 var(--superego-accent); }
+/* Its note stays in sight over the tree as it scrolls. */
+.files-folder > .pane-moved { position: sticky; top: -6px; z-index: 1; margin: -6px 0 6px; }

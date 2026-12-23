@@ -50,7 +50,9 @@ export const about = {
 // params taken in) rather than opening another; `read: 'the cards on screen…'` and `acts: { reveal: { about: '{ card }:
 // show a card, marked', params: obj({ card: str() }) } }`: what pane_read and pane_act may do in an open one, done by
 // its UI half's `usePaneActs` (ui.md, Read and acted in). The daemon refuses the rest (a private kind, an act not here,
-// args that don't fit), and another thread's pane. These need `api: '^5.93'`.
+// args that don't fit), and another thread's pane. These need `api: '^5.93'`. (API ^5.94) `instead: 'board_read reads
+// it'`: where pane_read and pane_act don't reach an open one (no read, or private), what does, or why nothing does: told
+// with the kind and with their refusal. Every kind says one or the other ([by capability](#pane-kinds-by-capability)).
 // daemon.ts: defineDaemonExtension({ ...about, setup(superego) { … } })
 // ui.tsx:    defineUiExtension({ ...about, setup(superego) { … } })
 ```
@@ -157,6 +159,28 @@ Bundled extensions, and installed ones ([profiles.md](profiles.md#installed-exte
   the token kept by the daemon ([keys](keys.md)).
 - Whether a machine has it, and at which version: `has(machine, 'ext:orders@^1.2')`
   ([Versions and compatibility](lifecycle.md#versions-and-compatibility)).
+
+## Pane kinds, by capability
+
+What the agent can do in an open pane of each bundled kind: read it (`pane_read`), move what it shows (`pane_act`,
+never taking the keyboard), and what a pane brings back when it's opened again (its params, kept with the thread; what
+else, each window keeps for itself). Where it can't, why, and what does instead. A kind that says so in its `about`
+(`read`, `acts`, `instead`) is told to the agent with it; the rest is said here until its kind says it. A new kind gets a
+row (`docs.test.ts` checks every one has), and conforms to what it declares (`checkPaneKind`, [guide.md](guide.md#a-pane-kind-against-what-it-declares)).
+
+| Kind | Read | Navigate | Restore |
+|---|---|---|---|
+| `editor` (core) | the file, the lines on screen and selected, unsaved edits, a rev | `reveal { line, to?, path? }`; Go to line (⌘⌥G) | the file (`path`); its scroll in each window |
+| `diff` (git: Changes) | the files, the hunks of those loaded, what's on screen, a rev | `reveal { path, hunk \| line, to?, side? }`; ⌥↓ ⌥↑ | the base and view (`base`, `view`); folds and scroll in each window |
+| `folder` (files) | the tree as drawn: its rows by path, the folders open, the one selected, those on screen | `reveal { path }`: the folders on the way opened, selected | the folder (`path`); the folders open aren't kept: it opens folded |
+| `processes` | what it lists (id, name, state), the one selected, its output following or not; the output is `process_logs`' | `select { id }`, `follow { id? }` | the one selected (`id`); its output following the end |
+| `terminal` | no, private: `terminal_read`, of one the agent opened or the user mentions (`instead`) | no: a reveal would be keystrokes in the user's shell | the shell, run by the machine: a window attaching is replayed its output |
+| `browser` | no: `browser_snapshot` and the browser tools, with the page's site rules and the user's takeover (`instead`) | the browser tools | the address (`url` or `path`); sign-ins stay in the app that has them |
+| `thread` (core) | no: thread-tools' `thread_read` reads a thread | no | the thread (`thread`, `machine`) |
+| `canvas` | no: `canvas_read` reads the canvas | no | its rounds and notes, kept by canvas; where it was looking isn't |
+| `github-activity`, `pull-request` (github) | no: the github tools read the same | no | the address (`url`, `job`); the pull request's tab, per window |
+| `ui` (agent-ui) | no: the agent drew it (`open_ui`), and redraws it by id (`update_ui`) | no | its blocks; what was typed into them isn't kept |
+| `profile-source` (core) | no: the agent reads the file | no | the file |
 
 ## Tests
 

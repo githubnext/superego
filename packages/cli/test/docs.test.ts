@@ -220,6 +220,21 @@ it("lists every bundled extension in docs/development.md", async () => {
   expect(bundled).toEqual(extensions)
 })
 
+it("gives every bundled pane kind a row in bundled.md's table of what the agent can do in it", async () => {
+  // The kinds the agent is told of: each bundled extension's (its `about`, in src/shared.ts), and the core's own
+  // (core-extensions.ts), whose `panes` aren't an extension's file to import.
+  const extensions = (await readdir(join(ROOT, 'extensions'))).filter((name) => existsSync(join(ROOT, 'extensions', name, 'src', 'shared.ts')))
+  const kinds = new Set(['editor', 'thread'])
+  for (const name of extensions) {
+    const { about } = await import(join(ROOT, 'extensions', name, 'src', 'shared.ts')) as { about?: { panes?: Record<string, unknown> } }
+    for (const kind of Object.keys(about?.panes ?? {})) kinds.add(kind)
+  }
+  expect(kinds.size).toBeGreaterThan(8)
+  const page = await readFile(join(SKILL, 'bundled.md'), 'utf8')
+  const listed = new Set(tableAfter(page, /^## Pane kinds, by capability/).slice(1).flatMap(([kind]) => [...kind!.matchAll(/`([\w-]+)`/g)].map((m) => m[1]!)))
+  expect([...kinds].filter((kind) => !listed.has(kind)), 'kinds the table leaves out').toEqual([])
+})
+
 it("lists everything 'superego' exports in profiles.md", async () => {
   // A name listed that isn't exported fails the type check above; this is the other way round.
   const exported = Object.keys(await import('@superegotools/sdk')).sort()

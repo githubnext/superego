@@ -312,7 +312,12 @@ it, with the handlers its component gives `usePaneActs`. Each takes the act's ar
 Move what it shows and mark it; never take the keyboard, bring the pane forward or open another. Say what the agent
 showed with `<PaneMoved onBack onDone>` under its header, gone at the user's next click or key in the pane. Give your
 own keys the same handler (`by: 'user'`), so what the agent can do is what a key does. A pane not drawn in any window
-isn't read: the agent's told so. The editor and Changes (and any pane drawing `DiffFilesView`) do `read` and `reveal`.
+isn't read: the agent's told so. The editor and Changes (and any pane drawing `DiffFilesView`) do `read` and `reveal`,
+a folder `read` and `reveal { path }`, Processes `read`, `select` and `follow`. An act that names what it shows (a path, a
+process) rather than a place on screen needs no `rev`. A kind the agent can't read or act in this way says what does
+instead, or why nothing does (`instead`, API ^5.94: a Browser pane's page is the browser tools', a terminal's output the
+user's); [every bundled kind, by capability](bundled.md#pane-kinds-by-capability). Check yours against what it declares
+with `checkPaneKind` ([guide.md](guide.md#a-pane-kind-against-what-it-declares)).
 
 <!-- check: module; declare const cards: { id: string }[]; declare const version: string -->
 ```tsx

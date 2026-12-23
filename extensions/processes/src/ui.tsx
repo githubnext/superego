@@ -7,18 +7,24 @@
 // What each offers goes by its kind: a server (meant to stay up) its Stop and Restart while up, its Restart once it
 // died; a task (runs to completion) its Stop while it runs, and once it's done, a quiet Run again in the pane. One
 // that names its restart action (an extension's own: Run's ⌃R) shows that action's keys where it's offered, and runs it.
-import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement } from 'react'
+//
+// The agent reads the pane (what it lists, the one selected, whether its output follows the end) and acts in it
+// (`usePaneActs`): `select` shows a process, `follow` scrolls its output to the end and follows it; marked, with what
+// the agent showed under the header (Back, ×) until the user's next click or key in the pane, the keyboard left where
+// it was. Its output is process_logs', not the read's.
+import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement, type ReactNode } from 'react'
 import {
-  call, defineUiExtension, factsOf, has, HeaderChip, PaneMessage, ThreadBadge, ThreadMenuItem, urlKind, useDispatch, usePaneMention, useRegistry, useShortcut, useValue,
-  type EntryProps, type MachineEntry, type ToolRowCall, type PaneProps, type PaneSuggestion, type SlotProps, type ThreadInfo,
+  call, defineUiExtension, factsOf, has, HeaderChip, PaneMessage, PaneMoved, refuse, ThreadBadge, ThreadMenuItem, urlKind, useDispatch, usePaneActs, usePaneMention, useRegistry, useShortcut, useValue,
+  type EntryProps, type MachineEntry, type PaneActHow, type ToolRowCall, type PaneProps, type PaneSuggestion, type SlotProps, type ThreadInfo,
 } from '@superegotools/app/ui'
+import type { PaneActAnswer } from '@superegotools/protocol'
 import {
   ArrowClockwiseIcon, ArrowDownIcon, Button, CaretRightIcon, CheckIcon, Glyph, GlobeIcon, IconButton, PlayIcon, PulseIcon, StopIcon, TerminalIcon, Tooltip, XIcon,
 } from '@superegotools/ui'
 import './styles.css'
 import { parseLine, type Run, type Style } from './ansi.ts'
 import {
-  about, ended, endedHow, lastLine, LIST, live, MENTION, OUTPUT, ownRestart, PANE, READ, REPORT, SCHEME, span, titleOf, TROUBLE,
+  about, ended, endedHow, lastLine, LIST, live, MENTION, OUTPUT, ownRestart, PANE, READ, REPORT, SCHEME, span, stateWords, titleOf, TROUBLE,
   type OutputMark, type OutputSlice, type ProcessFacts, type ProcessInfo, type ReportData, type ToolDetails,
 } from './shared.ts'
 
@@ -295,6 +301,8 @@ function ProcessesPane({ machine, thread, pane }: PaneProps) {
   const asked = (pane.params as { id?: string } | undefined)?.id
   const selected = list && (list.find((p) => p.id === asked) ?? list.find((p) => p.state === 'failed' && !p.seen) ?? list.find((p) => live(p.state)) ?? list[0])
   usePaneMention(selected ? { kind: MENTION, id: selected.id, title: shownTitle(selected) } : undefined)
+  const output = useRef<OutputControl>(undefined)
+  const acts = useProcessActs({ machine, thread, pane, list, selected, asked, output })
   if (machine.state !== 'connected') return <PaneMessage>{machine.label} is offline.</PaneMessage>
   if (!list) return <PaneMessage>Loading…</PaneMessage>
   if (!list.length || !selected) return <><Problems machine={machine} act={act} /><PaneMessage>No processes. An agent starts one with process_start.</PaneMessage></>
@@ -308,29 +316,122 @@ function ProcessesPane({ machine, thread, pane }: PaneProps) {
       ].filter((g) => g.items.length)
     : [{ items: list }]
   return (
-    <div className="processes-pane">
+    <div className="processes-pane" onPointerDown={acts.take} onKeyDown={() => { if (!acts.moved?.error) acts.take() }}>
+      {acts.moved && <PaneMoved onDone={acts.leave} {...(acts.moved.back && !acts.moved.error ? { onBack: acts.moved.back } : {})} {...(acts.moved.error ? { error: true } : {})}>{acts.moved.what}</PaneMoved>}
       <Problems machine={machine} act={act} />
       <div className="processes-list" role="listbox" aria-label="Processes">
         {groups.map((group, i) => (
           <div key={i} className="processes-group">
             {group.title && <div className="processes-group__title">{group.title}</div>}
-            {group.items.map((p) => <Row key={p.id} machine={machine} thread={thread} p={p} now={now} selected={p.id === selected.id} onPick={() => pick(p.id)} act={act} />)}
+            {group.items.map((p) => <Row key={p.id} machine={machine} thread={thread} p={p} now={now} selected={p.id === selected.id} marked={p.id === acts.marked} onPick={() => pick(p.id)} act={act} />)}
           </div>
         ))}
       </div>
-      <Selected key={selected.id} machine={machine} thread={thread} p={selected} act={act} />
+      <Selected key={selected.id} machine={machine} thread={thread} p={selected} act={act} output={output} />
     </div>
   )
 }
 
-function Row({ machine, thread, p, now, selected, onPick, act }: {
-  machine: MachineEntry; thread: ThreadInfo; p: ProcessInfo; now: number; selected: boolean; onPick(): void; act: Act
+/** The selected process's output as the pane's acts reach it: whose, following its end or not, how much is shown. */
+type OutputControl = { id: string; loaded(): boolean; follow(): void; following(): boolean; lines(): number; scroll(): number; scrollTo(top: number): void }
+
+/** Whose a process is, as a read says it. */
+const ownerWords = (owner: ProcessInfo['owner']) => 'thread' in owner ? "this thread's" : 'folder' in owner ? "the folder's" : "the machine's"
+
+/**
+ * The pane read and acted in (pane-acts: the agent's `pane_read`, `select` and `follow`; the command line's as the
+ * user's). A read says what it lists and which is selected, not the output (process_logs reads that). `select` changes
+ * the pane's `id` (by the agent's, `pane.update`), `follow` scrolls the output to its end and follows it; each marks the
+ * row and says what the agent showed (Back, ×) until the user's next click or key in the pane. Acts name a process by
+ * its id, not a place on screen: no rev.
+ */
+function useProcessActs({ machine, thread, pane, list, selected, asked, output }: {
+  machine: MachineEntry; thread: ThreadInfo; pane: PaneProps['pane']; list: ProcessInfo[] | undefined; selected: ProcessInfo | undefined
+  asked: string | undefined; output: { current: OutputControl | undefined }
+}) {
+  const dispatch = useDispatch()
+  /** The row the agent showed, marked until the user takes the pane over. */
+  const [marked, setMarked] = useState<string>()
+  const [moved, setMoved] = useState<{ what: ReactNode; back?: () => void; error?: boolean }>()
+  const leave = () => { setMarked(undefined); setMoved(undefined) }
+  const take = () => { if (moved || marked) leave() }
+  const failed = (answer: PaneActAnswer) => {
+    if (!answer.ok && answer.refused !== 'busy') setMoved({ error: true, what: `The agent couldn't show that here: ${answer.message}` })
+    return answer
+  }
+  const show = (id: string, by?: 'agent') => dispatch('pane.update', { thread: thread.id, pane: pane.id, params: { id }, ...(by ? { by } : {}) }, { machine: machine.id, source: about.name })
+  const named = (p: ProcessInfo) => `${p.id} (${shownTitle(p)})`
+  /** The process asked for, or why there's none. */
+  const find = (id: string): ProcessInfo | PaneActAnswer => {
+    if (!list) return refuse('failed', `Pane ${pane.id}'s processes haven't loaded yet.`)
+    return list.find((p) => p.id === id) ?? failed(refuse('invalid', `Pane ${pane.id} lists no process ${id}: ${list.length ? `it lists ${list.map(named).join(', ')}` : 'it lists none'}.`))
+  }
+  /** Select `id` (the pane's params, unless it shows it by them already): the one it showed before, for Back. */
+  const selectIt = async (p: ProcessInfo, how: PaneActHow) => {
+    const was = selected?.id
+    if (asked !== p.id) await show(p.id, how.by === 'agent' ? 'agent' : undefined)
+    setMarked(p.id)
+    return was !== p.id ? was : undefined
+  }
+  /** The output drawn for `id`, once it is and has what it's read so far (selected anew, it's drawn again). */
+  const outputOf = async (id: string) => {
+    for (let waited = 0; waited < 3_000; waited += 25) {
+      if (output.current?.id === id && output.current.loaded()) return output.current
+      await new Promise((done) => setTimeout(done, 25))
+    }
+    return output.current?.id === id ? output.current : undefined
+  }
+  usePaneActs({
+    read: () => {
+      if (!list) return refuse('failed', `Pane ${pane.id}'s processes haven't loaded yet.`)
+      const out = selected && output.current?.id === selected.id ? output.current : undefined
+      const lines = [
+        `Pane ${pane.id} (processes): ${list.length} process${list.length === 1 ? '' : 'es'}, this thread's${list.some((p) => 'folder' in p.owner) ? " and its folder's" : ''}.`,
+        ...list.map((p) => {
+          const notes = [p.id === selected?.id && 'selected', p.id === marked && 'marked'].filter(Boolean)
+          return `- ${named(p)}, a ${p.kind}, ${ownerWords(p.owner)}: ${stateWords(p)}${notes.length ? ` (${notes.join(', ')})` : ''}`
+        }),
+        selected
+          ? `Selected: ${named(selected)}, its output below: ${out ? `${out.lines()} line${out.lines() === 1 ? '' : 's'} shown, ${out.following() ? 'following its end' : 'scrolled up from its end'}` : 'not drawn yet'}.`
+          : 'Nothing selected.',
+        'What they print isn\'t given here: process_logs { id } reads it.',
+      ]
+      return { ok: true, text: lines.join('\n') }
+    },
+    select: async (args, how: PaneActHow) => {
+      const p = find(String(args.id))
+      if (!('command' in p)) return p
+      const was = await selectIt(p, how)
+      if (how.by === 'agent') setMoved({ what: <>Shown by the agent: <code>{shownTitle(p)}</code></>, ...(was ? { back: () => void show(was) } : {}) })
+      return { ok: true, text: `Showing process ${named(p)}: ${stateWords(p)}, in pane ${pane.id}, selected and marked, its output below; the keyboard stays where it was.` }
+    },
+    follow: async (args, how: PaneActHow) => {
+      const id = typeof args.id === 'string' ? args.id : selected?.id
+      if (!id) return failed(refuse('invalid', `Pane ${pane.id} lists no processes to follow.`))
+      const p = find(id)
+      if (!('command' in p)) return p
+      const was = await selectIt(p, how)
+      const out = await outputOf(p.id)
+      if (!out) return failed(refuse('failed', `${shownTitle(p)}'s output isn't drawn in pane ${pane.id}.`))
+      const before = out.scroll()
+      out.follow()
+      if (how.by === 'agent') {
+        setMoved({ what: <>Shown by the agent: <code>{shownTitle(p)}</code>'s output, at its end</>, back: was ? () => void show(was) : () => out.scrollTo(before) })
+      }
+      return { ok: true, text: `Following process ${named(p)}'s output in pane ${pane.id}: at its end (${out.lines()} line${out.lines() === 1 ? '' : 's'} shown), following it as it grows; the keyboard stays where it was.` }
+    },
+  })
+  return { marked, moved, leave, take }
+}
+
+function Row({ machine, thread, p, now, selected, marked, onPick, act }: {
+  machine: MachineEntry; thread: ThreadInfo; p: ProcessInfo; now: number; selected: boolean; marked: boolean; onPick(): void; act: Act
 }) {
   const again = againOf(p)
   const keys = useShortcut(ownRestart(p) ?? '', machine.id)
   const restart = useRestart(machine, thread, act)
   return (
-    <div role="option" aria-selected={selected} tabIndex={0} className={`processes-row is-${p.state}${selected ? ' is-selected' : ''}`} onClick={onPick}
+    <div role="option" aria-selected={selected} tabIndex={0} className={`processes-row is-${p.state}${selected ? ' is-selected' : ''}${marked ? ' is-marked' : ''}`} data-process={p.id} onClick={onPick}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick() } }} title={p.command}>
       <Mark p={p} />
       <span className="processes-row__title">{shownTitle(p)}</span>
@@ -353,7 +454,7 @@ function Row({ machine, thread, p, now, selected, onPick, act }: {
 }
 
 /** The selected process: what it runs where (and the page it serves), its buttons, and its output. */
-function Selected({ machine, thread, p, act }: { machine: MachineEntry; thread: ThreadInfo; p: ProcessInfo; act: Act }) {
+function Selected({ machine, thread, p, act, output }: { machine: MachineEntry; thread: ThreadInfo; p: ProcessInfo; act: Act; output?: { current: OutputControl | undefined } }) {
   const browser = urlKind(useRegistry(), { machine: machine.id, thread })
   // Seen: its failure no longer marks the thread.
   useEffect(() => { if (p.state === 'failed' && !p.seen) act('processes.seen', { id: p.id }) }, [p.id, p.state, p.seen])
@@ -388,7 +489,7 @@ function Selected({ machine, thread, p, act }: { machine: MachineEntry; thread: 
         </div>
       )}
       {p.error && ended(p.state) && p.state !== 'lost' && p.exitCode === undefined && <div className="processes-problem" role="alert"><span className="superego-selectable">{p.error}</span></div>}
-      <Output machine={machine} p={p} />
+      <Output machine={machine} p={p} {...(output ? { control: output } : {})} />
     </div>
   )
 }
@@ -433,7 +534,7 @@ const Line = memo(function Line({ runs }: { runs: Run[] }) {
   return <div className="processes-line">{runs.length ? runs.map((run, i) => <span key={i} style={css(run.style)}>{run.text}</span>) : '\u200b'}</div>
 })
 
-function Output({ machine, p }: { machine: MachineEntry; p: ProcessInfo }) {
+function Output({ machine, p, control }: { machine: MachineEntry; p: ProcessInfo; control?: { current: OutputControl | undefined } }) {
   const mark = useValue<OutputMark>(machine, OUTPUT, { scope: p.id })
   const tail = useRef<Tail>(emptyTail())
   const [, redraw] = useState(0)
@@ -490,6 +591,17 @@ function Output({ machine, p }: { machine: MachineEntry; p: ProcessInfo }) {
     if (el) el.scrollTop = el.scrollHeight
     setFollowing(true)
   }
+  // The pane's acts reach it (`follow`; a read's lines and following), as it is now.
+  const followingNow = useRef(following)
+  followingNow.current = following
+  if (control) {
+    control.current = {
+      id: p.id, loaded: () => tail.current.have !== undefined, follow, following: () => followingNow.current, lines: () => tail.current.lines.length + (tail.current.pending ? 1 : 0),
+      scroll: () => scroller.current?.scrollTop ?? 0,
+      scrollTo: (top) => { const el = scroller.current; if (el) { el.scrollTop = top; onScroll() } },
+    }
+  }
+  useEffect(() => () => { if (control?.current?.id === p.id) control.current = undefined }, [control, p.id])
 
   const t = tail.current
   const pending = t.pending ? parseLine(t.pending, t.style).runs : undefined

@@ -74,6 +74,12 @@ export type PaneKindAbout = {
    * (`usePaneActs`), the user's keys through the same handler.
    */
   acts?: Record<string, PaneActAbout>
+  /**
+   * (API ^5.94) Where `pane_read` and `pane_act` don't reach an open one (no `read`, or `private`): what does instead,
+   * or why nothing does, in words for the agent ("browser_snapshot reads its page"; "what it prints is the user's").
+   * Told with the kind, and with a refusal of either.
+   */
+  instead?: string
 }
 
 /** A pane kind's description, whichever way it's given. */
