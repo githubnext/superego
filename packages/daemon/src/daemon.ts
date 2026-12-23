@@ -38,7 +38,7 @@ import { context, stateOf, type DaemonContext, type Host } from './host.ts'
 import { createInstalledHost } from './installed.ts'
 import { createProfileHost } from './profile-host.ts'
 import { registerProjects } from './project-actions.ts'
-import { syncProjects } from './project-sync.ts'
+import { forgetMachine, syncProjects } from './project-sync.ts'
 import { Projects } from './projects.ts'
 import { loginEnvReader, withLoginEnv, type LoginEnv } from './login-env.ts'
 import { appEnv } from './paths.ts'
@@ -289,7 +289,7 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
     return keeps.value
   }
   /** Who is connected, for `clients.watch` and the action log (see clients.ts). */
-  const clients = new Clients({ hostname: machine.hostname, windowKinds: [`${options.app.id}-app`, 'web'] })
+  const clients = new Clients({ hostname: machine.hostname, windowKinds: [`${options.app.id}-app`, 'web'], passesOn: `${options.app.id}-daemon` })
   /** The pages the apps here host, for extensions to drive (see pages.ts). */
   const pages = new Pages(clients, {
     folderOf: async (thread) => (await threads.get(thread)).meta.cwd,
@@ -299,14 +299,15 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   const daemonLife = new Lifetime('The daemon')
   daemonLife.add(async () => threads.stopSnoozes())
   /** Threads not at hand, and the machines extensions own: those are taken before the relay links to anything. */
-  const away = createAway({ dataDir: options.dataDir, reach: options.reach?.(machine), here: awayHere(host, { threads, extensions }) })
+  const away = createAway({ dataDir: options.dataDir, reach: options.reach?.(machine), here: awayHere(host, { threads, extensions }), clients })
   // The other machines, reached through links this daemon keeps (see relay.ts); this one first, as 'local'.
   const relay = createRelay(away.reach, () => ({
     id: 'local', label: host.machineName(), state: 'connected', machine: { id: machine.id, hostname: machine.hostname }, ...extensions.offer(),
     keepsRunning: kept(), ...(problems.length ? { problems } : {}),
   }), host.router)
-  daemonLife.add(async () => { await away.close(); await relay.close() })
+  daemonLife.add(async () => { relay.end(); await away.close(); await relay.close() })
   daemonLife.add(away.register(host.router))
+  away.use.gone = (daemon) => { forgetMachine(host.projects, daemon).catch((error: unknown) => console.error(`Projects: letting go of machine ${daemon}'s own settings:`, error)) }
   away.machines.begin()
   // Renamed: windows hear this machine's new name as they hear the others' changes.
   let named = host.machineName()
@@ -417,7 +418,7 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
     settings,
     profilesLoaded: loadingProfiles,
     serve: (peer, transport = {}) => serveClient(peer, transport, {
-      host, machine, keepsRunning: kept, clients, pages, relay, extensions, profiles, threads, files, images, outsideMayStart, webUi, away: away.synthetic,
+      host, machine, keepsRunning: kept, clients, pages, relay, extensions, profiles, threads, files, images, outsideMayStart, webUi, away: away.synthetic, carry: away.carry,
     }),
     async close() {
       host.state.closing = true

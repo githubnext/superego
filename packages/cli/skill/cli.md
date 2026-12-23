@@ -196,6 +196,7 @@ superego machines add <ssh-target> [--name N] [--command C]
 superego machines add --via '<command>' [--name N]   # any command piping stdio to the far side
 superego machines login <machine>              # ssh in this terminal (password, code); links then use that connection
 superego machines rm|enable|disable|trust <machine>
+superego machines wake <machine>               # one an extension made, asleep: writing to a thread there wakes it too
 superego machines update <machine> [--now]     # run install-machine.sh there; --now even while agents work
 ```
 

@@ -62,6 +62,12 @@ export function createQueue({ store, onItsWay = ON_ITS_WAY }: { store: Store; on
   const sentAs = (at: ThreadPlace, id: string) => store.all<{ submission: string }>('SELECT submission FROM sent WHERE machine = ? AND thread = ? AND id = ?', at.machine, at.thread, id)[0]?.submission
   const threadsOf = (machine: string) => store.all<{ thread: string }>('SELECT DISTINCT thread FROM held WHERE machine = ?', machine).map(({ thread }) => thread)
 
+  /** The thread that has a thread's place now: itself, unless it was replaced. */
+  const lastOf = ({ machine, thread }: ThreadPlace): ThreadId => {
+    const next = store.all<{ by_thread: string }>('SELECT by_thread FROM followed WHERE machine = ? AND thread = ?', machine, thread)[0]?.by_thread
+    return next === undefined ? thread : lastOf({ machine, thread: next })
+  }
+
   /** Send a row, or join the attempt under way. */
   function fly(row: Row): Promise<Outcome> {
     const under = flights.get(row.seq)
@@ -91,7 +97,8 @@ export function createQueue({ store, onItsWay = ON_ITS_WAY }: { store: Store; on
         if (direct.has(row.seq)) store.run('DELETE FROM held WHERE seq = ?', row.seq)
         else {
           console.error(`A message held for thread ${at.thread} was refused:`, error)
-          store.run('UPDATE held SET sending = 0, failed = ? WHERE seq = ?', reason(error), row.seq)
+          // Refused by a thread another has taken the place of: it's that one's to show, and the user's to take back there.
+          store.run('UPDATE held SET sending = 0, failed = ?, thread = ? WHERE seq = ?', reason(error), lastOf(at), row.seq)
         }
         return { refused: error }
       } finally {
@@ -215,6 +222,19 @@ export function createQueue({ store, onItsWay = ON_ITS_WAY }: { store: Store; on
       // Once the transaction it's in is over.
       setImmediate(() => { if (!closed) void pumpThread(to) })
     },
+    /**
+     * Another thread took a thread's place: what's held for it, refused or waiting, is held for that one. One on its way
+     * stays until it's known whether it arrived.
+     */
+    follow({ machine, thread }: ThreadPlace, next: ThreadId): void {
+      if (thread === next) return
+      store.transaction(() => {
+        store.run('INSERT OR REPLACE INTO followed (machine, thread, by_thread) VALUES (?, ?, ?)', machine, thread, next)
+        store.run('UPDATE held SET thread = ? WHERE machine = ? AND thread = ? AND sending = 0', next, machine, thread)
+      })
+      changed()
+      void pumpThread({ machine, thread: next })
+    },
     giveBack(from: ThreadPlace, to: ThreadId, why: string): void {
       store.run("UPDATE held SET machine = 'local', thread = ?, sending = 0, failed = ? WHERE machine = ? AND thread = ?", to, why, from.machine, from.thread)
       changed()
@@ -225,7 +245,7 @@ export function createQueue({ store, onItsWay = ON_ITS_WAY }: { store: Store; on
     },
     /** A machine gone from here: nothing goes to it, nor is asked of what went. */
     dropAll(machine: string): void {
-      for (const table of ['held', 'sent']) store.run(`DELETE FROM ${table} WHERE machine = ?`, machine)
+      for (const table of ['held', 'sent', 'followed']) store.run(`DELETE FROM ${table} WHERE machine = ?`, machine)
       changed()
     },
     close() { closed = true },

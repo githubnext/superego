@@ -102,6 +102,11 @@ export function machineHub({ app, dataDir, self, store = new MachineStore(dataDi
       if (!link) throw new RpcError('disconnected', `${store.get(machine)?.label ?? machine} is turned off`)
       return link.call(method, params)
     },
+    async channel(machine, kind, params) {
+      const link = links.get(machine)
+      if (!link) throw new RpcError('disconnected', `${store.get(machine)?.label ?? machine} is turned off`)
+      return link.channel(kind, params)
+    },
     offers: (machine, feature) => links.get(machine)?.has(feature) ?? false,
     async add(draft) {
       const added = await store.add(draft)

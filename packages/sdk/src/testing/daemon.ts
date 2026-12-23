@@ -57,6 +57,16 @@ export type TestDaemonOptions = {
    */
   reaches?: { label: string; daemon: TestDaemon }[]
   /**
+   * The test daemon that is the machine at an ssh target your extension adds with a `kind` (`superego.machines.add`): it's
+   * linked to there as over ssh, when your extension says it runs (`machines.own`'s `look`), and git reaches its folders.
+   * `linked`, each target as it's reached for: nothing may be while the machine is stopped (that daemon `close`d).
+   *
+   *   const vm = await testDaemon()
+   *   const mac = await testDaemon({ extensions: [vms], owned: (target) => target === 'me@vm-1' ? vm : undefined })
+   */
+  owned?(target: string): TestDaemon | undefined
+  linked?(target: string): void
+  /**
    * Extensions loaded on request, as the app has them (ExtensionAbout.load): a thread's agent gets a non-core one's
    * tools and instructions once it calls `load_extension`. Unset, every one is loaded from a thread's start, as for
    * any scripted model, so turns can call any tool.
@@ -296,7 +306,7 @@ export async function testDaemon(options: TestDaemonOptions = {}): Promise<TestD
     const work = join(dataDir, 'work')
     await mkdir(work, { recursive: true })
     const daemon = await openDaemon({
-      ...(options.reaches?.length ? { reach: await reachFor(dataDir, app, options.reaches) } : {}),
+      ...(options.reaches?.length || options.owned ? { reach: await reachFor(dataDir, app, options.reaches ?? [], options) } : {}),
       app, dataDir, defaultCwd: work, agentsDir: join(dataDir, 'agents'), extensions: options.extensions ?? [], secrets: 'file',
       ...(options.onRequest ? { loadAll: false } : {}),
       ...(options.loginEnv ? { loginEnv: options.loginEnv } : {}),
@@ -753,7 +763,7 @@ const SOCKET_FILE = 'test-socket'
  * stdio to the socket it listens on now, as `ssh <host> superego connect` would, and said to be reached over ssh. git
  * reaches their folders as they are, on this computer.
  */
-async function reachFor(dataDir: string, app: AppConfig, reaches: NonNullable<TestDaemonOptions['reaches']>) {
+async function reachFor(dataDir: string, app: AppConfig, reaches: NonNullable<TestDaemonOptions['reaches']>, { owned, linked: told }: Pick<TestDaemonOptions, 'owned' | 'linked'>) {
   const store = new MachineStore(dataDir)
   const splice = join(dataDir, 'splice.cjs')
   await writeFile(splice, [
@@ -762,18 +772,33 @@ async function reachFor(dataDir: string, app: AppConfig, reaches: NonNullable<Te
       "process.stdin.pipe(s); s.pipe(process.stdout); s.on('close', () => process.exit(0)); s.on('error', () => process.exit(1))",
     '',
   ].join('\n'))
+  const viaTo = (daemon: TestDaemon) => [process.execPath, splice, join(daemon.dataDir, SOCKET_FILE)].map((word) => `'${word}'`).join(' ')
   // Kept in its folder: a restart finds them there already.
   for (const { label, daemon } of reaches) {
     if (store.list().some((m) => m.label === label)) continue
-    await store.add({ label, via: [process.execPath, splice, join(daemon.dataDir, SOCKET_FILE)].map((word) => `'${word}'`).join(' ') })
+    await store.add({ label, via: viaTo(daemon) })
   }
   await store.close()
   // As if over ssh, which git reaches: linked through a command, but git takes their folders as they are.
   return (self: MachineInfo): MachineReach => {
     const hub = machineHub({ app, dataDir, self })
     const git = () => ({ url: (path: string) => path, env: {} })
-    // Those an extension of its owns (claimed from its list), too.
-    return { ...hub, ...(hub.own ? { own: { ...hub.own, git } } : {}), list: () => hub.list().map((m) => m.remote ? { ...m, remote: { ...m.remote, ssh: true } } : m), git }
+    return {
+      ...hub, git, list: () => hub.list().map((m) => m.remote ? { ...m, remote: { ...m.remote, ssh: true } } : m),
+      // Those an extension of its owns: added at a target (`owned`), or claimed from its list.
+      own: hub.own && {
+        ...hub.own, git,
+        link(options) {
+          const { target, via: given } = options.route
+          const daemon = owned?.(target) ?? reaches.find((reached) => viaTo(reached.daemon) === given)?.daemon
+          // None there: as an address nothing answers at.
+          const via = daemon ? viaTo(daemon) : given ?? 'exit 1'
+          // As the app its daemon is: only that may put it to rest, as it's one app at both ends for a user.
+          const { own } = daemon ? machineHub({ app: daemon.app, dataDir, self }) : hub
+          return own!.link({ ...options, route: { target, via }, async gate() { await options.gate(); told?.(target) } })
+        },
+      },
+    }
   }
 }
 

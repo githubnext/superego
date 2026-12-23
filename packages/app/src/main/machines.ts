@@ -1,5 +1,6 @@
 // The machines, as the app's main process has them: a link to this computer's daemon (started if need be, and
-// outliving the app) and to every enabled machine in `machines.json` (see @superegotools/client's links.ts); what they say,
+// outliving the app) and to every enabled machine in `machines.json` (see @superegotools/client's links.ts), and those
+// only that daemon links to, an extension's own, through it (RelayedLink); what they say,
 // passed on; the threads each has, which the app follows whatever the windows show; updating another machine's
 // Superego; the profile UIs from other machines this computer lets run in its windows; and the actions on all of it.
 import { hostname } from 'node:os'
@@ -7,10 +8,10 @@ import { join } from 'node:path'
 import type { BrowserWindow } from 'electron'
 import { appImageCommand, socketPath, startDaemon, withoutOwnVariables } from '@superegotools/daemon/client'
 import { forUser } from './outside.ts'
-import { installServiceOn, Link, loginInTerminal, MachineLinks, MachineStore, openLocal, runUpdate, UiAllowStore } from '@superegotools/client'
+import { answers, installServiceOn, Link, loginInTerminal, type MachineLink, MachineLinks, MachineStore, openLocal, RelayedLink, runUpdate, UiAllowStore } from '@superegotools/client'
 import {
-  arr, AUTH_REJECTED, compareVersions, defineAction, int, lit, machineConsent, obj, opt, RpcError, str, union, bool,
-  type AppConfig, type Notifications, type ProfileRef, type ProviderRejection, type Router, type RpcPeer, type ThreadInfo,
+  arr, AUTH_REJECTED, compareVersions, defineAction, int, lit, machineConsent, nullable, obj, opt, RpcError, str, union, bool,
+  type AppConfig, type Notifications, type PageDrive, type PageEvent, type ProfileRef, type ProviderRejection, type Router, type RpcPeer, type ThreadInfo,
 } from '@superegotools/protocol'
 import type { MachineConfig, MachineEntry, MachineUpdate, SuperegoEvent } from '../shared/bridge.ts'
 import { APP } from '../shared/app-settings.ts'
@@ -30,14 +31,17 @@ export function isMainSubNotification(
   params: unknown,
   watchSubs: Map<string, string>,
   rejectedSubs: Map<string, string>,
-): 'threads' | 'rejected' | 'end' | false {
+  ownedSubs = new Map<string, string>(),
+): 'machines' | 'threads' | 'rejected' | 'end' | false {
   const sub = (params as { sub?: unknown } | null)?.sub
   if (typeof sub !== 'string') return false
+  if (method === 'machines.changed' && ownedSubs.get(machine) === sub) return 'machines'
   if (method === 'threads.changed' && watchSubs.get(machine) === sub) return 'threads'
   if (method === 'value.changed' && rejectedSubs.get(machine) === sub) return 'rejected'
   if (method === 'watch.end') {
     if (watchSubs.get(machine) === sub) { watchSubs.delete(machine); return 'end' }
     if (rejectedSubs.get(machine) === sub) { rejectedSubs.delete(machine); return 'end' }
+    if (ownedSubs.get(machine) === sub) { ownedSubs.delete(machine); return 'end' }
   }
   return false
 }
@@ -99,8 +103,10 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
     },
     ...(servePages ? { features: ['pages', 'page-capture'], serve: servePages } : {}),
   })
-  const linkOf = (id: string) => id === 'local' ? local : remotes.get(id)
-  const allLinks = () => [...(local ? [local] : []), ...remotes.list()]
+  /** The machines only this computer's daemon links to, as it says they stand. */
+  const owned = new Map<string, RelayedLink>()
+  const linkOf = (id: string): MachineLink | undefined => id === 'local' ? local : owned.get(id) ?? remotes.get(id)
+  const allLinks = (): MachineLink[] => [...(local ? [local] : []), ...remotes.list(), ...owned.values()]
   /** Each machine's last Update: running, or how it ended, with what it printed. */
   const updates = new Map<string, MachineUpdate>()
 
@@ -109,7 +115,8 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
     const here = local && { ...local.entry(), colour: store.hereColour() }
     const entries: MachineEntry[] = [
       ...(here ? [here] : []),
-      ...remotes.entries().map((entry): MachineEntry => {
+      // (A line the file still had for one that's owned by now is that one.)
+      ...[...remotes.entries().filter(({ id }) => !owned.has(id)), ...[...owned.values()].map((link) => link.entry())].map((entry): MachineEntry => {
         // Said of a machine that answered once: one never reached runs nothing we know of.
         const drift = entry.version && compareVersions(here?.version, entry.version)
         const update = updates.get(entry.id)
@@ -127,15 +134,42 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
     local?.stop()
     const link: Link = new Link({
       id: 'local', label: 'This computer', client: `${appConfig.id}-app`, clientLabel: hostname(), open: () => openLocal(socket, startLocal, dataDir),
-      ...(servePages ? { features: ['pages', 'page-capture'], serve: (peer: RpcPeer) => servePages('local', peer) } : {}),
+      ...(servePages ? { features: ['pages', 'page-capture', 'page-machines'], serve: (peer: RpcPeer) => servePagesFor(peer, servePages) } : {}),
       onEvent: (method, params) => { if (local === link) heard('local', method, params) },
     })
     local = link
     link.start()
   }
+  /**
+   * What this computer's daemon says of the machines it alone links to: each is one here for as long as it's listed.
+   * None at all (it isn't connected now): each as it was, out of reach.
+   */
+  function heardOwned(list: MachineEntry[] | undefined) {
+    const now = list?.filter((entry) => entry.owner !== undefined) ?? [...owned.values()].map((link): MachineEntry => ({ ...link.entry(), state: 'disconnected', errorKind: 'disconnected', error: "This computer's daemon is not connected" }))
+    for (const id of [...owned.keys()]) {
+      if (now.some((entry) => entry.id === id)) continue
+      stopWatches(id)
+      owned.delete(id)
+      threadsOf.delete(id)
+      connection(id)
+      // Gone for good, unlike one that's away: what was allowed of it goes with it.
+      uiAllowed.revoke(id).catch((error: unknown) => console.error(`Forgetting what machine ${id}'s UI was allowed:`, error))
+    }
+    for (const entry of now) {
+      const link = owned.get(entry.id)
+      const before = link?.state
+      if (link) link.update(entry)
+      else owned.set(entry.id, new RelayedLink(() => local, entry))
+      if (answers(entry.state)) startWatches(entry.id, owned.get(entry.id)!)
+      else stopWatches(entry.id)
+      if (before !== entry.state) connection(entry.id)
+    }
+    changed()
+  }
+
   /** Reconnect a machine here, and the local daemon's own link there (it reaches the machines too), when it has one. */
   function restartLink(id: string) {
-    remotes.restart(id)
+    if (!owned.has(id)) remotes.restart(id)
     if (local?.state === 'connected') void local.call('machine.reconnect', { id }).catch(() => {})
   }
 
@@ -157,11 +191,12 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
   const threadsOf = new Map<string, ThreadInfo[]>()
   const watchSubs = new Map<string, string>()
   const rejectedSubs = new Map<string, string>()
+  const ownedSubs = new Map<string, string>()
   const track = (machine: string, threads: ThreadInfo[]) => {
     threadsOf.set(machine, threads)
     tracked(machine, threads)
   }
-  type Watches = { link: Link; client: string | undefined; timers: Set<NodeJS.Timeout>; problems: Map<string, string> }
+  type Watches = { link: MachineLink; client: string | undefined; timers: Set<NodeJS.Timeout>; problems: Map<string, string> }
   const connections = new Map<string, Watches>()
   function stopWatches(machine: string) {
     const watches = connections.get(machine)
@@ -170,16 +205,17 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
     connections.delete(machine)
     watchSubs.delete(machine)
     rejectedSubs.delete(machine)
+    ownedSubs.delete(machine)
   }
 
-  function startWatches(machine: string, link: Link) {
+  function startWatches(machine: string, link: MachineLink) {
     const client = link.hello?.client
     const previous = connections.get(machine)
     if (previous?.link === link && previous.client === client) return
     stopWatches(machine)
     const watches: Watches = { link, client, timers: new Set(), problems: new Map() }
     connections.set(machine, watches)
-    const current = () => connections.get(machine) === watches && linkOf(machine) === link && link.state === 'connected' && link.hello?.client === client
+    const current = () => connections.get(machine) === watches && linkOf(machine) === link && answers(link.state) && link.hello?.client === client
 
     // An opening can fail while the link stays up. Retry just that RPC, never an already opened subscription.
     function follow<T>(what: string, method: string, params: unknown, subs: Map<string, string>, receive: (value: T) => void) {
@@ -213,6 +249,7 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
     }
     follow<ThreadInfo[]>('Watching threads', 'threads.watch', {}, watchSubs, (value) => track(machine, value))
     follow<ProviderRejection[] | null>('Watching sign-in failures', 'value.watch', { key: AUTH_REJECTED }, rejectedSubs, (value) => rejected(machine, value ?? []))
+    if (machine === 'local') follow<MachineEntry[]>('Watching the machines of extensions', 'machines.watch', {}, ownedSubs, heardOwned)
   }
   const signIns = createSignInCatcher((machine, params) => linkOf(machine)?.call('auth.respond', params) ?? Promise.resolve())
   function heard(machine: string, method: string, params: unknown) {
@@ -222,14 +259,26 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
     if (method === '$connection') {
       if ((params as { state: string }).state === 'connected') startWatches(machine, link)
       else stopWatches(machine)
+      if (machine === 'local' && link.state !== 'connected') heardOwned(undefined)
       changed()
       connection(machine)
       return
     }
-    const own = isMainSubNotification(machine, method, params, watchSubs, rejectedSubs)
+    // News of a machine only this computer's daemon links to.
+    if (method === 'relay.event') {
+      const relayed = params as Notifications['relay.event']
+      if (owned.has(relayed.machine)) heard(relayed.machine, relayed.method, relayed.params)
+      return
+    }
+    const own = isMainSubNotification(machine, method, params, watchSubs, rejectedSubs, ownedSubs)
+    if (own === 'machines') { heardOwned((params as Notifications['machines.changed']).value); return }
     if (own === 'threads') { track(machine, (params as Notifications['threads.changed']).value); return }
     if (own === 'rejected') { rejected(machine, ((params as Notifications['value.changed']).value ?? []) as ProviderRejection[]); return }
-    if (own === 'end') return
+    if (own === 'end') {
+      // Answered from elsewhere from now (it fell asleep, or woke): asked again there.
+      if (owned.has(machine) && answers(link.state)) { stopWatches(machine); startWatches(machine, link) }
+      return
+    }
     // Another computer's sign-in: its browser redirect comes back here (sign-in-callback.ts).
     if (method === 'auth.event' && machine !== 'local') {
       const { flow, event } = params as Notifications['auth.event']
@@ -254,6 +303,7 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
    * first, on `window` when given.
    */
   async function update(id: string, window?: BrowserWindow): Promise<{ updated: boolean }> {
+    refuseOwned(id, 'updated')
     const config = store.get(id)
     if (!config) throw new RpcError(id === 'local' ? 'invalid' : 'not_found', id === 'local' ? `This computer's ${appConfig.name} is updated by hand.` : `No machine ${id}`)
     if (updates.get(id)?.state === 'running') throw new RpcError('busy', `${config.label} is updating already.`)
@@ -283,6 +333,12 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
     }
   }
 
+  /** Of a machine only this computer's daemon reaches, what takes an ssh of this app's own. */
+  function refuseOwned(id: string, what: string) {
+    const link = owned.get(id)
+    if (link) throw new RpcError('owned', `${link.label} is an extension's own: it isn't ${what} from here`, { hint: "Its extension's page has what can be done with it." })
+  }
+
   /** The actions on machines, and on the profile UIs they serve. */
   function registerActions(router: Router<AppActionContext>) {
     router.register(defineAction({
@@ -302,14 +358,19 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
           if (patch.colour !== undefined) await store.setHereColour(patch.colour)
           return null
         }
+        refuseOwned(id, 'changed')
         await store.update(id, patch as Partial<MachineConfig>)
         return null
       },
     }))
     router.register(defineAction({
       id: 'machine.remove', title: 'Remove a machine', runs: 'app', expose: ['ui', 'cli'],
-      params: obj({ id: str() }),
-      async run({ id }) { await store.remove(id); await uiAllowed.revoke(id); return null },
+      description: "One an extension made (`owner`) is deleted with what's on it, once that's brought here; `thread`: the one it belongs to, as you see it (null: none).",
+      params: obj({ id: str(), thread: opt(nullable(str())) }),
+      async run({ id, thread }) {
+        const link = owned.get(id)
+        if (link) { await local?.call('machine.delete', { id, thread: thread !== undefined ? thread : link.entry().thread ?? null }); return null }
+        await store.remove(id); await uiAllowed.revoke(id); return null },
     }))
     const uiSource = obj({
       machine: str(), profile: obj({ scope: union([lit('user'), lit('project'), lit('app')]), name: str(), dir: str(), source: opt(str()), extension: opt(lit(true)) }), hash: str(),
@@ -320,7 +381,7 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
       params: uiSource,
       async run({ machine, profile, hash, files }) {
         // This computer's own profiles are its daemon's to allow.
-        if (!store.get(machine)) throw new RpcError('not_found', `No machine ${machine}`)
+        if (!store.get(machine) && !owned.has(machine)) throw new RpcError('not_found', `No machine ${machine}`)
         await uiAllowed.allow({ machine, profile: profile as ProfileRef, hash, files })
         return null
       },
@@ -329,7 +390,7 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
       id: 'profile.declineUi', title: "Not now: don't ask about a machine's profile UI again until it changes", runs: 'app', expose: ['ui'],
       params: uiSource,
       async run({ machine, profile, hash, files }) {
-        if (!store.get(machine)) throw new RpcError('not_found', `No machine ${machine}`)
+        if (!store.get(machine) && !owned.has(machine)) throw new RpcError('not_found', `No machine ${machine}`)
         await uiAllowed.decline({ machine, profile: profile as ProfileRef, hash, files })
         return null
       },
@@ -344,6 +405,7 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
       description: `Runs ${appConfig.id} daemon install there; answers what it said`,
       params: obj({ id: str() }),
       async run({ id }) {
+        refuseOwned(id, 'set up')
         const config = store.get(id)
         if (!config) throw new RpcError('not_found', `No machine ${id}`)
         const said = await installServiceOn(config, appConfig, dataDir)
@@ -355,7 +417,7 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
     router.register(defineAction({
       id: 'machine.trust', title: 'Trust the machine answering now', runs: 'app', expose: ['ui', 'cli'],
       params: obj({ id: str() }),
-      async run({ id }) { await store.forgetIdentity(id); restartLink(id); return null },
+      async run({ id }) { refuseOwned(id, 'trusted'); await store.forgetIdentity(id); restartLink(id); return null },
     }))
     router.register(defineAction({
       id: 'machine.reconnect', title: 'Reconnect a machine', runs: 'app', expose: ['ui', 'cli'],
@@ -367,6 +429,7 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
       params: obj({ id: str() }),
       /** Opens a terminal where ssh may ask for what it needs, and reconnects once it has left a login behind. Headless: no terminal. */
       run({ id }) {
+        refuseOwned(id, 'logged in to')
         const config = store.get(id)
         if (!config) throw new RpcError('not_found', `No machine ${id}`)
         if (headless) throw new RpcError('headless', 'No terminal is opened in headless mode')
@@ -393,4 +456,25 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
       for (const link of allLinks()) link.stop()
     },
   }
+}
+
+/**
+ * Pages for this computer's daemon to drive on `peer`, its own threads' and those of the machines only it links to: each
+ * `page.drive` that names a machine (`machine`) is answered as that machine's daemon's own link would have it.
+ */
+export function servePagesFor(peer: RpcPeer, serve: (machine: string, peer: RpcPeer) => void) {
+  type Answer = (drive: PageDrive) => unknown
+  const serving = new Map<string, Answer>()
+  const answerOf = (machine: string): Answer => {
+    const known = serving.get(machine)
+    if (known) return known
+    // Its half of the connection: what it's asked, what its pages tell, and when it ends.
+    serve(machine, {
+      handle: (_method: string, answer: Answer) => { serving.set(machine, answer) },
+      notify: (method: string, event: PageEvent) => { peer.notify(method, event) },
+      onClose: (listener: (reason: Error) => void) => peer.onClose(listener),
+    } as unknown as RpcPeer)
+    return serving.get(machine)!
+  }
+  peer.handle('page.drive', ({ machine = 'local', ...drive }: PageDrive & { machine?: string }) => answerOf(machine)(drive as PageDrive))
 }

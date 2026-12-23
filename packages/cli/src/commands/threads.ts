@@ -13,9 +13,9 @@ export async function startThread(
   rt: CliRuntime,
   args: { dir?: string; machine?: string; prompt?: string; profile?: string; worktree?: boolean; open: boolean },
 ) {
-  const machine = rt.resolveMachine(args.machine)
+  const machine = await rt.resolveMachine(args.machine)
   // A local directory is resolved here; on another machine it is passed as given, or left to that daemon's default.
-  const cwd = machine.config ? args.dir : resolve(args.dir ?? '.')
+  const cwd = machine.remote ? args.dir : resolve(args.dir ?? '.')
   // Actions take their parameters by name; thread.start picks the folder's profile unless one is named.
   const thread = await rt.runAction<ThreadInfo>(machine, 'thread.start', {
     ...(cwd ? { cwd } : {}),
@@ -28,14 +28,14 @@ export async function startThread(
     // Its worktree, as the worktrees extension says.
     const tree = thread.facts?.worktrees as { branch: string } | undefined
     const where = tree ? `its worktree ${thread.cwd} (branch ${tree.branch})` : thread.cwd
-    if (args.open) console.log(`Opened thread ${thread.id} in ${where}${machine.config ? ` on ${machine.label}` : ''}`)
+    if (args.open) console.log(`Opened thread ${thread.id} in ${where}${machine.remote ? ` on ${machine.label}` : ''}`)
     else console.log(thread.id)
   })
 }
 
 export async function openCommand(rt: CliRuntime, id: string | undefined, machineName?: string) {
   if (!id) throw new RpcError('usage', `${rt.app.id} open <thread>`)
-  const machine = rt.resolveMachine(machineName)
+  const machine = await rt.resolveMachine(machineName)
   await rt.on(machine, async (call, hello) => {
     // A snoozed one too: opening it brings it back (the window marks it seen).
     const lists = [await call('thread.list', {}), ...hello.features?.includes('thread-snooze') ? [await call('thread.list', { snoozed: true })] : []]
@@ -57,7 +57,7 @@ const snoozedFor = (thread: ThreadInfo) =>
 
 export async function threadsCommand(rt: CliRuntime, machineName?: string, { archived = false, snoozed = false } = {}) {
   if (archived && snoozed) throw new RpcError('usage', `${rt.app.id} threads [--archived|--snoozed]: an archived thread isn't snoozed`)
-  const machine = rt.resolveMachine(machineName)
+  const machine = await rt.resolveMachine(machineName)
   const { list, rejected } = await rt.on(machine, async (call, hello) => {
     if (snoozed) assertSnoozes(hello, machine, rt.app)
     return {
@@ -77,7 +77,7 @@ export async function snoozeCommand(rt: CliRuntime, id: string | undefined, unti
   if (!id) throw new RpcError('usage', `${rt.app.id} snooze <thread> [--until <when>]`)
   const at = until === undefined ? undefined : parseWhen(until)
   if (until !== undefined && at === undefined) throw new RpcError('usage', `--until ${until}: a while (30m, 2h, 3d), a time (9:00, 2pm), tomorrow [9:00], or a date to come`)
-  const machine = rt.resolveMachine(machineName)
+  const machine = await rt.resolveMachine(machineName)
   const snoozed = await rt.on(machine, async (call, hello) => {
     assertSnoozes(hello, machine, rt.app)
     return await call('action.run', { id: 'thread.snooze', params: { thread: id, ...(at !== undefined ? { until: at } : {}) }, exposure: 'cli' }) as NonNullable<ThreadInfo['snoozed']>
@@ -88,7 +88,7 @@ export async function snoozeCommand(rt: CliRuntime, id: string | undefined, unti
 /** Bring a snoozed thread back (`thread.unsnooze`). */
 export async function unsnoozeCommand(rt: CliRuntime, id: string | undefined, machineName?: string) {
   if (!id) throw new RpcError('usage', `${rt.app.id} unsnooze <thread>`)
-  const machine = rt.resolveMachine(machineName)
+  const machine = await rt.resolveMachine(machineName)
   const { unsnoozed } = await rt.on(machine, async (call, hello) => {
     assertSnoozes(hello, machine, rt.app)
     return await call('action.run', { id: 'thread.unsnooze', params: { thread: id }, exposure: 'cli' }) as { unsnoozed: boolean }
@@ -103,12 +103,12 @@ export async function unsnoozeCommand(rt: CliRuntime, id: string | undefined, ma
  */
 export async function unreadCommand(rt: CliRuntime, machineName: string | undefined, countOnly: boolean) {
   const heard: { machine: string; label: string; thread: ThreadInfo }[] = []
-  const machine = rt.resolveMachine(machineName)
-  if (machine.config || await isListening(rt.socket)) {
+  const machine = await rt.resolveMachine(machineName)
+  if (machine.remote || await isListening(rt.socket)) {
     await rt.on(machine, async (call) => {
       const add = (id: string, label: string, list: ThreadInfo[]) => { for (const thread of list) heard.push({ machine: id, label, thread }) }
       add(machine.id, machine.label, await call('thread.list', {}))
-      if (machine.config) return
+      if (machine.remote) return
       const { value } = await call('machines.watch', {})
       await Promise.all(value.filter((m) => m.id !== 'local' && m.state === 'connected').map(async (m) => {
         // One that went away since it was listed counts as nothing, and says so: the rest still count.
@@ -133,14 +133,14 @@ export async function unreadCommand(rt: CliRuntime, machineName: string | undefi
 export async function sendCommand(rt: CliRuntime, rest: string[], machineName?: string) {
   const [id, ...text] = rest
   if (!id || !text.length) throw new RpcError('usage', `${rt.app.id} send <thread> <text...>`)
-  await rt.on(rt.resolveMachine(machineName), (call) => call('thread.send', { thread: id, text: text.join(' ') }))
+  await rt.on(await rt.resolveMachine(machineName), (call) => call('thread.send', { thread: id, text: text.join(' ') }))
   return rt.print({ ok: true }, () => {})
 }
 
 /** `read`: where a thread stands and its last answer (read.ts, as MCP's thread_read), with `--wait` once it's done working. */
 export async function readCommand(rt: CliRuntime, id: string | undefined, values: { machine?: string; wait?: boolean }) {
   if (!id) throw new RpcError('usage', `${rt.app.id} read <thread> [--wait]`)
-  const machine = rt.resolveMachine(values.machine)
+  const machine = await rt.resolveMachine(values.machine)
   const read = await rt.on(machine, (call, hello) => readThread((method, params) => call(method as MethodName, params as never) as never, hello, id, { wait: Boolean(values.wait), label: machine.label }))
   rt.print(read, () => {
     const { thread, answer } = read

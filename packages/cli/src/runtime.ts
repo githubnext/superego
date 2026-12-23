@@ -16,7 +16,7 @@ import {
 } from '@superegotools/daemon/client'
 import {
   AUTH_REJECTED, consentRefused, PROTOCOL_VERSION, RpcError, statusWord, threadEnv,
-  type AppConfig, type Hello, type ProviderRejection, type ThreadInfo,
+  type AppConfig, type Hello, type MachineEntry, type Notifications, type ProviderRejection, type ThreadInfo,
 } from '@superegotools/protocol'
 import type { Call, CliCommand, CliContext } from './command.ts'
 import { devApp } from './dev-app.ts'
@@ -49,7 +49,11 @@ export type CliOptions = {
   commands?: CliCommand[]
 }
 
-export type Machine = { id: string; label: string; config?: MachineConfig }
+/**
+ * A machine to work on. `remote`: not this computer. `config`: its line of `machines.json`, reached from here; `owned`: one
+ * an extension made, as this computer's daemon says it stands, reached through that daemon alone.
+ */
+export type Machine = { id: string; label: string; remote?: boolean; config?: MachineConfig; owned?: MachineEntry }
 
 /**
  * How long a machine has to answer hello once its transport is open (ssh connecting, and `connect --start` starting a
@@ -121,11 +125,11 @@ export function createRuntime(app: AppConfig, options: CliOptions) {
 
   /** What to say of each rejected provider: what happened, what waits, and how to sign in again. */
   function sayRejected(rejections: ProviderRejection[], machine: Machine) {
-    const on = machine.config ? ` -m ${/\s/.test(machine.label) ? JSON.stringify(machine.label) : machine.label}` : ''
+    const on = machine.remote ? ` -m ${/\s/.test(machine.label) ? JSON.stringify(machine.label) : machine.label}` : ''
     for (const r of rejections) {
       const since = new Date(r.since).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })
       const waiting = r.threads.length === 0 ? 'New turns wait' : `${r.threads.length} thread${r.threads.length === 1 ? ' is' : 's are'} waiting`
-      console.log(`\n${r.summary}${machine.config ? ` on ${machine.label}` : ''} (since ${since}). ${waiting} for sign-in, and go on once it's done.`)
+      console.log(`\n${r.summary}${machine.remote ? ` on ${machine.label}` : ''} (since ${since}). ${waiting} for sign-in, and go on once it's done.`)
       console.log(`  Sign in again: ${app.id} providers key ${r.provider}${on}, or in the app's Settings → Models & Providers`)
       console.log(`  Retry now:     ${app.id} providers retry ${r.provider}${on}`)
     }
@@ -163,11 +167,28 @@ export function createRuntime(app: AppConfig, options: CliOptions) {
     return startDaemon({ app }, dataDir, command, env)
   }
 
-  function resolveMachine(name: string | undefined): Machine {
+  /**
+   * The machines extensions made, as this computer's daemon says (they're in no `machines.json`), started to say so if it
+   * isn't running; where none ever ran, there are none.
+   */
+  async function ownedMachines(): Promise<Machine[]> {
+    if (!existsSync(resolve(dataDir, 'away.sqlite'))) return []
+    const { value } = await on({ id: 'local', label: 'This computer' }, (call) => call('machines.watch', {}))
+    return value.filter((entry) => entry.owner !== undefined).map((entry) => ({ id: entry.id, label: entry.label, remote: true, owned: entry }))
+  }
+
+  async function resolveMachine(name: string | undefined): Promise<Machine> {
     if (!name || name === 'local' || name === 'this') return { id: 'local', label: 'This computer' }
     const config = machines.find(name)
+    if (!config) {
+      const owned = await ownedMachines()
+      const byId = owned.find((m) => m.id === name || (name.length >= 6 && m.id.startsWith(name)))
+      const named = byId ? [byId] : owned.filter((m) => m.label.toLowerCase() === name.toLowerCase())
+      if (named.length > 1) throw new RpcError('ambiguous', `More than one machine is called ${name}; use its id`)
+      if (named[0]) return named[0]
+    }
     if (!config) throw new RpcError('not_found', `No machine called ${name}. See: ${app.id} machines`)
-    return { id: config.id, label: config.label, config }
+    return { id: config.id, label: config.label, remote: true, config }
   }
 
   /**
@@ -193,6 +214,7 @@ export function createRuntime(app: AppConfig, options: CliOptions) {
     as: { client: string; label: string } = { client: `${app.id}-cli`, label: hostname() },
     { start = true, deadline = ANSWER }: How = {},
   ): Promise<{ transport: Transport; hello: Hello }> {
+    if (machine.owned) return connectThrough(machine, machine.owned, as, { start, deadline })
     const transport = machine.config ? await openMachine(machine.config, app, dataDir) : await openLocal(socket, start ? startLocal : undefined, dataDir)
     let authUrl: string | undefined
     const offAuth = transport.onAuthUrl?.((url) => { authUrl = url })
@@ -210,6 +232,24 @@ export function createRuntime(app: AppConfig, options: CliOptions) {
       throw error
     } finally {
       offAuth?.()
+    }
+  }
+
+  /**
+   * A machine this computer's daemon has alone: its calls and news go through that, on a connection of its own. Asleep,
+   * its copies answer, and what's written to it wakes it.
+   */
+  async function connectThrough(machine: Machine, entry: MachineEntry, as: { client: string; label: string }, how: How): Promise<{ transport: Transport; hello: Hello }> {
+    if (entry.state === 'disconnected' || entry.state === 'connecting') throw new RpcError(entry.errorKind ?? 'disconnected', entry.error ?? `${machine.label} is not connected`)
+    const { transport, hello } = await connect({ id: 'local', label: 'This computer' }, as, how)
+    const { peer } = transport
+    const through = {
+      call: (method: string, params: unknown) => peer.call('relay.call', { machine: machine.id, method, params }),
+      on: (method: string, listener: (params: unknown) => void) => peer.on('relay.event', (event: Notifications['relay.event']) => { if (event.machine === machine.id && event.method === method) listener(event.params) }),
+    } as unknown as Transport['peer']
+    return {
+      transport: { ...transport, peer: through },
+      hello: { ...hello, features: entry.features ?? [], extensions: entry.extensions ?? [], machine: { ...hello.machine, ...entry.machine, ...entry.version, ...(entry.keepsRunning ? { keepsRunning: entry.keepsRunning } : {}) } },
     }
   }
 
@@ -250,7 +290,7 @@ export function createRuntime(app: AppConfig, options: CliOptions) {
   /** What an app's own command works with (command.ts): the machine, and the ways the core's commands reach and print. */
   function contextFor(machine: Machine): CliContext {
     return {
-      app, machine: { id: machine.id, label: machine.label, remote: Boolean(machine.config) },
+      app, machine: { id: machine.id, label: machine.label, remote: Boolean(machine.remote) },
       on: (work) => on(machine, work), connect: () => connect(machine), print, table, readSecret,
     }
   }
@@ -274,6 +314,7 @@ export function createRuntime(app: AppConfig, options: CliOptions) {
     installedDaemon,
     startLocal,
     resolveMachine,
+    ownedMachines,
     agentThread,
     userOnly,
     connect,

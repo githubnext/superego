@@ -9,7 +9,7 @@ const sayProject = (p: Project) => `${p.icon && projectIconKind(p.icon) !== 'ima
 
 /** The project `ref` names (id, name, or a folder in it), else the one you're in; on `where`. */
 async function resolveProject(rt: CliRuntime, ref: string | undefined, where: Machine): Promise<Project> {
-  const here = !where.config
+  const here = !where.remote
   if (!ref) {
     if (!here) throw new RpcError('usage', `Name the project (its id or name) on ${where.label}: ${rt.app.id} project list -m ${where.label}`)
     const found = await rt.runAction<Project | null>(where, 'project.get', { path: process.cwd() })
@@ -36,7 +36,7 @@ function projectPair(rt: CliRuntime, sub: string, rest: string[], what: string):
 }
 
 async function projectPathCommand(rt: CliRuntime, machine: Machine, rest: string[]) {
-  const here = !machine.config
+  const here = !machine.remote
   const folder = (dir: string) => here ? resolve(dir) : dir
   const [verb, ...args] = rest
   if (!verb || verb === 'list') {
@@ -56,7 +56,7 @@ async function projectPathCommand(rt: CliRuntime, machine: Machine, rest: string
       })
       : undefined
     if (!there) {
-      const local = rt.resolveMachine(undefined)
+      const local = await rt.resolveMachine(undefined)
       const mine = await resolveProject(rt, ref, local)
       const records = await rt.runAction<ProjectRecord[]>(local, 'project.records')
       const record = records.find((r) => r.id === mine.id)
@@ -80,8 +80,8 @@ export async function projectCommand(
   rest: string[],
   values: { machine?: string; name?: string; icon?: string; reset?: boolean },
 ) {
-  const machine = rt.resolveMachine(values.machine)
-  const here = !machine.config
+  const machine = await rt.resolveMachine(values.machine)
+  const here = !machine.remote
   const folder = (dir: string) => here ? resolve(dir) : dir
   const done = (p: Project, said: string) => rt.print(p, () => console.log(said))
 
@@ -131,7 +131,7 @@ export async function projectCommand(
     if (rest.length > 1) throw new RpcError('usage', `${rt.app.id} project rm [project]`)
     const p = await resolveProject(rt, rest[0], machine)
     await rt.runAction(machine, 'project.remove', { id: p.id })
-    return rt.print({ removed: p.id }, () => console.log(`Removed ${sayProject(p)}${machine.config ? ` from ${machine.label}` : ''}. Its threads stay, outside any project`))
+    return rt.print({ removed: p.id }, () => console.log(`Removed ${sayProject(p)}${machine.remote ? ` from ${machine.label}` : ''}. Its threads stay, outside any project`))
   }
   throw new RpcError('usage', `Unknown: ${rt.app.id} project ${sub}`)
 }

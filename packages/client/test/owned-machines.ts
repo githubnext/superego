@@ -5,8 +5,8 @@ import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { listen, openDaemon, type Daemon, type DaemonApi, type DaemonExtension } from '@superegotools/daemon'
-import { defineApp, type MachineEntry, type ThreadInfo } from '@superegotools/protocol'
+import { connectSocket, defineDaemonExtension, listen, openDaemon, type Daemon, type DaemonApi, type DaemonExtension } from '@superegotools/daemon'
+import { defineApp, PROTOCOL_VERSION, type MachineEntry, type Notifications, type ThreadInfo } from '@superegotools/protocol'
 import { createAway } from '../../daemon/src/away/index.ts'
 import { createRelay } from '../../daemon/src/relay.ts'
 import { machineHub, MachineStore } from '../src/index.ts'
@@ -138,4 +138,31 @@ export async function talk(h: Home, id: string, text: string, params: Record<str
   await until(async () => (await h.call<{ thread: ThreadInfo }>(id, 'thread.read', { thread: thread.id })).thread.status.state === 'done', `“${text}” to be answered`)
   return thread.id
 }
+/** This computer's daemon itself, owning `b` (claimed from its machines.json): clients of it, and its extension's API. */
+export async function homeDaemon(w: Workspace, b: Box) {
+  const file = machinesFile(w)
+  const { id } = await file.add({ label: 'Box', via: b.via })
+  await file.close()
+  let api!: DaemonApi
+  const vms = defineDaemonExtension({ name: 'vms', version: '1.0.0', api: '^5.96', setup(superego) { api = superego; superego.machines.own(b.owner, { claim: [{ id, target: '', kind: VM }] }) } })
+  const dataDir = join(w.dir, 'home')
+  const daemon = await openDaemon({ app: homeApp, dataDir, defaultCwd: w.dir, agentsDir: join(w.dir, 'agents'), extensions: [vms], reach: (self) => machineHub({ app: homeApp, dataDir, self }) })
+  const socket = join(w.dir, 'home.sock')
+  const server = await listen(daemon, socket)
+  w.cleanups.push(async () => { server.close(); await daemon.close() })
+  /** A client: `hello`, what it says it is. What it hears from the box is in `events`. */
+  const client = async (hello: Record<string, unknown> = {}) => {
+    const { peer, socket: conn } = await connectSocket(socket)
+    w.cleanups.push(() => conn.destroy())
+    const events: Notifications['relay.event'][] = []
+    peer.on('relay.event', (event: Notifications['relay.event']) => { events.push(event) })
+    await peer.call('hello', { client: 'test', version: PROTOCOL_VERSION, ...hello })
+    return { peer, conn, events, there: <T = unknown>(method: string, params: unknown = {}) => peer.call<T>('relay.call', { machine: id, method, params }) }
+  }
+  const { peer } = await client()
+  const state = async () => (await peer.call<{ value: MachineEntry[] }>('machines.watch', {})).value.find((m) => m.id === id)?.state
+  await until(async () => await state() === 'connected', 'the link')
+  return { id, daemon, api, client, state }
+}
+
 export const machinesFile = (w: Workspace) => new MachineStore(join(w.dir, 'home'))

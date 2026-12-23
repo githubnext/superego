@@ -17,7 +17,7 @@ import type { Store } from './parts.ts'
  * number of the copying that wrote it, `seen` the entry the user saw it up to here, which its machine isn't told yet. Kept for good (`keptId`), its `machine` is '' and it says how it `ended`.
  * `moved`: the machines gone, by their link's id, to the daemon's that names what's kept of them.
  * `held`: messages waiting, in the order of `seq`, as they'd be sent (`params`). `sent`: what those that went are known by
- * where they went, for a while.
+ * where they went, for a while. `followed`: the thread that took a thread's place (`/clear`, a handoff), for what's held for it.
  */
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS machines (
@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS held (
   params TEXT NOT NULL, sending INTEGER NOT NULL DEFAULT 0, failed TEXT, UNIQUE (machine, thread, id)
 ) STRICT;
 CREATE TABLE IF NOT EXISTS sent (machine TEXT NOT NULL, thread TEXT NOT NULL, id TEXT NOT NULL, submission TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (machine, thread, id)) STRICT;
+CREATE TABLE IF NOT EXISTS followed (machine TEXT NOT NULL, thread TEXT NOT NULL, by_thread TEXT NOT NULL, PRIMARY KEY (machine, thread)) STRICT;
 `
 /** Columns a table got after it was first made: added to one made before. */
 const ADDED: [table: string, column: string, type: string][] = [

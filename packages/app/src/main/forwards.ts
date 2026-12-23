@@ -6,7 +6,7 @@
 // while the machine isn't connected is closed at once.
 import { createServer, type Server, type Socket } from 'node:net'
 import { FORWARD, loopbackOf, pipeForward, RpcError } from '@superegotools/protocol'
-import type { Link } from '@superegotools/client'
+import type { MachineLink } from '@superegotools/client'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { ownHost } from './own-hosts.ts'
 
@@ -31,7 +31,7 @@ export type Forwards = {
 /** How many free ports to try when the machine's own port is taken here. */
 const TRIES = 5
 
-export function createForwards({ machines, linkOf }: { machines(): MachineEntry[]; linkOf(machine: string): Link | undefined }): Forwards {
+export function createForwards({ machines, linkOf }: { machines(): MachineEntry[]; linkOf(machine: string): MachineLink | undefined }): Forwards {
   /** Each forward by `<machine> <host> <port>`: the port it listens at here. */
   const held = new Map<string, { port: Promise<number>; servers: Server[] }>()
   /** Each machine's forwards listening now: the port here, to the machine's own. */

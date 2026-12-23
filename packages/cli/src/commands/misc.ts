@@ -25,7 +25,7 @@ function formatDeviceLabel(d: WebDevice, app: AppConfig): string {
 }
 
 export async function webCommand(rt: CliRuntime, sub: string | undefined, rest: string[], values: { machine?: string }) {
-  const machine = rt.resolveMachine(values.machine)
+  const machine = await rt.resolveMachine(values.machine)
   if (sub === 'pair') {
     const ticket = await rt.runAction<{ link: string; code: string; expires: number }>(machine, 'web.pair')
     return rt.print(ticket, () => {
@@ -70,7 +70,7 @@ function signature(schema: ActionInfo['params']): string {
 }
 
 export async function actionsCommand(rt: CliRuntime, sub: string | undefined, values: { machine?: string; all?: boolean }) {
-  const machine = rt.resolveMachine(values.machine)
+  const machine = await rt.resolveMachine(values.machine)
   if (sub === 'log') {
     const log = await rt.on(machine, (call) => call('action.log', {}))
     return rt.print(log, () => table(log.map((e) => [new Date(e.at).toLocaleTimeString(), e.ok ? '✓' : '✗', e.id, e.source, `${e.ms}ms`, e.error ?? JSON.stringify(e.params ?? {})])))
@@ -110,7 +110,7 @@ export async function doCommand(rt: CliRuntime, argv: string[]) {
   const parsed = parseDo(argv)
   rt.json = parsed.json
   if (!parsed.id) throw new RpcError('usage', `${rt.app.id} do <action> [--<param> <value>...]; list them with: ${rt.app.id} actions`)
-  const result = await rt.runAction(rt.resolveMachine(parsed.machine), parsed.id, parsed.params)
+  const result = await rt.runAction(await rt.resolveMachine(parsed.machine), parsed.id, parsed.params)
   rt.print(result ?? { ok: true }, () => { if (result !== undefined && result !== null) console.log(typeof result === 'string' ? result : JSON.stringify(result, null, 2)) })
 }
 
@@ -118,9 +118,9 @@ export async function doCommand(rt: CliRuntime, argv: string[]) {
 
 /** `mcp`: an MCP server on stdio for one machine (mcp.ts), loaded only for this command. */
 export async function mcpCommand(rt: CliRuntime, name: string | undefined) {
-  const machine = rt.resolveMachine(name)
+  const machine = await rt.resolveMachine(name)
   const { serveMcp } = await import('../mcp.ts')
-  await serveMcp({ app: rt.app, label: machine.config ? machine.label : 'this computer', connect: (label) => rt.connect(machine, { client: `${rt.app.id}-outside`, label }) })
+  await serveMcp({ app: rt.app, label: machine.remote ? machine.label : 'this computer', connect: (label) => rt.connect(machine, { client: `${rt.app.id}-outside`, label }) })
   process.exit(0)
 }
 
@@ -151,7 +151,7 @@ type RendererProfile = {
 /** `app profile`: profile the running app's windows, through its own socket (the app's app-socket.ts). */
 export async function appCommand(rt: CliRuntime, sub: string | undefined, values: { machine?: string; seconds?: string; window?: string; 'no-trace'?: boolean }) {
   if (sub !== 'profile') throw new RpcError('usage', sub ? `Unknown: ${rt.app.id} app ${sub}` : `${rt.app.id} app profile [--seconds 10]`)
-  if (rt.resolveMachine(values.machine).config) throw new RpcError('usage', `${rt.app.id} app profile profiles the app on this computer`)
+  if ((await rt.resolveMachine(values.machine)).remote) throw new RpcError('usage', `${rt.app.id} app profile profiles the app on this computer`)
   const seconds = values.seconds === undefined ? 10 : Number(values.seconds)
   if (!(seconds > 0 && seconds <= 300)) throw new RpcError('usage', '--seconds is a number above 0, at most 300')
   const path = appSocketPath(rt.app, rt.dataDir)

@@ -27,7 +27,7 @@ const UNKNOWN = new Set(['undecided', 'disconnected', 'timeout', 'closed', 'rest
 
 export function createSuccessors({ store, machines, archive }: {
   store: Store
-  machines: Pick<Machines, 'get' | 'entry' | 'exclusive' | 'change' | 'held'>
+  machines: Pick<Machines, 'get' | 'entry' | 'exclusive' | 'change'>
   /** Archive the thread a machine belongs to, with it: called with the machine to itself. */
   archive(machine: Owned): void
 }) {
@@ -74,8 +74,6 @@ export function createSuccessors({ store, machines, archive }: {
       return machines.exclusive(machine.id, async (at) => {
         const now = machines.get(machine.id)
         if (now?.reserved || now?.thread !== machine.thread) throw new RpcError('busy', now?.reserved ? 'Archiving…' : 'This thread was started over already')
-        // What it wouldn't take would stay behind with it, unseen.
-        if (machines.held({ machine: machine.id, thread: machine.thread! }).length) throw new RpcError('busy', "A message to this thread wasn't sent", { hint: 'Take it back first: it would stay with this one.' })
         const requestId = typeof params.requestId === 'string' && params.requestId ? params.requestId : randomUUID()
         // One before it that nobody knows the end of is settled first: then it's this thread's no more, or never was.
         const before = rowOf(machine.id)

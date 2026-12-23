@@ -21,9 +21,10 @@ import type { Json } from './settings.ts'
 
 /**
  * What a client offers to do for its daemon, said in its hello. `pages`: host pages for `page.drive`; `page-capture`:
- * its `capture` too.
+ * its `capture` too. `page-machines`: it takes a `page.drive` that says whose machine's page it is (`machine`), passed
+ * on by the daemon it's connected to for a machine only that daemon links to.
  */
-export const CLIENT_FEATURES = ['pages', 'page-capture'] as const
+export const CLIENT_FEATURES = ['pages', 'page-capture', 'page-machines'] as const
 export type ClientFeature = (typeof CLIENT_FEATURES)[number]
 
 /**
@@ -109,7 +110,8 @@ export type PageSite = { site?: string; allowed: boolean }
 
 /** The methods a client hosting pages answers (called by the daemon). */
 export type PageMethods = {
-  'page.drive': { params: PageDrive; result: PageInfo | PageSite | PageFrame[] | PageFound | PageCapture | Json | null }
+  /** `machine` (`page-machines`): the machine of the daemon asking, by its link's id, when that isn't the one the client is connected to. */
+  'page.drive': { params: PageDrive & { machine?: string }; result: PageInfo | PageSite | PageFrame[] | PageFound | PageCapture | Json | null }
 }
 
 /**

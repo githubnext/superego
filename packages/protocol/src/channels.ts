@@ -15,6 +15,12 @@ export const CHUNK = 64 * 1024
 /** How much a receiver lets a sender have in flight, unacknowledged. */
 export const WINDOW = 512 * 1024
 
+/**
+ * (`away`) A channel to a machine the daemon reaches, through it: `{ machine, kind, params }`, joined to one of `kind`
+ * there. Refused unless that machine is connected; ended with the daemon's link to it.
+ */
+export const RELAY = 'relay'
+
 type ChannelOpen = { ch: string; kind: string; params?: unknown; window: number }
 
 /** Accepts a channel the other side opened; throw to refuse it. Set `onData` before returning to read what comes. */

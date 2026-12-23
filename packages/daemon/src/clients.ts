@@ -32,10 +32,16 @@ export class Clients {
   #timer: ReturnType<typeof setTimeout> | undefined
   #hostname: string
   #windowKinds: Set<string>
+  #passesOn: string | undefined
   #windows: Windows = { here: false, elsewhere: [], browser: false, reached: [] }
 
   /** `hostname`: this machine's, to tell a client on another computer by its hello. `windowKinds`: the kinds that are a window (the app's, a browser's). */
-  constructor({ hostname, windowKinds }: { hostname: string; windowKinds: string[] }) {
+  constructor({ hostname, windowKinds, passesOn }: {
+    hostname: string; windowKinds: string[]
+    /** The kind of another daemon reaching this one, which passes on what its own windows show here: they count as windows on its computer. */
+    passesOn?: string
+  }) {
+    this.#passesOn = passesOn
     this.#hostname = hostname.toLowerCase()
     this.#windowKinds = new Set(windowKinds)
   }
@@ -74,12 +80,16 @@ export class Clients {
     this.#changed(true)
   }
 
+  /** Whether a connection is the user's windows', its own or passed on. */
+  #isWindow = ({ info, views }: { info: ClientInfo; views?: Map<string, WindowView> }) =>
+    !info.from && (this.#windowKinds.has(info.kind) || (info.kind === this.#passesOn && [...views?.values() ?? []].some((view) => view.thread !== undefined)))
+
   /**
    * Where the user's windows are: the app's and browsers', not an agent's command line, nor another daemon reaching this
    * one. With none connected, where they last were: a window that went to sleep hasn't moved.
    */
   windows(): Windows {
-    const entries = [...this.#entries.values()].filter(({ info }) => !info.from && this.#windowKinds.has(info.kind))
+    const entries = [...this.#entries.values()].filter(this.#isWindow)
     if (entries.length) {
       const windows = entries.map((e) => e.info)
       const browsers = entries.filter(({ info }) => info.elsewhere && info.via !== 'socket')
@@ -144,7 +154,7 @@ export class Clients {
    */
   windowPeers(): { info: ClientInfo; view?: WindowView & { at: number }; notify(method: string, params: unknown): void }[] {
     return [...this.#entries.values()]
-      .filter(({ info }) => !info.from && this.#windowKinds.has(info.kind))
+      .filter(this.#isWindow)
       .sort((a, b) => b.info.activeAt - a.info.activeAt)
       .flatMap(({ info, peer, views }) => {
         const notify = (method: string, params: unknown) => peer.notify(method, params)

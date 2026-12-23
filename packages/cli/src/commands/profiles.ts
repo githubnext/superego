@@ -65,7 +65,7 @@ function formatUpdateResult(r: UpdateResult): string {
  * project's profile allowed as it was is allowed again: what changed is only the tsconfig.json written here.
  */
 async function profileTypesCommand(rt: CliRuntime, name: string | undefined, values: { machine?: string; user?: boolean }, machine: Machine) {
-  if (machine.config) throw new RpcError('usage', `${rt.app.id} profile types sets up profiles here; on another machine, run it there`)
+  if (machine.remote) throw new RpcError('usage', `${rt.app.id} profile types sets up profiles here; on another machine, run it there`)
   const list = (await rt.runAction<ProfileInfo[]>(machine, 'profile.list', { cwd: process.cwd(), ...(values.user ? { user: true } : {}) }))
     .filter((p) => (values.user ? p.scope === 'user' : p.scope === 'project') && (!name || p.name === name))
   if (!list.length) {
@@ -124,7 +124,7 @@ async function defaultProfileCommand(
  */
 async function profileUiCommand(rt: CliRuntime, sub: 'allow-ui' | 'revoke-ui', machine: Machine, which: string | undefined) {
   if (sub === 'allow-ui') rt.userOnly(`Let a profile's or extension's UI from ${machine.label} run in this window`)
-  if (!machine.config) throw new RpcError('usage', `This computer's profiles run on its daemon's say: ${rt.app.id} profile allow. Name another machine: -m <machine>`)
+  if (!machine.remote) throw new RpcError('usage', `This computer's profiles run on its daemon's say: ${rt.app.id} profile allow. Name another machine: -m <machine>`)
   if (!which) throw new RpcError('usage', `${rt.app.id} profile ${sub} <name|dir> -m <machine>`)
   const store = new UiAllowStore(rt.dataDir)
   if (sub === 'revoke-ui') {
@@ -165,8 +165,8 @@ export async function profileCommand(
   rest: string[],
   values: { machine?: string; user?: boolean; none?: boolean; reset?: boolean },
 ) {
-  const machine = rt.resolveMachine(values.machine)
-  const cwd = machine.config ? undefined : process.cwd()
+  const machine = await rt.resolveMachine(values.machine)
+  const cwd = machine.remote ? undefined : process.cwd()
   if (!sub) {
     const list = await rt.runAction<ProfileInfo[]>(machine, 'profile.list', cwd ? { cwd } : {})
     return rt.print(list, () => {
@@ -187,7 +187,7 @@ export async function profileCommand(
   }
   if (sub === 'install' || sub === 'remove') {
     if (!rest[0]) throw new RpcError('usage', `${rt.app.id} profile ${sub} <git:host/owner/repo[@ref] | folder>`)
-    const source = machine.config ? rest[0] : sourceHere(rest[0])
+    const source = machine.remote ? rest[0] : sourceHere(rest[0])
     if (sub === 'remove') {
       const removed = await rt.runAction<{ source: string; dir: string; deleted: boolean }>(machine, 'profile.remove', { source })
       return rt.print(removed, () => console.log(`Removed ${removed.source}${removed.deleted ? `, and its clone (${removed.dir})` : ''}`))
@@ -200,7 +200,7 @@ export async function profileCommand(
     })
   }
   if (sub === 'update') {
-    const results = await rt.runAction<UpdateResult[]>(machine, 'profile.update', rest[0] ? { source: machine.config ? rest[0] : sourceHere(rest[0]) } : {})
+    const results = await rt.runAction<UpdateResult[]>(machine, 'profile.update', rest[0] ? { source: machine.remote ? rest[0] : sourceHere(rest[0]) } : {})
     if (results.some((r) => r.result === 'failed')) process.exitCode = 1
     return rt.print(results, () => {
       if (!results.length) return console.log('No profile sources to update')
@@ -208,7 +208,7 @@ export async function profileCommand(
     })
   }
   if (sub === 'new') {
-    if (machine.config) throw new RpcError('usage', `${rt.app.id} profile new makes a profile here; on ${machine.label}, run it there`)
+    if (machine.remote) throw new RpcError('usage', `${rt.app.id} profile new makes a profile here; on ${machine.label}, run it there`)
     const name = rest[0] ?? 'default'
     if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) throw new RpcError('usage', 'A profile name is lowercase letters, digits and dashes')
     const dir = values.user ? join(rt.dataDir, 'profiles', name) : join(process.cwd(), '.superego', 'profiles', name)
@@ -280,7 +280,7 @@ type Step = () => Chosen | undefined | Promise<Chosen | undefined>
  */
 async function findProfileHere(rt: CliRuntime, values: { profile?: string; user?: boolean }, command: string, make = false): Promise<Chosen> {
   const here = realPath(process.cwd())
-  const local = rt.resolveMachine(undefined)
+  const local = await rt.resolveMachine(undefined)
   const inside = (dir: string) => { const at = relative(realPath(dir), here); return !at.startsWith('..') && !isAbsolute(at) }
   const innermost = <P extends ProfileRef>(list: P[]) => list.filter((p) => inside(p.dir)).sort((a, b) => b.dir.length - a.dir.length)[0]
   const profiles = (params: Record<string, unknown>) => rt.runAction<ProfileInfo[]>(local, 'profile.list', { cwd: process.cwd(), ...params })
@@ -365,7 +365,7 @@ function installedExtensionAt(rt: CliRuntime, at: string): { dir: string; root: 
 
 /** `extensions`: what each extension on a machine is and does (inspect.ts), with `--thread`, what that thread goes without. */
 export async function extensionsCommand(rt: CliRuntime, values: { machine?: string; thread?: string }) {
-  const machine = rt.resolveMachine(values.machine)
+  const machine = await rt.resolveMachine(values.machine)
   const report = await rt.on(machine, (call) => call('extension.inspect', values.thread ? { thread: values.thread } : {}))
   return rt.print(report, () => console.log(formatReport(report, machine.label, rt.app.id)))
 }
@@ -385,7 +385,7 @@ export async function extensionCommand(
     const { written, madeProfile, missing, notes } = newExtension(dir, name, kind, await authorTypes(rt.dataDir, rt.options.types))
     // You wrote it, so it may run: a project's profile is allowed as it is now. An agent's waits for the user's Allow.
     const project = profile.scope === 'project'
-    if (project && !rt.agentThread()) await rt.runAction(rt.resolveMachine(undefined), 'profile.allow', { cwd: dir, name: profile.name })
+    if (project && !rt.agentThread()) await rt.runAction(await rt.resolveMachine(undefined), 'profile.allow', { cwd: dir, name: profile.name })
     return rt.print({ dir, written, madeProfile, missing }, () => {
       console.log(`Made ${name} (${KIND_SAYS[kind]}) in ${dir}${madeProfile ? ', a new profile' : ''}:`)
       for (const file of written) console.log(`  ${file}`)
@@ -398,7 +398,7 @@ export async function extensionCommand(
     })
   }
   if (sub === 'test') {
-    if (rt.resolveMachine(values.machine).config) throw new RpcError('usage', `${rt.app.id} extension test runs here; on another machine, run it there`)
+    if ((await rt.resolveMachine(values.machine)).remote) throw new RpcError('usage', `${rt.app.id} extension test runs here; on another machine, run it there`)
     const timeout = parsePositiveSeconds(values.timeout)
     // An installed extension's (its folder, a test file in it, or run in it): its tests, typed by its root's tsconfig.
     const installed = !values.profile && !values.user ? installedExtensionAt(rt, rest[0] ? resolve(rest[0]) : process.cwd()) : undefined
@@ -416,9 +416,9 @@ export async function extensionCommand(
     return
   }
   if (sub === 'reload') {
-    const machine = rt.resolveMachine(values.machine)
+    const machine = await rt.resolveMachine(values.machine)
     // Here: the profile as `test` picks it, by its own folder. Elsewhere: by name, as a thread in its default folder would.
-    const profile = machine.config ? undefined : await profileHere(rt, values, 'reload')
+    const profile = machine.remote ? undefined : await profileHere(rt, values, 'reload')
     const params = profile ? { cwd: profile.dir, name: profile.name } : values.profile ? { name: values.profile } : {}
     const ref = await rt.runAction<ProfileRef & { problems?: string[] }>(machine, 'profile.reload', params)
     return rt.print(ref, () => {

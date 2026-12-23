@@ -23,6 +23,11 @@ function emptied({ image: _, ...record }: ProjectRecord, machine: string): Proje
   return { ...record, machineSettings: { [machine]: { settings: {}, updatedAt: Date.now() } } }
 }
 
+/** A machine that's gone for good (by its daemon's id): its own settings leave the projects, here and wherever they're kept in step. */
+export async function forgetMachine(projects: Projects, machine: string): Promise<void> {
+  for (const record of await projects.records()) if (named(record, machine)) await projects.join(emptied(record, machine))
+}
+
 export function syncProjects(projects: Projects, relay: Pick<Relay, 'entries' | 'watch' | 'call' | 'offers' | 'watchValue'>, report: (problem: string) => void): () => void {
   /** The machines whose projects are watched, by id: how to stop. */
   const watching = new Map<string, Promise<(() => void) | undefined>>()

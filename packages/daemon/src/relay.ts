@@ -7,7 +7,8 @@
 // A call goes with who it's for (a thread's shell, an extension: `Caller`), as `relay.as`, so the machine there refuses
 // it the user's consent as this one would. One whose daemon is older and doesn't know `relay.as` would take a plain call
 // as the user's: what could be consent isn't passed on to it for a caller at all (see `older`).
-import { RpcError, type Caller, type Channel, type MachineEntry, type MachineKind, type Router, type RpcPeer, type ThreadInfo } from '@superegotools/protocol'
+import { randomUUID } from 'node:crypto'
+import { RELAY, RpcError, type Caller, type Channel, type MachineEntry, type MachineKind, type Router, type RpcPeer, type ThreadInfo } from '@superegotools/protocol'
 import { RESERVED } from './extension-host.ts'
 
 /**
@@ -43,6 +44,8 @@ export type MachineReach = {
    * undefined for one reached `via` a command, which git can't use.
    */
   git?(machine: string): GitTransport | undefined
+  /** Open a channel of `kind` on one, over its link. */
+  channel?(machine: string, kind: string, params: unknown): Promise<Channel>
   /** What's answered here of a call to a machine for `caller`: an owned one's messages, and all of it while it sleeps (away/). */
   take?(machine: string, method: string, params: unknown, caller: Caller): Promise<unknown> | undefined
   /** Run git there while nothing else is done with the machine and it's up: an owned one's (away/link.ts), any other as it is. */
@@ -121,6 +124,8 @@ type Peer = {
   used: Set<string>
   /** The watches it opened elsewhere, by machine and sub. */
   subs: Set<string>
+  /** What it said its windows show there (`client.view`), by machine and window: said to be gone as it goes. */
+  views?: Set<string>
   notify(machine: string, method: string, params: unknown): void
   closed: boolean
 }
@@ -136,6 +141,8 @@ export type Relay = ReturnType<typeof createRelay>
  */
 export function createRelay(reach: MachineReach | undefined, self: () => MachineEntry, router: Pick<Router<never>, 'consentOf'>) {
   const peers = new Set<Peer>()
+  /** The daemon is closing: connections still going on their way ask nothing of the other machines. */
+  let ending = false
   const owners = new Map<string, Peer>()
   const watchers = new Set<(entries: MachineEntry[]) => void>()
   const here = (): MachineEntry => { const colour = reach?.hereColour?.(); return { ...self(), ...(colour ? { colour } : {}) } }
@@ -348,6 +355,13 @@ export function createRelay(reach: MachineReach | undefined, self: () => Machine
     },
     /** `work` with git there, the machine up meanwhile: nothing puts an owned one to sleep in the middle. */
     whileUp: <T,>(machine: string, work: () => Promise<T>): Promise<T> => reach?.whileUp ? reach.whileUp(machine, work) : work(),
+    /** A channel of `kind` on `machine`, for a client here (`RELAY`). */
+    async channel(machine: string, kind: string, params: unknown): Promise<Channel> {
+      linked(machine)
+      // An upload is to this daemon, and goes on with the call that names it.
+      if (kind === 'upload' || kind === RELAY || !reach!.channel) throw new RpcError('unknown_channel', `A ${kind} channel isn't passed on`)
+      return reach!.channel(machine, kind, params)
+    },
     reconnect(id: string) {
       if (id === 'local') throw new RpcError('invalid', 'This machine has no link to itself')
       linked(id)
@@ -355,13 +369,20 @@ export function createRelay(reach: MachineReach | undefined, self: () => Machine
     },
     /** One connection's relay: what it calls, and the events that come back for it. */
     connect(notify: Peer['notify']) {
-      const peer: Peer = { used: new Set(), subs: new Set(), notify, closed: false }
+      const peer: Peer = { used: new Set(), subs: new Set(), views: new Set(), notify, closed: false }
+      const own = randomUUID()
       peers.add(peer)
       return {
         /** `caller`: who it's for (nothing: the user's own), as this connection says it. */
         async call(machine: string, method: string, params: unknown, caller: Caller): Promise<unknown> {
           linked(machine)
           peer.used.add(machine)
+          if (method === 'client.view') {
+            // Its connection there is this daemon's, shared by every window here: each by a name of its own.
+            const view = { window: own, ...(params as { window?: string } | null) }
+            params = view
+            peer.views!.add(key(machine, view.window))
+          }
           const result = await send(machine, method, params, caller)
           const sub = (result as { sub?: unknown } | null)?.sub
           if (method === 'unwatch') {
@@ -378,15 +399,23 @@ export function createRelay(reach: MachineReach | undefined, self: () => Machine
         close() {
           peer.closed = true
           peers.delete(peer)
+          if (ending) return
           for (const k of peer.subs) {
             owners.delete(k)
             const [machine, sub] = k.split('\n') as [string, string]
             void reach!.call(machine, 'unwatch', { sub }).catch(() => {})
           }
           peer.subs.clear()
+          for (const k of peer.views!) {
+            const [machine, window] = k.split('\n') as [string, string]
+            // Not connected now: what its windows show went with the link.
+            void reach!.call(machine, 'client.view', { window }).catch(() => {})
+          }
         },
       }
     },
-    async close() { off?.(); await reach?.close() },
+    /** The daemon is closing: called before what the machines are kept in is. */
+    end() { ending = true },
+    async close() { ending = true; off?.(); await reach?.close() },
   }
 }

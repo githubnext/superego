@@ -11,7 +11,7 @@ vi.mock('@superegotools/client', async (original) => ({
     entry() { return { id: 'local', state: this.state, problems: ['existing'] } }
     start() {}
     stop() {}
-    call(method: string) { return method === 'threads.watch' ? threads() : auth() }
+    call(method: string) { return method === 'machines.watch' ? Promise.resolve({ sub: 'm', value: [] }) : method === 'threads.watch' ? threads() : auth() }
   },
   MachineStore: class { hereColour() {} },
   MachineLinks: class { entries() { return [] } list() { return [] } },

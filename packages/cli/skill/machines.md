@@ -112,7 +112,8 @@ core knows nothing of clouds: it lists the place, keeps the start, shows how it 
 | `machines.refresh(id)` | start a sleeping one and stop it again, linked to by nothing |
 | `secrets.move(from, to)` | a secret of its own under another of its keys, declared and not set: `true` once moved, `false` when there was none |
 
-Only this computer's daemon links to an owned machine; windows, phones and the command line reach it through that. It's in
+Only this computer's daemon links to an owned machine; windows, phones and the command line reach it through that
+(`relay.call`, and streams by a `relay` channel, `{ machine, kind, params }`). It's in
 no `machines.json`, and `machines.update` and `remove` refuse it (`owned`). Its `MachineEntry`'s `state` may be `asleep` or
 `waking`, and it says its `owner`, `kind`, `thread` and `sleep`. One with a `thread` belongs to it: leave it out where a
 thread picks a machine.
@@ -176,4 +177,16 @@ import { say, testDaemon } from 'superego/testing'
 const box = await testDaemon({ model: [say('Fixed.')] })
 const mac = await testDaemon({ extensions: [lead], reaches: [{ label: 'box', daemon: box }] })
 const link = mac.reached('box')
+```
+
+For machines your extension makes, `owned(target)` is the test daemon at an ssh target it adds: linked to only while your
+`look` says it runs, as for real (`linked(target)` hears of each link, so a test can hold that nothing reaches a stopped
+one).
+
+<!-- check: module; declare const vms: import('superego').DaemonExtension -->
+```ts
+import { testDaemon } from 'superego/testing'
+
+const vm = await testDaemon()
+const mac = await testDaemon({ extensions: [vms], owned: (target) => target === 'me@vm-1' ? vm : undefined })
 ```

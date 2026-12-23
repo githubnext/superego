@@ -16,8 +16,6 @@ it('offers a machine that belongs to a thread to no other', () => {
   expect(isShared({ thread: '12' })).toBe(false)
 })
 
-// Until a daemon does it, it doesn't say so: a window asks `has(machine, 'away')` first.
-it('announces what is built, and not what isn\'t yet', () => {
-  for (const feature of ['start-once', 'places']) expect(FEATURES).toContain(feature)
-  expect(FEATURES).not.toContain('away')
+it('announces what is built', () => {
+  for (const feature of ['start-once', 'places', 'away']) expect(FEATURES).toContain(feature)
 })

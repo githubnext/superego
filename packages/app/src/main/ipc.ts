@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto'
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { RpcError } from '@superegotools/protocol'
-import type { Link } from '@superegotools/client'
+import type { MachineLink } from '@superegotools/client'
 import { CHANNEL, type CallResult, type ChannelEvent, type MachineEntry } from '../shared/bridge.ts'
 import { APP } from '../shared/app-settings.ts'
 import type { AppWindow, HeldChannel } from './app-windows.ts'
@@ -25,7 +25,7 @@ const subKey = (machine: string, sub: string) => `${machine}\n${sub}`
  */
 export type SubRouter = ReturnType<typeof createSubRouter>
 
-export function createSubRouter(linkOf: (machine: string) => Link | undefined) {
+export function createSubRouter(linkOf: (machine: string) => MachineLink | undefined) {
   const owners = new Map<string, AppWindow>()
 
   const drop = (window: AppWindow) => {
@@ -85,7 +85,7 @@ export function createSubRouter(linkOf: (machine: string) => Link | undefined) {
 
 export type IpcOptions = {
   machines(): MachineEntry[]
-  linkOf(machine: string): Link | undefined
+  linkOf(machine: string): MachineLink | undefined
   /** The open window whose page this is. */
   windowOf(contents: WebContents): AppWindow | undefined
   /** A call on the app's own endpoint, from `window`. */

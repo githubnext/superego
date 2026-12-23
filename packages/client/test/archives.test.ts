@@ -385,12 +385,14 @@ it('follows its thread to the one that takes its place, over a lost answer and a
   const { created } = await h.call<{ created: ThreadInfo }>(id, 'thread.replace', { thread, prompt: 'Afresh' })
   expect(h.away.machines.get(id)!.thread).toBe(created.id)
   await until(async () => (await h.call<ThreadInfo[]>(id, 'thread.list')).every((t) => t.status.state === 'done'))
-  const { thread: next } = await h.call<{ thread: string }>(id, 'action.run', { id: 'thread.handoff', params: { thread: created.id }, exposure: 'cli' })
+  let { thread: next } = await h.call<{ thread: string }>(id, 'action.run', { id: 'thread.handoff', params: { thread: created.id }, exposure: 'cli' })
   expect(h.away.machines.get(id)!.thread).toBe(next)
   await until(async () => (await h.call<ThreadInfo[]>(id, 'thread.list')).every((t) => t.status.state === 'done'))
-  // One it wouldn't take would stay behind, unseen: taken back first.
+  // One it wouldn't take goes along, to be taken back there.
   h.away.store.run('INSERT INTO held (machine, thread, id, at, params, failed) VALUES (?, ?, ?, ?, ?, ?)', id, next, 'm1', 1, JSON.stringify({ text: 'Too long' }), 'Refused')
-  await expect(h.call(id, 'thread.replace', { thread: next })).rejects.toMatchObject({ kind: 'busy', message: "A message to this thread wasn't sent" })
+  next = (await h.call<{ created: ThreadInfo }>(id, 'thread.replace', { thread: next })).created.id
+  expect(h.away.machines.get(id)!.thread).toBe(next)
+  expect(h.away.machines.held({ machine: id, thread: next })).toMatchObject([{ id: 'm1', failed: 'Refused' }])
   await h.call(id, 'thread.withdraw', { thread: next, submission: 'm1' })
   // One refused leaves it as it is.
   await expect(h.call(id, 'thread.replace', { thread: next, profile: 'nope' })).rejects.toThrow()
@@ -407,5 +409,5 @@ it('follows its thread to the one that takes its place, over a lost answer and a
   expect(await h.call<ThreadInfo[]>(id, 'thread.list')).toMatchObject([{ id: last }, { id: created.id }])
   await archive(h, id, last)
   await over(h, id)
-  expect(h.away.copies.threads('')).toHaveLength(4)
+  expect(h.away.copies.threads('')).toHaveLength(5)
 })

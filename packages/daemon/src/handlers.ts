@@ -3,7 +3,7 @@
 // call is `invalid_params`, as an action's is. What it watches ends with it.
 import { randomUUID } from 'node:crypto'
 import {
-  arr, bool, consentRefused, EXTENSION_API, int, lit, num, obj, opt, paramsParser, PROTOCOL_VERSION, RpcError, str, union, unknown, type Caller, type ExtensionAbout, type JsonSchema, type KeepsRunning,
+  arr, bool, Channels, consentRefused, RELAY, EXTENSION_API, int, lit, num, obj, opt, paramsParser, PROTOCOL_VERSION, RpcError, str, union, unknown, type Caller, type ExtensionAbout, type JsonSchema, type KeepsRunning,
   type Json, type MachineInfo, type ThreadInfo, type Methods, type Notifications, type PageEvent, type PaneCheckpointResult, type RpcPeer,
 } from '@superegotools/protocol'
 import { serveSettings } from '@superegotools/settings'
@@ -16,6 +16,7 @@ import type { threadFiles } from './files.ts'
 import type { DaemonContext, Host } from './host.ts'
 import { inProject } from './profile-writes.ts'
 import type { ProfileHost } from './profile-host.ts'
+import { pipe, type Carry } from './away/carry.ts'
 import type { createSynthetic } from './away/serve.ts'
 import type { Relay } from './relay.ts'
 import type { Threads } from './threads.ts'
@@ -96,13 +97,15 @@ export type Served = {
   outsideMayStart(): boolean
   /** The threads only here: being started elsewhere, or kept once their machine was gone. Listed with this machine's own, and answered for. */
   away: ReturnType<typeof createSynthetic>
+  /** The pages other machines' daemons drive in the apps connected here. */
+  carry: Carry
   /** What each browser's window lets run of other machines' UI (web-ui.ts). */
   webUi: WebUiAllowed
 }
 
 /** Serve one connection: its methods registered on `peer`, until the returned cleanup, as it disconnects. */
 export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?: () => void }, served: Served): () => void {
-  const { host, machine, clients, pages, relay, extensions, profiles, threads, files, images, webUi, away } = served
+  const { host, machine, clients, pages, relay, extensions, profiles, threads, files, images, webUi, away, carry } = served
   const { options, settings, router, values } = host
   const subs = new Map<string, () => unknown>()
   const connection = serveConnection(peer, { ...(hangUp ? { hangUp } : {}) })
@@ -372,13 +375,21 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
   for (const method of Object.keys(handlers)) { const run = lookup(method)!; peer.handle(method, (params) => run(params, own())) }
   peer.handleOthers((method) => { const run = lookup(method); return run && ((params) => run(params, own())) })
   // What a page this client hosts did, for the session driving it.
-  const offPageEvents = peer.on('page.event', (event: PageEvent) => pages.event(self, event))
+  const offPageEvents = peer.on('page.event', (event: PageEvent) => { if (!carry.event(self, event)) pages.event(self, event) })
+  // A stream to a machine this daemon reaches: a terminal there, a page's localhost.
+  Channels.of(peer).accept(RELAY, async (channel, { machine: target, kind, params }: { machine?: unknown; kind?: unknown; params?: unknown }) => {
+    // An agent's shell has its own machine's; another's terminal isn't its to type in.
+    if (from) throw new RpcError('denied', "A stream to another machine is a window's to open, not an agent's")
+    if (typeof target !== 'string' || typeof kind !== 'string') throw new RpcError('invalid', 'A relayed channel names its machine and kind')
+    pipe(channel, await relay.channel(target, kind, params))
+  })
   return () => {
     offWebUi()
     disconnect()
     connection.close()
     offPageEvents()
     pages.gone(self)
+    carry.gone(self)
     extensions.uiProblems(self, undefined)
     clients.remove(self)
     relayed.close()

@@ -9,7 +9,7 @@ import {
 } from '@superegotools/client'
 import {
   compareVersions, driftPhrase, machineConsent, RpcError, versionOf,
-  type AppConfig, type Hello,
+  type AppConfig, type Hello, type MachineEntry,
 } from '@superegotools/protocol'
 import { parsePositiveSeconds, PROBE, table, type CliRuntime, type Machine } from '../runtime.ts'
 
@@ -41,10 +41,19 @@ function formatMachineStatus(row: MachineProbe, app: AppConfig): string {
   return drift ? `${base} · runs ${drift}` : base
 }
 
+/** How a machine an extension made stands, as this computer's daemon says: it alone reaches it. */
+function formatOwnedStatus({ state, sleep, error, machine }: MachineEntry): string {
+  if (state === 'connected') return `answers (${machine?.hostname ?? 'connected'})`
+  if (state === 'asleep' || state === 'waking') return sleep?.problem ? `${state}: ${sleep.problem}` : sleep?.pausing ? `${state} (being stopped)` : state
+  return `not answering: ${error ?? state}`
+}
+
 /** Each machine, and whether it answers within `seconds` (PROBE's, unless given). */
 async function listMachines(rt: CliRuntime, seconds?: string) {
   const deadline = (parsePositiveSeconds(seconds) ?? PROBE / 1000) * 1000
-  const all: Machine[] = [{ id: 'local', label: 'This computer' }, ...rt.machines.list().map((config) => ({ id: config.id, label: config.label, config }))]
+  const all: Machine[] = [{ id: 'local', label: 'This computer' }, ...rt.machines.list().map((config) => ({ id: config.id, label: config.label, remote: true, config }))]
+  // Known of by this computer's daemon alone; one that can't say is a row of its own already (This computer's).
+  const owned = await rt.ownedMachines().catch((error: unknown) => { console.error(`The machines extensions made: ${error instanceof Error ? error.message : String(error)}`); return [] })
   const rows: MachineProbe[] = await Promise.all(all.map(async (machine): Promise<MachineProbe> => {
     if (machine.config && !machine.config.enabled) return { ...machine, state: 'disabled' }
     try {
@@ -66,12 +75,15 @@ async function listMachines(rt: CliRuntime, seconds?: string) {
     const drift = row.config && row.state === 'answers' ? compareVersions(here, row.version) : undefined
     return drift ? { ...row, drift } : row
   })
-  rt.print(described, () => table(described.map((row) => [
-    row.id === 'local' ? 'local' : row.id.slice(0, 8),
-    row.label,
-    row.config ? routeOf(row.config, rt.app) : 'this computer',
-    formatMachineStatus(row, rt.app),
-  ])))
+  rt.print([...described, ...owned.map((machine) => ({ ...machine, state: machine.owned!.state === 'connected' ? 'answers' : machine.owned!.state }))], () => table([
+    ...described.map((row) => [
+      row.id === 'local' ? 'local' : row.id.slice(0, 8),
+      row.label,
+      row.config ? routeOf(row.config, rt.app) : 'this computer',
+      formatMachineStatus(row, rt.app),
+    ]),
+    ...owned.map(({ id, label, owned: entry }) => [id.slice(0, 8), label, `${entry!.kind?.noun ?? 'machine'}${entry!.kind?.detail ? ` at ${entry!.kind.detail}` : ''} (${entry!.owner})`, formatOwnedStatus(entry!)]),
+  ]))
 }
 
 /** Run ssh in this terminal, so it can ask, and leave a master behind that links and commands ride. */
@@ -122,6 +134,27 @@ const MACHINE_ACTION_SAY: Record<string, string> = {
   trust: 'Will trust whoever answers at',
 }
 
+/** What's done with a machine an extension made: woken, or removed with what's on it. Both the user's, and this computer's daemon's to do. */
+async function ownedCommand(rt: CliRuntime, sub: string, machine: Machine & { owned: MachineEntry }) {
+  const local: Machine = { id: 'local', label: 'This computer' }
+  const noun = machine.owned.kind?.noun ?? 'machine'
+  if (sub === 'wake') {
+    rt.userOnly(`Wake ${machine.label}`)
+    if (!rt.json) console.log(`Waking ${machine.label}…`)
+    await rt.runAction(local, 'machine.wake', { id: machine.id })
+    return rt.print({ ok: true }, () => console.log(`${machine.label} is up.`))
+  }
+  if (sub === 'rm') {
+    rt.userOnly(`Delete ${machine.label}`)
+    const thread = machine.owned.thread ?? null
+    await rt.runAction(local, 'machine.delete', { id: machine.id, thread })
+    return rt.print({ ok: true }, () => console.log(`${thread ? `Archiving “${machine.label}” with its ${noun}` : `Deleting ${machine.label}`}: its branches and conversations are brought here first, then the ${noun} is deleted. The app shows how it goes, and asks what it has to.`))
+  }
+  if (sub === 'disable' || sub === 'enable') throw new RpcError('owned', `${machine.label} is an extension's (${machine.owned.owner}): it sleeps when it isn't used, and isn't turned ${sub === 'enable' ? 'on' : 'off'}`, { hint: `Wake it: ${rt.app.id} machines wake ${machine.label}` })
+  if (!['login', 'update', 'trust'].includes(sub)) throw new RpcError('usage', `Unknown: ${rt.app.id} machines ${sub}`)
+  throw new RpcError('owned', `${machine.label} is an extension's (${machine.owned.owner}): only this computer's daemon reaches it`, { hint: "Its extension's page in the app has what can be done with it." })
+}
+
 export async function machinesCommand(
   rt: CliRuntime,
   sub: string | undefined,
@@ -144,7 +177,9 @@ export async function machinesCommand(
       return rt.print(added, () => console.log(`Added ${added.label}, but it doesn't answer yet: ${(error as Error).message}`))
     }
   }
-  const machine = rt.resolveMachine(rest[0])
+  const machine = await rt.resolveMachine(rest[0])
+  if (machine.owned) return ownedCommand(rt, sub, machine as Machine & { owned: MachineEntry })
+  if (sub === 'wake' && machine.config) throw new RpcError('invalid', `${machine.label} is yours to start: only a machine an extension made sleeps`)
   if (sub === 'update' && rest[0] && !machine.config) {
     throw new RpcError('invalid', `This computer's ${rt.app.name} is updated by hand: pull its checkout, then ${rt.app.id} daemon restart.`)
   }

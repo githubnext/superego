@@ -50,7 +50,7 @@ async function main(rt: CliRuntime, commands: Set<string>) {
   const core = coreCommands().get(first)
   if (core?.run) return core.run(rt, rest, values)
   const command = added.find((c) => c.name === first)
-  if (command) return command.run(rt.contextFor(rt.resolveMachine(values.machine)), rest[0], rest.slice(1), values as Record<string, string | boolean | undefined>)
+  if (command) return command.run(rt.contextFor(await rt.resolveMachine(values.machine)), rest[0], rest.slice(1), values as Record<string, string | boolean | undefined>)
 }
 
 /** Run the command line for `config`, with `process.argv`. */

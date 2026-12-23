@@ -19,8 +19,8 @@ const providersIn = (snapshot: SettingsSnapshot) =>
 
 export async function settingsCommand(rt: CliRuntime, sub: string | undefined, rest: string[], options: { machine?: string; all?: boolean }) {
   const targets: Machine[] = options.all
-    ? [{ id: 'local', label: 'This computer' }, ...rt.machines.list().filter((m) => m.enabled).map((config) => ({ id: config.id, label: config.label, config }))]
-    : [rt.resolveMachine(options.machine)]
+    ? [{ id: 'local', label: 'This computer' }, ...rt.machines.list().filter((m) => m.enabled).map((config) => ({ id: config.id, label: config.label, remote: true, config }))]
+    : [await rt.resolveMachine(options.machine)]
   if (!sub) {
     if (options.all) throw new RpcError('usage', '--all is for set and reset')
     const snapshot = await rt.on(targets[0]!, (call) => call('settings.watch', {}).then((r) => r.value)) as SettingsSnapshot
@@ -58,7 +58,7 @@ export async function settingsCommand(rt: CliRuntime, sub: string | undefined, r
  * cleared. Setting and clearing are the user's consent: refused here before asking, when an agent runs this.
  */
 export async function secretsCommand(rt: CliRuntime, sub: string | undefined, rest: string[], machineName: string | undefined) {
-  const machine = rt.resolveMachine(machineName)
+  const machine = await rt.resolveMachine(machineName)
   const key = rest[0]
   if (sub !== undefined && ((sub !== 'set' && sub !== 'clear') || !key)) throw new RpcError('usage', `${rt.app.id} secrets [set|clear] <key>`)
   if (sub) rt.userOnly('Set a secret')
@@ -122,7 +122,7 @@ export async function providersCommand(
   machineName: string | undefined,
   values: { name?: string; 'base-url'?: string; key?: string; model?: string[] },
 ) {
-  const machine = rt.resolveMachine(machineName)
+  const machine = await rt.resolveMachine(machineName)
   if (!sub) {
     const { snapshot, rejected } = await rt.on(machine, async (call) => ({
       snapshot: await call('settings.watch', {}).then((r) => r.value),
@@ -187,7 +187,7 @@ export async function providersCommand(
 }
 
 export async function modelsCommand(rt: CliRuntime, sub: string | undefined, rest: string[], machineName?: string) {
-  const machine = rt.resolveMachine(machineName)
+  const machine = await rt.resolveMachine(machineName)
   const catalog = await rt.on(machine, (call) => call('agent.models', {}))
   const favourites = catalog.favourites ?? []
   if (!sub) {

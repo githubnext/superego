@@ -5,7 +5,7 @@
 // icon, a light tile that reads on either. Without one, the app's glyph is drawn as text (macOS only).
 import { existsSync } from 'node:fs'
 import { app, Menu, nativeImage, Tray, type MenuItemConstructorOptions } from 'electron'
-import { statusWord, unread, type AppConfig, type ThreadInfo } from '@superegotools/protocol'
+import { isShared, statusWord, unread, type AppConfig, type ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import type { ServiceState } from '../shared/service.ts'
 
@@ -66,6 +66,8 @@ export class MenuBar {
       this.#tray.setToolTip(this.#app.name)
     }
     const machines = this.#model.machines().filter((m) => m.state !== 'disabled')
+    // One made for a thread is that thread's: its row says it, and it's no machine of the user's to list.
+    const shared = machines.filter(isShared)
     const all = machines.flatMap((m) => this.#model.threads(m.id).map((thread) => ({ machine: m, thread })))
     const wanting = all.filter(({ thread }) => unread(thread))
     const working = all.filter(({ thread }) => thread.status.state === 'working')
@@ -76,7 +78,7 @@ export class MenuBar {
 
     const item = ({ machine, thread }: (typeof all)[number]): MenuItemConstructorOptions => ({
       // What it wants after its title, as the app and notifications say it: "Release notes — Permission".
-      label: `${thread.title} — ${statusWord(thread.status, thread.quiet)}${machines.length > 1 ? ` · ${machine.label}` : ''}`,
+      label: `${thread.title} — ${statusWord(thread.status, thread.quiet)}${shared.length > 1 && isShared(machine) ? ` · ${machine.label}` : ''}`,
       click: () => this.#model.openThread(machine.id, thread.id),
     })
     const listed = [...wanting, ...working].slice(0, 12)
@@ -105,7 +107,7 @@ export class MenuBar {
       ...hidden,
       ...(listed.length ? listed.map(item) : [{ label: 'Nothing running', enabled: false }]),
       { type: 'separator' },
-      ...machines.map((m): MenuItemConstructorOptions => ({
+      ...shared.map((m): MenuItemConstructorOptions => ({
         label: `${m.label}: ${m.state === 'connected' ? 'running' : m.state}`, enabled: false,
       })),
       { type: 'separator' },

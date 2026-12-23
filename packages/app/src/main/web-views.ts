@@ -36,7 +36,7 @@ import { SCHEME as ARTIFACT_SCHEME, serveArtifacts } from './artifacts.ts'
 import { frameAddress, type PageHandle, type Pages } from './pages.ts'
 import { asked, checkAsks, originOf, type SitePermissionsHandle } from './site-permissions.ts'
 import type { OpenRefusal, OutsideAppsHandle } from './outside-apps.ts'
-import type { Link } from '@superegotools/client'
+import type { MachineLink } from '@superegotools/client'
 
 /** The sessions' partitions: web pages' kept on disk, an artifact's in memory. */
 export const PARTITIONS: Record<WebViewPartition, string> = { browser: 'persist:browser', artifact: 'superego-artifact' }
@@ -217,7 +217,7 @@ export const PROGRESS = { started: 0.1, committed: 0.4, parsed: 0.7 } as const
 export type WebViewsOptions = {
   /** The open window whose page this is. */
   windowOf(contents: WebContents): AppWindow | undefined
-  linkOf(machine: string): Link | undefined
+  linkOf(machine: string): MachineLink | undefined
   /** What web pages may use, as the user said. */
   sites: SitePermissionsHandle<AskingView>
   /** Pages opening links in apps, as the user said (outside-apps.ts). */

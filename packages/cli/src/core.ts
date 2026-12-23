@@ -186,6 +186,7 @@ export function coreGroups(id: string, name: string): { before: CoreCommand[][];
           { use: 'machines [--timeout s]', does: 'List machines and whether they answer', options: [['    --timeout <seconds>', 'How long each has to answer (default: 15)']] },
           { use: 'machines add <ssh-target> [--name N] [--command C]', does: 'Add a machine reached with ssh', options: [['    --name <name>', 'What to call it'], ['    --command <cmd>', `How to run ${id} there`]] },
           { use: "machines add --via '<cmd>' [--name N]", does: 'Add a machine reached by any command piping stdio to it' },
+          { use: 'machines wake <machine>', does: 'Wake a machine an extension made (a cloud VM) that sleeps' },
           { use: 'machines login <machine>', does: 'Log in with ssh in this terminal (a password, a code), so connections can ride it' },
           { use: 'machines rm|enable|disable|trust <machine>', does: 'Remove it, turn it on or off, or trust whoever answers there now' },
           {

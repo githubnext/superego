@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, dialog } from 'electron'
 import { appEnv, appImageExtracted, appSocketPath, defaultDataDir, fuseMissing, leaveAppImage } from '@superegotools/daemon/client'
+import { answers } from '@superegotools/client'
 import { installTypes } from '@superegotools/client/author-types'
 import { createRouter, envName, type AppConfig } from '@superegotools/protocol'
 import { SettingsRegistry } from '@superegotools/settings'
@@ -164,7 +165,9 @@ export function startApp(appConfig: AppConfig) {
     },
     // Restart required, now it's connected again or has refused (another generation)?
     connection(machine) {
-      if (machines.linkOf(machine)?.state !== 'connected') subs.forgetMachine(machine)
+      // One that sleeps answers all the same, and says itself which watches end as it does.
+      const link = machines.linkOf(machine)
+      if (!link || !answers(link.state)) subs.forgetMachine(machine)
       if (machine === 'local') setTimeout(() => { owner.check(); service.poll() })
     },
     threads(machine, threads) {

@@ -141,9 +141,12 @@ export function unsigned(text: string, from: ThreadId): string {
  * (`PaneActRequest.window`, `WindowView.window`); a checkpoint says what the pane showed (`PaneCheckpointWrite.shows`).
  * `start-once`: `requestId` on `thread.start`, `thread.replace` and `thread.handoff`, `thread.start`'s
  * `conversation: false` and `refused`, and `machine.quiesce`. `places`: `thread.start`'s `place`, the `place.*`, `job.*`,
- * `thread.where` and `thread.forget` actions, and the JOBS value (away.ts).
+ * `thread.where` and `thread.forget` actions, and the JOBS value (away.ts). `away`: machines an
+ * extension owns (`MachineEntry.owner`), reached through this daemon alone, which may sleep: `machine.wake`,
+ * `machine.keep` and `machine.delete`, copies of their threads (`ThreadInfo.copy`), the HELD value, and `relay` channels
+ * to any machine it reaches.
  */
-export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity', 'project-folder-create', 'thread-fork', 'withdraw-returned', 'project-clone', 'project-delete-folders', 'ui-problems', 'thread-replace', 'thread-snooze', 'thread-model', 'thread-handoff-draft', 'pane-layout', 'file-folders', 'pane-view', 'pane-acts', 'pane-resume', 'client-view', 'pane-claim', 'start-once', 'places'] as const
+export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity', 'project-folder-create', 'thread-fork', 'withdraw-returned', 'project-clone', 'project-delete-folders', 'ui-problems', 'thread-replace', 'thread-snooze', 'thread-model', 'thread-handoff-draft', 'pane-layout', 'file-folders', 'pane-view', 'pane-acts', 'pane-resume', 'client-view', 'pane-claim', 'start-once', 'places', 'away'] as const
 export type Feature = (typeof FEATURES)[number]
 
 /** How a thread's panes are laid out beside it: `scroll`, side by side; `stack`, one tabbed column. */

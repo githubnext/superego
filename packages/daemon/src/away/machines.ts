@@ -13,8 +13,9 @@
 //             erased, and takes the row out once that's certain
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
-import { isStart, PROJECTS, RpcError, type Caller, type HeldMessage, type Json, type MachineEntry, type MachineKind, type ModelCatalog, type ThreadEnded, type ThreadId, type ThreadInfo, type ThreadPlace } from '@superegotools/protocol'
+import { isStart, PROJECTS, RpcError, type Caller, type Channel, type HeldMessage, type Json, type MachineEntry, type MachineKind, type ModelCatalog, type ThreadEnded, type ThreadId, type ThreadInfo, type ThreadPlace } from '@superegotools/protocol'
 import type { MachineDraft, OwnLink, OwnReach, OwnRoute } from '../relay.ts'
+import type { Carry } from './carry.ts'
 import { allThreads, isBusy, type Ask, type CopyStore } from './copies.ts'
 import type { MachineClaim, MachineOwner, MachineStands, OwnerCall, Slept } from './extension.ts'
 import type { AtMachine, Machines, Owned, Store, Synthetic } from './parts.ts'
@@ -121,6 +122,8 @@ export type MachineUse = {
   archive?(machine: Owned): void
   /** What a call to it is taken for by the threads' half instead of passed on (its thread archived, or started over), if it is. */
   takes?(machine: Owned, method: string, params: unknown): Promise<unknown> | undefined
+  /** A machine is off the list for good, by its daemon's id. */
+  gone?(daemon: string): void
   /** The threads being started here, and the first message each goes with. */
   starts?: Synthetic
   prompt?(start: ThreadId): HeldMessage | undefined
@@ -146,6 +149,8 @@ type Live = {
   /** Told as its link changes. */
   waiting: Set<() => void>
   waking?: Promise<void>
+  /** The channels open there for clients here: closed as it goes to sleep, or is put away. */
+  channels: Set<Channel>
   /** Trying to stop, or delete, it again. */
   retry?: ReturnType<typeof setTimeout>
   tries: number
@@ -155,7 +160,9 @@ type Live = {
 
 export type OwnedMachines = ReturnType<typeof createMachines>
 
-export function createMachines({ store, copies, queue, reach, owners, use = {}, times: given = {} }: {
+export function createMachines({ carry, store, copies, queue, reach, owners, use = {}, times: given = {} }: {
+  /** What each machine's daemon asks back over its link. */
+  carry: Pick<Carry, 'features' | 'serve'>
   store: Store
   copies: CopyStore
   queue: Queue
@@ -192,7 +199,7 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
   const changed = () => emit('$machines', '$machines', null)
   const liveOf = (id: string): Live => {
     let live = lives.get(id)
-    if (!live) lives.set(id, live = { id, tail: Promise.resolve(), calls: new Map(), waiting: new Set(), tries: 0 })
+    if (!live) lives.set(id, live = { id, tail: Promise.resolve(), calls: new Map(), channels: new Set(), waiting: new Set(), tries: 0 })
     return live
   }
   const ownedOf = (row: Row): Owned => ({
@@ -256,7 +263,7 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
     // The link outlives the operation it's made in.
     const link = inside.exit(() => reach.link({
       id: row.id, label: labelOf(row), route: routeOf(row), ...(row.daemon ? { daemon: row.daemon } : {}),
-      gate: () => gate(row.id), gateRetry: times.gate,
+      gate: () => gate(row.id), gateRetry: times.gate, features: carry.features, serve: (peer) => carry.serve(row.id, peer),
       onEvent: (method, params) => { if (live.token === token) heard(live, method, params) },
     }))
     live.link = link
@@ -566,6 +573,8 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
 
   /** Its row out, and with it what's here of it: its threads' copies (those kept for good are no longer its), and what's held for them. */
   function gone(id: string) {
+    const daemon = rowOf(id)?.daemon
+    if (daemon) queueMicrotask(() => { if (!rowOf(id)) use.gone?.(daemon) })
     copies.drop(id)
     queue.dropAll(id)
     store.run('DELETE FROM machines WHERE id = ?', id)
@@ -644,6 +653,7 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
         // Out of reach now, its threads can't be looked at: it may be at work.
         if (stateOf(live) !== 'connected') throw new RpcError('disconnected', `${labelOf(row)} is not connected, so its threads can't be copied here`)
         write(id, { state: 'settling', since: Date.now() })
+        hangUp(live, 'It is going to sleep')
         turned(live)
         try {
           await settled(live)
@@ -707,8 +717,9 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
       if (off) write(live.id, { resting: 0 })
       return answer
     }
-    if (!caller.from && !caller.extension) return ask(live)(method, params)
-    return ask(live)('relay.as', { caller, method, params })
+    const answer = await (caller.from || caller.extension ? ask(live)('relay.as', { caller, method, params }) : ask(live)(method, params))
+    followed(live.id, method, params, answer)
+    return answer
   }
 
   /** A call over its link, one it isn't put to sleep in the middle of. */
@@ -733,8 +744,38 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
     const inner = method === 'relay.as' ? params as { method: string; params: unknown } : { method, params }
     const { id: what } = meant(inner.method, inner.params)
     if (row.reserved && !READS.has(what)) throw archiving()
-    return through(live, ask(live)(method, params))
+    const answer = await through(live, ask(live)(method, params))
+    followed(id, inner.method, inner.params, answer)
+    return answer
   }
+
+  /** A thread there was started over, or handed off: what's held for it goes to the one that took its place. */
+  function followed(machine: string, method: string, given: unknown, answer: unknown) {
+    const { id, params } = meant(method, given)
+    if (id !== 'thread.replace' && id !== 'thread.handoff') return
+    const { created, thread } = answer as { created?: { id: ThreadId }; thread?: ThreadId }
+    const next = created?.id ?? thread
+    if (next && typeof params.thread === 'string') queue.follow({ machine, thread: params.thread }, next)
+  }
+
+  /** A channel of `kind` there, for a client here. */
+  async function channel(id: string, kind: string, params: unknown): Promise<Channel> {
+    const row = need(id)
+    const live = liveOf(id)
+    if (row.state === 'deleting') throw goneError(row)
+    if (row.state !== 'up') throw isAsleep(row)
+    if (row.reserved) throw archiving()
+    if (!live.link) throw new RpcError('disconnected', `${labelOf(row)} is not connected`)
+    const opened = await live.link.channel(kind, params)
+    // Gone to sleep, or put away, while it opened.
+    const now = rowOf(id)
+    if (now?.state !== 'up' || now.reserved) { opened.abort('It is going to sleep'); throw now?.reserved ? archiving() : isAsleep(now ?? row) }
+    live.channels.add(opened)
+    const over = () => { live.channels.delete(opened) }
+    opened.ended.then(over, over)
+    return opened
+  }
+  function hangUp(live: Live, why: string) { for (const open of [...live.channels]) open.abort(why) }
 
   /**
    * What's answered here of a call to a machine: what the threads' half takes, a message of the user's (held, or passed on
@@ -808,6 +849,7 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
       return
     }
     write(id, patch)
+    if (patch.reserved) queueMicrotask(() => { const live = lives.get(id); if (live && rowOf(id)?.reserved) hangUp(live, 'Archiving…') })
     // Its thread isn't archived after all: what's written to it goes on.
     if (patch.reserved === null) setImmediate(() => { if (!closed && rowOf(id)) void queue.pump(id) })
   }
@@ -872,7 +914,7 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
 
   return {
     ...machines,
-    wake, sleep, refresh, call, take, withdraw, ready, send,
+    wake, sleep, refresh, call, take, withdraw, ready, send, channel,
     /** Link to those that are up. */
     begin() { for (const row of rows()) if (row.state === 'up') open(liveOf(row.id)) },
     has: (id: string) => rowOf(id) !== undefined,

@@ -67,6 +67,46 @@ describe('superego', () => {
     expect(remaining).toHaveLength(1)
   }, starting(2))
 
+  it('works on a machine an extension made through this computer\'s daemon: asleep, woken, removed', async () => {
+    const added = await superegoJson(['machines', 'add', '--via', secondVia(), '--name', 'Cloud'])
+    const flag = join(home, 'stopped')
+    const dir = join(home, 'user-extensions', 'vms')
+    mkdirSync(dir, { recursive: true })
+    // Its owner stops the daemon there, as a VM stopping would; the next link starts it.
+    writeFileSync(join(dir, 'daemon.ts'), `
+import { defineAction, defineDaemonExtension } from 'superego'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+const flag = ${JSON.stringify(flag)}, pid = ${JSON.stringify(join(home, 'second', 'daemon.pid'))}
+export default defineDaemonExtension({ name: 'vms', version: '1.0.0', api: '^5.96', setup(superego) {
+  superego.machines.own({
+    look: async () => existsSync(flag) ? 'stopped' : 'running', start: async () => { rmSync(flag, { force: true }) },
+    stop: async () => { writeFileSync(flag, ''); try { process.kill(Number(readFileSync(pid, 'utf8'))) } catch {} },
+    archive: async () => { throw new Error('setup exited 1') }, print: async () => '', delete: async () => {},
+  }, { claim: [{ id: ${JSON.stringify(added.id)}, target: '', kind: { icon: 'cloud', noun: 'VM', detail: 'Acme' } }] })
+  superego.action(defineAction({ id: 'vms.sleep', title: 'Sleep', runs: 'machine', expose: ['cli'], async run() { await superego.machines.sleep(${JSON.stringify(added.id)}); return null } }))
+} })
+`)
+    await superego(['daemon', 'restart'])
+    const cloud = async () => (await superegoJson(['machines'])).find((m: any) => m.id === added.id)
+    let row: any
+    await until(async () => { row = await cloud(); return row?.owned && row.state === 'answers' }).catch(async (error: Error) => { throw new Error(`${error.message}: ${JSON.stringify(row)} ${await superego(['extensions'])}`) })
+    expect(await superego(['machines'])).toMatch(/Cloud +VM at Acme \(vms\) +answers \(/)
+    const thread = await superegoJson(['start', '-m', 'Cloud', '-p', 'over there'])
+    await superegoJson(['read', thread.id, '-m', 'Cloud', '--wait'])
+    await superego(['do', 'vms.sleep'])
+    await until(async () => (await superego(['machines'])).match(/Cloud .*asleep$/m) !== null)
+    // Read from the copy here; nothing woke it.
+    expect((await superegoJson(['threads', '-m', 'cloud'])).map((t: any) => t.id)).toContain(thread.id)
+    expect(await superego(['read', thread.id, '-m', 'Cloud'])).toMatch(/over there/)
+    expect(existsSync(flag)).toBe(true)
+    await expect(superego(['machines', 'wake', 'Cloud'], undefined, undefined, { SUPEREGO_THREAD: '7' })).rejects.toThrow(/consent/)
+    await expect(superego(['machines', 'disable', 'Cloud'])).rejects.toThrow(/sleeps when it isn't used/)
+    await expect(superego(['machines', 'login', 'Cloud'])).rejects.toThrow(/only this computer's daemon reaches it/)
+    expect(await superego(['machines', 'wake', 'Cloud'])).toMatch(/Cloud is up/)
+    expect((await cloud()).state).toBe('answers')
+    expect(await superego(['machines', 'rm', 'Cloud'])).toMatch(/Deleting Cloud: its branches and conversations are brought here first/)
+  }, starting(3))
+
   it("adds this computer's project on another machine with project path add -m", async () => {
     const mine = join(home, 'acme'), theirs = join(home, 'acme-there')
     mkdirSync(mine)

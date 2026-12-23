@@ -3,7 +3,7 @@
 // a look, or a provider rejects a machine's credentials (shared/notifications.ts's rule), unless a window is in front.
 // The count leaves out the thread shown in the window with the focus (each window says what it shows: `app.shown`).
 import { app, Notification } from 'electron'
-import { unreadThreads, type ProviderRejection, type ThreadInfo } from '@superegotools/protocol'
+import { isShared, unreadThreads, type ProviderRejection, type ThreadInfo } from '@superegotools/protocol'
 import type { SettingsRegistry } from '@superegotools/settings'
 import type { ThreadRef } from '../shared/bridge.ts'
 import { BADGE, createNotices, desktopNotification, NOTIFY, type ThreadNotification } from '../shared/notifications.ts'
@@ -85,7 +85,8 @@ export function createNotifier({ headless, settings, machines, windowFocused, lo
   function notify(notice: ThreadNotification) {
     if (settings.get(NOTIFY) !== true || windowFocused()) return
     if (headless) return void (globalThis as { superegoNotifications?: ThreadNotification[] }).superegoNotifications?.push(notice)
-    const several = machines.allLinks().filter((link) => link.state === 'connected').length > 1
+    // One made for a thread is that thread's: naming it would say its title twice.
+    const several = machines.allLinks().filter((link) => link.state === 'connected' && isShared(link.entry())).length > 1 && !machines.linkOf(notice.machine)?.entry().thread
     show(desktopNotification(notice, { label: machines.linkOf(notice.machine)?.label ?? notice.machine, several }), () => open({ machine: notice.machine, thread: notice.thread }))
   }
 

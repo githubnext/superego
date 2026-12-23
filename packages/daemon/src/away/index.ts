@@ -4,6 +4,7 @@
 // How it's divided: parts.ts. The design: the "Cloud VMs: the contract" document.
 import { defineAction, isAway, nullable, obj, placeKey, RpcError, str, type MachineEntry, type Router, type ThreadPlace } from '@superegotools/protocol'
 import type { MachineDraft, MachineReach } from '../relay.ts'
+import { createCarry, type Offering } from './carry.ts'
 import { createCopies } from './copies.ts'
 import type { MachineClaim, MachineOwner, PlaceSpec, Slept } from './extension.ts'
 import { withOwned } from './link.ts'
@@ -36,8 +37,11 @@ const NOWHERE: Here = {
   dispatch: async () => { throw notBuilt('A thread here') },
 }
 
-/** `reach`: how this daemon reaches other machines, if it does. `here`: what its own threads are to this. */
-export function createAway({ dataDir, reach, times, here = NOWHERE }: { dataDir: string; reach: MachineReach | undefined; times?: Partial<typeof TIMES>; here?: Here }) {
+/** No app is connected (a test of the machines alone). */
+const NOBODY: Offering = { offering: () => [] }
+
+/** `clients`: who's connected here. `reach`: how this daemon reaches other machines, if it does. `here`: what its own threads are to this. */
+export function createAway({ dataDir, reach, times, here = NOWHERE, clients = NOBODY }: { dataDir: string; reach: MachineReach | undefined; times?: Partial<typeof TIMES>; here?: Here; clients?: Offering }) {
   const store = openStore(dataDir)
   const copies = createCopies(store)
   const owners = createOwners(here.extensionTitle)
@@ -45,7 +49,9 @@ export function createAway({ dataDir, reach, times, here = NOWHERE }: { dataDir:
   const kept = createKept({ copies, queue })
   /** What the threads' half says of the machines it uses. */
   const use: MachineUse = {}
-  const machines = createMachines({ store, copies, queue, reach: reach?.own, owners, use, ...(times ? { times } : {}) })
+  /** What the machines' daemons ask of the user's apps, through here. */
+  const carry = createCarry(clients)
+  const machines = createMachines({ carry, store, copies, queue, reach: reach?.own, owners, use, ...(times ? { times } : {}) })
   const local = createLocal({ store, dataDir, machines, copies, owners, use, here })
   /** Take back a message, wherever its thread is. */
   const withdraw = async ({ machine, thread }: ThreadPlace, submission: string): Promise<unknown> => {
@@ -88,7 +94,7 @@ export function createAway({ dataDir, reach, times, here = NOWHERE }: { dataDir:
   }
   return {
     ...away,
-    store, copies, owners, use, machines, local, queue, synthetic,
+    store, copies, owners, use, machines, local, queue, synthetic, carry,
     /** What the relay reaches: the machines of `machines.json`, and those owned. */
     reach: withOwned(reach, machines),
     /** What was held as this daemon last stopped goes on: once its own threads are there, for what's held for one. */

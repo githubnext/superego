@@ -22,6 +22,7 @@ export function withOwned(reach: MachineReach | undefined, machines: OwnedMachin
     },
     reconnect(id) { if (machines.has(id)) machines.reconnect(id); else reach.reconnect(id) },
     git: (id) => machines.has(id) ? machines.transport(id) : reach.git?.(id),
+    channel: (machine, kind, params) => machines.has(machine) ? machines.channel(machine, kind, params) : reach.channel!(machine, kind, params),
     take: (machine, method, params, caller) => machines.has(machine) ? machines.take(machine, method, params, caller) : undefined,
     whileUp: (id, work) => machines.has(id) ? machines.git(id, work) : work(),
   }
