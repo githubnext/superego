@@ -23,6 +23,7 @@ import type { ProfileHost } from './profile-host.ts'
 import { CORE_KEYS, listProfiles, type LoadedProfile, type ProfileRef } from './profiles.ts'
 import type { RunRecord } from './recap.ts'
 import type { Pages, PageSession } from './pages.ts'
+import { notBuilt, type Away } from './away/index.ts'
 import type { Relay } from './relay.ts'
 import type { Threads } from './threads.ts'
 import { openJsonFile } from './json-file.ts'
@@ -39,6 +40,8 @@ export const RESERVED = new Set([
   'outside', 'onboarding',
   // A connection's own (heartbeat, channels), who is connected, and the machines this one reaches.
   'ping', 'ch', 'clients', 'client', 'machine', 'machines', 'relay',
+  // Threads not at hand (away/): places to start one, jobs, messages held.
+  'place', 'places', 'job', 'jobs', 'held',
   // What its data folder holds, and cleaning it up (Settings → Remote & Access → Storage).
   'storage',
   // Not a namespace: an extension of this name would have the machine's preset (`extensions.preset`) as its switch.
@@ -65,7 +68,7 @@ export function archiveCheck(api: DaemonApi) {
 }
 
 /** The extension host: made before the profile host and the threads, which it reaches as they're needed (`later`). */
-export function createExtensionHost(host: Host, later: { profiles(): ProfileHost; threads(): Threads; relay(): Relay; pages(): Pages }) {
+export function createExtensionHost(host: Host, later: { profiles(): ProfileHost; threads(): Threads; relay(): Relay; pages(): Pages; away(): Away }) {
   /** git between this machine's checkouts and another's (`machines.git`). */
   const machineGits = machineGit({ relay: later.relay, projects: host.projects, self: { id: host.machine.id } })
   const { options, settings, router, registry, values, changed } = host
@@ -1034,9 +1037,21 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
         // For this extension: refused there what records the user's consent, as its `dispatch` is here.
         call: (machine, method, params) => later.relay().call(machine, method, params ?? {}, { extension: extension.name }),
         // One reached by running a command is the user's consent to give, as `dispatch` is refused it.
-        add: async (machine) => { refuseConsent(machineConsent(machine)); return later.relay().list.add(machine) },
+        add: async (machine) => {
+          refuseConsent(machineConsent(machine))
+          if (machine.kind || machine.thread) throw notBuilt('Adding a machine of a kind, or for one thread')
+          return later.relay().list.add(machine)
+        },
         update: async (id, patch) => { refuseConsent(machineConsent(patch)); return later.relay().list.update(id, patch) },
         remove: (id) => later.relay().list.remove(id),
+        own(owner) {
+          life.live('what it does with its machines')
+          undo(later.away().own(extension.name, owner), 'what it does with its machines')
+          note('machines', 'its own')
+        },
+        claim: (id) => later.away().claim(extension.name, id),
+        sleep: (id) => later.away().sleep(extension.name, id),
+        wake: (id) => later.away().wake(extension.name, id),
         // As this extension: the far machine judges its `project.get` as it would the extension's own call.
         git: {
           mirror: (machine, at) => machineGits.mirror(machine, at, { extension: extension.name }),
@@ -1057,6 +1072,12 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
           threadWatches.add(end)
           return end
         },
+      },
+      place(spec) {
+        life.live(`the place ${spec.id}`)
+        if (spec.id !== extension.name && !spec.id.startsWith(`${extension.name}.`)) throw new Error(`Extension ${extension.name} must name its places "${extension.name}.<place>", not "${spec.id}"`)
+        undo(later.away().place(extension.name, spec), `the place ${spec.id}`)
+        note('places', spec.id)
       },
       complete: (request) => later.threads().complete(request, { signal: life.signal }),
       pages: {

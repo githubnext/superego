@@ -23,6 +23,7 @@ import { openDatabase } from './database.ts'
 import { readCommit } from './build.ts'
 import { Clients, type Via } from './clients.ts'
 import { createPaneActs } from './pane-acts.ts'
+import { createAway } from './away/index.ts'
 import { Pages } from './pages.ts'
 import { coreExtensions } from './core-extensions.ts'
 import { watchTailnets } from './tailscale.ts'
@@ -234,7 +235,8 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   const { mounted } = host
 
   // The parts, each reaching those made after it as it needs them.
-  const extensions = createExtensionHost(host, { profiles: () => profiles, threads: () => threads, relay: () => relay, pages: () => pages })
+  const away = createAway()
+  const extensions = createExtensionHost(host, { profiles: () => profiles, threads: () => threads, relay: () => relay, pages: () => pages, away: () => away })
   const profiles = createProfileHost(host, extensions, { threads: () => threads, installed: () => installed })
   // The user's installed extensions: set up once the bundled ones are, and again as their files change.
   const installed = createInstalledHost(host, extensions)

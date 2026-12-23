@@ -76,6 +76,7 @@ describe('daemon thread lifecycle and streaming optimizations', () => {
       threads: () => threads,
       relay: () => { throw new Error('no relay') },
       pages: () => { throw new Error('no pages') },
+      away: () => { throw new Error('nothing away') },
     })
     const profiles = createProfileHost(host, extensions, { threads: () => threads, installed: () => installed })
     const installed = createInstalledHost(host, extensions)

@@ -22,6 +22,7 @@ one. Names are `<extension>.<something>`, except tools and pane kinds.
 | `dir`, `jsonFile()` | its folder; a JSON state file ([A state file](daemon.md#a-state-file)) |
 | `projects.*`, `projectSetting()` | the machine's projects, and a setting of its own on them ([Projects](daemon.md#projects)) |
 | `machines.*` | other machines: calls, their threads, git between checkouts ([machines](machines.md)) |
+| `place()`, `machines.own()` | (^5.96, not built yet) offer a place to start a thread, and own the machines made for it ([Machines you make](machines.md#machines-you-make)) |
 | `pages.capture()` | a still of a web page ([Stills of pages](daemon.md#stills-of-pages)) |
 | `auth.flow()` | a sign-in flow for the client running an action |
 | `signal`, `problem()` | aborted at teardown ([lifecycle](lifecycle.md#lifecycle-and-ownership)); say something failed after setup |

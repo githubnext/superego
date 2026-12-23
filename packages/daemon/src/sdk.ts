@@ -10,6 +10,7 @@ export type {
   DaemonExtension, DaemonApi, AgentChoice, AgentPart, AgentPartsAnswer, AgentPartsThread, ExtensionEntry, LiveValue, ScopedValue, ThreadState, ThreadHooks, ThreadStarting,
   ThreadDraft, OutgoingMessage, MessageBlock, SendTransform, MentionResolve, MentionTarget, ThreadNotice, WakeBudget, Woken, StatusContribution, ArchiveNote, ArchiveNotes, AuthFlow, AuthFlowEvent, RunRecord, ToolCallRecord, ThreadActivity, SettingsSection, ExtensionProvider, ProviderSignIn, MachineDraft, MachinePatch,
   GitFetched, GitMirror, GitPlaces,
+  JobChoice, JobHandle, JobQuestion, MachineArchive, MachineKind, MachineOwner, MachineWake, PlaceDescription, PlaceOffer, PlaceQuery, PlaceSpec, PlaceStart, Slept, ThreadCopy, ThreadEnded,
   Completion, CompletionRequest, CompletionTier,
 } from './extension.ts'
 export type { DaemonContext } from './host.ts'
@@ -26,6 +27,6 @@ export { WAKES_PER_HOUR, arr, blockErrors, bool, int, lit, mentionHref, mentionR
 export { adoptGroup, processTable, spawnGroup } from './process-group.ts'
 export type { AdoptedExit, AdoptedGroup, GroupExit, ProcessEntry, ProcessTable, SpawnedGroup, SpawnGroupOptions } from './process-group.ts'
 export type {
-  Teardown, TeardownReason, ActionDef, ActionInfo, PageCapture, PageCaptureRequest, Project, ProjectSettingInfo, ProjectSettingSpec, AuthEvent, AuthPrompt, DataIcon, DataPlace, DataView, ExtensionAbout, Exposure, PaneKindAbout, PaneSelection, PaneView, Json, JsonSchema, MachineEntry, MessageOrigin, Note, NoticeAction, Static, ThreadAt, ThreadInfo,
+  Teardown, TeardownReason, ModelCatalog, ActionDef, ActionInfo, PageCapture, PageCaptureRequest, Project, ProjectSettingInfo, ProjectSettingSpec, AuthEvent, AuthPrompt, DataIcon, DataPlace, DataView, ExtensionAbout, Exposure, PaneKindAbout, PaneSelection, PaneView, Json, JsonSchema, MachineEntry, MessageOrigin, Note, NoticeAction, Static, ThreadAt, ThreadInfo,
   Block, BlocksUse, Button, ListItem, Value,
 } from '@superegotools/protocol'

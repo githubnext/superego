@@ -96,6 +96,57 @@ const status = await superego.machines.call(link, 'worktrees.status', { thread: 
 const landed = await superego.machines.git.fetch(link, { project: 'acme', branch: status.branch })
 ```
 
+## Machines you make
+
+(API ^5.96. Not built yet: `place` and `own` are taken and nothing asks for them, the rest refuses with `not_built`. A
+daemon that has it announces the features `places` and `away`.)
+
+An extension that makes machines (cloud VMs, say) offers a place to start a thread, and owns the machines it adds. The
+core knows nothing of clouds: it lists the place, keeps the start, shows how it goes and moves the thread over.
+
+| | |
+|---|---|
+| `place({ id, label, kind, starting, failed, offer, describe, prepare, discard })` | a place in the machine menus ("New cloud VM"). `offer({ cwd, project? })`: whether it's listed for a folder; `describe`: what a thread there starts from and the models there'll be; `prepare(start, job)`: make a machine ready, and answer its id and the folder there; `discard(id)`: a start given up, delete what it made |
+| `machines.add({ …, kind, thread })` | a machine of a `kind` (`{ icon, detail?, noun }`), for one `thread` only (the start's id: it's no other thread's to pick) |
+| `machines.own({ wake, archive, discard })` | what it does with the machines it owns: start one the user wrote to; bring home what must outlive one as its thread is archived; delete one |
+| `machines.sleep(id)` | its threads copied here, then no link to it from this computer: now stop it. `busy` while a thread there works or waits on the user |
+| `machines.wake(id)`, `machines.claim(id)` | wake one as the user's Wake does; own one it added before it could say so |
+
+A `MachineEntry`'s `state` is then `asleep` or `waking` besides the rest, and it says its `owner`, `kind`, `thread` and
+`sleep`. A machine with a `thread` belongs to it: leave it out where a thread picks a machine.
+
+`prepare` and `archive` are jobs (`JobHandle`): `step` and `log` say how it goes, `ask` waits for the user's answer
+however long, `signal` aborts when they give it up. A job is kept on disk and its handler run again from the top after a
+restart or Try again, so each takes up what's done already, by `job.id`; a question it asked before answers at once.
+
+<!-- check: daemon; declare const vms: { ready(id: string, say: (text: string) => void, signal: AbortSignal): Promise<{ target: string; home: string }>; start(link: string): Promise<void>; stop(link: string): Promise<void>; delete(of: string): Promise<void> } -->
+```ts
+const kind = { icon: 'cloud', detail: 'Acme', noun: 'VM' }
+superego.place({
+  id: 'orders.vm', label: 'New cloud VM', kind, starting: 'Starting a cloud VM', failed: 'Couldn’t start a cloud VM',
+  offer: ({ project }) => project ? true : undefined,
+  describe: () => ({ note: 'main as it is on this computer' }),
+  async prepare(start, job) {
+    const { target, home } = await vms.ready(start.id, job.step, job.signal)
+    const made = superego.machines.list().find((m) => m.thread === start.id)
+      ?? await superego.machines.add({ target, label: start.title, kind, thread: start.id })
+    return { machine: made.id, cwd: `${home}/app` }
+  },
+  discard: (id) => vms.delete(id),
+})
+superego.machines.own({
+  async wake(machine, { connected }) { await vms.start(machine); await connected() },
+  async archive({ thread }, job) {
+    const choice = await job.ask({ id: 'commit', title: 'Commit before archiving?', dialog: true, choices: [
+      { id: 'cancel', label: 'Cancel', cancel: true }, { id: 'commit', label: 'Commit and archive', style: 'primary' },
+    ] })
+    job.step(choice === 'commit' ? 'Committing' : 'Archiving')
+    return { title: `${thread.title} is on this computer` }
+  },
+  discard: (machine) => vms.delete(machine),
+})
+```
+
 ## Testing
 
 `testDaemon({ reaches: [{ label, daemon }] })` links a test daemon to others, as the Mac's reaches workbox: before it

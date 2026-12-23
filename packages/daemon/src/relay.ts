@@ -7,11 +7,15 @@
 // A call goes with who it's for (a thread's shell, an extension: `Caller`), as `relay.as`, so the machine there refuses
 // it the user's consent as this one would. One whose daemon is older and doesn't know `relay.as` would take a plain call
 // as the user's: what could be consent isn't passed on to it for a caller at all (see `older`).
-import { RpcError, type Caller, type MachineEntry, type Router, type ThreadInfo } from '@superegotools/protocol'
+import { RpcError, type Caller, type MachineEntry, type MachineKind, type Router, type ThreadInfo } from '@superegotools/protocol'
 import { RESERVED } from './extension-host.ts'
 
-/** A machine to add: reached with ssh (`target`, running `command` there if not Superego's own), or `via` any command piping stdio to it. */
-export type MachineDraft = { label?: string; target?: string; command?: string; via?: string }
+/**
+ * A machine to add: reached with ssh (`target`, running `command` there if not Superego's own), or `via` any command piping
+ * stdio to it. (API ^5.96) `kind`, what sort of machine it is; `thread`, the one thread it's for (a start's id), which
+ * need `machines.own`.
+ */
+export type MachineDraft = { label?: string; target?: string; command?: string; via?: string; kind?: MachineKind; thread?: string }
 /** What can change of a machine. */
 export type MachinePatch = { label?: string; enabled?: boolean; target?: string; command?: string }
 

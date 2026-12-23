@@ -8,6 +8,7 @@ import type { AuthEvent, CustomProviderInput, Json, SettingsSnapshot } from './s
 import type { Status } from './status.ts'
 import type { MachineVersion } from './version.ts'
 import type { PaneActRequest } from './pane-acts.ts'
+import type { JobAnswered, MachineKind, MachineSleep, PlaceDescription, PlaceInfo, PlaceQuery, ThreadCopy, ThreadPlace } from './away.ts'
 import type { PaneCheckpoint, PaneCheckpointResult, PaneCheckpointWrite, WindowView } from './pane-resume.ts'
 
 /**
@@ -339,6 +340,16 @@ export type ThreadInfo = {
   /** The thread it continues (`thread.handoff`), and the one that continues it. */
   continues?: ThreadId
   continuedIn?: ThreadId
+  /**
+   * (`away`) It's shown from a copy on this computer: its machine sleeps, or is gone (`copy.ended`: an archived thread
+   * that can't be unarchived). Absent, it's told by its own machine.
+   */
+  copy?: ThreadCopy
+  /**
+   * (`places`) A start that became a real thread, still listed for a window to go on to it once it lists that one:
+   * where it is now. Such a one is in no count or menu.
+   */
+  movedTo?: ThreadPlace
   /** What it's doing: `idle`, `working`, `done`, `blocked` (on the user) or `error`, with a line saying more. */
   status: Status
 }
@@ -349,7 +360,6 @@ export type ThreadFailure = { kind: 'too_large' | 'error'; detail?: string; time
 /** Whether a thread's failure is one more of the same won't fix: its request too large, or the same failure again. */
 export const stuck = (thread: Pick<ThreadInfo, 'failure'>) => Boolean(thread.failure && (thread.failure.kind === 'too_large' || thread.failure.times >= 2))
 
-/** The models a machine can run, and the default a new thread gets there. */
 /**
  * What a machine has for running models, as its first-run setup shows it (`setup.probe`): whether a model works here
  * now (`usable`: the default model's provider is signed in), the providers signed in by a key in the environment (the
@@ -365,6 +375,7 @@ export type SetupProbe = {
 /** A model's answer to "Say hi" (`model.test`): which it was (`provider/model`, and its name), what it said, how long it took. */
 export type ModelTest = { model: string; label: string; text: string; ms: number }
 
+/** The models a machine can run, and the default a new thread gets there. */
 export type ModelCatalog = {
   /** Every model that can be used here; `recommended`: one of the few its provider is best started on (setup lists them first). */
   models: { value: string; label: string; group: string; thinking: string[]; recommended?: boolean }[]
@@ -660,6 +671,17 @@ export type NewThread = {
    * live is named. Only a window's start: an extension's, the command line's or an agent's is a thread like any.
    */
   conversation?: boolean
+  /**
+   * (`places`) Start it at a place an extension offers (`place.list`'s `id`) instead of on this machine: `cwd` is this
+   * machine's folder it starts from. Answers at once with the start (`isStart`), a thread of this daemon's that
+   * becomes the real one. The user's alone (consent). Not with `conversation`, `parent` or `parentAt`.
+   */
+  place?: string
+  /**
+   * (`start-once`) Asked again with the same one (an answer lost with its link, a daemon restarted), the thread made
+   * the first time is answered, its first message sent once.
+   */
+  requestId?: string
 }
 
 /**
@@ -730,7 +752,13 @@ export type ConnectionState = 'connecting' | 'connected' | 'disconnected' | 'nee
 
 /** A machine as a client shows it: its link's state, and what the last hello said. */
 export type MachineEntry = {
-  id: string; label: string; state: ConnectionState | 'disabled'; error?: string; errorKind?: string
+  id: string; label: string
+  /**
+   * `asleep`: put to sleep by the extension whose it is, and linked to by nothing; its threads are shown from the copy
+   * here, and writing to one wakes it. `waking`: on its way up, what was written not sent yet. Neither is `disabled`
+   * (switched off by the user) nor out of reach: calls to it are answered (`relay.call`).
+   */
+  state: ConnectionState | 'disabled' | 'asleep' | 'waking'; error?: string; errorKind?: string
   /** A browser sign-in URL ssh asked for before the connection can finish (Tailscale SSH check mode). */
   authUrl?: string
   /** Who answered, from the last hello: the daemon's identity and hostname, and what it offers. */
@@ -748,7 +776,22 @@ export type MachineEntry = {
   remote?: { route: string; enabled: boolean; /** Reached with ssh, so it can log in. */ ssh: boolean }
   /** Its colour, as the client's list of machines keeps it: a slot of the palette, 1 to MACHINE_COLOURS (`--superego-machine-<n>`). */
   colour?: number
+  /** The extension on this computer whose it is: it made it, puts it to sleep and wakes it. Absent: the user added it. */
+  owner?: string
+  /** What sort of machine it is, as its owner says. */
+  kind?: MachineKind
+  /**
+   * It belongs to this one thread there (and those that thread starts), and goes when it's archived: shown by its `kind`'s
+   * icon (a moon asleep) instead of a colour and initials, and offered to no other thread. A start's id (`isStart`)
+   * until it has become a thread. Absent: a machine like any.
+   */
+  thread?: ThreadId
+  /** Asleep or waking: since when, and why the last wake failed. */
+  sleep?: Pick<MachineSleep, 'since' | 'failed'>
 }
+
+/** Whether a machine is offered where any thread may start or go: not one that belongs to another thread. */
+export const isShared = (machine: Pick<MachineEntry, 'thread'>) => machine.thread === undefined
 
 /** How many colours the machines' palette has (`--superego-machine-1` to `-8`). */
 export const MACHINE_COLOURS = 8
@@ -1008,6 +1051,33 @@ export type Methods = {
   'relay.as': { params: { caller: Caller; method: string; params?: unknown }; result: unknown }
   /** Drop a link and connect again, as after a login or a reinstall there. */
   'machine.reconnect': { params: { id: string }; result: null }
+
+  /** (`away`) Wake a sleeping machine: answered once it's linked and what was held for it is sent. The user's alone (consent). */
+  'machine.wake': { params: { id: string }; result: null }
+  /**
+   * (`away`) Keep a machine that belongs to one thread as an ordinary one, called `name`: it gets a colour, is offered
+   * everywhere, and stays when its thread is archived. No way back. The user's alone (consent).
+   */
+  'machine.keep': { params: { id: string; name: string }; result: null }
+  /**
+   * (`away`) Where a thread that isn't where it was is now: a start's real thread, or the copy of one whose machine is
+   * gone. `machine`: a link's id, or a daemon's. Null: it isn't anywhere else.
+   */
+  'thread.where': { params: ThreadPlace; result: ThreadPlace | null }
+  /** (`away`) Delete the copy of a thread whose machine is gone (`isKept`), for good. The user's alone (consent). */
+  'thread.forget': { params: { thread: ThreadId }; result: null }
+
+  /** (`places`) The places extensions here offer to start a thread from a folder of this machine's, besides the machines. Quick. */
+  'place.list': { params: PlaceQuery; result: PlaceInfo[] }
+  /** (`places`) One of them, picked: what it starts from, and the models there'll be. */
+  'place.describe': { params: PlaceQuery & { place: string }; result: PlaceDescription }
+  /**
+   * (`places`) Pick one of a job's choices, by its id (`value`: the model, for one that picks it). `stale`, when it isn't
+   * asking that any more (answered in another window). The user's alone (consent).
+   */
+  'job.answer': { params: { job: string; choice: string; value?: string }; result: JobAnswered }
+  /** (`places`) A job's output from character `from` on (its newest 400,000 at most), and where to go on from. */
+  'job.log': { params: { job: string; from?: number }; result: { text: string; next: number } }
 
   /**
    * A browser's window (Web access): the other machines' profile and extension UIs it lets run, and those it put off

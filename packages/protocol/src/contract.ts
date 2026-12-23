@@ -356,11 +356,18 @@ import type { ExtensionAbout } from './app.ts'
  * nothing does, told to the agent with the kind and with their refusal.
  * 5.95: a `PaneKindAbout`'s `resume` (`PaneResumeAbout`: where an open one comes back to, on any device, and the params a
  * checkpoint replaces), and the UI's `usePaneResume`, which keeps and restores it.
+ * 5.96: places and sleeping machines, for an extension that makes machines: `superego.place` (`PlaceSpec`: a place to
+ * start a thread besides the machines, "New cloud VM", which the extension makes ready while the thread shows how it
+ * goes), and the machines it owns (`machines.own`, `MachineOwner`: waking one, archiving its thread with it, deleting it;
+ * `machines.sleep`, `wake` and `claim`; `machines.add`'s `kind` and `thread`), with `JobHandle` for what the user
+ * follows and answers. A `MachineEntry`'s `state` may be `asleep` or `waking`, and it says its `owner`, `kind`, `thread`
+ * and `sleep`; `ThreadInfo.copy` and `movedTo`. `CloudIcon` and `MoonIcon` on 'superego/ui'. Until
+ * it's built, what acts refuses (`not_built`): a daemon that has it announces the features `away` and `places`.
  * Minor: something added (an extension that uses it asks for `^5.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.95.0'
+export const EXTENSION_API = '5.96.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

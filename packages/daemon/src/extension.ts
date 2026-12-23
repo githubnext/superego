@@ -15,6 +15,7 @@ import type { GitFetched, GitMirror, GitPlaces } from './machine-git.ts'
 import type { ActionDef, ActionInfo, AgentCapability, AgentKindMenu, AppConfig, Attachment, ChannelAcceptor, BlockedKind, DataView, Exposure, ExtensionAbout, Json, JsonSchema, MachineEntry, MessageOrigin, NewThread, NoticeAction, PageCapture, PageCaptureRequest, PageSite, Pane, PaneView, Project, ProjectSettingSpec, SettingsSnapshot, SettingType, Static, ThreadActivity, ThreadAt, ThreadInfo } from '@superegotools/protocol'
 import type { SectionSpec } from '@superegotools/settings'
 import type { AuthFlow } from './auth-flows.ts'
+import type { MachineOwner, PlaceSpec, Slept } from './away/extension.ts'
 import type { Completion, CompletionRequest, CompletionTier } from './complete.ts'
 import type { DaemonContext } from './host.ts'
 import type { JsonFile, JsonFileOptions } from './json-file.ts'
@@ -42,6 +43,7 @@ export type ToolCallRecord = {
   result: { isError: boolean; text?: string }
 }
 export type { AuthFlowEvent } from './auth-flows.ts'
+export type { JobChoice, JobHandle, JobQuestion, MachineArchive, MachineKind, MachineOwner, MachineWake, PlaceDescription, PlaceOffer, PlaceQuery, PlaceSpec, PlaceStart, Slept, ThreadCopy, ThreadEnded } from './away/extension.ts'
 
 /**
  * A daemon half: what the extension is (`ExtensionAbout`: its name, title, description, whether it's required, and the
@@ -828,7 +830,7 @@ export type DaemonApi = {
      * thread has no profile, and takes no messages while the extension that made it is off, or goes without it. Find
      * it again by its `owner` in `list({ hidden: true })`: its facts aren't there while the extension is off.
      */
-    start(params: Omit<NewThread, 'conversation'> & { hidden?: boolean }): Promise<ThreadInfo>
+    start(params: Omit<NewThread, 'conversation' | 'place' | 'requestId'> & { hidden?: boolean }): Promise<ThreadInfo>
     /**
      * Send a thread a message, as a user would; when it's working, `whenBusy` says how (default: after this run).
      * `exposure`: whom for, when an action of this extension's sends it on a client's behalf (its context's `exposure`).
@@ -920,6 +922,12 @@ export type DaemonApi = {
     find(cwd: string, name: string): Promise<(ProfileRef & { mine?: boolean }) | undefined>
   }
   /**
+   * (API ^5.96) Offer a place to start a thread, besides the machines there are: "New cloud VM" (`PlaceSpec`). Listed
+   * where the user picks a machine for a thread; picking it is theirs alone. For as long as the extension is set up: a
+   * start under way waits for it to be back.
+   */
+  place(spec: PlaceSpec): void
+  /**
    * The other machines this daemon reaches (its `machines.json`, the list the app and `superego machines` keep), a call
    * to one of them (its methods and actions as a client calls them: `thread.list`, `thread.start`, …), and the list
    * itself to change. None when the daemon reaches no others; changing the list then is refused.
@@ -939,6 +947,21 @@ export type DaemonApi = {
     update(id: string, patch: MachinePatch): Promise<MachineEntry>
     /** Take one off the list, by id. */
     remove(id: string): Promise<void>
+    /**
+     * (API ^5.96) What this extension does with the machines it owns: those it added since it said so, and those it
+     * claimed. Once per extension.
+     */
+    own(owner: MachineOwner): void
+    /** (API ^5.96) Own a machine it added before it could say so. Refused (`not_yours`) for another extension's. */
+    claim(id: string): Promise<void>
+    /**
+     * (API ^5.96) Put one of its machines to sleep: its threads' copies here are brought up to date, then every link from
+     * this computer is let go and none is made again (so nothing wakes it by reaching for it). Then stop it. Refused
+     * (`busy`) while a thread there works or waits on the user, or once the user writes to one as it settles: it stays awake.
+     */
+    sleep(id: string): Promise<Slept>
+    /** (API ^5.96) Wake one of its machines, as the user's Wake does (`MachineOwner.wake`): for its own upkeep. */
+    wake(id: string): Promise<void>
     /**
      * (API ^5.65) git between a project's checkout here and its checkout on `machine` (by id), over that machine's ssh
      * (its link's login): refused for one reached `via` a command (`unsupported`) and one not connected now. The folder

@@ -117,6 +117,8 @@ declare module '@phosphor-icons/react/dist/csr/X' { export const XIcon: import('
 declare module '@phosphor-icons/react/dist/csr/XCircle' { export const XCircleIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/ArrowsDownUp' { export const ArrowsDownUpIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/Clock' { export const ClockIcon: import('@phosphor-icons/react').Icon }
+declare module '@phosphor-icons/react/dist/csr/Cloud' { export const CloudIcon: import('@phosphor-icons/react').Icon }
+declare module '@phosphor-icons/react/dist/csr/Moon' { export const MoonIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/Cursor' { export const CursorIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/ListChecks' { export const ListChecksIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/Pulse' { export const PulseIcon: import('@phosphor-icons/react').Icon }
