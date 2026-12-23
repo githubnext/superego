@@ -42,13 +42,13 @@ it('takes a place and what an extension does with its machines, and refuses what
   expect(extensions.find((e) => e.name === 'other')).toMatchObject({ state: 'failed', error: expect.stringContaining('"other.<place>"') })
   expect(() => api.place(place('vms.small'))).toThrow(/already offered/)
   expect(() => api.machines.own(owner)).toThrow(/already says/)
-  for (const act of [() => api.secrets.move('vms.a', 'vms.b'), () => api.machines.add({ target: 'x', kind })]) {
-    await expect(act()).rejects.toMatchObject({ kind: 'not_built' })
-  }
+  await expect(api.secrets.move('vms.a', 'vms.b')).rejects.toMatchObject({ kind: 'not_built' })
+  // This daemon was given no way to reach other machines.
+  await expect(api.machines.add({ target: 'x', kind })).rejects.toMatchObject({ kind: 'invalid' })
   // Only its own machines, and it has none (how they're run: packages/client/test/owned-machines.test.ts).
   for (const act of [() => api.machines.sleep('x'), () => api.machines.refresh('x')]) await expect(act()).rejects.toMatchObject({ kind: 'not_found' })
   // Waking, keeping and deleting one is the user's alone.
-  for (const [id, params] of [['machine.wake', { id: 'x' }], ['machine.keep', { id: 'x', name: 'x' }], ['machine.delete', { id: 'x' }]] as const) {
+  for (const [id, params] of [['machine.wake', { id: 'x' }], ['machine.keep', { id: 'x', name: 'x' }], ['machine.delete', { id: 'x', thread: null }]] as const) {
     await expect(api.dispatch(id, params)).rejects.toMatchObject({ kind: 'consent' })
     await expect(peer.call(id, params)).rejects.toMatchObject({ kind: 'not_found' })
   }

@@ -83,7 +83,7 @@ it("never reaches for one that isn't known to run: stopped while home was down, 
   await b.start()
   const look = b.owner.look
   let fail = true
-  b.owner.look = async (machine) => { if (fail) throw new Error('503'); return look(machine) }
+  b.owner.look = async (machine, call) => { if (fail) throw new Error('503'); return look(machine, call) }
   h = await home(w)
   h.away.store.run("UPDATE machines SET state = 'up', wanted = 0 WHERE id = ?", id)
   h.away.machines.begin()
@@ -128,10 +128,10 @@ it("says a stop that fails, tries it again, and a wake that crosses it waits for
   let stops = 0
   let release: (() => void) | undefined
   const stop = b.owner.stop
-  b.owner.stop = async (machine) => {
+  b.owner.stop = async (machine, call) => {
     if (++stops === 1) throw new Error('409 conflict')
     await new Promise<void>((resolve) => { release = resolve })
-    await stop(machine)
+    await stop(machine, call)
   }
   await h.away.sleep('vms', id)
   await until(() => h.entry(id).sleep?.problem, 'the problem')
@@ -154,7 +154,7 @@ it("a wake that fails says so, and it's stopped again", async () => {
   const id = await linked(h, b)
   await h.away.sleep('vms', id)
   const start = b.owner.start
-  b.owner.start = async (machine) => { await start(machine); throw new Error('no capacity') }
+  b.owner.start = async (machine, call) => { await start(machine, call); throw new Error('no capacity') }
   await expect(h.away.machines.wake(id)).rejects.toThrow('no capacity')
   await until(() => h.entry(id).state === 'asleep' && !h.entry(id).sleep?.pausing, 'it to have stopped again')
   expect(b.running).toBe(false)
@@ -178,7 +178,7 @@ it('is refreshed linked to by nothing, and stopped by home’s next start when t
   // Home stops while it's started: it's on record.
   const start = b.owner.start
   let begun = false
-  b.owner.start = async (machine) => { await start(machine); begun = true; await new Promise(() => {}) }
+  b.owner.start = async (machine, call) => { await start(machine, call); begun = true; await new Promise(() => {}) }
   const refreshed = h.away.refresh('vms', id).catch(() => {})
   await until(() => begun)
   await h.close()
@@ -201,7 +201,7 @@ it('claims a machine of machines.json by its id and target alone, once its row i
   await file.close()
   const h = await home(w)
   await until(() => h.state(line.id) === 'connected', 'the link of the file')
-  h.away.own('vms', b.owner, [{ id: other.id, target: 'me@another' }, { id: line.id, target: '' }])
+  h.away.own('vms', b.owner, [{ id: other.id, target: 'me@another', kind: VM }, { id: line.id, target: '', kind: VM }])
   expect(h.entry(line.id)).toMatchObject({ label: 'Old box', owner: 'vms', colour: line.colour })
   expect(h.relay.entries().filter((m) => m.id === line.id)).toHaveLength(1)
   expect(h.entry(other.id)).toMatchObject({ label: 'Mine', state: 'disabled' })
@@ -221,38 +221,115 @@ it('claims a machine of machines.json by its id and target alone, once its row i
   expect(b.transports()).not.toContain('STOPPED')
 })
 
-it('is kept under a name, with a colour, and deleted for good', async () => {
+it('is kept under a name, with a colour, and removed only as the asker saw it', async () => {
   const b = await box(w)
-  let h = await home(w, b.owner)
+  const h = await home(w, b.owner)
   const id = await linked(h, b, 'start.7')
   await expect(h.away.machines.keep(id, 'Builds')).rejects.toMatchObject({ kind: 'busy' })
   const thread = await talk(h, id, 'Fix it')
   h.away.store.transaction(() => h.away.machines.change(id, { thread }))
-  await expect(h.away.machines.remove(id)).rejects.toMatchObject({ kind: 'not_built' })
+  await expect(h.away.machines.remove(id, thread)).rejects.toMatchObject({ kind: 'not_built' })
   await until(() => h.entry(id).label === 'Fix it', 'it to be called what its thread is')
   h.away.store.transaction(() => h.away.machines.change(id, { reserved: 'job1' }))
   await expect(h.away.machines.keep(id, 'Builds')).rejects.toMatchObject({ kind: 'busy' })
   await expect(h.call(id, 'thread.rename', { thread, title: 'x' })).rejects.toMatchObject({ kind: 'busy', message: 'Archiving…' })
   expect(await h.call(id, 'thread.list')).toHaveLength(1)
   h.away.store.transaction(() => h.away.machines.change(id, { reserved: null }))
-  await h.away.machines.keep(id, 'Builds')
+  const removed: (string | undefined)[] = []
+  h.away.use.archive = (machine) => { removed.push(machine.thread) }
+  // Kept just before: what the user asked to remove was its thread's machine, which it's no longer.
+  const keeping = h.away.machines.keep(id, 'Builds')
+  await expect(h.away.machines.remove(id, thread)).rejects.toMatchObject({ kind: 'stale' })
+  await keeping
   expect(h.entry(id)).toMatchObject({ label: 'Builds', colour: 2, state: 'connected' })
   expect(h.entry(id).thread).toBeUndefined()
+  expect(removed).toEqual([])
+  await h.away.machines.remove(id, null)
+  expect(removed).toEqual([undefined])
+})
 
-  // Its answer lost: it's gone on with, and never linked to again, by the next home too.
-  const erase = b.owner.delete
-  b.owner.delete = async () => { throw new Error('timeout') }
-  await expect(h.away.machines.remove(id)).rejects.toMatchObject({ kind: 'undecided' })
-  await h.close()
-  const transports = b.transports().length
-  h = await home(w)
+it('once being deleted is never linked to or woken again, and is stopped before it is deleted', async () => {
+  const b = await box(w)
+  let h = await home(w, b.owner)
+  const id = await linked(h, b)
+  await talk(h, id, 'Fix it')
+  await h.away.machines.exclusive(id, async (at) => {
+    await at.unlink()
+    h.away.store.transaction(() => h.away.machines.deleting(id))
+  })
   expect(h.entry(id)).toMatchObject({ state: 'disconnected', errorKind: 'deleting' })
-  b.owner.delete = erase
-  h.away.own('vms', b.owner, [])
-  await until(() => !h.entry(id), 'it to be off the list')
-  expect(b.gone).toBe(true)
-  expect(h.away.copies.threads(id)).toEqual([])
+  await expect(h.away.machines.wake(id)).rejects.toMatchObject({ kind: 'gone' })
+  await expect(h.call(id, 'thread.list')).rejects.toMatchObject({ kind: 'gone' })
+  const transports = b.transports().length
+  await h.close()
+  h = await home(w, b.owner)
+  // It can't be deleted: it doesn't go on costing all the same.
+  const erase = b.owner.delete
+  b.owner.delete = async () => { throw new Error('500') }
+  b.asked.length = 0
+  await expect(h.away.machines.exclusive(id, (at) => at.erase())).rejects.toThrow('500')
+  expect(b.running).toBe(false)
+  // Deleted, and the answer lost.
+  b.owner.delete = async (machine, call) => { await erase(machine, call); throw new Error('timeout') }
+  await h.away.machines.exclusive(id, (at) => at.erase())
+  expect(b.asked).toEqual(['look', 'stop', 'look', 'look', 'delete', 'look'])
+  h.away.store.transaction(() => h.away.machines.change(id, 'removed'))
+  expect(h.entry(id)).toBeUndefined()
   expect(b.transports().length).toBe(transports)
+})
+
+it('gives up on an owner that does not answer, and looks at what came of it', async () => {
+  const b = await box(w)
+  const h = await home(w, b.owner, { ...SHORT, stop: 100, start: 100 })
+  const id = await linked(h, b)
+  const stop = b.owner.stop
+  let signal: AbortSignal | undefined
+  // Stopped, and never says so.
+  b.owner.stop = async (machine, call) => { signal = call.signal; await stop(machine, call); return new Promise(() => {}) }
+  await h.away.sleep('vms', id)
+  await until(() => h.entry(id).state === 'asleep' && !h.entry(id).sleep?.pausing, 'it to be found stopped')
+  expect(signal!.aborted).toBe(true)
+  expect(h.entry(id).sleep?.problem).toBeUndefined()
+  // Never starts, never stops.
+  b.owner.start = () => new Promise(() => {})
+  b.owner.look = async () => 'running'
+  b.owner.stop = () => new Promise(() => {})
+  await expect(h.away.machines.wake(id)).rejects.toThrow("Vms didn't answer in 0.1s")
+  await until(() => h.entry(id).sleep?.problem?.startsWith('Still running, and may cost'), 'it to say it may cost')
+})
+
+it('is barred for as long as asked, and what its worker calls is part of the same', async () => {
+  const b = await box(w)
+  const h = await home(w, b.owner)
+  const id = await linked(h, b)
+  await h.away.machines.exclusive(id, async (at) => {
+    // An owner using git, or the core's own next step, from within: not queued behind itself.
+    expect(await h.relay.whileUp(id, async () => 'inside')).toBe('inside')
+    await expect(h.away.sleep('vms', id)).rejects.toMatchObject({ kind: 'busy' })
+    await at.bar()
+    await expect(at.up()).rejects.toMatchObject({ kind: 'busy' })
+  })
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  expect(b.transports()).toHaveLength(1)
+  await h.away.machines.exclusive(id, async (at) => { at.unbar(); await at.up() })
+  expect(h.state(id)).toBe('connected')
+  expect(b.transports()).toHaveLength(2)
+})
+
+it('starts no work there between the look at its threads and its stop, and takes it up again', async () => {
+  const b = await box(w)
+  const h = await home(w, b.owner)
+  const id = await linked(h, b)
+  const thread = await talk(h, id, 'Hello')
+  for (const [method, params] of [['machine.quiesce', {}], ['action.run', { id: 'machine.quiesce' }]] as const) {
+    await expect(h.call(id, method, params)).rejects.toMatchObject({ kind: 'invalid' })
+    await expect(h.relay.call(id, method, params, { extension: 'vms' })).rejects.toMatchObject({ kind: 'invalid' })
+  }
+  await h.away.machines.exclusive(id, async (at) => {
+    await at.call('machine.quiesce', {})
+    await expect(at.call('thread.send', { thread, text: 'Now?' })).rejects.toMatchObject({ kind: 'busy' })
+  })
+  await until(() => h.call(id, 'thread.send', { thread, text: 'Now?' }).then(() => true, () => false), 'it back at work')
 })
 
 it('gone at its provider, leaves its conversations here', async () => {
@@ -311,7 +388,7 @@ it("takes up a wake where home stopped, whichever step it was at", async () => {
   for (const step of ['start', 'look', 'started'] as const) {
     const was = b.owner[step]!
     let reached = false
-    b.owner[step] = (async (machine: string) => { await was(machine); reached = true; return new Promise(() => {}) }) as never
+    b.owner[step] = (async (machine: string, call: never) => { await was(machine, call); reached = true; return new Promise(() => {}) }) as never
     const woken = h.away.machines.wake(id).catch((error: unknown) => error)
     await until(() => reached, step)
     await h.close()
@@ -345,7 +422,7 @@ it('is every client’s through this computer’s daemon: woken by the user, nev
   const line = await file.add({ label: 'Builds', via: b.via })
   await file.close()
   let machines!: DaemonApi['machines']
-  const vms = defineDaemonExtension({ name: 'vms', version: '1.0.0', setup(superego) { machines = superego.machines; machines.own(b.owner, { claim: [{ id: line.id, target: '' }] }) } })
+  const vms = defineDaemonExtension({ name: 'vms', version: '1.0.0', setup(superego) { machines = superego.machines; machines.own(b.owner, { claim: [{ id: line.id, target: '', kind: VM }] }) } })
   const dataDir = join(w.dir, 'home')
   const start = async (name: string) => {
     const daemon = await openDaemon({ app: homeApp, dataDir, defaultCwd: w.dir, agentsDir: join(w.dir, 'agents'), extensions: [vms], reach: (self) => machineHub({ app: homeApp, dataDir, self }) })
@@ -370,7 +447,7 @@ it('is every client’s through this computer’s daemon: woken by the user, nev
   await machines.sleep(line.id)
   const shell = await first.client('7')
   await expect(shell.call('machine.wake', { id: line.id })).rejects.toMatchObject({ kind: 'consent' })
-  await expect(shell.call('action.run', { id: 'machine.delete', params: { id: line.id } })).rejects.toMatchObject({ kind: 'consent' })
+  await expect(shell.call('action.run', { id: 'machine.delete', params: { id: line.id, thread: null } })).rejects.toMatchObject({ kind: 'consent' })
   await expect(machines.update(line.id, { enabled: true })).rejects.toMatchObject({ kind: 'owned' })
   await until(() => !b.running)
   await first.close()

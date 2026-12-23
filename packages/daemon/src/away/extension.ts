@@ -80,8 +80,11 @@ export type PlaceSpec = {
 /** (API ^5.96) How a machine stands at its provider (`MachineOwner.look`). `gone`: there is no such machine any more, and that's certain. */
 export type MachineStands = 'running' | 'stopped' | 'gone'
 
-/** (API ^5.96) A thread to be archived with its machine: the machine, the thread, and every thread there (its lanes). */
-export type MachineArchive = { machine: string; thread: ThreadInfo; threads: ThreadInfo[] }
+/**
+ * (API ^5.96) A machine to be put away with what's on it: the machine, and every thread there. `thread`: the one it
+ * belongs to, archived with it (the others are its lanes); none, for a kept machine the user deletes.
+ */
+export type MachineArchive = { machine: string; thread?: ThreadInfo; threads: ThreadInfo[] }
 
 /**
  * (API ^5.96) What `MachineOwner.archive` brought home. `print`: `MachineOwner.print` as it was after. `commits`: the tip of
@@ -95,31 +98,44 @@ export type Brought = { print: string; commits: string[]; checkout?: string; end
  * (API ^5.96) How the machines an extension owns are run (`superego.machines.own`). The core decides when, one thing at a
  * time for each machine, and never calls one while another is under way. All but `archive` ask the provider, never the
  * machine over its link; each may be called again after a restart, and does nothing where it's done already.
+ *
+ * Each has a time to answer in: 10 s for `look`, 5 minutes to start, stop or delete one (and for `started`), 10 for a
+ * `print`. Past it, it counts as having thrown: its `signal` aborts (as it does at teardown), and what came of it is found
+ * by `look`. Give the signal to whatever it waits on.
  */
 export type MachineOwner = {
   /** How it stands now. Asked before each time it's linked to, so nothing wakes it by reaching for it. A throw: not known, so it isn't linked to. */
-  look(machine: string): Promise<MachineStands>
+  look(machine: string, call: OwnerCall): Promise<MachineStands>
   /** Start it: resolves once it runs, its Superego too. */
-  start(machine: string): Promise<void>
+  start(machine: string, call: OwnerCall): Promise<void>
   /** Stop it, what it has kept: resolves once it's certain it stopped. Nothing here is linked to it by then. */
-  stop(machine: string): Promise<void>
+  stop(machine: string, call: OwnerCall): Promise<void>
   /** It's up and linked after a `start`, before anything's sent to it: what's to be done then (`.agents/resume`). A throw is said, not a stop. */
-  started?(machine: string): Promise<void>
+  started?(machine: string, call: OwnerCall): Promise<void>
   /**
-   * The user archives the thread it belongs to; nothing there works, it's up, and nothing here writes to it. Bring home
+   * The user archives the thread it belongs to, or deletes a kept one (no `at.thread`); nothing there works, it's up, and nothing here writes to it. Bring home
    * every commit there and ask about what isn't committed. A file or ref that can't be read is a throw, which keeps the
    * thread and the machine, saying why. Run again from its top if anything there changed since.
    */
-  archive(at: MachineArchive, job: JobHandle): Promise<Brought>
+  archive(at: MachineArchive, job: JobHandle, call: OwnerCall): Promise<Brought>
   /**
    * A print of all there that isn't the conversations: every ref and worktree with its commit, and the contents of every
    * file not committed. `last`: stop what could still change it first (its Superego too), as it's deleted next if
    * it's as `archive` left it. It isn't, or home stopped meanwhile: `start` comes next, which puts back what this stopped.
    */
-  print(machine: string, options: { last: boolean }): Promise<string>
+  print(machine: string, options: { last: boolean }, call: OwnerCall): Promise<string>
   /** Delete it, found by its label too. Resolves once it's certain it's gone. There's no way back from the first call. */
-  delete(machine: string): Promise<void>
+  delete(machine: string, call: OwnerCall): Promise<void>
 }
+
+/** (API ^5.96) What every question to a `MachineOwner` comes with, last: `signal`, aborted once nobody waits for its answer. */
+export type OwnerCall = { signal: AbortSignal }
+
+/**
+ * (API ^5.96) A machine the extension added before it could own any (`machines.own`'s `claim`): its id, the `target` it
+ * wrote down as it added it, and what sort of machine it is.
+ */
+export type MachineClaim = { id: string; target: string; kind: MachineKind }
 
 /** (API ^5.96) What `machines.sleep` answers: the threads whose copy here may miss their newest messages, and why. */
 export type Slept = { behind: { thread: string; why: string }[] }

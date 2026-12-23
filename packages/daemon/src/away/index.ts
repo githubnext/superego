@@ -2,10 +2,10 @@
 // daemon reaches it. The machines extensions own, their links, sleep and copies: machines.ts, link.ts, copies.ts, over
 // one database (store.ts). Places and archiving aren't built yet: extensions may register them, and what acts refuses,
 // saying so. How it's divided: parts.ts. The design: the "Cloud VMs: the contract" document.
-import { defineAction, obj, RpcError, str, type MachineEntry, type Router } from '@superegotools/protocol'
+import { defineAction, nullable, obj, RpcError, str, type MachineEntry, type Router } from '@superegotools/protocol'
 import type { MachineDraft, MachineReach } from '../relay.ts'
 import { createCopies } from './copies.ts'
-import type { MachineOwner, PlaceSpec, Slept } from './extension.ts'
+import type { MachineClaim, MachineOwner, PlaceSpec, Slept } from './extension.ts'
 import { withOwned } from './link.ts'
 import { createMachines, createOwners, type MachineUse, type TIMES } from './machines.ts'
 import { createQueue } from './queue.ts'
@@ -15,7 +15,7 @@ export type Away = {
   /** An extension's place, until the returned stop. */
   place(extension: string, spec: PlaceSpec): () => void
   /** How an extension's own machines are run, until the returned stop; and those it added before it owned them. */
-  own(extension: string, owner: MachineOwner, claim: { id: string; target: string }[]): () => void
+  own(extension: string, owner: MachineOwner, claim: MachineClaim[]): () => void
   /** A machine of an extension's own (`machines.add` with a `kind`), linked to by this daemon alone. */
   add(extension: string, machine: MachineDraft): Promise<MachineEntry>
   sleep(extension: string, id: string): Promise<Slept>
@@ -42,8 +42,7 @@ export function createAway({ dataDir, reach, times }: { dataDir: string; reach: 
     },
     own(extension, owner, claim) {
       const stop = owners.set(extension, owner)
-      // PROVISIONAL: a claim says no kind, which every owned machine has. Until it does, this one.
-      for (const line of claim) machines.claim(extension, line, { icon: 'cloud', noun: 'machine' })
+      for (const line of claim) machines.claim(extension, line)
       return stop
     },
     add: async (extension, machine) => machines.add(extension, machine),
@@ -61,7 +60,7 @@ export function createAway({ dataDir, reach, times }: { dataDir: string; reach: 
       const offs = [
         defineAction({ id: 'machine.wake', title: 'Wake a machine', expose: ['ui', 'cli'], runs: 'machine', consent: true, params: id, async run({ id }) { await machines.wake(id); return null } }),
         defineAction({ id: 'machine.keep', title: 'Keep a machine that belongs to one thread', expose: ['ui', 'cli'], runs: 'machine', consent: true, params: obj({ id: str(), name: str() }), async run({ id, name }) { await machines.keep(id, name); return null } }),
-        defineAction({ id: 'machine.delete', title: 'Delete a machine an extension made', expose: ['ui', 'cli'], runs: 'machine', consent: true, params: id, async run({ id }) { await machines.remove(id); return null } }),
+        defineAction({ id: 'machine.delete', title: 'Remove a machine an extension made', expose: ['ui', 'cli'], runs: 'machine', consent: true, params: obj({ id: str(), thread: nullable(str()) }), async run({ id, thread }) { await machines.remove(id, thread); return null } }),
       ].map((action) => router.register(action))
       return () => { for (const off of offs) off() }
     },

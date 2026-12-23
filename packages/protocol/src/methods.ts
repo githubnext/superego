@@ -1080,10 +1080,11 @@ export type Methods = {
    */
   'machine.keep': { params: { id: string; name: string }; result: null }
   /**
-   * (`away`) Remove an owned machine: one that belongs to a thread by archiving that (a job, answered at once), another
-   * by deleting it with what's on it. The user's alone (consent).
+   * (`away`) Remove an owned machine, with the thread it belongs to archived, or a kept one: a job either way (what's
+   * there is brought home first, and asked about), answered at once. `thread`: the one the asker saw it belong to, null
+   * for a kept one; `stale` if that's no longer so. The user's alone (consent).
    */
-  'machine.delete': { params: { id: string }; result: null }
+  'machine.delete': { params: { id: string; thread: ThreadId | null }; result: null }
   /**
    * (`away`) Where a thread that isn't where it was is now: a start's real thread, or the copy of one whose machine is
    * gone, however many moves on. `machine`: a link's id, or a daemon's. Null: it isn't anywhere else.

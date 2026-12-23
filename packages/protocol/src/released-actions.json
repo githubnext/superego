@@ -183,10 +183,21 @@
     "properties": {
       "id": {
         "type": "string"
+      },
+      "thread": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
       }
     },
     "required": [
-      "id"
+      "id",
+      "thread"
     ],
     "additionalProperties": false
   },

@@ -87,10 +87,12 @@ export type OwnReach = {
   /** The line of `machines.json` with this id, if there is one. */
   line(id: string): (OwnRoute & { label: string; colour?: number; daemon?: string }) | undefined
   /**
-   * From now a machine of an extension's: not listed or linked to from `machines.json`, and its line there removed, again
-   * whenever a save brings it back (an app or command line that had read the file before). `failed`: it couldn't be.
+   * From now a machine of an extension's: not listed or linked to from `machines.json`, at once; and its line there,
+   * if it has one, switched off, then removed. Resolves once it's gone, rejects when it couldn't be. A save that brings
+   * it back (an app or command line that had read the file before) has it removed again: said to `back`, with why if it
+   * couldn't be.
    */
-  take(id: string, failed: (error: unknown) => void): void
+  take(id: string, back: (error?: unknown) => void): Promise<void>
   route(route: OwnRoute): string
   git(route: OwnRoute): GitTransport | undefined
   /** The next colour of the palette, beside those of the list and `taken`. */
@@ -107,7 +109,10 @@ export type GitTransport = { url(path: string): string; env: Record<string, stri
 const RETRY = [5_000, 30_000, 120_000]
 
 /** What only the link's own connection may say: its hello, its heartbeat, its channels, who its calls are for. */
-const UNRELAYED = new Set(['hello', 'ping', 'ch.open', 'relay.as'])
+const UNRELAYED = new Set(['hello', 'ping', 'ch.open', 'relay.as', 'machine.quiesce'])
+/** Whether a call isn't to be passed on, bare or as `action.run`. */
+const unrelayed = (method: unknown, params: unknown): boolean =>
+  typeof method !== 'string' || UNRELAYED.has(method) || method.startsWith('ch.') || (method === 'action.run' && UNRELAYED.has(String((params as { id?: unknown } | null)?.id)))
 
 type Peer = {
   /** The machines it called: their news is its news. */
@@ -188,7 +193,8 @@ export function createRelay(reach: MachineReach | undefined, self: () => Machine
     return router.consentOf(id, args)
   }
   /** Send a call to `machine` for `caller` (nothing: the user's own). */
-  const send = (machine: string, method: string, params: unknown, caller: Caller) => {
+  const send = async (machine: string, method: string, params: unknown, caller: Caller) => {
+    if (unrelayed(method, params)) throw new RpcError('invalid', `${String(method)} isn't passed on`)
     if (!caller.from && !caller.extension) return reach!.call(machine, method, params)
     if (reach!.offers(machine, 'relay-as')) return reach!.call(machine, 'relay.as', { caller, method, params })
     const what = older(method, params)
@@ -351,7 +357,6 @@ export function createRelay(reach: MachineReach | undefined, self: () => Machine
         /** `caller`: who it's for (nothing: the user's own), as this connection says it. */
         async call(machine: string, method: string, params: unknown, caller: Caller): Promise<unknown> {
           linked(machine)
-          if (typeof method !== 'string' || UNRELAYED.has(method) || method.startsWith('ch.')) throw new RpcError('invalid', `${String(method)} isn't passed on`)
           peer.used.add(machine)
           const result = await send(machine, method, params, caller)
           const sub = (result as { sub?: unknown } | null)?.sub

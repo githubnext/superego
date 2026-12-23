@@ -1040,7 +1040,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
         // One reached by running a command is the user's consent to give, as `dispatch` is refused it.
         add: async (machine) => {
           refuseConsent(machineConsent(machine))
-          if (machine.kind || machine.thread) throw notBuilt('Owning a machine')
+          if (machine.kind || machine.thread) return later.away().add(extension.name, machine)
           return later.relay().list.add(machine)
         },
         update: async (id, patch) => { refuseConsent(machineConsent(patch)); return later.relay().list.update(id, patch) },

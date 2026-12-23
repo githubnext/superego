@@ -9,26 +9,28 @@
 //   pausing   nothing here links to it; its owner is asked to stop it until it has. It may still be running, and cost.
 //   asleep    known to have stopped
 //   waking    being started and linked to
-//   deleting  its owner is asked to delete it until it's certain it's gone
+//   deleting  on its way out for good: never linked to or woken again. The job deleting it (the threads' half) has it
+//             erased, and takes the row out once that's certain
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import { isStart, PROJECTS, RpcError, type Caller, type Json, type MachineEntry, type MachineKind, type ModelCatalog, type ThreadEnded, type ThreadId, type ThreadInfo } from '@superegotools/protocol'
 import type { MachineDraft, OwnLink, OwnReach, OwnRoute } from '../relay.ts'
 import { allThreads, isBusy, type Ask, type CopyStore } from './copies.ts'
-import type { MachineOwner, MachineStands, Slept } from './extension.ts'
+import type { MachineClaim, MachineOwner, MachineStands, OwnerCall, Slept } from './extension.ts'
 import type { AtMachine, Machines, Owned, Store } from './parts.ts'
 
 type State = 'up' | 'settling' | 'pausing' | 'asleep' | 'waking' | 'deleting'
 type Row = {
   id: string; owner: string; label: string; kind: string; target: string; command: string | null; via: string | null
   colour: number | null; daemon: string | null; thread: string | null; reserved: string | null
-  state: State; since: number; wanted: number; problem: string | null; stopping: string | null
+  state: State; since: number; wanted: number; problem: string | null; stopping: string | null; claiming: number; resting: number
   facts: string | null; catalog: string | null; projects: string | null
 }
 
 /** How long each thing may take, in ms, and the waits before a failed one is tried again (the last repeated). */
 export const TIMES = {
-  /** An owner's `look`. */
-  look: 10_000,
+  /** An owner's answer: past it, it counts as a throw, and `look` says what came of it. */
+  look: 10_000, start: 300_000, stop: 300_000, delete: 300_000,
   /** Before a machine whose owner couldn't say how it stands is asked about again. */
   gate: [5_000, 30_000, 120_000] as readonly number[],
   /** A link to one just started. */
@@ -39,7 +41,7 @@ export const TIMES = {
   copy: 60_000,
   /** What's under way with it, as the daemon stops. */
   closing: 2_000,
-  /** Before one that wouldn't stop, or be deleted, is asked to again. */
+  /** Before one that wouldn't stop is asked to again. */
   again: [60_000, 300_000, 900_000] as readonly number[],
 }
 
@@ -58,7 +60,7 @@ const UNOWNED = 'unowned'
 
 /** How the machines of each extension are run, as it says (`machines.own`), while it's set up. */
 export function createOwners() {
-  const owners = new Map<string, { owner: MachineOwner; gone: Promise<never>; leave(error: Error): void }>()
+  const owners = new Map<string, { owner: MachineOwner; gone: Promise<never>; leave(error: Error): void; signal: AbortSignal }>()
   const listeners = new Set<(extension: string) => void>()
   const off = (extension: string) => new RpcError(UNOWNED, `${said(extension)} isn't on`)
   let closed = false
@@ -66,9 +68,10 @@ export function createOwners() {
     set(extension: string, owner: MachineOwner): () => void {
       if (owners.has(extension)) throw new Error(`Extension ${extension} already says how its machines are run`)
       let leave!: (error: Error) => void
-      const gone = new Promise<never>((_, reject) => { leave = reject })
+      const ended = new AbortController()
+      const gone = new Promise<never>((_, reject) => { leave = (error) => { reject(error); ended.abort(error) } })
       gone.catch(() => {})
-      const entry = { owner, gone, leave }
+      const entry = { owner, gone, leave, signal: ended.signal }
       owners.set(extension, entry)
       // Once its setup is over: it's asked nothing in the middle of it.
       queueMicrotask(() => { if (owners.get(extension) === entry) for (const listener of listeners) listener(extension) })
@@ -82,13 +85,22 @@ export function createOwners() {
     has: (extension: string) => owners.has(extension) && !closed,
     /**
      * Ask an extension about its machines. Rejects `unowned` when it isn't set up, or is torn down before it answers;
-     * what it throws itself is `owner`, whatever it calls it: that a machine is gone is only ever `look`'s to say.
+     * what it throws itself is `owner`, whatever it calls it (that a machine is gone is only ever `look`'s to say), as is
+     * an answer that takes longer than `limit`. Either way out, the call's `signal` is aborted.
      */
-    async ask<T>(extension: string, question: (owner: MachineOwner) => Promise<T> | T): Promise<T> {
+    async ask<T>(extension: string, question: (owner: MachineOwner, call: OwnerCall) => Promise<T> | T, limit?: number): Promise<T> {
       const entry = closed ? undefined : owners.get(extension)
       if (!entry) throw off(extension)
-      const answer = (async () => question(entry.owner))().catch((error: unknown) => { throw new RpcError('owner', reason(error), error instanceof RpcError && error.hint ? { hint: error.hint } : {}) })
-      return Promise.race([answer, entry.gone])
+      const over = new AbortController()
+      const answer = (async () => question(entry.owner, { signal: AbortSignal.any([over.signal, entry.signal]) }))()
+        .catch((error: unknown) => { throw new RpcError('owner', reason(error), error instanceof RpcError && error.hint ? { hint: error.hint } : {}) })
+      const given = Promise.race([answer, entry.gone])
+      if (limit === undefined) return given
+      return within(given, limit, () => {
+        const late = new RpcError('owner', `${said(extension)} didn't answer in ${limit < 120_000 ? `${limit / 1000}s` : `${limit / 60_000} minutes`}`)
+        over.abort(late)
+        return late
+      })
     },
     /** As an extension comes, or goes. */
     onChange(listener: (extension: string) => void) { listeners.add(listener) },
@@ -101,16 +113,22 @@ export type Owners = ReturnType<typeof createOwners>
 export type MachineUse = {
   /** Why it has to stay up now: a start being made ready there, an archive at work. Nothing: it may rest. */
   stays?(machine: Owned): string | undefined
-  /** Archive the thread a machine belongs to, and the machine with it. */
-  archive?(machine: Owned): Promise<void>
+  /**
+   * The user removes this machine, with the thread it belongs to if it does: start the job that archives and deletes it.
+   * Called with the machine to itself: it reserves it and answers at once, throwing why it can't.
+   */
+  archive?(machine: Owned): void
 }
 
 /** A machine, as this process has it. */
 type Live = {
   id: string
-  /** The last of its worker's queue; whether one is at it. */
+  /** The last of its worker's queue. */
   tail: Promise<void>
-  busy: boolean
+  /** What's at it now, if anything: what's asked for inside it isn't queued behind it. */
+  op?: object
+  /** None may be made (`AtMachine.bar`). */
+  barred?: boolean
   link?: OwnLink
   /** Which link's notifications are heard: one let go says nothing more. */
   token?: object
@@ -142,8 +160,11 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
   const times = { ...TIMES, ...given }
   const lives = new Map<string, Live>()
   const listeners = new Set<(machine: string, method: string, params: unknown) => void>()
-  const emit = (machine: string, method: string, params: unknown) => { for (const listener of listeners) listener(machine, method, params) }
   let closed = false
+  /** Which operation what runs now is part of (`exclusive`). */
+  const inside = new AsyncLocalStorage<object>()
+  // Whoever hears of a change does what it does of its own accord: it's no part of the operation that made it.
+  const emit = (machine: string, method: string, params: unknown) => inside.exit(() => { for (const listener of listeners) listener(machine, method, params) })
 
   const rows = () => store.all<Row>('SELECT * FROM machines ORDER BY rowid')
   const rowOf = (id: string) => store.all<Row>('SELECT * FROM machines WHERE id = ?', id)[0]
@@ -161,7 +182,7 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
   const changed = () => emit('$machines', '$machines', null)
   const liveOf = (id: string): Live => {
     let live = lives.get(id)
-    if (!live) lives.set(id, live = { id, tail: Promise.resolve(), busy: false, calls: new Map(), waiting: new Set(), tries: 0 })
+    if (!live) lives.set(id, live = { id, tail: Promise.resolve(), calls: new Map(), waiting: new Set(), tries: 0 })
     return live
   }
   const ownedOf = (row: Row): Owned => ({
@@ -186,7 +207,7 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
       ...(row.thread ? { thread: row.thread } : row.colour ? { colour: row.colour } : {}),
       remote: { route: reach?.route(routeOf(row)) ?? row.target, enabled: true, ssh: false },
     }
-    if (row.state === 'deleting') return { ...base, state: 'disconnected', errorKind: 'deleting', error: row.stopping ?? `The ${nounOf(row)} is being deleted` }
+    if (row.state === 'deleting') return { ...base, state: 'disconnected', errorKind: 'deleting', error: `The ${nounOf(row)} is being deleted` }
     if (row.state === 'up') {
       const problems = [...(facts.problems ?? []), ...(live?.problem ? [live.problem] : [])]
       return { ...base, state: link?.state ?? (reach ? 'connecting' : 'disconnected'), ...(link?.error ? { error: link.error } : {}), ...(link?.errorKind ? { errorKind: link.errorKind } : {}), ...(problems.length ? { problems } : {}) }
@@ -203,8 +224,7 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
   // ── Its link ──────────────────────────────────────────────────────────────────────────────────────────────────
 
   /** How it stands at its provider, asked now. */
-  const look = (row: Row): Promise<MachineStands> => within(owners.ask(row.owner, (owner) => owner.look(row.id)), times.look,
-    () => new RpcError('timeout', `${said(row.owner)} didn't say how the ${nounOf(row)} stands in ${times.look / 1000}s`))
+  const look = (row: Row): Promise<MachineStands> => owners.ask(row.owner, (owner, call) => owner.look(row.id, call), times.look)
 
   /** Before each time it's linked to: it runs, as its owner says. Never found out by reaching for it, which could wake it. */
   async function gate(id: string) {
@@ -221,13 +241,14 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
   /** Link to it, if nothing does. */
   function open(live: Live) {
     const row = rowOf(live.id)
-    if (closed || !reach || !row || live.link) return
+    if (closed || !reach || !row || live.link || live.barred || row.claiming) return
     const token = live.token = {}
-    const link = reach.link({
+    // The link outlives the operation it's made in.
+    const link = inside.exit(() => reach.link({
       id: row.id, label: labelOf(row), route: routeOf(row), ...(row.daemon ? { daemon: row.daemon } : {}),
       gate: () => gate(row.id), gateRetry: times.gate,
       onEvent: (method, params) => { if (live.token === token) heard(live, method, params) },
-    })
+    }))
     live.link = link
   }
 
@@ -250,7 +271,7 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
   /** Found stopped, or gone, as its link was to be opened: seen to by its worker, unless that's what is asking. */
   function tend(live: Live) {
     const kind = live.link?.entry().errorKind
-    if (live.busy || closed || rowOf(live.id)?.state !== 'up' || (kind !== 'asleep' && kind !== 'gone')) return
+    if (live.op || closed || rowOf(live.id)?.state !== 'up' || (kind !== 'asleep' && kind !== 'gone')) return
     void exclusive(live.id, () => kind === 'gone' ? vanish(live) : doze(live)).catch((error: unknown) => {
       if (kindOf(error) !== 'gone' && kindOf(error) !== UNOWNED) console.error(`Machine ${live.id}:`, error)
     })
@@ -267,6 +288,7 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
     const entry = params as MachineEntry
     if (entry.state === 'connected') {
       write(live.id, { facts: JSON.stringify(factsOf(entry)), daemon: entry.machine!.id })
+      if (!live.op) void unrest(live)
       follow(live)
     } else live.follow?.stop()
     emit(live.id, method, { ...entry, state: entryOf(need(live.id)).state })
@@ -323,21 +345,29 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
   async function exclusive<T>(id: string, work: (at: AtMachine) => Promise<T>): Promise<T> {
     need(id)
     const live = liveOf(id)
+    // Asked for by what's at it, or what that called: part of the same, not queued behind itself.
+    if (live.op && inside.getStore() === live.op) return work(at(live))
     const done = live.tail.then(async () => {
       const row = rowOf(id)
       if (closed) throw new RpcError(UNOWNED, 'The daemon is stopping')
       if (!row) throw new RpcError('gone', `Machine ${id} is gone`)
-      live.busy = true
-      try { return await work(at(live)) } finally {
-        live.busy = false
-        // What it left up is linked to, whatever it did with the link meanwhile.
+      const op = live.op = {}
+      try { return await inside.run(op, () => work(at(live))) } finally {
+        delete live.op
         const left = closed ? undefined : rowOf(id)
-        if (left?.state === 'up') { open(live); tend(live) }
+        // What it left up is linked to, whatever it did with the link meanwhile, and at work again.
+        if (left?.state === 'up') { open(live); tend(live); void unrest(live) }
         else if (!left && !closed) forget(live)
       }
     })
     live.tail = done.then(() => {}, () => {})
     return done
+  }
+  /** As `exclusive`, for what's never part of another operation: a sleep asked for by what a wake called would wait for itself. */
+  async function alone<T>(id: string, work: () => Promise<T>): Promise<T> {
+    const live = lives.get(id)
+    if (live?.op && inside.getStore() === live.op) throw new RpcError('busy', `Machine ${id} is in the middle of what asks this`)
+    return exclusive(id, work)
   }
 
   const at = (live: Live): AtMachine => ({
@@ -353,7 +383,30 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
       throw new RpcError('behind', `The conversation${behind.length === 1 ? '' : 's'} couldn't be copied here: ${behind.map(({ thread, why }) => `“${title(thread)}” (${why})`).join(', ')}`)
     },
     unlink: () => unlink(live),
+    async bar() { live.barred = true; await unlink(live) },
+    unbar() { delete live.barred },
+    async settle() {
+      const threads = store.all<{ thread: string }>('SELECT DISTINCT thread FROM held WHERE machine = ?', live.id)
+      return threads.map(({ thread }) => ({ thread, messages: queue.held({ machine: live.id, thread }) }))
+    },
+    erase: () => erase(live),
   })
+
+  /** Put its Superego to rest, so nothing begins there between the look at its threads and its stop; one too old goes without. */
+  async function quiesce(live: Live) {
+    if (live.link?.has('start-once')) await callAs(live, 'machine.quiesce', {})
+  }
+  /** And back: a machine stopped as it rested may wake as it was. One that can't be told would refuse every message, so it's said, and tried again. */
+  async function unrest(live: Live) {
+    if (!rowOf(live.id)?.resting || stateOf(live) !== 'connected') return
+    try { await callAs(live, 'machine.quiesce', { off: true }) } catch (error) {
+      if (closed || stateOf(live) !== 'connected') return
+      console.error(`Bringing machine ${live.id} back from rest:`, error)
+      live.problem = `It's up, but its threads can't start work yet: ${reason(error)}`
+      changed()
+      setTimeout(() => { if (!closed && !live.op) void unrest(live) }, times.gate[0]).unref?.()
+    }
+  }
 
   /** Every change between it and its copies: what was watched there ends, and is asked for again where it's answered now. */
   const turned = (live: Live) => emit(live.id, '$away', null)
@@ -362,6 +415,8 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
   async function raise(live: Live): Promise<void> {
     const row = need(live.id)
     if (row.state === 'deleting') throw goneError(row)
+    if (row.claiming) throw new RpcError('busy', 'It is still being taken over from machines.json')
+    if (live.barred) throw new RpcError('busy', 'Nothing may link to it now')
     if (row.state !== 'up') return start(live)
     if (stateOf(live) === 'connected') return
     open(live)
@@ -380,12 +435,13 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
     clearTimeout(live.retry)
     write(id, { state: 'waking', wanted: 1, problem: null, stopping: null })
     try {
-      await owners.ask(owner, (how) => how.start(id))
+      await owners.ask(owner, (how, call) => how.start(id, call), times.start)
       open(live)
       live.link?.nudge()
       await linked(live, times.link)
       delete live.problem
-      await owners.ask(owner, (how) => how.started?.(id)).catch((error: unknown) => {
+      if (rowOf(id)?.resting) await callAs(live, 'machine.quiesce', { off: true })
+      await owners.ask(owner, (how, call) => how.started?.(id, call), times.start).catch((error: unknown) => {
         if (kindOf(error) === UNOWNED) throw error
         console.error(`Machine ${id}, once started:`, error)
         live.problem = `It's up, but what's done as it wakes failed: ${reason(error)}`
@@ -413,31 +469,45 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
     await stop(live)
   }
 
-  /** Have its owner do what ends with the machine stopped, or deleted; until it's done, tried again by itself. */
-  async function untilDone(live: Live, what: 'stop' | 'delete', problem: (why: string) => string, done: () => void | Promise<void>) {
-    const { owner, id } = need(live.id)
+  /** Have its owner stop it: until it has, it says so, and is asked again by itself. */
+  async function stop(live: Live) {
+    const row = need(live.id)
+    const { owner, id } = row
     clearTimeout(live.retry)
-    try { await owners.ask(owner, (how) => how[what](id)) } catch (error) {
+    try { await owners.ask(owner, (how, call) => how.stop(id, call), times.stop) } catch (error) {
       // Asked again once there's someone to ask.
       if (kindOf(error) === UNOWNED) return
-      console.error(`Machine ${id} (${what}):`, error)
-      write(id, { stopping: problem(reason(error)) })
-      live.retry = setTimeout(() => { if (!closed && rowOf(id)) void resume(live) }, times.again[Math.min(live.tries++, times.again.length - 1)])
-      live.retry.unref?.()
-      return
+      console.error(`Stopping machine ${id}:`, error)
+      const stands = await look(row).catch((unknown: unknown) => { console.error(`How machine ${id} stands after that:`, unknown); return undefined })
+      if (stands === 'gone') return vanish(live)
+      if (stands !== 'stopped') {
+        write(id, { stopping: `Still running, and may cost: ${reason(error)}` })
+        live.retry = setTimeout(() => { if (!closed) void resume(live) }, times.again[Math.min(live.tries++, times.again.length - 1)])
+        live.retry.unref?.()
+        return
+      }
     }
     live.tries = 0
-    await done()
+    write(id, { state: 'asleep', stopping: null })
   }
-  const stop = (live: Live) => untilDone(live, 'stop', (why) => `Still running, and may cost: ${why}`, () => write(live.id, { state: 'asleep', stopping: null }))
-  const erase = (live: Live) => untilDone(live, 'delete', (why) => `The ${nounOf(need(live.id))} isn't deleted yet: ${why}`, () => {
-    store.transaction(() => {
-      copies.drop(live.id)
-      store.run('DELETE FROM held WHERE machine = ?', live.id)
-      store.run('DELETE FROM machines WHERE id = ?', live.id)
+
+  /** Stopped, so it costs nothing should it not be deleted, then deleted: until `look`, or its owner, is certain. */
+  async function erase(live: Live) {
+    const row = need(live.id)
+    if (row.state !== 'deleting') throw new Error(`Machine ${row.id} isn't being deleted`)
+    clearTimeout(live.retry)
+    await unlink(live)
+    const stands = () => look(row).catch((error: unknown) => { if (kindOf(error) === UNOWNED) throw error; console.error(`How machine ${row.id} stands:`, error); return undefined })
+    const now = await stands()
+    if (now === 'gone') return
+    if (now !== 'stopped') await owners.ask(row.owner, (how, call) => how.stop(row.id, call), times.stop).catch((error: unknown) => {
+      if (kindOf(error) === UNOWNED) throw error
+      console.error(`Stopping machine ${row.id} before it's deleted:`, error)
     })
-    changed()
-  })
+    try { await owners.ask(row.owner, (how, call) => how.delete(row.id, call), times.delete) } catch (error) {
+      if (kindOf(error) === UNOWNED || await stands() !== 'gone') throw error
+    }
+  }
 
   /** It stopped by itself: asleep from now. What its threads did since they were last copied isn't here. */
   async function doze(live: Live) {
@@ -483,12 +553,12 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
   async function resume(live: Live) {
     const row = rowOf(live.id)
     if (!row) return
-    const again = (work: () => Promise<void>) => exclusive(live.id, work).catch((error: unknown) => {
+    const again = (work: () => Promise<void>) => alone(live.id, work).catch((error: unknown) => {
       if (kindOf(error) !== UNOWNED && kindOf(error) !== 'gone') console.error(`Machine ${live.id}:`, error)
     })
     if (row.state === 'up') { open(live); live.link?.nudge(); return }
-    if (!owners.has(row.owner)) return
-    if (row.state === 'deleting') return again(async () => { if (rowOf(live.id)?.state === 'deleting') await erase(live) })
+    // Being deleted, it's its job's to go on with.
+    if (!owners.has(row.owner) || row.state === 'deleting') return
     if (row.wanted || row.state === 'waking') return void wake(live.id).catch(() => { /* Said on its row. */ })
     if (row.state === 'pausing') return again(async () => { if (rowOf(live.id)?.state === 'pausing' && !rowOf(live.id)!.wanted) await stop(live) })
   }
@@ -502,12 +572,12 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
     const live = liveOf(id)
     if (row.state === 'deleting') return Promise.reject(goneError(row))
     if (live.waking) return live.waking
-    if (row.state === 'up' && stateOf(live) === 'connected' && !live.busy) return Promise.resolve()
+    if (row.state === 'up' && stateOf(live) === 'connected' && !live.op) return Promise.resolve()
     if (row.state !== 'up') write(id, { wanted: 1 })
     if (row.state !== 'up' && !owners.has(row.owner)) return Promise.reject(new RpcError(UNOWNED, `${said(row.owner)} isn't on, so the ${nounOf(row)} can't be woken`))
     const waking = live.waking = new Promise<void>((resolve, reject) => {
       const end = (settle: () => void) => { if (live.waking === waking) delete live.waking; settle() }
-      exclusive(id, async () => {
+      alone(id, async () => {
         const now = need(id)
         if (now.state === 'up' || now.state === 'deleting') await raise(live)
         // Told as it fails: that it's then stopped again is no part of the answer.
@@ -530,10 +600,12 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
     its(extension, id)
     const live = liveOf(id)
     return new Promise((resolve, reject) => {
-      exclusive(id, async () => {
+      alone(id, async () => {
         const row = need(id)
         const behind = () => ({ behind: copies.threads(id).flatMap(({ id: thread, copy }) => copy?.behind ? [{ thread, why: copy.behind }] : []) })
         if (row.state === 'asleep' || row.state === 'pausing') return resolve(behind())
+        if (row.state === 'deleting') throw goneError(row)
+        if (row.claiming) throw new RpcError('busy', 'It is still being taken over from machines.json, so something else may link to it')
         const stays = use.stays?.(ownedOf(row))
         if (stays) throw new RpcError('busy', stays)
         // Out of reach now, its threads can't be looked at: it may be at work.
@@ -545,13 +617,14 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
           const threads = await allThreads(ask(live))
           const working = threads.filter(isBusy)
           if (working.length) throw new RpcError('busy', working.length === 1 ? `“${working[0]!.title}” is ${working[0]!.status.state === 'blocked' ? 'waiting on the user' : 'working'} there` : `${working.length} threads are working there, or waiting on the user`)
+          await quiesce(live)
           live.follow?.stop()
           await copyBefore(live, threads)
           if (rowOf(id)!.wanted) throw new RpcError('busy', 'It was written to as it went to sleep')
         } catch (error) {
           write(id, { state: 'up', wanted: 0 })
           turned(live)
-          if (stateOf(live) === 'connected') follow(live)
+          if (stateOf(live) === 'connected') { await unrest(live); follow(live) }
           throw error
         }
         await rest(live, () => resolve(behind()))
@@ -576,13 +649,13 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
   /** Start it and stop it again, linked to by nothing. A wake asked for meanwhile goes on from there. */
   function refresh(extension: string, id: string): Promise<void> {
     its(extension, id)
-    return exclusive(id, async () => {
+    return alone(id, async () => {
       const live = liveOf(id)
       const row = need(id)
       // Up: it's used already.
       if (row.state !== 'asleep' || row.wanted) return
       write(id, { state: 'pausing' })
-      const failed = await owners.ask(row.owner, (how) => how.start(id)).then(() => undefined, (error: unknown) => ({ error }))
+      const failed = await owners.ask(row.owner, (how, call) => how.start(id, call), times.start).then(() => undefined, (error: unknown) => ({ error }))
       if (need(id).wanted) return
       if (failed && kindOf(failed.error) === UNOWNED) throw failed.error
       await stop(live)
@@ -593,6 +666,14 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
   // ── What's asked of it ────────────────────────────────────────────────────────────────────────────────────────
 
   async function callAs(live: Live, method: string, params: unknown, caller: Caller = {}) {
+    if (method === 'machine.quiesce') {
+      const off = Boolean((params as { off?: boolean } | null)?.off)
+      // Known before it's asked, and until it's undone: whatever cuts this short, it's undone once it's linked to again.
+      if (!off) write(live.id, { resting: 1 })
+      const answer = await ask(live)(method, params)
+      if (off) write(live.id, { resting: 0 })
+      return answer
+    }
     if (!caller.from && !caller.extension) return ask(live)(method, params)
     return ask(live)('relay.as', { caller, method, params })
   }
@@ -618,7 +699,7 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
       store.run('DELETE FROM machines WHERE id = ?', id)
       const live = lives.get(id)
       // Once the transaction it's in is over, if it went through; its worker sees to it when it's at it.
-      if (live) queueMicrotask(() => { if (!live.busy && !rowOf(id)) forget(live) })
+      if (live) queueMicrotask(() => { if (!live.op && !rowOf(id)) forget(live) })
       changed()
       return
     }
@@ -628,26 +709,53 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
   const kept = () => rows().filter((row) => !row.thread).map((row) => row.colour ?? undefined)
 
   function insert(row: Pick<Row, 'id' | 'owner' | 'label' | 'kind' | 'target'> & Partial<Row>) {
-    store.run('INSERT INTO machines (id, owner, label, kind, target, command, via, colour, daemon, thread, state, since) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      row.id, row.owner, row.label, row.kind, row.target, row.command ?? null, row.via ?? null, row.colour ?? null, row.daemon ?? null, row.thread ?? null, 'up', Date.now())
+    store.run('INSERT INTO machines (id, owner, label, kind, target, command, via, colour, daemon, thread, claiming, state, since) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      row.id, row.owner, row.label, row.kind, row.target, row.command ?? null, row.via ?? null, row.colour ?? null, row.daemon ?? null, row.thread ?? null, row.claiming ?? 0, 'up', Date.now())
     changed()
   }
   const reaching = () => {
     if (!reach) throw new RpcError('invalid', "This daemon reaches no other machines: the app keeps them, and this one wasn't given them")
     return reach
   }
-  /** It's this daemon's alone from now: whatever `machines.json` says of it is taken out. */
-  const take = (id: string) => reaching().take(id, (error) => console.error(`Taking machine ${id} out of machines.json:`, error))
+  /** It's this daemon's alone from now: its line of `machines.json`, if it has one, is taken out, and until it is nothing is done with it. */
+  async function take(id: string) {
+    const live = liveOf(id)
+    try {
+      await reaching().take(id, (error) => {
+        if (error === undefined) return console.warn(`Machine ${id} was written back into machines.json, and is out of it again`)
+        console.error(`Taking machine ${id} out of machines.json again:`, error)
+        live.problem = `It's back in machines.json, and couldn't be taken out: ${reason(error)}`
+        changed()
+      })
+    } catch (error) {
+      if (closed || !rowOf(id)) return
+      console.error(`Taking machine ${id} out of machines.json:`, error)
+      live.problem = `It couldn't be taken out of machines.json yet: ${reason(error)}`
+      changed()
+      setTimeout(() => { if (!closed && rowOf(id)) void take(id) }, times.gate[0]).unref?.()
+      return
+    }
+    if (closed || !rowOf(id)?.claiming) return
+    delete live.problem
+    write(id, { claiming: 0 })
+    open(live)
+  }
 
   const machines: Machines = {
     get: (id) => { const row = rowOf(id); return row && ownedOf(row) },
     entry: (id) => { const row = rowOf(id); return row && entryOf(row) },
     exclusive, change, ...queue,
+    deleting(id) {
+      const row = need(id)
+      if (row.state === 'deleting') return
+      write(id, { state: 'deleting', reserved: null, wanted: 0, problem: null, stopping: null })
+      queueMicrotask(() => { const live = lives.get(id); if (live && rowOf(id)?.state === 'deleting') { turned(live); if (!live.op) void unlink(live) } })
+    },
   }
 
   // As it starts: whatever `machines.json` says of a machine that's owned is out of it before anything links to it.
   for (const { id, state } of rows()) {
-    if (reach) take(id)
+    if (reach) void take(id)
     // Nothing was asked of its owner yet: it's as it was.
     if (state === 'settling') write(id, { state: 'up' })
   }
@@ -674,7 +782,7 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
     /** Its link dropped and made again; one asleep has none, and isn't woken by it. */
     reconnect(id: string) {
       if (need(id).state !== 'up') return
-      void exclusive(id, async () => { if (rowOf(id)?.state === 'up') await unlink(liveOf(id)) }).catch((error: unknown) => console.error(`Machine ${id}:`, error))
+      void alone(id, async () => { if (rowOf(id)?.state === 'up') await unlink(liveOf(id)) }).catch((error: unknown) => console.error(`Machine ${id}:`, error))
     },
     /** git's way there, while it's up and linked to, with the machine to itself. */
     async git<T>(id: string, work: () => Promise<T>): Promise<T> {
@@ -702,9 +810,9 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
     },
     /**
      * Take over a machine this extension added to `machines.json` before it owned any: that line and no other (its id, and
-     * the target the extension wrote down), under its id. Its row is in before its line goes.
+     * the target the extension wrote down), under its id. Its row is in before its line goes, and used once it has.
      */
-    claim(extension: string, { id, target }: { id: string; target: string }, kind: MachineKind) {
+    claim(extension: string, { id, target, kind }: MachineClaim) {
       const row = rowOf(id)
       if (row) {
         if (row.owner !== extension) console.warn(`Machine ${id} isn't ${extension}'s to claim: it's ${row.owner}'s`)
@@ -715,10 +823,8 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
         console.warn(`Machine ${id} isn't claimed for ${extension}: ${line ? `its target is ${line.target}, not ${target}` : 'it isn’t in machines.json'}`)
         return
       }
-      insert({ id, owner: extension, kind: JSON.stringify(kind), ...line, colour: line.colour ?? reaching().colour(kept()) })
-      // The link made from the file goes first: it's one machine, linked to once.
-      take(id)
-      open(liveOf(id))
+      insert({ id, owner: extension, kind: JSON.stringify(kind), ...line, colour: line.colour ?? reaching().colour(kept()), claiming: 1 })
+      void take(id)
     },
     /** A machine that belongs to a thread, kept as an ordinary one by this name. */
     async keep(id: string, name: string): Promise<void> {
@@ -730,26 +836,21 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
       }
       may()
       if (!name.trim()) throw new RpcError('invalid', 'A kept machine needs a name')
-      return exclusive(id, async () => { may(); write(id, { thread: null, label: name.trim(), colour: reaching().colour(kept()) }) })
+      return alone(id, async () => { may(); write(id, { thread: null, label: name.trim(), colour: reaching().colour(kept()) }) })
     },
-    /** Delete it, as the user asks: one that belongs to a thread goes with that, archived. */
-    async remove(id: string): Promise<void> {
-      const row = need(id)
-      if (row.thread) {
-        if (!use.archive) throw new RpcError('not_built', "Archiving a machine's thread: this Superego can't yet")
-        return use.archive(ownedOf(row))
-      }
-      await exclusive(id, async () => {
-        const live = liveOf(id)
-        // Written first: from here it's never linked to again, whatever happens.
-        write(id, { state: 'deleting', wanted: 0, stopping: null })
-        turned(live)
-        await unlink(live)
-        live.tries = 0
-        await erase(live)
+    /**
+     * Remove it, as the user asks: a job of the threads' half brings home what's there, then deletes it. `thread`: the one
+     * the asker saw it belong to (null: none, a kept one).
+     */
+    async remove(id: string, thread: ThreadId | null): Promise<void> {
+      return alone(id, async () => {
+        const row = need(id)
+        if (row.state === 'deleting') throw goneError(row)
+        if (row.thread !== thread) throw new RpcError('stale', row.thread ? `${labelOf(row)} belongs to a thread now` : `${labelOf(row)} is kept now, and stays when its thread is archived`)
+        if (row.reserved || (row.thread && isStart(row.thread))) throw new RpcError('busy', row.reserved ? 'Archiving…' : 'Its thread is still being started')
+        if (!use.archive) throw new RpcError('not_built', "Archiving a machine: this Superego can't yet")
+        use.archive(ownedOf(row))
       })
-      const left = rowOf(id)?.stopping
-      if (left) throw new RpcError('undecided', `${left}. It's tried again until it is.`)
     },
     async close() {
       closed = true

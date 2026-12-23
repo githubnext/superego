@@ -21,8 +21,8 @@ export function machineHub({ app, dataDir, self, store = new MachineStore(dataDi
   const emit = (machine: string, method: string, params: unknown) => { for (const listener of listeners) listener(machine, method, params) }
   // Named in the far daemon's client list as this computer, a daemon rather than a window.
   const as = { client: `${app.id}-daemon`, clientLabel: hostname() }
-  /** The machines taken from the file (`own.take`), and how to say one's line couldn't be removed. */
-  const taken = new Map<string, (error: unknown) => void>()
+  /** The machines taken from the file (`own.take`), and how to say one's line came back. */
+  const taken = new Map<string, { back(error?: unknown): void; taking: boolean }>()
   /** The links to owned machines, for telling one daemon reached two ways. */
   const owned = new Set<Link>()
   const reached = (link: Link) => link.state === 'connected' && link.hello ? [{ label: link.label, id: link.hello.machine.id }] : []
@@ -36,7 +36,11 @@ export function machineHub({ app, dataDir, self, store = new MachineStore(dataDi
   let unfollow: (() => void) | undefined
   /** Remove the lines of machines that are an extension's now: one that a save of the file brought back, too. */
   const untake = () => {
-    for (const [id, failed] of taken) if (store.get(id)) void store.remove(id).catch(failed)
+    for (const [id, one] of taken) {
+      if (one.taking || !store.get(id)) continue
+      one.taking = true
+      void store.remove(id).then(() => one.back(), one.back).finally(() => { one.taking = false })
+    }
   }
   const offStore = store.onChange(untake)
   const configOf = (id: string, label: string, route: OwnRoute): MachineConfig => ({ id, label, enabled: true, ...route })
@@ -67,11 +71,17 @@ export function machineHub({ app, dataDir, self, store = new MachineStore(dataDi
       const config = store.get(id)
       return config && { target: config.target, label: config.label, ...(config.command ? { command: config.command } : {}), ...(config.via ? { via: config.via } : {}), ...(config.colour ? { colour: config.colour } : {}), ...(config.daemonId ? { daemon: config.daemonId } : {}) }
     },
-    take(id, failed) {
-      taken.set(id, failed)
-      untake()
+    async take(id, back) {
+      const one = { back, taking: true }
+      taken.set(id, one)
       // Already linked to from the file: let go. (Before `start` nothing is.)
       if (unfollow) links.sync()
+      try {
+        if (!store.get(id)) return
+        // Off first, whole on disk: whoever else follows the file lets its link go, even should this stop here.
+        await store.update(id, { enabled: false })
+        await store.remove(id)
+      } finally { one.taking = false }
     },
     route: (route) => routeOf(configOf('', '', route), app),
     git: (route) => route.via ? undefined : gitOverSsh(route.target, controlPath(dataDir, route.target)),

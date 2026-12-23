@@ -108,7 +108,7 @@ core knows nothing of clouds: it lists the place, keeps the start, shows how it 
 |---|---|
 | `place({ id, label, kind, starting, failed, offer, describe, prepare, discard })` | a place in the machine menus ("New cloud VM"). `offer({ cwd, project? })`: whether it's listed for a folder; `describe`: what a thread there starts from and the models there'll be; `prepare(start, job)`: make a machine ready, and answer its id and the folder there; `discard(id)`: a start given up, delete what it made |
 | `machines.add({ …, kind, thread })` | a machine of a `kind` (`{ icon, detail?, noun }`), for one `thread` only (the start's id: it's no other thread's to pick) |
-| `machines.own({ look, start, stop, started?, archive, print, delete })` | how the machines it adds with a `kind` are run, asked by the core, one thing at a time for each: how one stands at its provider (`running`, `stopped`, `gone`), start it, stop it, bring home what must outlive it as its thread is archived, delete it |
+| `machines.own({ look, start, stop, started?, archive, print, delete })` | how the machines it adds with a `kind` are run, asked by the core, one thing at a time for each, with a `{ signal }` last and a time to answer in (`MachineOwner`): how one stands at its provider (`running`, `stopped`, `gone`), start it, stop it, bring home what must outlive it as its thread is archived, delete it |
 | `machines.sleep(id)` | let one rest: its threads copied here, no link to it, then stopped. `busy` while a thread there works or waits on the user |
 | `machines.refresh(id)` | start a sleeping one and stop it again, linked to by nothing |
 | `secrets.move(from, to)` | a secret of its own under another of its keys |
@@ -140,7 +140,7 @@ superego.place({
   discard: (id) => vms.delete(id),
 })
 superego.machines.own({
-  look: vms.look, start: vms.start, stop: vms.stop, delete: vms.delete,
+  look: (machine) => vms.look(machine), start: (machine) => vms.start(machine), stop: (machine) => vms.stop(machine), delete: (machine) => vms.delete(machine),
   print: (machine, { last }) => vms.print(machine, last),
   async archive({ machine }, job) {
     const { files, hash } = await vms.dirty(machine)

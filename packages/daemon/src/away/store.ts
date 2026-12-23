@@ -10,7 +10,8 @@ import type { Store } from './parts.ts'
 
 /**
  * `machines`: `state`, where its worker is with it (machines.ts); `wanted`, a wake was asked for and isn't done; `problem`,
- * why it couldn't be woken, `stopping`, why it couldn't be stopped (or deleted); `facts`, who it was and what it offered
+ * why it couldn't be woken, `stopping`, why it couldn't be stopped; `claiming`, its line of `machines.json` isn't known
+ * to be gone yet, so nothing is done with it; `resting`, its Superego was put to rest (`machine.quiesce`) and not back; `facts`, who it was and what it offered
  * as it was last connected; `catalog` and `projects`, its models and projects then.
  * `copies`: a thread as last copied, `info` its ThreadInfo, `view` what of its transcript view isn't entries; `pull` the
  * number of the copying that wrote it. Kept for good (`keptId`), its `machine` is '' and it says how it `ended`.
@@ -21,7 +22,7 @@ const SCHEMA = `
 CREATE TABLE IF NOT EXISTS machines (
   id TEXT PRIMARY KEY, owner TEXT NOT NULL, label TEXT NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL, command TEXT, via TEXT,
   colour INTEGER, daemon TEXT, thread TEXT, reserved TEXT, state TEXT NOT NULL, since INTEGER NOT NULL, wanted INTEGER NOT NULL DEFAULT 0,
-  problem TEXT, stopping TEXT, facts TEXT, catalog TEXT, projects TEXT
+  problem TEXT, stopping TEXT, claiming INTEGER NOT NULL DEFAULT 0, resting INTEGER NOT NULL DEFAULT 0, facts TEXT, catalog TEXT, projects TEXT
 ) STRICT;
 CREATE TABLE IF NOT EXISTS copies (
   machine TEXT NOT NULL, thread TEXT NOT NULL, info TEXT NOT NULL, view TEXT NOT NULL, pull INTEGER NOT NULL, at INTEGER NOT NULL,

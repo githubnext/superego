@@ -15,7 +15,7 @@ import type { GitFetched, GitMirror, GitPlaces } from './machine-git.ts'
 import type { ActionDef, ActionInfo, AgentCapability, AgentKindMenu, AppConfig, Attachment, ChannelAcceptor, BlockedKind, DataView, Exposure, ExtensionAbout, Json, JsonSchema, MachineEntry, MessageOrigin, NewThread, NoticeAction, PageCapture, PageCaptureRequest, PageSite, Pane, PaneView, Project, ProjectSettingSpec, SettingsSnapshot, SettingType, Static, ThreadActivity, ThreadAt, ThreadInfo } from '@superegotools/protocol'
 import type { SectionSpec } from '@superegotools/settings'
 import type { AuthFlow } from './auth-flows.ts'
-import type { MachineOwner, PlaceSpec, Slept } from './away/extension.ts'
+import type { MachineClaim, MachineOwner, PlaceSpec, Slept } from './away/extension.ts'
 import type { Completion, CompletionRequest, CompletionTier } from './complete.ts'
 import type { DaemonContext } from './host.ts'
 import type { JsonFile, JsonFileOptions } from './json-file.ts'
@@ -43,7 +43,7 @@ export type ToolCallRecord = {
   result: { isError: boolean; text?: string }
 }
 export type { AuthFlowEvent } from './auth-flows.ts'
-export type { Brought, JobChoice, JobHandle, JobQuestion, MachineArchive, MachineKind, MachineOwner, MachineStands, PlaceDescription, PlaceOffer, PlaceQuery, PlaceSpec, PlaceStart, Slept, ThreadCopy, ThreadEnded } from './away/extension.ts'
+export type { Brought, JobChoice, JobHandle, JobQuestion, MachineArchive, MachineClaim, MachineKind, MachineOwner, MachineStands, OwnerCall, PlaceDescription, PlaceOffer, PlaceQuery, PlaceSpec, PlaceStart, Slept, ThreadCopy, ThreadEnded } from './away/extension.ts'
 
 /**
  * A daemon half: what the extension is (`ExtensionAbout`: its name, title, description, whether it's required, and the
@@ -956,9 +956,9 @@ export type DaemonApi = {
      * (API ^5.96) Own the machines this extension adds with a `kind`: how they're run (`MachineOwner`). Only this daemon
      * links to those, and `update` and `remove` refuse them (`owned`): the core changes and removes them, as the user asks.
      * Once per extension. `claim`: machines it added before it could say so, each by its id and the `target` it wrote
-     * down as it added it; one that isn't on the list with that target is left alone, and said.
+     * down as it added it, and its `kind`; one that isn't on the list with that target is left alone, and said.
      */
-    own(owner: MachineOwner, options?: { claim?: { id: string; target: string }[] }): void
+    own(owner: MachineOwner, options?: { claim?: MachineClaim[] }): void
     /**
      * (API ^5.96) Let one of its machines rest: its threads' copies here are brought up to date, every link to it is let go,
      * and it's stopped (`MachineOwner.stop`). Refused (`busy`) while a thread there works or waits on the user, or once the

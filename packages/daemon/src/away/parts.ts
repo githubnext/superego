@@ -19,11 +19,18 @@ export type Machines = {
   entry(id: string): MachineEntry | undefined
   /**
    * Do `work` as the one thing under way with this machine: after what's before it, nothing else beside it (a sleep, a
-   * wake, another's work). Short, or with an end: never while the user is asked something.
+   * wake, another's work). It has an end: never while the user is asked something (a job's `ask` ends it, and its answer
+   * takes the machine anew). Asked for inside `work`, by it or by what it calls (an owner's `archive` using
+   * `machines.git`), it's part of the same: done at once, not queued behind itself.
    */
   exclusive<T>(id: string, work: (at: AtMachine) => Promise<T>): Promise<T>
   /** Change its row, inside a `Store.transaction`: whose thread it is, the archive that has it, or that it's gone. */
   change(id: string, patch: { thread?: ThreadId | null; reserved?: string | null } | 'removed'): void
+  /**
+   * Its row's one way step, inside a `Store.transaction`: from here it's being deleted. Nothing links to it or wakes it
+   * again, whatever happens, and `AtMachine.erase` is what's left to do, until it's certain; then the row is `removed`.
+   */
+  deleting(id: string): void
   /** A start's queue is its thread's from now, inside a `Store.transaction`; a send to the start goes there too. */
   moveQueue(start: ThreadId, to: { machine: string; thread: ThreadId }): void
   /** What's held for a thread, oldest first; taken out of the queue, inside a `Store.transaction`, as failed rows of another (`why`). */
@@ -43,8 +50,18 @@ export type AtMachine = {
   threads(): Promise<ThreadInfo[]>
   /** Their copies here brought up to date, all of them whole, or it rejects saying which wasn't. */
   copyAll(threads: ThreadInfo[]): Promise<void>
-  /** Let its link go, and resolve once it's closed. */
+  /** Let its link go, and resolve once it's closed. Left up, it's linked to again once this work is done. */
   unlink(): Promise<void>
+  /** Let its link go, and have none made, through `up` neither, until `unbar`, or this daemon starts again. */
+  bar(): Promise<void>
+  unbar(): void
+  /**
+   * Settle every message on its way there (whether it arrived), and answer those still held for its threads, sent by
+   * nobody: nothing is deleted with any. The queue takes no more meanwhile while the machine is `reserved`.
+   */
+  settle(): Promise<{ thread: ThreadId; messages: HeldMessage[] }[]>
+  /** (`deleting` first) Have it stopped, then deleted: resolves once it's certain it's gone, else rejects with why not yet. */
+  erase(): Promise<void>
 }
 
 /** Copies, once made: kept for good as threads of this daemon's (`keptId`), inside a `Store.transaction`. */
