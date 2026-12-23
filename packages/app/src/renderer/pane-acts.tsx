@@ -7,7 +7,7 @@
 // No handler takes the keyboard, brings a pane forward or opens one: it moves what the pane shows and marks it
 // (`PaneMoved`: what the agent showed, with Back), and the user's next click or key there takes it over.
 import { useContext, useEffect, useRef, type ReactNode } from 'react'
-import { PANE_READ, type Json, type PaneActAnswer, type PaneActRefusal, type PaneActRequest } from '@superegotools/protocol'
+import { clipAnswer, PANE_READ, type Json, type PaneActAnswer, type PaneActRefusal, type PaneActRequest } from '@superegotools/protocol'
 import { Button } from '@superegotools/ui'
 import { WebViewPane } from './web-view.tsx'
 import type { SuperegoEvent } from '../shared/bridge.ts'
@@ -74,7 +74,8 @@ export function paneShown(pane: string): boolean {
 
 /**
  * Do `act` in a pane drawn here: its handler's answer, or none when it isn't drawn here or doesn't do it. An act of the
- * agent's (not a read) is refused while the user's keyboard is in the pane: typing wins.
+ * agent's (not a read) is refused while the user's keyboard is in the pane: typing wins. What it says is cut short past
+ * what a machine takes (`clipAnswer`), so a long read still reaches the agent.
  */
 export async function runPaneAct(where: Where, act: string, args: Record<string, Json>, how: PaneActHow): Promise<PaneActAnswer | undefined> {
   const handler = drawn.get(keyOf(where))?.current[act]
@@ -83,10 +84,10 @@ export async function runPaneAct(where: Where, act: string, args: Record<string,
   if (how.by === 'agent' && act !== PANE_READ) agentActs.set(keyOf(where), Date.now())
   try {
     const answer = await handler(args, how)
-    return answer.ok && answer.shown === undefined ? { ...answer, shown: paneShown(where.pane) } : answer
+    return clipAnswer(answer.ok && answer.shown === undefined ? { ...answer, shown: paneShown(where.pane) } : answer)
   } catch (error) {
     console.error(`pane ${where.pane}: ${act} failed:`, error)
-    return refuse('failed', error instanceof Error ? error.message : String(error))
+    return clipAnswer(refuse('failed', error instanceof Error ? error.message : String(error)))
   }
 }
 
@@ -113,7 +114,14 @@ export function answerPaneAct(event: SuperegoEvent, send: (machine: string, para
   }
   const args = asked.args && typeof asked.args === 'object' && !Array.isArray(asked.args) ? asked.args as Record<string, Json> : {}
   const run = () => runPaneAct(where, asked.act, args, { by: asked.by === 'user' ? 'user' : 'agent', ...(asked.rev ? { rev: asked.rev } : {}) })
-    .then((done) => done && send(event.machine, { request: asked.request, answer: done }))
+    .then(async (done) => {
+      if (!done) return
+      try { await send(event.machine, { request: asked.request, answer: done }) } catch (error) {
+        // Not taken (the machine refused it as sent): said as the act's failure, so the agent isn't told no window draws it.
+        failed(error)
+        await send(event.machine, { request: asked.request, answer: refuse('failed', `The window's answer wasn't taken: ${error instanceof Error ? error.message : String(error)}`) })
+      }
+    })
   if (!claims) return void run().catch(failed)
   void send(event.machine, { request: asked.request, claim: 'take' })
     .then((taken) => (taken as { taken?: boolean } | undefined)?.taken ? run() : undefined)

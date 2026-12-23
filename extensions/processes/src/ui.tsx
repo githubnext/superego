@@ -355,16 +355,16 @@ function useProcessActs({ machine, thread, pane, list, selected, asked, output }
   const [moved, setMoved] = useState<{ what: ReactNode; back?: () => void; error?: boolean }>()
   const leave = () => { setMarked(undefined); setMoved(undefined) }
   const take = () => { if (moved || marked) leave() }
-  const failed = (answer: PaneActAnswer) => {
-    if (!answer.ok && answer.refused !== 'busy') setMoved({ error: true, what: `The agent couldn't show that here: ${answer.message}` })
+  const failed = (answer: PaneActAnswer, by: PaneActHow['by'] = 'agent') => {
+    if (!answer.ok && answer.refused !== 'busy') setMoved({ error: true, what: `${by === 'agent' ? "The agent couldn't" : "Couldn't"} show that here: ${answer.message}` })
     return answer
   }
   const show = (id: string, by?: 'agent') => dispatch('pane.update', { thread: thread.id, pane: pane.id, params: { id }, ...(by ? { by } : {}) }, { machine: machine.id, source: about.name })
   const named = (p: ProcessInfo) => `${p.id} (${shownTitle(p)})`
   /** The process asked for, or why there's none. */
-  const find = (id: string): ProcessInfo | PaneActAnswer => {
+  const find = (id: string, how: PaneActHow): ProcessInfo | PaneActAnswer => {
     if (!list) return refuse('failed', `Pane ${pane.id}'s processes haven't loaded yet.`)
-    return list.find((p) => p.id === id) ?? failed(refuse('invalid', `Pane ${pane.id} lists no process ${id}: ${list.length ? `it lists ${list.map(named).join(', ')}` : 'it lists none'}.`))
+    return list.find((p) => p.id === id) ?? failed(refuse('invalid', `Pane ${pane.id} lists no process ${id}: ${list.length ? `it lists ${list.map(named).join(', ')}` : 'it lists none'}.`), how.by)
   }
   /** Select `id` (the pane's params, unless it shows it by them already): the one it showed before, for Back. */
   const selectIt = async (p: ProcessInfo, how: PaneActHow) => {
@@ -399,7 +399,7 @@ function useProcessActs({ machine, thread, pane, list, selected, asked, output }
       return { ok: true, text: lines.join('\n') }
     },
     select: async (args, how: PaneActHow) => {
-      const p = find(String(args.id))
+      const p = find(String(args.id), how)
       if (!('command' in p)) return p
       const was = await selectIt(p, how)
       if (how.by === 'agent') setMoved({ what: <>Shown by the agent: <code>{shownTitle(p)}</code></>, ...(was ? { back: () => void show(was) } : {}) })
@@ -407,12 +407,12 @@ function useProcessActs({ machine, thread, pane, list, selected, asked, output }
     },
     follow: async (args, how: PaneActHow) => {
       const id = typeof args.id === 'string' ? args.id : selected?.id
-      if (!id) return failed(refuse('invalid', `Pane ${pane.id} lists no processes to follow.`))
-      const p = find(id)
+      if (!id) return failed(refuse('invalid', `Pane ${pane.id} lists no processes to follow.`), how.by)
+      const p = find(id, how)
       if (!('command' in p)) return p
       const was = await selectIt(p, how)
       const out = await outputOf(p.id)
-      if (!out) return failed(refuse('failed', `${shownTitle(p)}'s output isn't drawn in pane ${pane.id}.`))
+      if (!out) return failed(refuse('failed', `${shownTitle(p)}'s output isn't drawn in pane ${pane.id}.`), how.by)
       const before = out.scroll()
       out.follow()
       if (how.by === 'agent') {

@@ -16,6 +16,8 @@ const disk: Record<string, FolderEntries['entries']> = {
   src: [{ name: 'panes', folder: true }, { name: 'main.ts', folder: false }],
   'src/panes': [{ name: 'deep', folder: true }, { name: 'folder.tsx', folder: false }],
   'src/panes/deep': [{ name: 'acts.ts', folder: false }],
+  // Long names: more than a read holds, in characters before rows.
+  wide: Array.from({ length: 150 }, (_, i) => ({ name: `${String(i).padStart(3, '0')}-${'a-very-long-generated-module-name-'.repeat(4)}.ts`, folder: false })),
 }
 const machine = () => fakeMachine({
   threads: [thread],
@@ -61,6 +63,17 @@ it('reads the tree as shown, reveals a file deep in it (marked, nothing opened),
   // The user's click in the pane takes it over: mark and note gone.
   $('.files-tree__row[data-path="src/main.ts"]')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
   await ui.until(() => !$('.pane-moved') && !$('.is-marked'), 'left to the user')
+})
+
+it('reads a tree too long to tell in full by its first rows, saying how many more', async () => {
+  ui = await mountUi({ extensions: [files], machines: [machine()] })
+  const pane = await ui.render({ thread: 't1', pane: { kind: FOLDER, params: { path: 'wide' } } })
+  await ui.until(() => pane.text().includes('149-'))
+  const read = await askPane(ui, { thread: 't1', pane: 'pane-1', act: 'read' })
+  const text = read?.ok ? read.text : ''
+  expect(text.length).toBeLessThanOrEqual(12_000)
+  expect(text).toContain('wide/000-')
+  expect(text).toMatch(/\n… and \d+ more rows\.$/)
 })
 
 it('refuses a path outside its folder or not there, saying why, in the pane too', async () => {

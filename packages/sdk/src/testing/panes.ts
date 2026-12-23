@@ -2,10 +2,11 @@
 // `read`, `acts`, `instead`, `private`), checked as the daemon reads it (`paneKindProblems`); and its pane, drawn in a
 // `mountUi` window, asked as the agent's `pane_read` and `pane_act` ask it (`askPane`, through the window's own
 // `runPaneAct`, which a machine's `pane.act` reaches), its answers checked against what it declares (`checkPaneKind`):
-// a read answered, each act done for the example args given, a rev it no longer shows refused as stale, and what the
-// agent showed noted in the pane (`PaneMoved`) and left at the user's next click there (their takeover).
+// a read answered, each act done for the example args given, in the time a machine waits and with the keyboard left
+// where it was, args that don't fit refused, a rev it no longer shows refused as stale, and what the agent showed noted
+// in the pane (`PaneMoved`) and left at the user's next click there (their takeover).
 import {
-  contractProblem, PANE_READ, paneKindAbout, valueChecker, type ExtensionAbout, type Json, type PaneActAnswer, type PaneKindAbout,
+  contractProblem, PANE_ACT_DONE, PANE_READ, paneKindAbout, valueChecker, type ExtensionAbout, type Json, type PaneActAnswer, type PaneKindAbout,
 } from '@superegotools/protocol'
 import { runPaneAct } from '@superegotools/app/internals'
 import type { TestWindow } from './window.tsx'
@@ -21,14 +22,24 @@ export type PaneAsk = { machine?: string; thread: string; pane: string; act: str
  *
  *   const read = await askPane(ui, { thread: 't1', pane: 'pane-1', act: 'read' })
  */
-export async function askPane(ui: TestWindow, { machine, thread, pane, act, args = {}, rev, by = 'agent' }: PaneAsk): Promise<PaneActAnswer | undefined> {
-  const where = { machine: machine ?? ui.machines[0]?.id ?? 'local', thread, pane }
-  let answer: PaneActAnswer | undefined
-  await ui.settle()
-  answer = await runPaneAct(where, act, args, { by, ...(rev ? { rev } : {}) })
-  await ui.settle()
-  return answer
+export async function askPane(ui: TestWindow, ask: PaneAsk): Promise<PaneActAnswer | undefined> {
+  return (await timedAsk(ui, ask)).answer
 }
+
+/** `askPane`, and how long its owner took to answer (ms), the window's settling before and after left out. */
+async function timedAsk(ui: TestWindow, { machine, thread, pane, act, args = {}, rev, by = 'agent' }: PaneAsk): Promise<{ answer: PaneActAnswer | undefined; took: number }> {
+  const where = { machine: machine ?? ui.machines[0]?.id ?? 'local', thread, pane }
+  await ui.settle()
+  const start = performance.now()
+  const answer = await runPaneAct(where, act, args, { by, ...(rev ? { rev } : {}) })
+  const took = performance.now() - start
+  await ui.settle()
+  return { answer, took }
+}
+
+/** Args shaped as `example` but each of the wrong type (a number for a string, a string for the rest): none fit. */
+const misfit = (example: Record<string, Json>): Record<string, Json> =>
+  Object.fromEntries(Object.entries(example).map(([name, value]) => [name, typeof value === 'string' ? 12_345 : 'not-this']))
 
 /**
  * What's wrong with how an extension describes a pane kind (`kind`), or each of its kinds, for its agent: none, when
@@ -81,6 +92,8 @@ export type PaneCheck = {
   pane: string
   /** Args for each act, meant to be done (`{ reveal: { path: 'src/a.ts' } }`): an act without any isn't asked. */
   args?: Record<string, Record<string, Json>>
+  /** How long each read and act may take to answer (ms): `PANE_ACT_DONE`, what a machine waits, unless given. */
+  answerIn?: number
   /** Where the pane is drawn, to find its note and click in it: its column (`[data-column]`), else the whole page. */
   within?: () => Element | null
 }
@@ -88,23 +101,32 @@ export type PaneCheck = {
 /**
  * A pane kind checked against what it declares, in a window that draws one: `paneKindProblems`, then the pane asked as
  * the agent asks it. A kind that declares a read answers one (and one that doesn't, doesn't); each act with example
- * args is done; an act given a rev other than the one its read gave is refused as stale; an act done by the agent says
- * so in the pane (`PaneMoved`), gone at the user's next click there. The problems found, each saying why (none: it
- * conforms).
+ * args is done, answered within `PANE_ACT_DONE` (`answerIn`: past it, the agent is told it may yet be done) and with the keyboard where it
+ * was; the same args each of the wrong type are refused, by its schema (as the daemon checks it) or its handler; an act
+ * given a rev other than the one its read gave is refused as stale; an act done by the agent says so in the pane
+ * (`PaneMoved`), gone at the user's next click there. The problems found, each saying why (none: it conforms).
  *
  *   expect(await checkPaneKind(ui, { about, kind: 'board', thread: 't1', pane: 'pane-1', args: { reveal: { card: 'c1' } } })).toEqual([])
  */
 export async function checkPaneKind(ui: TestWindow, check: PaneCheck): Promise<string[]> {
-  const { about, kind, thread, pane, args = {} } = check
+  const { about, kind, thread, pane, args = {}, answerIn = PANE_ACT_DONE } = check
   const problems = paneKindProblems(about, kind, args)
   const described = about.panes?.[kind]
   if (described === undefined) return problems
   const k = paneKindAbout(described)
-  const ask = (act: string, more: Partial<PaneAsk> = {}) => askPane(ui, { ...(check.machine ? { machine: check.machine } : {}), thread, pane, act, ...more })
+  const timed = (act: string, more: Partial<PaneAsk> = {}) => timedAsk(ui, { ...(check.machine ? { machine: check.machine } : {}), thread, pane, act, ...more })
+  const ask = async (act: string, more: Partial<PaneAsk> = {}) => (await timed(act, more)).answer
+  const slow = (act: string, took: number) => {
+    if (took > answerIn) problems.push(`Pane ${pane} (${kind}) took ${Math.round(took)} ms to answer ${act}: a machine waits ${answerIn} ms for a window that took an act, then tells the agent it may yet be done there.`)
+  }
+  /** What has the keyboard: the element, said for a problem. */
+  const focusOf = () => document.activeElement
+  const named = (el: Element | null) => !el || el === document.body ? 'nothing' : `<${el.tagName.toLowerCase()}${el.className && typeof el.className === 'string' ? ` class="${el.className}"` : ''}>`
   const within = () => check.within?.() ?? document.querySelector(`[data-column="${CSS.escape(pane)}"]`) ?? document.body
   const said = (answer: PaneActAnswer | undefined) => !answer ? 'no answer' : answer.ok ? `"${answer.text}"` : `refused (${answer.refused}): ${answer.message}`
 
-  const read = await ask(PANE_READ)
+  const { answer: read, took: readTook } = await timed(PANE_READ)
+  if (read) slow(PANE_READ, readTook)
   let rev: string | undefined
   if (k.read && !k.private) {
     if (!read) problems.push(`Pane ${pane} (${kind}) didn't answer a read, though its kind declares one: is it drawn, and does its component give usePaneActs a read?`)
@@ -119,9 +141,12 @@ export async function checkPaneKind(ui: TestWindow, check: PaneCheck): Promise<s
   for (const [act] of Object.entries(k.acts ?? {})) {
     const example = args[act]
     if (!example) continue
-    const done = await ask(act, { args: example })
+    const focused = focusOf()
+    const { answer: done, took } = await timed(act, { args: example })
     if (!done) { problems.push(`Pane ${pane} (${kind}) didn't answer ${act}, though its kind declares it: does its component give usePaneActs one?`); continue }
     if (!done.ok) { problems.push(`Pane ${pane} (${kind}) refused ${act} ${JSON.stringify(example)}: ${said(done)}.`); continue }
+    slow(act, took)
+    if (focusOf() !== focused) problems.push(`Pane ${pane} (${kind}) moved the keyboard on the agent's ${act} (from ${named(focused)} to ${named(focusOf())}): an act moves what the pane shows, never the focus.`)
     // What the agent showed, said in the pane, and left at the user's click there.
     const note = await settled(ui, () => within().querySelector('.pane-moved'))
     if (!note) problems.push(`Pane ${pane} (${kind}) said nothing in the pane of the agent's ${act}: show what it did with <PaneMoved> until the user takes it over.`)
@@ -130,6 +155,18 @@ export async function checkPaneKind(ui: TestWindow, check: PaneCheck): Promise<s
       inside?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
       const left = await settled(ui, () => !within().querySelector('.pane-moved'))
       if (!left) problems.push(`Pane ${pane} (${kind}) kept its note of the agent's ${act} after the user's click in it: leave it at their next click or key (PaneMoved's onDone).`)
+    }
+    // Args that don't fit: refused by its schema, as the daemon checks it, else by its handler; nothing moved.
+    const wrong = misfit(example)
+    const schema = k.acts?.[act]?.params
+    const taken = () => { try { if (schema) valueChecker(`${kind} ${act}`, schema)(wrong); return true } catch { return false } }
+    // (An act taking no args has none to get wrong.)
+    const fits = Object.keys(wrong).length > 0 && taken()
+    if (fits) {
+      const odd = await ask(act, { args: wrong })
+      if (odd?.ok) problems.push(`Pane ${pane} (${kind}) did ${act} for args that don't fit (${JSON.stringify(wrong)}): its params took them, and so did its handler. Give the act a schema that says each arg's type (params), and refuse what it can't do.`)
+      await settled(ui, () => !within().querySelector('.pane-moved:not(.is-error)'))
+      within().querySelector<HTMLElement>('.pane-moved__close')?.click()
     }
     // A version it doesn't show any more: refused, nothing moved.
     if (rev) {

@@ -239,6 +239,8 @@ export default function DiffList<F extends DiffEntry, A>({ files, more, onMore, 
     })
     files.toggle(index, true)
   }), [files])
+  /** The version of what it shows: its files and the patches of those loaded. */
+  const rev = useCallback(() => diffRev(files.files, (i) => files.state(i).patch?.patch), [files])
   const reveal = useCallback(async (place: Omit<DiffPlace, 'hunk'> & { hunk?: number | 'last' }, how: PaneActHow): Promise<PaneActAnswer> => {
     const index = files.indexOf(place.path)
     if (index < 0) return refuse('invalid', `${place.path} isn't among the ${files.files.length} files of this diff.`)
@@ -260,11 +262,11 @@ export default function DiffList<F extends DiffEntry, A>({ files, more, onMore, 
     marked.current = { id: place.path, range: found.range }
     cursor.current = { path: place.path, ...(place.line === undefined ? { hunk: hunk ?? 1 } : {}) }
     setMoved({
-      by: how.by, what: <>Shown by the agent: <code>{place.path}</code> {found.said.replace(/ \(.*\)$/, '')}</>,
+      by: how.by, what: <>Shown by the agent: <code className="pane-moved__path" title={place.path}>{place.path}</code> {found.said.replace(/ \(.*\)$/, '')}</>,
       back: () => { if (!wasOpen) files.toggle(index, false); if (box.current) box.current.scrollTop = before },
     })
-    return { ok: true, text: `Showing ${place.path} ${found.said} in pane ${inPane?.pane}, marked; the keyboard stays where it was.`, rev: diffRev(files.files) }
-  }, [files, patchOf, inPane])
+    return { ok: true, text: `Showing ${place.path} ${found.said} in pane ${inPane?.pane}, marked; the keyboard stays where it was.`, rev: rev() }
+  }, [files, patchOf, inPane, rev])
   // A click or a key in the list is the user's: what the agent showed is left (its mark and its note).
   const movedRef = useRef(moved)
   movedRef.current = moved
@@ -276,18 +278,18 @@ export default function DiffList<F extends DiffEntry, A>({ files, more, onMore, 
     el.addEventListener('keydown', take)
     return () => { el.removeEventListener('pointerdown', take); el.removeEventListener('keydown', take) }
   }, [inPane, leave])
-  const failed = (answer: PaneActAnswer) => {
-    if (!answer.ok && answer.refused !== 'busy') setMoved({ by: 'agent', error: true, what: `The agent couldn't show a change here: ${answer.message}` })
+  const failed = (answer: PaneActAnswer, by: PaneActHow['by'] = 'agent') => {
+    if (!answer.ok && answer.refused !== 'busy') setMoved({ by, error: true, what: `${by === 'agent' ? "The agent couldn't" : "Couldn't"} show a change here: ${answer.message}` })
     return answer
   }
   usePaneActs(inPane && {
     read: () => ({
-      ok: true, rev: diffRev(files.files),
+      ok: true, rev: rev(),
       text: diffRead({ pane: inPane.pane, files: files.files, stateOf: (i) => files.state(i), folded: (i) => files.open(i) ? undefined : files.why(i) ?? 'by the user', onScreen: files.onScreen() }),
     }),
     reveal: async (args: Record<string, Json>, how: PaneActHow) => {
-      if (how.rev && how.rev !== diffRev(files.files)) return refuse('stale', `The diff in pane ${inPane.pane} changed since you read it (rev now ${diffRev(files.files)}): nothing was moved. Read it again.`)
-      return failed(await reveal(args as DiffPlace, how))
+      if (how.rev && how.rev !== rev()) return refuse('stale', `The diff in pane ${inPane.pane} changed since you read it (its files or hunks, or more of them loaded; rev now ${rev()}): nothing was moved. Read it again.`)
+      return failed(await reveal(args as DiffPlace, how), how.by)
     },
     // The user's next or previous change: from the one last shown, else the file at the top.
     step: async (args: Record<string, Json>, how: PaneActHow) => {

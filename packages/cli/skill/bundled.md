@@ -46,8 +46,8 @@ export const about = {
 // (API ^5.92) A kind as `{ about, shares: ['id'] }`: the params of an open one the agent may be told (it's told its id
 // and kind, else); `private: true` for one whose content is the user's (a terminal's), told by id and kind only. One
 // described so needs `api: '^5.92'` (or later): it's refused without, as an older Superego would drop it unsaid.
-// (API ^5.93) `key: ['id']`: the params that name what an open one shows, so pane_open of the same keeps it (its other
-// params taken in) rather than opening another; `read: 'the cards on screen…'` and `acts: { reveal: { about: '{ card }:
+// (API ^5.93) `key: ['id']`: the params that name what an open one shows, so pane_open of the same keeps it rather than
+// opening another (the user's open takes its other params in; the agent's moves nothing, which its acts do); `read: 'the cards on screen…'` and `acts: { reveal: { about: '{ card }:
 // show a card, marked', params: obj({ card: str() }) } }`: what pane_read and pane_act may do in an open one, done by
 // its UI half's `usePaneActs` (window.md, Read and acted in). The daemon refuses the rest (a private kind, an act not here,
 // args that don't fit), and another thread's pane. These need `api: '^5.93'`. (API ^5.94) `instead: 'board_read reads
@@ -175,8 +175,8 @@ row (`docs.test.ts` checks every one has), and conforms to what it declares (`ch
 |---|---|---|---|
 | `editor` (core) | the file, the lines on screen and selected, unsaved edits, a rev | `reveal { line, to?, path? }`; Go to line (⌘⌥G) | the file (`path`); its scroll in each window |
 | `diff` (git: Changes) | the files, the hunks of those loaded, what's on screen, a rev | `reveal { path, hunk \| line, to?, side? }`; ⌥↓ ⌥↑ | the base and view (`base`, `view`); folds and scroll in each window |
-| `folder` (files) | the tree as drawn: its rows by path, the folders open, the one selected, those on screen | `reveal { path }`: the folders on the way opened, selected | the folder (`path`); the folders open aren't kept: it opens folded |
-| `processes` | what it lists (id, name, state), the one selected, its output following or not; the output is `process_logs`' | `select { id }`, `follow { id? }` | the one selected (`id`); its output following the end |
+| `folder` (files) | the tree as drawn: its rows by path, the folders open, the one selected, those on screen | `reveal { path }`: the folders on the way opened, selected | the folder (`path`); not resumed yet (no `resume`): the folders open and where the tree was scrolled aren't kept, it opens folded |
+| `processes` | what it lists (id, name, state), the one selected, its output following or not; the output is `process_logs`' | `select { id }`, `follow { id? }` | the one selected (`id`); not resumed yet (no `resume`): where its output was scrolled to isn't kept, it follows the end |
 | `terminal` | no, private: `terminal_read`, of one the agent opened or the user mentions (`instead`) | no: a reveal would be keystrokes in the user's shell | the shell, run by the machine: a window attaching is replayed its output |
 | `browser` | no: `browser_snapshot` and the browser tools, with the page's site rules and the user's takeover (`instead`) | the browser tools | the address (`url` or `path`); sign-ins stay in the app that has them |
 | `thread` (core) | no: thread-tools' `thread_read` reads a thread | no | the thread (`thread`, `machine`) |

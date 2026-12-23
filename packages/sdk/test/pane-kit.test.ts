@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 // superego/testing's conformance fixtures for a pane kind's owner contract (testing/panes.ts), run against a third
 // party's kind: one that does what it declares passes; one that doesn't (a read it never declared, no note of what the
-// agent did, a note the user's click doesn't take away, a rev it ignores) is told each, saying why. An old kind (API
+// agent did, a note the user's click doesn't take away, a rev it ignores, the keyboard taken, an answer slower than a
+// machine waits, args that don't fit done) is told each, saying why. An old kind (API
 // before 5.93, or one in words alone), a pane no window draws (nothing answers) and the user's keyboard in the pane
 // (the agent's act refused as busy, before the owner's handler).
 import { createElement as h, useState } from 'react'
@@ -69,6 +70,41 @@ it('tells one that does less than it declares (or more), each saying why', async
   expect(problems).toEqual([
     "Pane pane-1 (board) said nothing in the pane of the agent's reveal: show what it did with <PaneMoved> until the user takes it over.",
     'Pane pane-1 (board) did reveal for a rev it doesn\'t show (its read gave v1): refuse it as stale ("Showing card c2.").',
+  ])
+})
+
+/** How long the check below gives an act (what a machine gives, PANE_ACT_DONE, is 30 s). */
+const ANSWER_IN = 300
+
+/** A board that takes the keyboard, answers late the first time, and does whatever it's given. */
+function Sloppy({ pane }: PaneProps) {
+  const [shown, setShown] = useState<string>()
+  const late = useState({ first: true })[0]
+  usePaneActs({
+    read: () => ({ ok: true, text: `Board ${pane.id}`, rev: VERSION }),
+    reveal: async ({ card }, { rev }) => {
+      if (rev && rev !== VERSION) return refuse('stale', 'The board changed since you read it.')
+      if (late.first) { late.first = false; await new Promise((done) => setTimeout(done, ANSWER_IN + 100)) }
+      document.querySelector<HTMLElement>('.sloppy button')?.focus()
+      setShown(String(card))
+      return { ok: true, text: `Showing card ${card}.` }
+    },
+  })
+  return h('div', { className: 'sloppy', onPointerDown: () => setShown(undefined) },
+    shown && h(PaneMoved, { onDone: () => setShown(undefined), children: `Shown by the agent: card ${shown}` }),
+    h('button', null, 'Add a card'))
+}
+
+it("tells one that takes the keyboard, answers later than a machine waits, or does args that don't fit", async () => {
+  const loose = { ...about, name: 'sloppy', panes: { board: { ...about.panes.board, acts: { reveal: { about: '{ card }', params: obj({}, { open: true }) } } } } } satisfies ExtensionAbout
+  const sloppy = defineUiExtension({ ...loose, setup(superego) { superego.pane('board', { title: 'Board', component: Sloppy }) } })
+  ui = await mountUi({ extensions: [sloppy], machines: [fakeMachine({ threads: [thread] })] })
+  await ui.render({ thread: 't1', pane: { kind: 'board', params: { id: 'roadmap' } } })
+  const problems = await checkPaneKind(ui, { about: loose, kind: 'board', thread: 't1', pane: 'pane-1', args: { reveal: { card: 'c2' } }, answerIn: ANSWER_IN })
+  expect(problems).toEqual([
+    expect.stringMatching(new RegExp(`^Pane pane-1 \\(board\\) took \\d+ ms to answer reveal: a machine waits ${ANSWER_IN} ms for a window that took an act`)),
+    'Pane pane-1 (board) moved the keyboard on the agent\'s reveal (from nothing to <button>): an act moves what the pane shows, never the focus.',
+    'Pane pane-1 (board) did reveal for args that don\'t fit ({"card":12345}): its params took them, and so did its handler. Give the act a schema that says each arg\'s type (params), and refuse what it can\'t do.',
   ])
 })
 

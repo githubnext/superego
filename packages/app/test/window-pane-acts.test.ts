@@ -11,7 +11,7 @@ import { EditorView } from '@codemirror/view'
 import { fakeMachine, mountUi, testThread, type TestMachine, type TestWindow } from '../../sdk/src/testing.ts'
 import { composerTarget, resetPaneTargets } from '../src/renderer/pane-target.ts'
 import { resetPaneActs, runPaneAct } from '../src/renderer/pane-acts.tsx'
-import { diffRead, hunksOf, placeIn, stepFrom } from '../src/renderer/diffs/reveal.ts'
+import { diffRead, diffRev, hunksOf, placeIn, stepFrom } from '../src/renderer/diffs/reveal.ts'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
 
@@ -143,6 +143,11 @@ it("finds a place in a diff's hunks, says why not, steps from change to change, 
   expect(stepFrom(files, hunks, { path: 'a.ts', hunk: 2 }, 1)).toEqual({ path: 'b.ts', hunk: 1 })
   expect(stepFrom(files, hunks, { path: 'b.ts', hunk: 1 }, -1)).toEqual({ path: 'a.ts', hunk: 'last' })
   expect(stepFrom(files, hunks, { path: 'b.ts' }, 1)).toBeUndefined()
+  // Its rev: the same counts with a hunk moved is another version, and so is more of it loaded.
+  const moved = PATCH.replace('@@ -10,2 +11,2 @@', '@@ -20,2 +21,2 @@')
+  expect(diffRev(files, (i) => i === 0 ? PATCH : undefined)).toBe(diffRev(files, (i) => i === 0 ? PATCH : undefined))
+  expect(diffRev(files, (i) => i === 0 ? moved : undefined)).not.toBe(diffRev(files, (i) => i === 0 ? PATCH : undefined))
+  expect(diffRev(files, () => undefined)).not.toBe(diffRev(files, (i) => i === 0 ? PATCH : undefined))
   const read = diffRead({ pane: 'd1', files, stateOf: (i) => i === 0 ? { version: 1, patch: { patch: PATCH } } : { version: 0 }, folded: (i) => i === 1 ? 'test' : undefined, onScreen: ['a.ts'] })
   expect(read).toBe([
     'Pane d1 (diff): 2 files changed. On screen: a.ts.',

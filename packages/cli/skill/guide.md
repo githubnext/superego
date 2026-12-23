@@ -323,7 +323,7 @@ is checked against it with the conformance fixtures, each answering the problems
 |---|---|
 | `paneKindProblems(about, kind?, args?)` | how it's described: a read or acts (each with a schema for its args, `args` by act fitting it), or what does `instead`; a private kind's read or acts (never asked); the `api` that asks for them |
 | `askPane(window, { thread, pane, act, args?, rev?, by? })` | a read or an act, asked as the agent's `pane_read` and `pane_act` ask it (`by: 'user'`, the command line's): its answer, or undefined where no pane of that id is drawn (the agent's told no window draws it) |
-| `checkPaneKind(window, { about, kind, thread, pane, args })` | both: a read answered (and none where none is declared), each act with example args done and said in the pane (`PaneMoved`), gone at the user's click there, and a rev its read no longer gives refused as stale |
+| `checkPaneKind(window, { about, kind, thread, pane, args, answerIn? })` | both: a read answered (and none where none is declared), each act with example args done within `PANE_ACT_DONE` (or `answerIn` ms), the keyboard left where it was, and said in the pane (`PaneMoved`), gone at the user's click there; the same args of the wrong type refused (by its schema or its handler), and a rev its read no longer gives refused as stale |
 
 <!-- check: ui; import { expect } from 'vitest'; import { checkPaneKind, paneKindProblems, type TestWindow } from 'superego/testing'; import type { ExtensionAbout } from 'superego'; declare const window: TestWindow; declare const about: ExtensionAbout -->
 ```ts

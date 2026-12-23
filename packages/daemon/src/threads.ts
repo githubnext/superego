@@ -974,10 +974,12 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
 
   /**
    * `openPane`, saying whether the pane was open already (`reused`). The same one is one of its kind that shows the same
-   * thing: by the params its kind names it by (`PaneKindAbout.key`: an editor's `path`), its other params then taken in
-   * (a line to show); a kind that names none, by all its params.
+   * thing: by the params its kind names it by (`PaneKindAbout.key`: an editor's `path`), a kind that names none by all
+   * its params. Kept, it takes in the opener's other params (a line to show) when the user opens it; an agent's open
+   * (`agents`: its tool, a thread's shell, an extension, an outside agent) moves nothing there, which only its kind's
+   * acts do, with their gates (the user working there, unsaved edits) and their note: those it left out are `left`.
    */
-  async function placePane(id: string, pane: Omit<Pane, 'id'>): Promise<{ pane: Pane; reused: boolean }> {
+  async function placePane(id: string, pane: Omit<Pane, 'id'>, { agents = false }: { agents?: boolean } = {}): Promise<{ pane: Pane; reused: boolean; left: string[] }> {
     await get(id)
     if (pane.params !== undefined) pane = { ...pane, params: paneParams(pane.params) }
     const key = extensions.panesOf(id).find((k) => k.kind === pane.kind)?.key
@@ -987,12 +989,17 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       : JSON.stringify(p.params ?? null) === JSON.stringify(pane.params ?? null))
     let opened: Pane | undefined
     let reused = false
+    let left: string[] = []
     await updateMeta(id, (meta) => {
       const found = (meta.panes ?? []).find(same)
       opened = found ?? { id: randomUUID().slice(0, 8), ...pane }
       reused = Boolean(found)
       if (!found) meta.panes = [...(meta.panes ?? []), opened]
-      else {
+      else if (agents) {
+        // An agent's: the pane as it is, and what it asked for besides said, for its acts to do.
+        const was = paramsOf(found)
+        left = Object.entries(paramsOf(pane)).filter(([name, value]) => JSON.stringify(was[name] ?? null) !== JSON.stringify(value)).map(([name]) => name)
+      } else {
         if (pane.title) found.title = pane.title
         // Named by its key, it takes in the rest (a line to show): what it shows is the opener's then.
         const merged = { ...paramsOf(found), ...paramsOf(pane) }
@@ -1005,7 +1012,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       // A plain copy: what the transaction hands over is only valid inside it.
       opened = clone(opened)
     })
-    return { pane: opened!, reused }
+    return { pane: opened!, reused, left }
   }
 
   /**

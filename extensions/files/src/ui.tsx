@@ -270,8 +270,9 @@ function FolderPane({ machine, thread, pane }: PaneProps) {
   )
 }
 
-/** How many rows of the tree a read gives, at most. */
+/** How many rows of the tree a read gives, and how much of it, at most (deep paths make long rows). */
 const READ_ROWS = 200
+const READ_CHARS = 12_000
 
 /**
  * A folder pane read and revealed in (pane-acts: the agent's `pane_read` and `reveal`, the command line's as the
@@ -290,8 +291,8 @@ function useFolderActs({ machine, thread, pane, path, box, open, setOpen, select
   const [moved, setMoved] = useState<{ what: ReactNode; back?: () => void; error?: boolean }>()
   const leave = () => { setMarked(undefined); setMoved(undefined) }
   const take = () => { if (moved || marked) leave() }
-  const failed = (answer: PaneActAnswer) => {
-    if (!answer.ok && answer.refused !== 'busy') setMoved({ error: true, what: `The agent couldn't show that here: ${answer.message}` })
+  const failed = (answer: PaneActAnswer, by: PaneActHow['by'] = 'agent') => {
+    if (!answer.ok && answer.refused !== 'busy') setMoved({ error: true, what: `${by === 'agent' ? "The agent couldn't" : "Couldn't"} show that here: ${answer.message}` })
     return answer
   }
   const rows = () => [...box.current?.querySelectorAll<HTMLElement>('.files-tree__row[data-path]') ?? []]
@@ -317,23 +318,29 @@ function useFolderActs({ machine, thread, pane, path, box, open, setOpen, select
         `Selected: ${selected ? selected.path : 'nothing'}.`,
         on.length ? `On screen: rows ${on[0]}–${on.at(-1)}.` : 'On screen: none (the pane is out of sight).',
         'Rows, as shown, by path in the working folder (a folder ends in /):',
-        ...all.slice(0, READ_ROWS).map((row) => {
-          const p = row.dataset.path!
-          const folder = row.dataset.folder !== undefined
-          const notes = [folder && open.has(p) && 'open', p === selected?.path && 'selected', p === marked && 'marked'].filter(Boolean)
-          return `${'  '.repeat(Number(row.dataset.depth) || 0)}${shown(p, folder)}${notes.length ? ` (${notes.join(', ')})` : ''}`
-        }),
-        ...(all.length > READ_ROWS ? [`… and ${all.length - READ_ROWS} more rows.`] : []),
       ]
+      let size = lines.join('\n').length
+      let told = 0
+      for (const row of all.slice(0, READ_ROWS)) {
+        const p = row.dataset.path!
+        const folder = row.dataset.folder !== undefined
+        const notes = [folder && open.has(p) && 'open', p === selected?.path && 'selected', p === marked && 'marked'].filter(Boolean)
+        const line = `${'  '.repeat(Number(row.dataset.depth) || 0)}${shown(p, folder)}${notes.length ? ` (${notes.join(', ')})` : ''}`
+        if (size + line.length + 1 > READ_CHARS) break
+        lines.push(line)
+        size += line.length + 1
+        told++
+      }
+      if (told < all.length) lines.push(`… and ${all.length - told} more row${all.length - told === 1 ? '' : 's'}.`)
       return { ok: true, text: lines.join('\n') }
     },
     reveal: async (args, how: PaneActHow) => {
       const target = String(args.path).replace(/^\.\/+/, '').replace(/\/+$/, '')
-      if (target === path) return failed(refuse('invalid', `${target || 'The working folder'} is the folder pane ${pane.id} shows: name a file or folder in it.`))
+      if (target === path) return failed(refuse('invalid', `${target || 'The working folder'} is the folder pane ${pane.id} shows: name a file or folder in it.`), how.by)
       if (target.startsWith('/') || target.split('/').some((part) => part === '..' || part === '.' || !part)) {
-        return failed(refuse('invalid', `${target} isn't a path in the working folder: give it from there (src/a.ts).`))
+        return failed(refuse('invalid', `${target} isn't a path in the working folder: give it from there (src/a.ts).`), how.by)
       }
-      if (path && !target.startsWith(`${path}/`)) return failed(refuse('invalid', `Pane ${pane.id} shows ${path}/ only: ${target} isn't in it.`))
+      if (path && !target.startsWith(`${path}/`)) return failed(refuse('invalid', `Pane ${pane.id} shows ${path}/ only: ${target} isn't in it.`), how.by)
       const slash = target.lastIndexOf('/')
       const parent = slash < 0 ? '' : target.slice(0, slash)
       const name = target.slice(slash + 1)
@@ -341,10 +348,10 @@ function useFolderActs({ machine, thread, pane, path, box, open, setOpen, select
       try {
         entries = await call<FolderEntries>(machine.id, ENTRIES, { thread: thread.id, path: parent })
       } catch (error) {
-        return failed(refuse('invalid', `Couldn't read ${parent ? `${parent}/` : 'the working folder'}: ${(error as Error).message}`))
+        return failed(refuse('invalid', `Couldn't read ${parent ? `${parent}/` : 'the working folder'}: ${(error as Error).message}`), how.by)
       }
       const entry = entries.entries.find((e) => e.name === name)
-      if (!entry) return failed(refuse('invalid', `There's no ${name} in ${parent ? `${parent}/` : 'the working folder'}.`))
+      if (!entry) return failed(refuse('invalid', `There's no ${name} in ${parent ? `${parent}/` : 'the working folder'}.`), how.by)
       const before = { open, selected, scroll: box.current?.scrollTop ?? 0 }
       // The folders between the pane's and it, and it, if it's one.
       const way = target.slice(path ? path.length + 1 : 0).split('/').slice(0, entry.folder ? undefined : -1)
@@ -355,14 +362,14 @@ function useFolderActs({ machine, thread, pane, path, box, open, setOpen, select
       setMarked(target)
       const row = await rowOf(target)
       const el = box.current
-      if (!row || !el) return failed(refuse('failed', `${shown(target, entry.folder)} didn't show in pane ${pane.id}'s tree.`))
+      if (!row || !el) return failed(refuse('failed', `${shown(target, entry.folder)} didn't show in pane ${pane.id}'s tree.`), how.by)
       // Into the middle of the pane, the pane alone scrolled (not the window around it).
       const r = row.getBoundingClientRect()
       const frame = el.getBoundingClientRect()
       el.scrollTop += r.top - frame.top - (frame.height - r.height) / 2
       if (how.by === 'agent') {
         setMoved({
-          what: <>Shown by the agent: <code>{shown(target, entry.folder)}</code></>,
+          what: <>Shown by the agent: <code className="pane-moved__path" title={shown(target, entry.folder)}>{shown(target, entry.folder)}</code></>,
           back: () => { setOpen(before.open); setSelected(before.selected); requestAnimationFrame(() => { if (box.current) box.current.scrollTop = before.scroll }) },
         })
       }

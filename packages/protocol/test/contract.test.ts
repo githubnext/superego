@@ -1,7 +1,7 @@
 // The extension contract: versions and ranges, what an extension's declaration says the host must be, and how a client
 // asks a machine about an extension.
 import { describe, expect, it } from 'vitest'
-import { compareVersion, contractProblem, EXTENSION_API, extensionVersion, offers, parseVersion, revOf, satisfies, validRange } from '../src/index.ts'
+import { clipAnswer, compareVersion, contractProblem, EXTENSION_API, extensionVersion, offers, PANE_ANSWER_CHARS, PANE_REFUSAL_CHARS, parseVersion, revOf, satisfies, validRange } from '../src/index.ts'
 
 describe('versions and ranges', () => {
   it('reads major.minor.patch and nothing looser', () => {
@@ -62,6 +62,15 @@ describe("an extension's declaration", () => {
     expect(revOf('a\nb')).toBe(revOf('a\nb'))
     expect(revOf('a\nb')).not.toBe(revOf('a\nc'))
     expect(revOf('')).toMatch(/^[0-9a-z]+$/)
+  })
+
+  it("cuts a pane's long answer short to what a machine takes, and says so", () => {
+    const long = clipAnswer({ ok: true, text: 'x'.repeat(30_000), rev: 'r' })
+    expect(long.ok && long.text.length).toBe(PANE_ANSWER_CHARS)
+    expect(long.ok && long.text.endsWith('\n… (cut short)')).toBe(true)
+    expect(clipAnswer({ ok: true, text: 'short' })).toEqual({ ok: true, text: 'short' })
+    const refused = clipAnswer({ ok: false, refused: 'invalid', message: 'y'.repeat(5_000) })
+    expect(!refused.ok && refused.message.length).toBe(PANE_REFUSAL_CHARS)
   })
 })
 

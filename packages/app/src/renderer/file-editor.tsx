@@ -328,7 +328,7 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile, 
     const end = Math.min(to, total)
     control.current.reveal(from, end)
     const lines = from === end ? `line ${from}` : `lines ${from}–${end}`
-    setMoved({ by, what: <>Shown by the agent: <code>{shownPath}</code> {lines}</>, back: back ?? (() => control.current?.scrollTo(before)) })
+    setMoved({ by, what: <>Shown by the agent: <code className="pane-moved__path" title={shownPath}>{shownPath}</code> {lines}</>, back: back ?? (() => control.current?.scrollTo(before)) })
     return { ok: true, text: `Showing ${shownPath} ${lines} in pane ${pane}, marked; the keyboard stays where it was.`, ...(disk.current !== undefined ? { rev: revOf(disk.current) } : {}) }
   }
   const revealRef = useRef(reveal)
@@ -343,8 +343,8 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile, 
     // Once the editor has it (made as its text first came).
     requestAnimationFrame(() => asked.done(revealRef.current(asked.line, asked.to, asked.by, asked.back)))
   }, [shown === undefined]) // eslint-disable-line react-hooks/exhaustive-deps
-  const failed = (answer: PaneActAnswer) => {
-    if (!answer.ok) setMoved({ by: 'agent', error: true, what: `The agent couldn't show lines here: ${answer.message}` })
+  const failed = (answer: PaneActAnswer, by: PaneActHow['by'] = 'agent') => {
+    if (!answer.ok) setMoved({ by, error: true, what: `${by === 'agent' ? "The agent couldn't" : "Couldn't"} show lines here: ${answer.message}` })
     return answer
   }
   usePaneActs(inPane && {
@@ -372,16 +372,16 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile, 
       const to = typeof args.to === 'number' ? args.to : line
       if (!Number.isInteger(line) || line < 1) return refuse('invalid', 'reveal takes { line }, a line number from 1.')
       if (to < line) return refuse('invalid', `"to" (${to}) is before "line" (${line}).`)
-      if (disk.current === undefined || !control.current) return failed(refuse('failed', `${shownPath} hasn't loaded in pane ${pane} yet.`))
+      if (disk.current === undefined || !control.current) return failed(refuse('failed', `${shownPath} hasn't loaded in pane ${pane} yet.`), how.by)
       const unsaved = unsavedNow()
       const other = typeof args.path === 'string' && !samePath(thread.cwd, args.path, path) ? args.path : undefined
       if (other) {
         if (!onShowFile) return refuse('invalid', `Pane ${pane} shows ${shownPath} only.`)
-        if (unsaved) return failed(refuse('dirty', `Pane ${pane} has edits to ${shownPath} not saved yet: it wasn't moved to ${other}, which would leave them. Ask the user to save them first.`))
+        if (unsaved) return failed(refuse('dirty', `Pane ${pane} has edits to ${shownPath} not saved yet: it wasn't moved to ${other}, which would leave them. Ask the user to save them first.`), how.by)
         if (how.rev && how.rev !== revOf(disk.current)) return refuse('stale', `${shownPath} changed since you read pane ${pane} (rev now ${revOf(disk.current)}): nothing was moved.`)
         return onShowFile(other, { line, to }, how)
       }
-      if (unsaved) return failed(refuse('dirty', `Pane ${pane} has edits to ${shownPath} not saved yet: its lines may not be the file's on disk, so nothing was moved. Ask the user to save, or say the place in words.`))
+      if (unsaved) return failed(refuse('dirty', `Pane ${pane} has edits to ${shownPath} not saved yet: its lines may not be the file's on disk, so nothing was moved. Ask the user to save, or say the place in words.`), how.by)
       if (how.rev && how.rev !== revOf(disk.current)) return refuse('stale', `${shownPath} changed since you read it (rev now ${revOf(disk.current)}): nothing was moved. Read it again for its lines.`)
       return reveal(line, to, how.by)
     },

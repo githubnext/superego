@@ -119,7 +119,7 @@ export function coreExtensions({ writers, agentsDir, where, panesOf, panesIn, le
   /** The extensions a thread's agent can load, with its agent's tools offered now (`offered`). */
   loadable(thread: string, offered: readonly { name: string }[]): Loadable[]
   /** Open a pane beside a thread, or keep the one that shows the same already (`reused`). */
-  openPane(thread: string, pane: Omit<Pane, 'id'>): Promise<{ pane: Pane; reused: boolean }>
+  openPane(thread: string, pane: Omit<Pane, 'id'>, how: { agents: true }): Promise<{ pane: Pane; reused: boolean; left: string[] }>
   /** Read or act in a thread's open pane, in the window that draws it (pane-acts.ts). */
   act(ask: PaneAsk): Promise<{ text: string; rev?: string; shown?: boolean }>
   /** What fits the images `read` gives the model. */
@@ -141,10 +141,10 @@ export function coreExtensions({ writers, agentsDir, where, panesOf, panesIn, le
         // Only the kinds this thread is told of: another (its extension off, or gone without) would be kept but not drawn.
         const kinds = panesOf(String(api.conversationId))
         if (!kinds.some((k) => k.kind === kind)) throw new Error(`There is no "${kind}" pane here. The kinds there are: ${kinds.map((k) => `"${k.kind}"`).join(', ')}.`)
-        const { pane, reused } = await openPane(String(api.conversationId), { kind, ...(title ? { title } : {}), ...(params !== undefined ? { params: params as Json } : {}), by: 'agent' })
-        const text = reused
-          ? `The ${kind} pane ${pane.id} shows that already: kept it, not opened again (nor brought forward).${actsOf(kinds, kind)}`
-          : `Opened the ${kind} pane (${pane.id}).`
+        const { pane, reused, left } = await openPane(String(api.conversationId), { kind, ...(title ? { title } : {}), ...(params !== undefined ? { params: params as Json } : {}), by: 'agent' }, { agents: true })
+        const text = !reused ? `Opened the ${kind} pane (${pane.id}).`
+          : left.length ? `The ${kind} pane ${pane.id} shows that already: kept it as it was, not opened again (nor brought forward). Nothing moved there: ${left.map((p) => `"${p}"`).join(', ')} not taken in.${actsOf(kinds, kind) || ' Its kind offers no act to show a place in it.'}`
+          : `The ${kind} pane ${pane.id} shows that already: kept it, not opened again (nor brought forward).${actsOf(kinds, kind)}`
         return { output: [{ type: 'text', text }] }
       },
     }), defineTool({

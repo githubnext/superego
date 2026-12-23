@@ -93,7 +93,7 @@ export const about = {
     // An address can carry what's secret (a token in its query): only an HTML file's path is told of an open one.
     // Its page is read and driven by the browser's own tools (the page's rules, the user's takeover), not pane_read.
     [BROWSER]: {
-      shares: ['path'], instead: `${TOOLS.snapshot} reads its page and the other browser_ tools act in it (load_extension browser for them)`,
+      shares: ['path'], instead: `${TOOLS.snapshot} reads its page and the other browser_ tools act in it (the browser extension: load_extension browser first if not loaded)`,
       about: '{ url } (a web page: a dev server here at its localhost address, or any site, loaded once the user says so) or { path } (an HTML file you wrote in the working folder; in another thread\'s folder, a lane\'s worktree: also { thread }, its id, the path relative to that folder); optional viewport: { width, height? } in px',
     },
   },

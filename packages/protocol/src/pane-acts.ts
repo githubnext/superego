@@ -63,6 +63,19 @@ export const PANE_ACT_WAIT = 2_500
  */
 export const PANE_ACT_DONE = 30_000
 
+/** At most this much of an answer's `text`, and of a refusal's `message`: a window clips what's longer (`clipAnswer`). */
+export const PANE_ANSWER_CHARS = 20_000
+export const PANE_REFUSAL_CHARS = 2_000
+
+/** An answer as it's sent: its text, or its refusal's message, cut short where it's past its size, and said so. */
+export function clipAnswer(answer: PaneActAnswer): PaneActAnswer {
+  const clip = (text: string, size: number) => {
+    const more = '\n… (cut short)'
+    return text.length > size ? `${text.slice(0, size - more.length)}${more}` : text
+  }
+  return answer.ok ? { ...answer, text: clip(answer.text, PANE_ANSWER_CHARS) } : { ...answer, message: clip(answer.message, PANE_REFUSAL_CHARS) }
+}
+
 /** A version of a text (cyrb53, base 36): what a pane says it shows, to be given back as `rev`. */
 export function revOf(text: string): string {
   let h1 = 0xdeadbeef, h2 = 0x41c6ce57

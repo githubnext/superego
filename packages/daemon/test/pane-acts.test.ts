@@ -140,18 +140,41 @@ it('reaches the model: the acts in its instructions, a read and a reveal answere
       { tool: 'pane_read', error: false, text: 'Pane E (editor): a.ts, 2 lines. On screen: lines 1–2.\nrev: r1' },
       { tool: 'pane_act', error: false, text: 'Showing a.ts line 2 in pane E, marked; the keyboard stays where it was.\nrev: r1' },
       { tool: 'pane_act', error: true, text: expect.stringContaining('a.ts changed since you read it') },
-      { tool: 'pane_open', error: false, text: `The editor pane ${editor.id} shows that already: kept it, not opened again (nor brought forward). To show a place in it, pane_act "reveal".` },
+      { tool: 'pane_open', error: false, text: `The editor pane ${editor.id} shows that already: kept it as it was, not opened again (nor brought forward). Nothing moved there: "line" not taken in. To show a place in it, pane_act "reveal".` },
       { tool: 'pane_act', error: true, text: expect.stringContaining(`No pane ${elsewhere.id} beside this thread`) },
     ])
     // The window was asked as the agent's, with the read's rev given back; nothing for the other thread's pane.
     expect(asked.map((r) => [r.pane, r.act, r.by, r.rev ?? null])).toEqual([[editor.id, 'read', 'agent', null], [editor.id, 'reveal', 'agent', 'r1'], [editor.id, 'reveal', 'agent', 'old']])
-    // One editor still, the line taken in.
-    const panes = (await peer.call<ThreadInfo[]>('thread.list', {})).find((t) => t.id === thread.id)!.panes!
-    expect(panes.map((p) => [p.kind, p.params, p.by ?? null])).toEqual([['editor', { path: 'a.ts', line: 2 }, 'agent']])
+    // One editor still, as the user left it: the agent's line not taken in (only its reveal moves it, gated and noted).
+    const panesOf = async () => (await peer.call<ThreadInfo[]>('thread.list', {})).find((t) => t.id === thread.id)!.panes!.map((p) => [p.kind, p.params, p.by ?? null])
+    expect(await panesOf()).toEqual([['editor', { path: 'a.ts' }, null]])
+    // Nor from a thread's shell; the user's own open takes it in.
+    const agentShell = await connectSocket(join(home, 'superego.sock'))
+    try {
+      await agentShell.peer.call('hello', { client: 'superego-cli', version: PROTOCOL_VERSION, from: thread.id })
+      await agentShell.peer.call('action.run', { id: 'pane.open', exposure: 'cli', params: { thread: thread.id, kind: 'editor', params: { path: 'a.ts', line: 2 } } })
+      expect(await panesOf()).toEqual([['editor', { path: 'a.ts' }, null]])
+    } finally { agentShell.socket.destroy() }
+    await peer.call('action.run', { id: 'pane.open', params: { thread: thread.id, kind: 'editor', params: { path: 'a.ts', line: 2 } } })
+    expect(await panesOf()).toEqual([['editor', { path: 'a.ts', line: 2 }, null]])
     // The command line's act is the user's.
     const done = await peer.call<{ text: string }>('action.run', { id: 'pane.act', exposure: 'cli', params: { thread: thread.id, pane: editor.id, act: 'read' } })
     expect(done.text).toContain('Pane E (editor)')
     expect(asked.at(-1)!.by).toBe('user')
+    // A thread's shell acts in its own thread's panes alone, as the agent; another's are refused before any window is asked.
+    const shell = await connectSocket(join(home, 'superego.sock'))
+    try {
+      await shell.peer.call('hello', { client: 'superego-cli', version: PROTOCOL_VERSION, from: other.id })
+      const before = asked.length
+      await expect(shell.peer.call('action.run', { id: 'pane.act', exposure: 'cli', params: { thread: thread.id, pane: editor.id, act: 'read' } }))
+        .rejects.toMatchObject({ kind: 'denied', message: expect.stringContaining(`only its own panes`) })
+      // Nor passed on as another machine's thread's.
+      await expect(peer.call('relay.as', { caller: { from: other.id }, method: 'action.run', params: { id: 'pane.act', exposure: 'cli', params: { thread: thread.id, pane: editor.id, act: 'reveal', args: { line: 1 } } } }))
+        .rejects.toMatchObject({ kind: 'denied' })
+      expect(asked.length).toBe(before)
+      await shell.peer.call('action.run', { id: 'pane.act', exposure: 'cli', params: { thread: other.id, pane: elsewhere.id, act: 'read' } }).catch(() => undefined)
+      expect(asked.at(-1)).toMatchObject({ thread: other.id, pane: elsewhere.id, by: 'agent' })
+    } finally { shell.socket.destroy() }
     // eslint-disable-next-line no-console
     if (process.env.SHOW_PANE_CONTEXT) console.log(JSON.stringify({ tools: agent.tools.map((t) => t.name), panes: agent.instructions?.match(/Pane kinds for pane_open[\s\S]*?\n\n/)?.[0], results }, null, 2))
   } finally {

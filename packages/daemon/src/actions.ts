@@ -1,7 +1,7 @@
 // The core's own actions: starting threads and what's done with one (send, stop, archive, its panes, its profile), and
 // this machine's (settings, sign-in, a restart, a machine it reaches). Extensions' are theirs (`superego.action`).
 import { randomUUID } from 'node:crypto'
-import { arr, bool, int, lit, num, obj, opt, RpcError, str, union, unknown, type Json, type MachineInfo, type Pane, type PaneActAnswer, type PaneView } from '@superegotools/protocol'
+import { arr, bool, int, lit, num, obj, opt, PANE_ANSWER_CHARS, PANE_REFUSAL_CHARS, RpcError, str, union, unknown, type Json, type MachineInfo, type Pane, type PaneActAnswer, type PaneView } from '@superegotools/protocol'
 import { ATTACHMENT } from './attachments.ts'
 import { PANE_VIEW } from './pane-context.ts'
 import { defineAction } from './extension.ts'
@@ -165,7 +165,9 @@ export function registerCoreActions(host: Host, { machine, threads, files, relay
     id: 'pane.open', title: 'Open a pane', expose: ['ui', 'cli', 'outside'], ...thread,
     // `by: 'agent'`: what it shows is the agent's choice, though the user asked for it (an agent's `open` block).
     params: obj({ thread: str(), kind: str({ minLength: 1 }), title: opt(str()), params: opt(unknown()), by: opt(lit('agent')) }),
-    run: ({ thread: id, kind, title, params, by }) => threads.openPane(id, { kind, ...(title ? { title } : {}), ...(params !== undefined ? { params: params as Json } : {}), ...(by ? { by } : {}) }),
+    // From a thread's shell, an extension or an outside agent, a pane open already is kept as it is (threads.placePane).
+    run: async ({ thread: id, kind, title, params, by }, { from, by: extension, exposure }) =>
+      (await threads.placePane(id, { kind, ...(title ? { title } : {}), ...(params !== undefined ? { params: params as Json } : {}), ...(by ? { by } : {}) }, { agents: Boolean(from || extension || exposure === 'outside') })).pane,
   }))
   router.register(defineAction({
     id: 'pane.update', title: 'Change what a pane shows', expose: ['ui', 'cli'], ...thread,
@@ -284,9 +286,11 @@ export function registerCoreActions(host: Host, { machine, threads, files, relay
   }))
   router.register(defineAction({
     id: 'pane.act', title: 'Read or act in a pane', expose: ['ui', 'cli'], ...thread,
-    description: "Read what a thread's open pane shows (`act: 'read'`), or do one of the acts its kind offers there (an editor's or Changes' `reveal`, with its `args`), in the window that draws it, as `pane_read` and `pane_act` do for its agent: without taking the keyboard or opening another pane. `rev`: the version a read gave; refused as stale if the pane shows another. Refused too for a pane not the thread's, a private kind, an act its kind doesn't offer, unsaved edits there, or the user working in it; `unavailable` when no window draws it. From a thread's shell or an extension, it's the agent's. Answers `{ text, rev?, shown? }`.",
+    description: "Read what a thread's open pane shows (`act: 'read'`), or do one of the acts its kind offers there (an editor's or Changes' `reveal`, with its `args`), in the window that draws it, as `pane_read` and `pane_act` do for its agent: without taking the keyboard or opening another pane. `rev`: the version a read gave; refused as stale if the pane shows another. Refused too for a pane not the thread's, a private kind, an act its kind doesn't offer, unsaved edits there, or the user working in it; `unavailable` when no window draws it. From a thread's shell or an extension, it's the agent's; from a thread's shell, in that thread's panes alone. Answers `{ text, rev?, shown? }`.",
     params: obj({ thread: str(), pane: str({ minLength: 1 }), act: str({ minLength: 1 }), args: opt(unknown()), rev: opt(str()) }),
     async run({ thread: id, pane, act, args, rev }, { from, by }) {
+      // A thread's shell (or one passed on from another machine's) reads and acts in its own thread's panes alone.
+      if (from && from !== id) throw new RpcError('denied', `From thread ${from}'s shell, only its own panes can be read or acted in: thread ${id}'s are its own.`)
       const done = await paneActs.act({ thread: id, pane, act, ...(args !== undefined ? { args: args as Json } : {}), ...(rev ? { rev } : {}), by: from || by ? 'agent' : 'user' })
       return { ...done, text: actText(act, done) }
     },
@@ -298,7 +302,7 @@ export function registerCoreActions(host: Host, { machine, threads, files, relay
     params: obj({
       request: str({ minLength: 1 }),
       claim: opt(union([lit('take'), lit('pass')])),
-      answer: opt(obj({ ok: bool(), text: opt(str({ maxLength: 20_000 })), rev: opt(str({ maxLength: 64 })), shown: opt(bool()), refused: opt(union([lit('stale'), lit('dirty'), lit('busy'), lit('invalid'), lit('failed')])), message: opt(str({ maxLength: 2_000 })) })),
+      answer: opt(obj({ ok: bool(), text: opt(str({ maxLength: PANE_ANSWER_CHARS })), rev: opt(str({ maxLength: 64 })), shown: opt(bool()), refused: opt(union([lit('stale'), lit('dirty'), lit('busy'), lit('invalid'), lit('failed')])), message: opt(str({ maxLength: PANE_REFUSAL_CHARS })) })),
     }),
     run({ request, claim, answer }) {
       if (claim) return { taken: paneActs.claim(request, claim) }

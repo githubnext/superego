@@ -46,8 +46,12 @@ export function placeIn(patch: string, place: DiffPlace): { range: DiffRange; sa
   return { range, said: `${place.side === 'old' ? 'old ' : ''}line${range.start === range.end ? ` ${range.start}` : `s ${range.start}–${range.end}`}` }
 }
 
-/** The version of a list of changed files: what they are and how much each changed. */
-export const diffRev = (files: readonly DiffEntry[]) => revOf(files.map((f) => `${f.path}\t${f.change}\t${f.additions}\t${f.deletions}`).join('\n'))
+/**
+ * The version of a list of changed files: what they are, how much each changed, and the text of each patch loaded (its
+ * hunks: an edit that keeps the counts but moves them is another version). More of it loaded is another version too.
+ */
+export const diffRev = (files: readonly DiffEntry[], patchOf: (index: number) => string | undefined) =>
+  revOf(files.map((f, i) => { const patch = patchOf(i); return `${f.path}\t${f.change}\t${f.additions}\t${f.deletions}${patch ? `\t${revOf(patch)}` : ''}` }).join('\n'))
 
 /** At most this much of a read, the rest counted. */
 const READ_FILES = 60
