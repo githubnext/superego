@@ -53,6 +53,7 @@ export { parseWikilink, WIKILINK, wikilinkHref, type Wikilink } from './wikilink
 export { Picker, type PickerProps, type PickerRow } from './picker.tsx'
 export { PaneHeader, PaneNote, PaneButton, PaneAction, PaneItem, PaneTabs, PaneToolbar, PANE_PRIORITY, type PaneItemProps } from './pane-header.tsx'
 export { PaneMessage, usePaneMention, useTabGlyph, useTabNote, type PaneMention } from './panes.tsx'
+export { PaneMoved, paneShown, refuse, usePaneActs, type PaneActHandler, type PaneActHandlers, type PaneActHow } from './pane-acts.tsx'
 export { WebView, hasWebViews, OVERLAYS, type WebViewHandle, type WebViewProps } from './web-view.tsx'
 export type { Driving, OpenAnswer, OpenAsk, PageDialog, PageDialogAnswer, PermissionAsk, SitePermission, WebViewEvent, WebViewState, WebViewPartition } from '../shared/bridge.ts'
 export { HeaderChip, ThreadBadge, Chip, factsOf } from './marks.tsx'

@@ -1,6 +1,6 @@
 // The extensions known here, as the extension host keeps them (`ExtensionRecord`): a daemon half's, or a window's
 // declaration; and what each says of itself (`aboutOf`).
-import type { ExtensionAbout, ExtensionGroup, PaneKindAbout } from '@superegotools/protocol'
+import { PANE_READ, type ExtensionAbout, type ExtensionGroup, type JsonSchema, type PaneActAbout, type PaneKindAbout } from '@superegotools/protocol'
 
 /** The groups an extension can be listed under (`ExtensionAbout.group`). */
 const GROUPS = new Set<string>(['beside', 'agent', 'thread', 'around'] satisfies ExtensionGroup[])
@@ -9,10 +9,24 @@ const GROUPS = new Set<string>(['beside', 'agent', 'thread', 'around'] satisfies
 function paneAboutOf(about: unknown): string | PaneKindAbout | undefined {
   if (typeof about === 'string') return about || undefined
   if (!about || typeof about !== 'object' || Array.isArray(about)) return undefined
-  const { about: words, shares, private: own } = about as Record<string, unknown>
+  const { about: words, shares, private: own, key, read, acts } = about as Record<string, unknown>
   if (typeof words !== 'string' || !words) return undefined
-  const keys = Array.isArray(shares) ? shares.filter((key): key is string => typeof key === 'string' && /^[A-Za-z][\w-]*$/.test(key)) : []
-  return { about: words, ...(keys.length ? { shares: keys } : {}), ...(own === true ? { private: true } : {}) }
+  const names = (list: unknown) => Array.isArray(list) ? list.filter((key): key is string => typeof key === 'string' && /^[A-Za-z][\w-]*$/.test(key)) : []
+  const keys = names(shares)
+  const named = names(key)
+  // Its acts: each by a plain name, with words and (an object) a schema for its args; never `read`, which is reading.
+  const offered = acts && typeof acts === 'object' && !Array.isArray(acts)
+    ? Object.entries(acts as Record<string, unknown>).flatMap(([name, act]): [string, PaneActAbout][] => {
+      if (name === PANE_READ || !/^[A-Za-z][\w-]*$/.test(name) || !act || typeof act !== 'object' || Array.isArray(act)) return []
+      const { about: does, params } = act as Record<string, unknown>
+      if (typeof does !== 'string' || !does) return []
+      return [[name, { about: does, ...(params && typeof params === 'object' && !Array.isArray(params) ? { params: params as JsonSchema } : {}) }]]
+    })
+    : []
+  return {
+    about: words, ...(keys.length ? { shares: keys } : {}), ...(own === true ? { private: true } : {}),
+    ...(Array.isArray(key) ? { key: named } : {}), ...(typeof read === 'string' && read ? { read } : {}), ...(offered.length ? { acts: Object.fromEntries(offered) } : {}),
+  }
 }
 
 /** What an extension says of itself, and only that: the fields `ExtensionAbout` has, each of its type (a window's declaration is anyone's JSON). */

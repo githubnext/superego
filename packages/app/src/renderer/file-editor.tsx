@@ -7,7 +7,7 @@
 // The editor pane is this; a profile's own panes use it too (the obsidian profile's notes). Its links, rendered or in
 // live preview, are followed by the link handlers, as a message's are: a thread's profile can claim them its own way.
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { PaneSelection, ThreadInfo } from '@superegotools/protocol'
+import { revOf, type Json, type PaneActAnswer, type PaneSelection, type ThreadInfo } from '@superegotools/protocol'
 import { Button, Menu } from '@superegotools/ui'
 import { FILE_AUTOSAVE } from '../shared/app-settings.ts'
 import { keyLabel, shortcutOf } from '../shared/shortcuts.ts'
@@ -29,7 +29,8 @@ import { useTabUnsaved } from './panes.tsx'
 import { dropUnsaved, keepUnsaved, releaseUnsaved, unsavedKey, unsavedOf, type UnsavedOwner } from './unsaved-files.tsx'
 import { WebViewPane } from './web-view.tsx'
 import { reportSelection } from './pane-target.ts'
-import { isMarkdownPath, TEXT_MODES, TextEditor, type TextMode } from './text-editor.tsx'
+import { isMarkdownPath, TEXT_MODES, TextEditor, type TextControl, type TextMode } from './text-editor.tsx'
+import { PaneMoved, refuse, usePaneActs, type PaneActHow } from './pane-acts.tsx'
 
 /** The file a `FileEditor` shows, and what goes around it. */
 export type FileEditorProps = {
@@ -48,7 +49,41 @@ export type FileEditorProps = {
    * pane of their own (the pane kind that takes the file).
    */
   onOpenFile?: (path: string, options: { beside: boolean }) => void
+  /**
+   * In a pane that shows any file (the editor), another file shown in it by an act (`reveal`'s `path`): the pane made
+   * to show it, and the lines then shown there. Without one, its `reveal` keeps to the file it shows.
+   */
+  onShowFile?: (path: string, lines: { line: number; to: number }, how: PaneActHow) => Promise<PaneActAnswer>
 }
+
+/** Lines to show in a pane's file once it's open (an act showed another file there), by machine, thread and pane. */
+const toShow = new Map<string, { path: string; line: number; to: number; by: PaneActHow['by']; back?: () => void; done(answer: PaneActAnswer): void }>()
+const paneKey = (where: { machine: string; thread: string; pane: string }) => `${where.machine}/${where.thread}/${where.pane}`
+
+/**
+ * Show `path` in a pane at lines `line`–`to` once it's open there (`show`: makes the pane show it): what was shown,
+ * when it is, or why not. `back`: what Back does there.
+ */
+export function showInPane(where: { machine: string; thread: string; pane: string }, path: string, lines: { line: number; to: number }, by: PaneActHow['by'], show: () => Promise<unknown>, back?: () => void): Promise<PaneActAnswer> {
+  const key = paneKey(where)
+  toShow.get(key)?.done(refuse('failed', 'Another file was asked for in the pane before this one opened.'))
+  return new Promise<PaneActAnswer>((resolve) => {
+    const timer = setTimeout(() => { if (toShow.get(key)?.done === done) toShow.delete(key); resolve({ ok: true, text: `Pane ${where.pane} shows ${path} now; it hadn't drawn its lines yet, so lines ${lines.line}–${lines.to} may not be in view.` }) }, 10_000)
+    const done = (answer: PaneActAnswer) => { clearTimeout(timer); resolve(answer) }
+    toShow.set(key, { path, ...lines, by, ...(back ? { back } : {}), done })
+    show().catch((error: Error) => { if (toShow.get(key)?.done === done) toShow.delete(key); done(refuse('failed', `Couldn't show ${path} in pane ${where.pane}: ${error.message}`)) })
+  })
+}
+
+/** Whether two paths name the same file, from the thread's folder. */
+const samePath = (cwd: string, a: string, b: string) => {
+  const full = (p: string) => (p.startsWith('/') ? p : `${cwd.replace(/\/$/, '')}/${p}`).replace(/\/\.\//g, '/')
+  return full(a) === full(b)
+}
+
+/** At most this many lines, and this much of their text, of what's on screen go with a read. */
+const READ_LINES = 80
+const READ_CHARS = 6_000
 
 /** A file of the thread's folder, to read and edit, as the core's editor pane shows it. */
 export function FileEditor(props: FileEditorProps) {
@@ -58,7 +93,7 @@ export function FileEditor(props: FileEditorProps) {
   return <FileText {...props} />
 }
 
-function FileText({ machine, thread, path, line, actions, children, onOpenFile }: FileEditorProps) {
+function FileText({ machine, thread, path, line, actions, children, onOpenFile, onShowFile }: FileEditorProps) {
   const isMarkdown = isMarkdownPath(path)
   // As last chosen, in any window; live preview if never (or something this doesn't know).
   const [stored, setMode] = useLocalState<TextMode>('editor.mode', 'live', { shared: true })
@@ -275,6 +310,84 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile }
     if (autoSave) void save()
   }
 
+  // Read and moved from outside, in a pane (pane-acts.tsx): the agent's `pane_read` and `reveal`, the user's Go to line.
+  // Never its cursor or the keyboard: its scroll and a mark, with a note of what the agent showed (Back, ×) until the
+  // user takes it over.
+  const control = useRef<TextControl>(null)
+  const [moved, setMoved] = useState<{ what: ReactNode; back?: () => void; error?: boolean; by: PaneActHow['by'] }>()
+  const [asking, setAsking] = useState(false)
+  const leave = () => { control.current?.unmark(); setMoved(undefined) }
+  const unsavedNow = () => conflictRef.current !== undefined || (mine.current !== undefined && disk.current !== undefined && mine.current !== disk.current)
+  const shownPath = filePath(thread.cwd, path)
+  const reveal = (from: number, to: number, by: PaneActHow['by'], back?: () => void): PaneActAnswer => {
+    if (!control.current) return refuse('failed', `${shownPath} isn't drawn as text in pane ${pane}.`)
+    const total = control.current.seen().lines
+    if (from > total) return refuse('invalid', `${shownPath} has ${total} line${total === 1 ? '' : 's'}: there's no line ${from}.`)
+    const before = control.current.scrollTop()
+    const end = Math.min(to, total)
+    control.current.reveal(from, end)
+    const lines = from === end ? `line ${from}` : `lines ${from}–${end}`
+    setMoved({ by, what: <>Shown by the agent: <code>{shownPath}</code> {lines}</>, back: back ?? (() => control.current?.scrollTo(before)) })
+    return { ok: true, text: `Showing ${shownPath} ${lines} in pane ${pane}, marked; the keyboard stays where it was.`, ...(disk.current !== undefined ? { rev: revOf(disk.current) } : {}) }
+  }
+  const revealRef = useRef(reveal)
+  revealRef.current = reveal
+  // Lines asked for as another file was shown here: once its text is.
+  useEffect(() => {
+    if (!shown || !inPane) return
+    const key = paneKey(inPane)
+    const asked = toShow.get(key)
+    if (!asked || !samePath(thread.cwd, asked.path, path)) return
+    toShow.delete(key)
+    // Once the editor has it (made as its text first came).
+    requestAnimationFrame(() => asked.done(revealRef.current(asked.line, asked.to, asked.by, asked.back)))
+  }, [shown === undefined]) // eslint-disable-line react-hooks/exhaustive-deps
+  const failed = (answer: PaneActAnswer) => {
+    if (!answer.ok) setMoved({ by: 'agent', error: true, what: `The agent couldn't show lines here: ${answer.message}` })
+    return answer
+  }
+  usePaneActs(inPane && {
+    read: () => {
+      if (disk.current === undefined || !control.current) return refuse('failed', `${shownPath} hasn't loaded in pane ${pane} yet.`)
+      const seen = control.current.seen()
+      const unsaved = unsavedNow()
+      const said = [
+        `Pane ${pane} (editor): ${shownPath}, ${seen.lines} line${seen.lines === 1 ? '' : 's'}${seen.rendered ? ', shown as rendered Markdown' : ''}.`,
+        `On screen: lines ${seen.first}–${seen.last}${seen.rendered ? ' (about)' : ''}.${seen.selected ? ` Selected: line${seen.selected[0] === seen.selected[1] ? ` ${seen.selected[0]}` : `s ${seen.selected[0]}–${seen.selected[1]}`}.` : ''}`,
+        unsaved
+          ? "Unsaved edits: what the user typed isn't saved, and isn't told; its lines may not be the file's on disk, and it can't be revealed in until they're saved."
+          : 'No unsaved edits: it shows the file as it is on disk.',
+      ]
+      if (!unsaved) {
+        const lines = disk.current.split('\n').slice(seen.first - 1, Math.min(seen.last, seen.first - 1 + READ_LINES))
+        let text = lines.map((l, i) => `${String(seen.first + i).padStart(5)}| ${l}`).join('\n')
+        if (text.length > READ_CHARS) text = `${text.slice(0, READ_CHARS)}\n… (cut short)`
+        said.push('What it shows on screen:', text)
+      }
+      return { ok: true, text: said.join('\n'), rev: revOf(disk.current) }
+    },
+    reveal: (args: Record<string, Json>, how: PaneActHow) => {
+      const line = Number(args.line)
+      const to = typeof args.to === 'number' ? args.to : line
+      if (!Number.isInteger(line) || line < 1) return refuse('invalid', 'reveal takes { line }, a line number from 1.')
+      if (to < line) return refuse('invalid', `"to" (${to}) is before "line" (${line}).`)
+      if (disk.current === undefined || !control.current) return failed(refuse('failed', `${shownPath} hasn't loaded in pane ${pane} yet.`))
+      const unsaved = unsavedNow()
+      const other = typeof args.path === 'string' && !samePath(thread.cwd, args.path, path) ? args.path : undefined
+      if (other) {
+        if (!onShowFile) return refuse('invalid', `Pane ${pane} shows ${shownPath} only.`)
+        if (unsaved) return failed(refuse('dirty', `Pane ${pane} has edits to ${shownPath} not saved yet: it wasn't moved to ${other}, which would leave them. Ask the user to save them first.`))
+        if (how.rev && how.rev !== revOf(disk.current)) return refuse('stale', `${shownPath} changed since you read pane ${pane} (rev now ${revOf(disk.current)}): nothing was moved.`)
+        return onShowFile(other, { line, to }, how)
+      }
+      if (unsaved) return failed(refuse('dirty', `Pane ${pane} has edits to ${shownPath} not saved yet: its lines may not be the file's on disk, so nothing was moved. Ask the user to save, or say the place in words.`))
+      if (how.rev && how.rev !== revOf(disk.current)) return refuse('stale', `${shownPath} changed since you read it (rev now ${revOf(disk.current)}): nothing was moved. Read it again for its lines.`)
+      return reveal(line, to, how.by)
+    },
+    // The user's Go to line… (⌘⌥G): a field over the text, its line shown as the agent's reveal shows it.
+    goToLine: () => { setAsking(true); return { ok: true, text: '' } },
+  })
+
   const openIn = (kind: string | undefined, file: string) => kind && dispatch('pane.open', { thread: thread.id, kind, params: { path: file } }, { machine: machine.id, source: 'editor' })
   // Its images, read from beside it on the thread's machine.
   const images = useMemo(() => imagesIn(machine, thread.id, folderOf(path)), [machine, thread.id, path])
@@ -287,7 +400,9 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile }
   if (other) return <OtherFile machine={machine} thread={thread} path={path} reason={other} actions={actions} />
   return (
     // ⌘S wherever in it the keyboard is: the text's own (CodeMirror's) first, else here (rendered Markdown, its bar).
-    <div className="file-editor" onKeyDown={(event) => {
+    // A click or a key in it is the user's: what the agent showed is left (its mark and its note).
+    <div className="file-editor" onPointerDown={() => { if (moved) leave() }} onKeyDown={(event) => {
+      if (moved && !moved.error) leave()
       if (event.defaultPrevented || shortcutOf(event) !== 'mod+s') return
       event.preventDefault()
       void save()
@@ -319,6 +434,12 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile }
           </PaneItem>
         )}
       </PaneHeader>
+      {moved && moved.by === 'agent' && <PaneMoved onDone={leave} {...(moved.back && !moved.error ? { onBack: moved.back } : {})} {...(moved.error ? { error: true } : {})}>{moved.what}</PaneMoved>}
+      {asking && <GoToLine lines={control.current?.seen().lines ?? 0} onGo={(from, to) => {
+        setAsking(false)
+        const done = inPane ? reveal(from, to, 'user') : undefined
+        if (done && !done.ok) setNote({ text: done.message, error: true })
+      }} onCancel={() => setAsking(false)} />}
       {conflict !== undefined && (
         <div className="file-editor__conflict">
           <span>The file changed on disk while you were editing it.</span>
@@ -330,10 +451,32 @@ function FileText({ machine, thread, path, line, actions, children, onOpenFile }
         <Slot name="editor.side" props={slot} />
         {shown
           ? <TextEditor value={shown.text} revision={shown.rev} onChange={typed} markdown={isMarkdown} mode={mode} path={path} {...(line ? { line } : {})} onSelection={selected}
-              place={`${machine.id}/${thread.id}/${path}`} links={links} images={images} onSave={() => void save()}
+              control={control} place={`${machine.id}/${thread.id}/${path}`} links={links} images={images} onSave={() => void save()}
               onProblem={(problem) => setNote({ text: problem, error: true })}>{children}</TextEditor>
           : <div className="file-editor__scroll" />}
       </div>
+    </div>
+  )
+}
+
+/**
+ * Go to line…: a field over the text for a line (`40`) or lines (`40-52`), shown as an agent's reveal shows them. Enter
+ * goes, Escape or leaving it doesn't.
+ */
+function GoToLine({ lines, onGo, onCancel }: { lines: number; onGo(from: number, to: number): void; onCancel(): void }) {
+  const [text, setText] = useState('')
+  const parsed = /^\s*(\d+)\s*(?:[-–:]\s*(\d+))?\s*$/.exec(text)
+  const from = parsed ? Number(parsed[1]) : undefined
+  const to = parsed?.[2] ? Number(parsed[2]) : from
+  const ok = from !== undefined && to !== undefined && from >= 1 && to >= from
+  return (
+    <div className="file-editor__goto" onKeyDown={(event) => event.stopPropagation()}>
+      <input autoFocus aria-label="Go to line" placeholder={`Line (1–${lines}), or lines 10-20`} value={text}
+        onChange={(event) => setText(event.target.value)} onBlur={onCancel}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') { event.preventDefault(); onCancel() }
+          if (event.key === 'Enter' && ok) { event.preventDefault(); onGo(from, to) }
+        }} />
     </div>
   )
 }

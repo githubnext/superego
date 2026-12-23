@@ -28,6 +28,7 @@ import { reveal } from './reveal.ts'
 import { GONE_FROM_CONTEXT, withGone } from './gone.ts'
 import { leaveUnsaved, unsavedInPane } from './unsaved-files.tsx'
 import { toggleHotkeyHints } from './hotkey-hints.tsx'
+import { hasPaneAct, runPaneAct } from './pane-acts.tsx'
 
 /** What a window action gets besides its parameters. */
 export type WindowContext = {
@@ -302,6 +303,11 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
   // The focused pane a place along, as dragging its tab in the strip moves it; the thread stays first.
   defineWindowAction({ id: 'pane.moveLeft', title: 'Move pane left', keys: 'mod+alt+shift+arrowleft', when: (c) => Boolean(paneMove(c, -1)), run: (_p, c) => movePane(c, -1) }),
   defineWindowAction({ id: 'pane.moveRight', title: 'Move pane right', keys: 'mod+alt+shift+arrowright', when: (c) => Boolean(paneMove(c, 1)), run: (_p, c) => movePane(c, 1) }),
+  // In the pane with the keyboard, by its own handlers (pane-acts.tsx): the ones its agent's acts go through too. An
+  // editor's Go to line…; Changes' next and previous change.
+  defineWindowAction({ id: 'pane.goToLine', title: 'Go to line…', keys: 'mod+alt+g', when: (c) => Boolean(paneActHere(c, 'goToLine')), run: (_p, c) => runPaneActHere(c, 'goToLine', {}) }),
+  defineWindowAction({ id: 'pane.nextChange', title: 'Next change', keys: 'alt+arrowdown', when: (c) => Boolean(paneActHere(c, 'step')), run: (_p, c) => runPaneActHere(c, 'step', { by: 1 }) }),
+  defineWindowAction({ id: 'pane.previousChange', title: 'Previous change', keys: 'alt+arrowup', when: (c) => Boolean(paneActHere(c, 'step')), run: (_p, c) => runPaneActHere(c, 'step', { by: -1 }) }),
   // The panes side by side, scrolling past the window's edge, or stacked in one column, for the selected thread: `layout`, else the other one.
   defineWindowAction({
     id: 'pane.layout', title: 'Toggle stacked panes', keys: 'mod+shift+\\',
@@ -576,6 +582,22 @@ function focusedColumn(thread: ThreadInfo | undefined): string | undefined {
   const column = (document.activeElement?.closest('.app__main [data-column]') as HTMLElement | null)?.dataset.column
   if (column) return column === 'thread' ? undefined : column
   return thread?.pane
+}
+
+/** The pane the keyboard is in, of the selected thread, if it does `act` (pane-acts.tsx). */
+function paneActHere(c: WindowContext, act: string) {
+  const pane = (document.activeElement?.closest('.app__main [data-column]') as HTMLElement | null)?.dataset.column
+  if (!c.selection || !pane || pane === 'thread') return undefined
+  const where = { machine: c.selection.machine, thread: c.selection.thread, pane }
+  return hasPaneAct(where, act) ? where : undefined
+}
+
+/** `act` in the pane the keyboard is in, as the user's; what it refused, logged (the pane says it). */
+async function runPaneActHere(c: WindowContext, act: string, args: Record<string, Json>) {
+  const where = paneActHere(c, act)
+  if (!where) return
+  const done = await runPaneAct(where, act, args, { by: 'user' })
+  if (done && !done.ok) console.warn(`pane ${where.pane}: ${act}: ${done.message}`)
 }
 
 /** The selected thread and its panes' ids, for maximizing a column: none without panes, or in a window as narrow as a phone's. */

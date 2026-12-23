@@ -1993,6 +1993,19 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .file-editor__mode button.is-on { background: color-mix(in srgb, var(--superego-text) 9%, transparent); color: var(--superego-text); }
 .file-editor__conflict { display: flex; align-items: center; gap: var(--superego-space-3); padding: 6px var(--superego-space-3); font-size: var(--superego-text-sm); background: color-mix(in srgb, var(--superego-accent) 10%, transparent); border-bottom: 1px solid var(--superego-line); }
 .file-editor__conflict span { flex: 1; }
+/* What the agent showed in a pane (pane-acts.tsx): a quiet line under its header, Back and × at its end; the lines it
+   showed marked in the accent's tint until the user takes the pane over. */
+.pane-moved { flex: none; display: flex; align-items: center; gap: var(--superego-space-2); padding: 4px var(--superego-space-2) 4px var(--superego-space-3); font-size: var(--superego-text-sm); color: var(--superego-muted); background: color-mix(in srgb, var(--superego-accent) 8%, var(--superego-bg)); border-bottom: 1px solid var(--superego-line); }
+.pane-moved__what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pane-moved__what code { font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-text); }
+.pane-moved.is-error { color: var(--superego-status-error-text); background: color-mix(in srgb, var(--superego-status-error-text) 7%, var(--superego-bg)); }
+.pane-moved__close { flex: none; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--superego-muted); font-size: 15px; line-height: 1; cursor: default; }
+.pane-moved__close:hover { background: var(--superego-fill); color: var(--superego-text); }
+.file-editor { position: relative; }
+.file-editor__goto { position: absolute; z-index: 5; top: 40px; left: 50%; translate: -50% 0; width: min(320px, calc(100% - 24px)); padding: 6px; border: 1px solid var(--superego-border); border-radius: var(--superego-radius); background: var(--superego-surface); box-shadow: var(--superego-shadow-md, 0 6px 24px rgb(0 0 0 / .18)); }
+.file-editor__goto input { box-sizing: border-box; width: 100%; padding: 5px 8px; border: 1px solid var(--superego-border); border-radius: 6px; background: var(--superego-bg); color: var(--superego-text); font: var(--superego-text-sm) var(--superego-font); outline: none; }
+.file-editor__goto input:focus { border-color: var(--superego-accent); }
+.cm-editor .cm-line.cm-revealed { background: color-mix(in srgb, var(--superego-accent) 14%, transparent); box-shadow: inset 2px 0 0 var(--superego-accent); }
 .unsaved-files__list { margin: 0; padding-left: 1.2em; font: var(--superego-text-xs) var(--superego-mono); overflow-wrap: anywhere; }
 .pane-bar__note.is-error { color: var(--superego-status-error-text); }
 

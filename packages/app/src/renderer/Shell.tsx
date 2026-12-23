@@ -36,6 +36,7 @@ import { PanePicker } from './pane-picker.tsx'
 import { InspectLayer, toggleInspect, useInspecting } from './inspect.tsx'
 import { HotkeyHints } from './hotkey-hints.tsx'
 import { ActionLog, runsBare } from './actions.tsx'
+import { answerPaneAct } from './pane-acts.tsx'
 import { performed } from './perform.ts'
 import { NewThreadDialog } from './NewThread.tsx'
 import { draftTitle, ThreadDraftView } from './thread-draft.tsx'
@@ -464,6 +465,8 @@ function useAppEvents(runKeys: (pressed: string) => boolean): boolean {
         if (asked && registry.router.router.has(asked.action)) void registry.router.dispatch(asked.action, asked.params, { source: asked.source }).catch((error) => console.error(error))
         return
       }
+      // A machine asks for an act in a pane drawn here (pane-acts.tsx): answered by the pane, or not at all.
+      if (event.method === 'pane.act') return answerPaneAct(event, (machine, request, answer) => registry.router.dispatch('pane.answer', { request, answer }, { machine, source: 'pane' }))
       if (event.machine !== APP) return
       if (event.method === 'app.select') show({ open: event.params as Selection })
       if (event.method === 'app.settings') show({ settings: true })

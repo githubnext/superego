@@ -3,7 +3,7 @@
 // scroll alike. Loaded by view.tsx only as a list is first shown: this module, the library and its highlighter (Shiki,
 // with each language as it's needed) are a chunk of their own. Each file's row is ours: drawn as it scrolls into view,
 // which tells `DiffFiles` to fetch its patch. A diff over `PLAIN` lines is shown as plain text, unhighlighted.
-import { useCallback, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { processFile, type ChangeTypes, type CodeViewItem, type DiffLineAnnotation, type FileDiffMetadata } from '@pierre/diffs'
 import { CodeView, type CodeViewAnnotationArgs, type CodeViewHandle, type CodeViewReactOptions } from '@pierre/diffs/react'
 import { CaretDownIcon } from '@superegotools/ui'
@@ -16,6 +16,9 @@ import type { DiffFilesViewProps, DiffNote } from './view.tsx'
 import { diffSelection, type DiffRange } from './selection.ts'
 import { WebViewPane } from '../web-view.tsx'
 import { reportSelection } from '../pane-target.ts'
+import { PaneMoved, refuse, usePaneActs, type PaneActHow } from '../pane-acts.tsx'
+import { diffRead, diffRev, hunksOf, placeIn, stepFrom, type DiffPlace } from './reveal.ts'
+import type { Json, PaneActAnswer } from '@superegotools/protocol'
 import './diffs.css'
 
 /** Over this many lines, a diff is drawn as plain text: highlighting it would take too long. */
@@ -189,13 +192,131 @@ export default function DiffList<F extends DiffEntry, A>({ files, more, onMore, 
     ...(inPane ? { enableLineSelection: true } : {}),
   }), [dark, wrap, Boolean(inPane)])
 
+  // Read and moved from outside, in a pane (pane-acts.tsx): the agent's `pane_read` and `reveal` (a file's hunk or lines),
+  // the user's next and previous change (⌥↓ ⌥↑) through the same reveal. Its scroll moves and the lines are marked (the
+  // list's line selection, not told as the user's), with a note of what the agent showed (Back, ×) until the user takes
+  // it over; the keyboard stays where it was.
+  const [moved, setMoved] = useState<{ what: ReactNode; back?: () => void; error?: boolean; by: PaneActHow['by'] }>()
+  const marked = useRef<{ id: string; range: DiffRange }>(undefined)
+  /** The file and hunk last shown: where the next change is from. */
+  const cursor = useRef<{ path: string; hunk?: number }>(undefined)
+  const leave = useCallback(() => {
+    const instance = view.current?.getInstance()
+    const now = instance?.getSelectedLines()
+    const ours = marked.current
+    if (instance && ours && now && now.id === ours.id && now.range.start === ours.range.start && now.range.end === ours.range.end) {
+      // Back to what the user had selected, if anything, without telling it again.
+      const theirs = selected.current
+      instance.setSelectedLines(theirs ? { id: theirs.path, range: theirs.range } : null, { notify: false })
+    }
+    marked.current = undefined
+    setMoved(undefined)
+  }, [])
+  /** A file's patch, fetched (and its diff unfolded) if it isn't here: its text, or why there's none. */
+  const patchOf = useCallback((index: number) => new Promise<{ patch: string } | { problem: string }>((resolve) => {
+    const path = files.files[index]!.path
+    const settle = () => {
+      const state = files.state(index)
+      if (state.error) return { problem: `${path}'s diff didn't load: ${state.error}` }
+      if (state.loading || !state.patch) return undefined
+      return state.patch.patch ? { patch: state.patch.patch } : { problem: state.patch.tooLarge ? `${path}'s diff is too large to show here.` : `${path} has no changes to its text to show (binary, or renamed only).` }
+    }
+    const now = files.open(index) ? settle() : undefined
+    if (now) return resolve(now)
+    const timer = setTimeout(() => { off(); resolve({ problem: `${path}'s diff hasn't loaded yet.` }) }, 8_000)
+    const off = files.subscribe((change) => {
+      if (change.kind !== 'file' || change.index !== index) return
+      const done = settle()
+      if (!done) return
+      clearTimeout(timer)
+      off()
+      resolve(done)
+    })
+    files.toggle(index, true)
+  }), [files])
+  const reveal = useCallback(async (place: Omit<DiffPlace, 'hunk'> & { hunk?: number | 'last' }, how: PaneActHow): Promise<PaneActAnswer> => {
+    const index = files.indexOf(place.path)
+    if (index < 0) return refuse('invalid', `${place.path} isn't among the ${files.files.length} files of this diff.`)
+    const wasOpen = files.open(index)
+    const got = await patchOf(index)
+    if ('problem' in got) return refuse('invalid', got.problem)
+    const hunk = place.hunk === 'last' ? hunksOf(got.patch).length : place.hunk
+    const { hunk: _asked, ...rest } = place
+    const found = placeIn(got.patch, { ...rest, ...(hunk !== undefined ? { hunk } : {}) })
+    if ('problem' in found) return refuse('invalid', found.problem)
+    const handle = view.current
+    const el = box.current
+    if (!handle || !el) return refuse('failed', 'The diff isn\'t drawn.')
+    const before = el.scrollTop
+    // Once the list has the file's lines (its item made again as its patch came).
+    await new Promise((done) => requestAnimationFrame(done))
+    handle.scrollTo({ type: 'range', id: place.path, range: found.range, align: 'center' })
+    handle.getInstance()?.setSelectedLines({ id: place.path, range: found.range }, { notify: false })
+    marked.current = { id: place.path, range: found.range }
+    cursor.current = { path: place.path, ...(place.line === undefined ? { hunk: hunk ?? 1 } : {}) }
+    setMoved({
+      by: how.by, what: <>Shown by the agent: <code>{place.path}</code> {found.said.replace(/ \(.*\)$/, '')}</>,
+      back: () => { if (!wasOpen) files.toggle(index, false); if (box.current) box.current.scrollTop = before },
+    })
+    return { ok: true, text: `Showing ${place.path} ${found.said} in pane ${inPane?.pane}, marked; the keyboard stays where it was.`, rev: diffRev(files.files) }
+  }, [files, patchOf, inPane])
+  // A click or a key in the list is the user's: what the agent showed is left (its mark and its note).
+  const movedRef = useRef(moved)
+  movedRef.current = moved
+  useEffect(() => {
+    const el = box.current
+    if (!el || !inPane) return
+    const take = (event: Event) => { const now = movedRef.current; if (now && (event.type === 'pointerdown' || !now.error)) leave() }
+    el.addEventListener('pointerdown', take)
+    el.addEventListener('keydown', take)
+    return () => { el.removeEventListener('pointerdown', take); el.removeEventListener('keydown', take) }
+  }, [inPane, leave])
+  const failed = (answer: PaneActAnswer) => {
+    if (!answer.ok && answer.refused !== 'busy') setMoved({ by: 'agent', error: true, what: `The agent couldn't show a change here: ${answer.message}` })
+    return answer
+  }
+  usePaneActs(inPane && {
+    read: () => ({
+      ok: true, rev: diffRev(files.files),
+      text: diffRead({ pane: inPane.pane, files: files.files, stateOf: (i) => files.state(i), folded: (i) => files.open(i) ? undefined : files.why(i) ?? 'by the user', onScreen: files.onScreen() }),
+    }),
+    reveal: async (args: Record<string, Json>, how: PaneActHow) => {
+      if (how.rev && how.rev !== diffRev(files.files)) return refuse('stale', `The diff in pane ${inPane.pane} changed since you read it (rev now ${diffRev(files.files)}): nothing was moved. Read it again.`)
+      return failed(await reveal(args as DiffPlace, how))
+    },
+    // The user's next or previous change: from the one last shown, else the file at the top.
+    step: async (args: Record<string, Json>, how: PaneActHow) => {
+      const by = args.by === -1 ? -1 : 1
+      const el = box.current
+      const anchor = el && !cursor.current ? view.current?.getInstance()?.getScrollAnchor(el.scrollTop) : undefined
+      const from = cursor.current ?? (anchor ? { path: anchor.id } : undefined)
+      for (let tries = 0, at = from; tries < 8; tries++) {
+        const next = stepFrom(files.files, (i) => { const p = files.state(i).patch?.patch; return p ? hunksOf(p).length : undefined }, at, by)
+        if (!next) return refuse('invalid', by > 0 ? 'No change after this one.' : 'No change before this one.')
+        const done = await reveal(next, how)
+        if (done.ok) return done
+        // A file with nothing to show (binary, too large): on to the one after it.
+        at = { path: next.path, hunk: by > 0 ? Number.MAX_SAFE_INTEGER : 0 }
+      }
+      return refuse('invalid', 'No change to show near here.')
+    },
+  })
+
   const header = useCallback((item: CodeViewItem<A>) => <FileRow files={files} path={item.id} note={note} extra={extra} />, [files, note, extra])
   const annotation = useCallback((...[at]: CodeViewAnnotationArgs<A>) => renderAnnotation?.(at.metadata as A) ?? null, [renderAnnotation])
   const end = useCallback(() => footer ?? null, [footer])
 
-  return (
+  const list = (
     <CodeView<A, undefined> ref={view} className={`diffs${className ? ` ${className}` : ''}`} initialItems={initialItems} options={options}
       containerRef={box} onScroll={nearEnd} renderCustomHeader={header} onSelectedLinesChange={onSelectedLines} renderAnnotation={annotation} {...(footer ? { renderCodeViewFooter: end } : {})} />
+  )
+  if (!inPane) return list
+  // Over the list, in what holds it (its layout untouched): what the agent showed.
+  return (
+    <>
+      {moved && moved.by === 'agent' && <PaneMoved onDone={leave} {...(moved.back && !moved.error ? { onBack: moved.back } : {})} {...(moved.error ? { error: true } : {})}>{moved.what}</PaneMoved>}
+      {list}
+    </>
   )
 }
 

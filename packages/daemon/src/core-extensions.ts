@@ -2,7 +2,7 @@
 // and a profile can do without it. Set up first, through the same API as the bundled ones.
 import { CompactionTask, defineExtension, defineTool, GenerationTask, hook, section } from '@earendil-works/pi-durable'
 import { createEditTool, createReadTool, createWriteTool, type ImageProcessor } from '@earendil-works/pi-durable/tools'
-import { int, obj, opt, str, type Json, type Pane } from '@superegotools/protocol'
+import { int, obj, opt, PANE_READ, str, type Json, type Pane } from '@superegotools/protocol'
 import { agentsInstructions } from './agents-md.ts'
 import { agentBashTool } from './agent-shell.ts'
 import type { DaemonExtension } from './extension.ts'
@@ -10,6 +10,7 @@ import { describe, IMAGE_OMITTED, mb, REQUEST_SHRUNK, type OmittedImage, type Sh
 import { nativeWriter, type Writers } from './profile-writes.ts'
 import { leaner } from './request-budget.ts'
 import { paneList, panesBlock, selectionBlock, staleOf, type PaneKinds } from './pane-context.ts'
+import { actText, type PaneAsk } from './pane-acts.ts'
 
 /** How the window shows an agent's messages (Markdown.tsx), so it writes for that. */
 const MARKDOWN_PROMPT = [
@@ -22,6 +23,26 @@ export const PANE_LINKS = 'Naming one that takes no params to the user, link it 
 
 /** What the agent's told of the blocks a message may come with, about the panes beside it (pane-context.ts). */
 export const PANE_BLOCKS = 'A message may come with a <panes_open> block (what is open beside the thread as it was sent: metadata, not what they show) and a <selection> block (lines the user had selected in a pane as they sent it: what "this" refers to). Both are the window\'s, not the user\'s words.'
+
+/**
+ * What an open pane of a kind can be asked, after its params in the kinds the agent is told of: read with pane_read,
+ * and its acts for pane_act, each with what it takes. Nothing for a private kind, or one that offers neither.
+ */
+export function canDo(kind: PaneKinds[number]): string {
+  if (kind.private) return ''
+  const acts = Object.entries(kind.acts ?? {}).map(([name, act]) => `${name} ${act.about}`)
+  const parts = [kind.read && `pane_read: ${kind.read}`, acts.length && `pane_act ${acts.join('; ')}`].filter(Boolean)
+  return parts.length ? `. ${parts.join('. ')}` : ''
+}
+
+/** What to say of what else a kept pane can do, after keeping it: its acts, if it has any. */
+const actsOf = (kinds: PaneKinds, kind: string) => {
+  const acts = Object.keys(kinds.find((k) => k.kind === kind)?.acts ?? {})
+  return acts.length ? ` To show a place in it, pane_act ${acts.map((a) => `"${a}"`).join(' or ')}.` : ''
+}
+
+/** What an editor pane's `reveal` takes (the window's EditorPane does it). */
+export const EDITOR_REVEAL = obj({ line: int({ minimum: 1 }), to: opt(int({ minimum: 1 })), path: opt(str({ minLength: 1 })) })
 
 /** What a thread's transcript says of the images left out of what its model was sent (see model-images.ts). */
 export function omittedNote(omitted: readonly OmittedImage[]) {
@@ -83,7 +104,7 @@ function panesTold() {
   }
 }
 
-export function coreExtensions({ writers, agentsDir, where, panesOf, panesIn, leftOut, loadable, openPane, images, note, lean }: {
+export function coreExtensions({ writers, agentsDir, where, panesOf, panesIn, leftOut, loadable, openPane, act, images, note, lean }: {
   /** The folder agents share: standing instructions in its AGENTS.md (see agents-md.ts). */
   agentsDir: string
   writers: Writers
@@ -97,7 +118,10 @@ export function coreExtensions({ writers, agentsDir, where, panesOf, panesIn, le
   leftOut(thread: string): { extension: string; why: string }[]
   /** The extensions a thread's agent can load, with its agent's tools offered now (`offered`). */
   loadable(thread: string, offered: readonly { name: string }[]): Loadable[]
-  openPane(thread: string, pane: Omit<Pane, 'id'>): Promise<Pane>
+  /** Open a pane beside a thread, or keep the one that shows the same already (`reused`). */
+  openPane(thread: string, pane: Omit<Pane, 'id'>): Promise<{ pane: Pane; reused: boolean }>
+  /** Read or act in a thread's open pane, in the window that draws it (pane-acts.ts). */
+  act(ask: PaneAsk): Promise<{ text: string; rev?: string; shown?: boolean }>
   /** What fits the images `read` gives the model. */
   images: ImageProcessor
   /** Say a line in a thread's transcript, for the user. */
@@ -115,10 +139,13 @@ export function coreExtensions({ writers, agentsDir, where, panesOf, panesIn, le
       parameters: obj({ kind: str({ minLength: 1 }), title: opt(str()), params: opt(obj({}, { open: true, description: 'What the pane shows, as an object: { "path": "notes/a.md" }, not a string of JSON.' })) }),
       async execute({ kind, title, params }, api) {
         // Only the kinds this thread is told of: another (its extension off, or gone without) would be kept but not drawn.
-        const kinds = panesOf(String(api.conversationId)).map((k) => k.kind)
-        if (!kinds.includes(kind)) throw new Error(`There is no "${kind}" pane here. The kinds there are: ${kinds.map((k) => `"${k}"`).join(', ')}.`)
-        const pane = await openPane(String(api.conversationId), { kind, ...(title ? { title } : {}), ...(params !== undefined ? { params: params as Json } : {}), by: 'agent' })
-        return { output: [{ type: 'text', text: `Opened the ${kind} pane (${pane.id}).` }] }
+        const kinds = panesOf(String(api.conversationId))
+        if (!kinds.some((k) => k.kind === kind)) throw new Error(`There is no "${kind}" pane here. The kinds there are: ${kinds.map((k) => `"${k.kind}"`).join(', ')}.`)
+        const { pane, reused } = await openPane(String(api.conversationId), { kind, ...(title ? { title } : {}), ...(params !== undefined ? { params: params as Json } : {}), by: 'agent' })
+        const text = reused
+          ? `The ${kind} pane ${pane.id} shows that already: kept it, not opened again (nor brought forward).${actsOf(kinds, kind)}`
+          : `Opened the ${kind} pane (${pane.id}).`
+        return { output: [{ type: 'text', text }] }
       },
     }), defineTool({
       name: 'pane_list',
@@ -130,13 +157,34 @@ export function coreExtensions({ writers, agentsDir, where, panesOf, panesIn, le
         const text = open ? paneList({ ...open, kinds: panesOf(thread), ...(offset !== undefined ? { offset } : {}), ...(limit !== undefined ? { limit } : {}) }) : 'No panes are open beside this thread.'
         return { output: [{ type: 'text', text }] }
       },
+    }), defineTool({
+      name: 'pane_read',
+      description: "Read what an open pane shows now, where its kind allows it (those listed under panes with pane_read): where it is, what's on screen, whether it has unsaved edits, and its rev. Not a private pane's, nor another thread's.",
+      parameters: obj({ pane: str({ minLength: 1, description: 'The pane, by its id (from <panes_open> or pane_list).' }) }),
+      async execute({ pane }, api) {
+        const done = await act({ thread: String(api.conversationId), pane, act: PANE_READ, by: 'agent' })
+        return { output: [{ type: 'text', text: actText(PANE_READ, done) }] }
+      },
+    }), defineTool({
+      name: 'pane_act',
+      description: "Act in an open pane, as its kind allows (the acts listed under panes): `reveal` shows a place in an editor or Changes in the user's window, marked, without taking their keyboard or opening another pane. Refused, and nothing done, when the pane has unsaved edits, the user is working in it, it shows a newer version than `rev`, or no window draws it.",
+      parameters: obj({
+        pane: str({ minLength: 1, description: 'The pane, by its id.' }),
+        act: str({ minLength: 1, description: 'One of the acts its kind lists: "reveal".' }),
+        args: opt(obj({}, { open: true, description: 'What the act takes, as its kind lists it: { "line": 40, "to": 52 }.' })),
+        rev: opt(str({ description: "The rev pane_read gave: refused as stale if the pane shows another version now." })),
+      }),
+      async execute({ pane, act: name, args, rev }, api) {
+        const done = await act({ thread: String(api.conversationId), pane, act: name, by: 'agent', ...(args !== undefined ? { args: args as Json } : {}), ...(rev ? { rev } : {}) })
+        return { output: [{ type: 'text', text: actText(name, done) }] }
+      },
     })],
     // A compaction may summarize away what the agent was told of the panes: the next message says it again.
     hooks: [hook(CompactionTask, { beforeCompact(_compaction, api) { toldPanes.forget(String(api.conversationId)) } })],
     sections: [section('panes', ({ conversationId }) => {
       const kinds = panesOf(String(conversationId))
       return [
-        `Pane kinds for pane_open, with their params:\n${kinds.map(({ kind, about }) => `- "${kind}": ${about}`).join('\n')}`,
+        `Pane kinds for pane_open, with their params:\n${kinds.map((k) => `- "${k.kind}": ${k.about}${canDo(k)}`).join('\n')}`,
         PANE_LINKS,
         PANE_BLOCKS,
       ].join('\n')
@@ -205,11 +253,15 @@ export function coreExtensions({ writers, agentsDir, where, panesOf, panesIn, le
       })),
     },
     {
-      name: 'panes', version: '1.0.0', api: '^5.92', title: 'Panes', group: 'beside', core: true, description: 'Files, other threads and the kinds extensions add, opened in panes.',
+      name: 'panes', version: '1.0.0', api: '^5.93', title: 'Panes', group: 'beside', core: true, description: 'Files, other threads and the kinds extensions add, opened in panes.',
       // The window's built-in kinds (its panes.tsx); extensions describe their own (git's Changes, browser's).
       panes: {
-        editor: { about: '{ path }: a file, for the user to read and edit', shares: ['path'] },
-        thread: { about: '{ thread }: another conversation', shares: ['thread', 'machine'] },
+        editor: {
+          about: '{ path }: a file, for the user to read and edit', shares: ['path'], key: ['path'],
+          read: "the file it shows, the lines on screen and selected, whether it has unsaved edits, and its rev",
+          acts: { reveal: { about: "{ line, to?, path? }: show lines line–to, marked (path: another file, shown in it instead)", params: EDITOR_REVEAL } },
+        },
+        thread: { about: '{ thread }: another conversation', shares: ['thread', 'machine'], key: ['thread', 'machine'] },
       },
       setup: (s) => {
         s.agent(panesPart)

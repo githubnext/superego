@@ -1,7 +1,7 @@
 // The extension contract: versions and ranges, what an extension's declaration says the host must be, and how a client
 // asks a machine about an extension.
 import { describe, expect, it } from 'vitest'
-import { compareVersion, contractProblem, EXTENSION_API, extensionVersion, offers, parseVersion, satisfies, validRange } from '../src/index.ts'
+import { compareVersion, contractProblem, EXTENSION_API, extensionVersion, offers, parseVersion, revOf, satisfies, validRange } from '../src/index.ts'
 
 describe('versions and ranges', () => {
   it('reads major.minor.patch and nothing looser', () => {
@@ -29,12 +29,12 @@ describe('versions and ranges', () => {
 
 describe("an extension's declaration", () => {
   it('needs a host in its api range, and says which side to update', () => {
-    expect(EXTENSION_API).toBe('5.92.0')
+    expect(EXTENSION_API).toBe('5.93.0')
     expect(contractProblem({ name: 'x', version: '1.0.0', api: '^5' })).toBeUndefined()
     expect(contractProblem({ name: 'x' })).toBeUndefined()
-    expect(contractProblem({ name: 'x', api: '^6' })).toBe('Extension x needs extension API ^6, and this Superego has 5.92.0: update Superego')
-    expect(contractProblem({ name: 'x', api: '^5.93' })).toMatch(/update Superego$/)
-    expect(contractProblem({ name: 'x', api: '^2' })).toBe('Extension x needs extension API ^2, and this Superego has 5.92.0: update the extension')
+    expect(contractProblem({ name: 'x', api: '^6' })).toBe('Extension x needs extension API ^6, and this Superego has 5.93.0: update Superego')
+    expect(contractProblem({ name: 'x', api: '^5.94' })).toMatch(/update Superego$/)
+    expect(contractProblem({ name: 'x', api: '^2' })).toBe('Extension x needs extension API ^2, and this Superego has 5.93.0: update the extension')
     expect(contractProblem({ name: 'x', version: '1.0' })).toMatch(/version "1.0" isn't major.minor.patch/)
     expect(contractProblem({ name: 'x', api: 'latest' })).toMatch(/isn't a version range/)
     // A pane kind described as an object, which an older host drops unsaid, asks for one that reads it.
@@ -43,6 +43,17 @@ describe("an extension's declaration", () => {
     expect(contractProblem({ name: 'x', api: '^5', panes: { plain: 'words' } })).toBeUndefined()
     expect(contractProblem({ name: 'x', api: '^5.80', panes: kinds })).toBe('Extension x describes pane kind board as an object, which needs extension API ^5.92: ask for it in its api')
     expect(contractProblem({ name: 'x', panes: kinds })).toMatch(/needs extension API \^5.92/)
+    // One with a key, read or acts asks for a host that does them.
+    const acting = { board: { about: 'a board', key: ['id'], acts: { reveal: { about: 'show a card' } } } }
+    expect(contractProblem({ name: 'x', api: '^5.93', panes: acting })).toBeUndefined()
+    expect(contractProblem({ name: 'x', api: '^5.92', panes: acting })).toBe('Extension x gives pane kind board a key, read or acts, which need extension API ^5.93: ask for it in its api')
+    expect(contractProblem({ name: 'x', api: '^5.92', panes: { board: { about: 'a board', read: 'where it is' } } })).toMatch(/\^5.93/)
+  })
+
+  it('says a version of a text the same way each time, and another for another', () => {
+    expect(revOf('a\nb')).toBe(revOf('a\nb'))
+    expect(revOf('a\nb')).not.toBe(revOf('a\nc'))
+    expect(revOf('')).toMatch(/^[0-9a-z]+$/)
   })
 })
 

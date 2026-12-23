@@ -152,7 +152,7 @@ and `agents-md` included.
 
 Where a window part and a machine part should differ, they're two extensions: `threads` (the required thread details and rows) and
 `thread-tools` (the agent's optional tools), so switching the tools off keeps the thread rows and links.
-The core's `panes` is the agent's `pane_open`: off, the agent can't open panes, but the window's own pane kinds stay.
+The core's `panes` is the agent's `pane_open` (with `pane_list`, `pane_read` and `pane_act`): off, the agent can't open panes, but the window's own pane kinds stay.
 A UI-only extension needs no daemon half: the window declares it to each machine, which lists it and lets profiles go
 without it.
 

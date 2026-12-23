@@ -1,7 +1,7 @@
 // The core's own actions: starting threads and what's done with one (send, stop, archive, its panes, its profile), and
 // this machine's (settings, sign-in, a restart, a machine it reaches). Extensions' are theirs (`superego.action`).
 import { randomUUID } from 'node:crypto'
-import { arr, bool, int, lit, num, obj, opt, RpcError, str, union, unknown, type Json, type MachineInfo, type Pane, type PaneView } from '@superegotools/protocol'
+import { arr, bool, int, lit, num, obj, opt, RpcError, str, union, unknown, type Json, type MachineInfo, type Pane, type PaneActAnswer, type PaneView } from '@superegotools/protocol'
 import { ATTACHMENT } from './attachments.ts'
 import { PANE_VIEW } from './pane-context.ts'
 import { defineAction } from './extension.ts'
@@ -9,14 +9,15 @@ import { listFolders, type threadFiles } from './files.ts'
 import { clone, type DaemonContext, type Host, type ThreadMeta } from './host.ts'
 import type { Relay } from './relay.ts'
 import { paneParams, type Threads, type ThreadStart } from './threads.ts'
+import { actText, type PaneActs } from './pane-acts.ts'
 
 /** The setting that lets outside agents (`superego mcp`) start threads here. Off unless turned on. */
 export const OUTSIDE_THREADS = 'outside.startThreads'
 /** The kinds of setting whose value is text. */
 const TEXT_SETTINGS = new Set(['string', 'secret', 'choice', 'font', 'color', 'theme'])
 
-export function registerCoreActions(host: Host, { machine, threads, files, relay }: {
-  machine: MachineInfo; threads: Threads; files: ReturnType<typeof threadFiles>; relay: Relay
+export function registerCoreActions(host: Host, { machine, threads, files, relay, paneActs }: {
+  machine: MachineInfo; threads: Threads; files: ReturnType<typeof threadFiles>; relay: Relay; paneActs: PaneActs
 }) {
   const { options, settings, router, agent, mounted } = host
   /**
@@ -167,17 +168,19 @@ export function registerCoreActions(host: Host, { machine, threads, files, relay
   }))
   router.register(defineAction({
     id: 'pane.update', title: 'Change what a pane shows', expose: ['ui', 'cli'], ...thread,
-    params: obj({ thread: str(), pane: str(), title: opt(str()), params: opt(unknown()) }),
-    async run({ thread: id, pane, title, params }) {
+    // `by: 'agent'`: what it shows now is the agent's choice (its reveal showed another file there).
+    params: obj({ thread: str(), pane: str(), title: opt(str()), params: opt(unknown()), by: opt(lit('agent')) }),
+    async run({ thread: id, pane, title, params, by }) {
       let found = false
       await threads.updateMeta(id, (meta) => {
         const target = meta.panes?.find((p) => p.id === pane)
         if (!target) return
         found = true
-        // What it shows is the user's now (Pane's `by`).
+        // What it shows is the user's now (Pane's `by`), unless the agent's act changed it.
         if (params !== undefined) {
           target.params = paneParams(params)
-          delete target.by
+          if (by) target.by = by
+          else delete target.by
         }
         if (title !== undefined) target.title = title || undefined
         else delete target.title
@@ -266,6 +269,29 @@ export function registerCoreActions(host: Host, { machine, threads, files, relay
     async run({ thread: id, pane }) {
       await threads.updateMeta(id, (meta) => { if (pane && meta.panes?.some((p) => p.id === pane)) meta.pane = pane; else delete meta.pane })
       return null
+    },
+  }))
+  router.register(defineAction({
+    id: 'pane.act', title: 'Read or act in a pane', expose: ['ui', 'cli'], ...thread,
+    description: "Read what a thread's open pane shows (`act: 'read'`), or do one of the acts its kind offers there (an editor's or Changes' `reveal`, with its `args`), in the window that draws it, as `pane_read` and `pane_act` do for its agent: without taking the keyboard or opening another pane. `rev`: the version a read gave; refused as stale if the pane shows another. Refused too for a pane not the thread's, a private kind, an act its kind doesn't offer, unsaved edits there, or the user working in it; `unavailable` when no window draws it. From a thread's shell or an extension, it's the agent's. Answers `{ text, rev?, shown? }`.",
+    params: obj({ thread: str(), pane: str({ minLength: 1 }), act: str({ minLength: 1 }), args: opt(unknown()), rev: opt(str()) }),
+    async run({ thread: id, pane, act, args, rev }, { from, by }) {
+      const done = await paneActs.act({ thread: id, pane, act, ...(args !== undefined ? { args: args as Json } : {}), ...(rev ? { rev } : {}), by: from || by ? 'agent' : 'user' })
+      return { ...done, text: actText(act, done) }
+    },
+  }))
+  router.register(defineAction({
+    // A window's answer to `pane.act`, by the request's id (only the windows asked know it).
+    id: 'pane.answer', title: "Answer for a pane", expose: ['ui'],
+    params: obj({
+      request: str({ minLength: 1 }),
+      answer: obj({ ok: bool(), text: opt(str({ maxLength: 20_000 })), rev: opt(str({ maxLength: 64 })), shown: opt(bool()), refused: opt(union([lit('stale'), lit('dirty'), lit('busy'), lit('invalid'), lit('failed')])), message: opt(str({ maxLength: 2_000 })) }),
+    }),
+    run({ request, answer }) {
+      const given: PaneActAnswer = answer.ok
+        ? { ok: true, text: answer.text ?? '', ...(answer.rev ? { rev: answer.rev } : {}), ...(answer.shown !== undefined ? { shown: answer.shown } : {}) }
+        : { ok: false, refused: answer.refused ?? 'failed', message: answer.message ?? 'It went wrong, and the window said nothing of why.' }
+      return { taken: paneActs.answer(request, given) }
     },
   }))
   router.register(defineAction({

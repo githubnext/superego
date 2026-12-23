@@ -3,13 +3,13 @@
 // It keeps nothing itself: `value` is the text from outside, `onChange` what's typed. A new `value` from outside (the
 // agent's edit, a file changed on disk) goes in as the least change that makes it, so the cursor stays put, and flashes
 // as it arrives. The editor pane's FileEditor is this plus a file; a space's notes page is this plus its own store.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { history, historyKeymap, redo, standardKeymap, undo } from '@codemirror/commands'
 import { markdown as markdownSupport, markdownLanguage } from '@codemirror/lang-markdown'
 import { foldGutter, HighlightStyle, LanguageDescription, syntaxHighlighting } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
-import { Annotation, Compartment, EditorState, type Extension } from '@codemirror/state'
-import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, placeholder as placeholderText } from '@codemirror/view'
+import { Annotation, Compartment, EditorState, StateEffect, StateField, type Extension } from '@codemirror/state'
+import { Decoration, drawSelection, EditorView, type DecorationSet, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, placeholder as placeholderText } from '@codemirror/view'
 import { closeSearchPanel, findNext, findPrevious, openSearchPanel } from '@codemirror/search'
 import { tags } from '@lezer/highlight'
 import type { LinkWhere } from './extension-api.ts'
@@ -66,6 +66,58 @@ export type TextEditorProps = {
    * once nothing is. `outside`: the text changed under it from outside (the agent's edit, the file again from disk).
    */
   onSelection?(selection: { from: number; to: number; text: string } | undefined, outside?: boolean): void
+  /** Set to what moves it from outside (`TextControl`) while it's drawn: lines shown and marked, what's on screen. */
+  control?: RefObject<TextControl | null>
+}
+
+/**
+ * What moves a `TextEditor` from outside (an agent's reveal, the user's Go to line): neither the cursor nor the keyboard,
+ * only its scroll, and a mark on lines.
+ */
+export type TextControl = {
+  /** Lines `from`–`to` (1-based, kept in the text) in the middle of its scroll (or from their start, when taller), marked. Rendered Markdown: about as far through it. */
+  reveal(from: number, to: number): void
+  /** The mark off. */
+  unmark(): void
+  /** What's on screen: its lines, the first and last shown (about, when rendered), what's selected; `rendered`: shown as Markdown. */
+  seen(): { lines: number; first: number; last: number; selected?: [number, number]; rendered: boolean }
+  /** How far it's scrolled, to go back to (`scrollTo`). */
+  scrollTop(): number
+  scrollTo(top: number): void
+}
+
+/** Lines marked from outside (`TextControl.reveal`), until they're taken off. */
+const setRevealed = StateEffect.define<{ from: number; to: number } | null>()
+const revealedLine = Decoration.line({ class: 'cm-revealed' })
+const revealed = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(marks, tr) {
+    let next = marks.map(tr.changes)
+    for (const effect of tr.effects) {
+      if (!effect.is(setRevealed)) continue
+      if (!effect.value) { next = Decoration.none; continue }
+      const lines = []
+      for (let n = effect.value.from; n <= effect.value.to; n++) lines.push(revealedLine.range(tr.state.doc.line(n).from))
+      next = Decoration.set(lines)
+    }
+    return next
+  },
+  provide: (field) => EditorView.decorations.from(field),
+})
+
+/** Lines `from`–`to` in the middle of `scroller` (from their start, when taller than it), by the editor's own measure. */
+function centerLines(view: EditorView, from: number, to: number, scroller: HTMLElement) {
+  const place = () => {
+    const doc = view.state.doc
+    const top = view.lineBlockAt(doc.line(from).from).top
+    const bottom = view.lineBlockAt(doc.line(to).from).bottom
+    const offset = view.documentTop - scroller.getBoundingClientRect().top + scroller.scrollTop
+    const height = bottom - top
+    scroller.scrollTop = offset + top - (height < scroller.clientHeight ? (scroller.clientHeight - height) / 2 : 24)
+  }
+  place()
+  // Again once the lines around are measured (the editor guesses the height of those it hasn't drawn).
+  requestAnimationFrame(() => { place(); requestAnimationFrame(place) })
 }
 
 /** Where each text's cursor was left, by `place`, for as long as the window lives. */
@@ -138,7 +190,7 @@ export function selectionOf(state: EditorState): { from: number; to: number; tex
 
 /** Text to edit (see the top of this file). */
 export function TextEditor({
-  value, onChange, revision = 0, markdown, mode = 'live', path, line, place, links = {}, images, onSave, onProblem, placeholder, readOnly = false, children, onSelection,
+  value, onChange, revision = 0, markdown, mode = 'live', path, line, place, links = {}, images, onSave, onProblem, placeholder, readOnly = false, children, onSelection, control,
 }: TextEditorProps) {
   const isMarkdown = markdown ?? (path ? isMarkdownPath(path) : true)
   /** The editor in live preview: shown, or kept behind the rendered text. */
@@ -204,6 +256,7 @@ export function TextEditor({
         readOnlySlot.current.of(readOnlyOf(readOnly)),
         // What comes in from outside (the agent's edit, say) flashes as it arrives.
         arrivals(fromOutside),
+        revealed,
         EditorView.updateListener.of((update) => {
           if (!update.docChanged) return
           const now = update.state.doc.toString()
@@ -257,6 +310,45 @@ export function TextEditor({
       view.current = undefined
     }
   }, [])
+
+  // Moved from outside: its scroll and a mark, never its cursor or the keyboard.
+  const renderedRef = useRef(rendered)
+  renderedRef.current = rendered
+  useEffect(() => {
+    if (!control) return
+    control.current = {
+      reveal(from, to) {
+        const editor = view.current
+        const el = scroller.current
+        if (!editor || !el) return
+        const lines = editor.state.doc.lines
+        const a = Math.min(Math.max(1, from), lines)
+        const b = Math.min(Math.max(a, to), lines)
+        editor.dispatch({ effects: setRevealed.of({ from: a, to: b }) })
+        if (renderedRef.current) el.scrollTop = Math.max(0, (a - 1) / lines * el.scrollHeight - el.clientHeight / 3)
+        else centerLines(editor, a, b, el)
+      },
+      unmark() { view.current?.dispatch({ effects: setRevealed.of(null) }) },
+      seen() {
+        const editor = view.current
+        const el = scroller.current
+        const lines = editor?.state.doc.lines ?? 0
+        if (!editor || !el) return { lines, first: 1, last: lines, rendered: renderedRef.current }
+        const picked = selectionOf(editor.state)
+        const selected: [number, number] | undefined = picked && [picked.from, picked.to]
+        if (renderedRef.current) {
+          const through = (top: number) => Math.min(lines, Math.max(1, Math.round(top / Math.max(1, el.scrollHeight) * lines)))
+          return { lines, first: through(el.scrollTop), last: through(el.scrollTop + el.clientHeight), ...(selected ? { selected } : {}), rendered: true }
+        }
+        const top = el.getBoundingClientRect().top - editor.documentTop
+        const at = (height: number) => editor.state.doc.lineAt(editor.lineBlockAtHeight(Math.min(Math.max(0, height), editor.contentHeight - 1)).from).number
+        return { lines, first: at(top), last: at(top + el.clientHeight - 1), ...(selected ? { selected } : {}), rendered: false }
+      },
+      scrollTop: () => scroller.current?.scrollTop ?? 0,
+      scrollTo(top) { if (scroller.current) scroller.current.scrollTop = top },
+    }
+    return () => { control.current = null }
+  }, [control])
 
   // `value` from outside, when it's new: as the least change, so the cursor stays put.
   useEffect(() => {

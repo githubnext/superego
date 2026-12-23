@@ -22,6 +22,7 @@ import { createAuthFlows } from './auth-flows.ts'
 import { openDatabase } from './database.ts'
 import { readCommit } from './build.ts'
 import { Clients, type Via } from './clients.ts'
+import { createPaneActs } from './pane-acts.ts'
 import { Pages } from './pages.ts'
 import { coreExtensions } from './core-extensions.ts'
 import { watchTailnets } from './tailscale.ts'
@@ -308,7 +309,13 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
     named = host.machineName()
     relay.changedHere()
   }))
-  const { outsideMayStart } = registerCoreActions(host, { machine, threads, files, relay })
+  /** Reading and acting in a thread's panes, in the windows that draw them (see pane-acts.ts). */
+  const paneActs = createPaneActs({
+    windows: () => clients.windowPeers(),
+    panesIn: async (thread) => (await threads.get(thread)).meta.panes ?? [],
+    kindsOf: (thread) => extensions.panesOf(thread),
+  })
+  const { outsideMayStart } = registerCoreActions(host, { machine, threads, files, relay, paneActs })
   daemonLife.add(registerProjects(host))
   registerStorage(host.router, settings, {
     dataDir: options.dataDir,
@@ -339,7 +346,7 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   const tailnets = watchTailnets()
   const remote = () => { const { elsewhere, browser } = clients.windows(); return elsewhere.length > 0 || browser }
   daemonLife.add(clients.watch(() => { if (remote()) tailnets() }))
-  const core = coreExtensions({ writers: host, agentsDir: host.agentsDir, where: () => whereYouRun(clients.windows(), remote() ? tailnets() : []), panesOf: extensions.panesOf, panesIn: (thread) => { const meta = mounted.get(thread)?.meta; return meta && { cwd: meta.cwd, panes: meta.panes ?? [], ...(meta.pane ? { front: meta.pane } : {}) } }, leftOut: extensions.leftOutOf, loadable: extensions.loadable, openPane: threads.openPane, images: agent.images.processor, note: threads.note, lean: (thread) => Boolean(mounted.get(thread)?.meta.lean) })
+  const core = coreExtensions({ writers: host, agentsDir: host.agentsDir, where: () => whereYouRun(clients.windows(), remote() ? tailnets() : []), panesOf: extensions.panesOf, panesIn: (thread) => { const meta = mounted.get(thread)?.meta; return meta && { cwd: meta.cwd, panes: meta.panes ?? [], ...(meta.pane ? { front: meta.pane } : {}) } }, leftOut: extensions.leftOutOf, loadable: extensions.loadable, openPane: threads.placePane, act: paneActs.act, images: agent.images.processor, note: threads.note, lean: (thread) => Boolean(mounted.get(thread)?.meta.lean) })
   // One that fails to set up is the daemon's to go on without, not to stop for: said in Settings and tried again from there.
   const keep = (teardown: () => Promise<void>) => { daemonLife.add(teardown) }
   for (const extension of core) await extensions.startBuiltin(extension, 'core', keep)

@@ -209,6 +209,9 @@ export class DiffFiles<F extends DiffEntry = DiffEntry> {
   /** Whether a file's diff shows: as the user left it, else unless it's folded until asked for. */
   open(index: number) { return this.state(index).open ?? !this.why(index) }
 
+  /** The files whose rows are on screen now, in the list's order. */
+  onScreen(): string[] { return this.files.flatMap((f) => this.shown.has(f.path) ? [f.path] : []) }
+
   /** A file's row is on screen (or not anymore): its patch fetched once scrolling rests there, if it's to show. */
   seen(path: string, on: boolean) {
     if (on) this.shown.add(path); else this.shown.delete(path)

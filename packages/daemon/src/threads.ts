@@ -966,21 +966,42 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
    * opened by anyone else, the same one isn't anymore.
    */
   async function openPane(id: string, pane: Omit<Pane, 'id'>): Promise<Pane> {
+    return (await placePane(id, pane)).pane
+  }
+
+  /**
+   * `openPane`, saying whether the pane was open already (`reused`). The same one is one of its kind that shows the same
+   * thing: by the params its kind names it by (`PaneKindAbout.key`: an editor's `path`), its other params then taken in
+   * (a line to show); a kind that names none, by all its params.
+   */
+  async function placePane(id: string, pane: Omit<Pane, 'id'>): Promise<{ pane: Pane; reused: boolean }> {
     await get(id)
     if (pane.params !== undefined) pane = { ...pane, params: paneParams(pane.params) }
+    const key = extensions.panesOf(id).find((k) => k.kind === pane.kind)?.key
+    const paramsOf = (p: Pick<Pane, 'params'>) => (p.params && typeof p.params === 'object' && !Array.isArray(p.params) ? p.params : {}) as Record<string, Json>
+    const same = (p: Pane) => p.kind === pane.kind && (key
+      ? key.every((name) => JSON.stringify(paramsOf(p)[name] ?? null) === JSON.stringify(paramsOf(pane)[name] ?? null))
+      : JSON.stringify(p.params ?? null) === JSON.stringify(pane.params ?? null))
     let opened: Pane | undefined
+    let reused = false
     await updateMeta(id, (meta) => {
-      const same = (meta.panes ?? []).find((p) => p.kind === pane.kind && JSON.stringify(p.params ?? null) === JSON.stringify(pane.params ?? null))
-      opened = same ?? { id: randomUUID().slice(0, 8), ...pane }
-      if (!same) meta.panes = [...(meta.panes ?? []), opened]
+      const found = (meta.panes ?? []).find(same)
+      opened = found ?? { id: randomUUID().slice(0, 8), ...pane }
+      reused = Boolean(found)
+      if (!found) meta.panes = [...(meta.panes ?? []), opened]
       else {
-        if (pane.title) same.title = pane.title
-        if (!pane.by) delete same.by
+        if (pane.title) found.title = pane.title
+        // Named by its key, it takes in the rest (a line to show): what it shows is the opener's then.
+        const merged = { ...paramsOf(found), ...paramsOf(pane) }
+        const changed = key && pane.params !== undefined && JSON.stringify(merged) !== JSON.stringify(paramsOf(found))
+        if (changed) found.params = merged
+        if (!pane.by) delete found.by
+        else if (changed) found.by = pane.by
       }
       // A plain copy: what the transaction hands over is only valid inside it.
       opened = clone(opened)
     })
-    return opened!
+    return { pane: opened!, reused }
   }
 
   /**
@@ -1193,7 +1214,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       inFolder: (cwd: string) => gate.archivingInFolder(cwd, (id) => mounted.get(id)?.meta.cwd),
     },
     snooze: snoozes.snooze, unsnooze: snoozes.unsnooze, lookedAt: snoozes.lookedAt, stopSnoozes: snoozes.stopAll,
-    list, archived, get, metaOf, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, setModel, tellPaneClosed, submit, compact, retry, handoff, handoffDraft, fork, complete, stop, withdraw, steer, startThread, resolveStart, archive, replace, unarchive, openPane, history, lastAnswer: answerOf, read, activity,
+    list, archived, get, metaOf, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, setModel, tellPaneClosed, submit, compact, retry, handoff, handoffDraft, fork, complete, stop, withdraw, steer, startThread, resolveStart, archive, replace, unarchive, openPane, placePane, history, lastAnswer: answerOf, read, activity,
     watchTranscript, watchList, imageBlock, apiFor, retrySignIn, rejectedNow, learnConversations, threadOf,
   }
 }

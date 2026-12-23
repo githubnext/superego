@@ -1394,5 +1394,91 @@
       "thread"
     ],
     "additionalProperties": false
+  },
+  "pane.act": {
+    "type": "object",
+    "properties": {
+      "thread": {
+        "type": "string"
+      },
+      "pane": {
+        "type": "string",
+        "minLength": 1
+      },
+      "act": {
+        "type": "string",
+        "minLength": 1
+      },
+      "args": {},
+      "rev": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "thread",
+      "pane",
+      "act"
+    ],
+    "additionalProperties": false
+  },
+  "pane.answer": {
+    "type": "object",
+    "properties": {
+      "request": {
+        "type": "string",
+        "minLength": 1
+      },
+      "answer": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 20000
+          },
+          "rev": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "shown": {
+            "type": "boolean"
+          },
+          "refused": {
+            "anyOf": [
+              {
+                "const": "stale"
+              },
+              {
+                "const": "dirty"
+              },
+              {
+                "const": "busy"
+              },
+              {
+                "const": "invalid"
+              },
+              {
+                "const": "failed"
+              }
+            ]
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "request",
+      "answer"
+    ],
+    "additionalProperties": false
   }
 }

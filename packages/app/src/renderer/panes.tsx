@@ -35,7 +35,8 @@ import { useLocalState } from './local-state.ts'
 import { useAllThreads, useMachines } from './state.tsx'
 import { ThreadBody } from './thread-body.tsx'
 import { PaneMoveTo } from './view-menu.tsx'
-import { FileEditor } from './file-editor.tsx'
+import { FileEditor, showInPane } from './file-editor.tsx'
+import type { PaneActHow } from './pane-acts.tsx'
 import { HeaderSlot, PANE_PRIORITY, PaneHeader, PaneItem, PaneNote } from './pane-header.tsx'
 import { insertInComposer } from './composer-items.ts'
 import { noteEngaged } from './pane-target.ts'
@@ -985,7 +986,12 @@ function EditorPane({ machine, thread, pane }: PaneProps) {
     if (file !== path && !await leaveUnsaved(unsavedInPane(machine.id, thread.id, pane.id))) return
     void dispatch('pane.update', { thread: thread.id, pane: pane.id, params: { path: file } }, { machine: machine.id, source: 'editor' })
   }
-  return <FileEditor key={path} machine={machine} thread={thread} path={path} {...(line ? { line } : {})} onOpenFile={(file, options) => void open(file, options)} />
+  // Another file shown here by an act (the agent's reveal with a path): what it shows is the agent's then, and Back
+  // shows this one again.
+  const show = (file: string, lines: { line: number; to: number }, how: PaneActHow) => showInPane({ machine: machine.id, thread: thread.id, pane: pane.id }, file, lines, how.by,
+    () => dispatch('pane.update', { thread: thread.id, pane: pane.id, params: { path: file }, ...(how.by === 'agent' ? { by: 'agent' } : {}) }, { machine: machine.id, source: how.by === 'agent' ? 'agent' : 'editor' }),
+    () => void dispatch('pane.update', { thread: thread.id, pane: pane.id, params: { path } }, { machine: machine.id, source: 'editor' }).catch((error: Error) => console.error(`Showing ${path} again in pane ${pane.id}:`, error)))
+  return <FileEditor key={path} machine={machine} thread={thread} path={path} {...(line ? { line } : {})} onOpenFile={(file, options) => void open(file, options)} onShowFile={show} />
 }
 
 /**

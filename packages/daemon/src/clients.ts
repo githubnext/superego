@@ -132,6 +132,17 @@ export class Clients {
       .map(({ info, peer }) => ({ info: { ...info }, call: <T>(method: string, params: unknown) => peer.call<T>(method, params) }))
   }
 
+  /**
+   * The user's windows connected now (the app's, browsers'; not an agent's command line), the most recently active
+   * first, with a way to tell each something.
+   */
+  windowPeers(): { info: ClientInfo; notify(method: string, params: unknown): void }[] {
+    return [...this.#entries.values()]
+      .filter(({ info }) => !info.from && this.#windowKinds.has(info.kind))
+      .sort((a, b) => b.info.activeAt - a.info.activeAt)
+      .map(({ info, peer }) => ({ info: { ...info }, notify: (method: string, params: unknown) => peer.notify(method, params) }))
+  }
+
   /** Pass a window action to another client. It runs there, if that client has it; this only says it was sent. */
   perform(from: string, target: string, action: string, params?: Json) {
     if (!PERFORMABLE.has(action)) throw new RpcError('not_exposed', `${action} isn't one another client may ask a window to run`)

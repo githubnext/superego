@@ -12,6 +12,7 @@ import { defineApp, obj, PROTOCOL_VERSION, type Pane, type RpcPeer, type ThreadI
 import { connectSocket, defineDaemonExtension, listen, openDaemon } from '../src/index.ts'
 import { paneLine, paneList, panesBlock, PANES_BUDGET, selectionBlock, staleOf, told, VIEW_IDS, type PaneKinds } from '../src/pane-context.ts'
 import { until } from './until.ts'
+import { textsOf, transcript } from './model-transcript.ts'
 
 let dir: string
 beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'superego-pane-context-')) })
@@ -85,26 +86,6 @@ it('pins the selection to the message, saying when it no longer holds', async ()
   expect(selectionBlock({ ...selection, text: 'x'.repeat(4000), cut: true }, { cwd, stale: [], busy: false })).toContain('Cut short at 4000 characters.')
 })
 
-/**
- * What reaches a thread's model, as its transcript keeps it: its system prompt's sections and its tools (`pi.system`
- * entries: each says what changed, a section gone as null), folded to how they stand; and the model messages.
- */
-async function transcript(peer: RpcPeer, id: string) {
-  type System = { sections?: Record<string, string | null>; toolsAdded?: { name: string }[]; toolsRemoved?: string[] }
-  const { value } = await peer.call<{ value: { entries: { kind: string; model?: { role: string; content: unknown }[] }[] } }>('thread.watch', { thread: id })
-  const sections: Record<string, string> = {}
-  const tools = new Set<string>()
-  for (const entry of value.entries) {
-    if (entry.kind !== 'pi.system') continue
-    const system = entry.model![0] as System
-    for (const [name, text] of Object.entries(system.sections ?? {})) { if (text === null) delete sections[name]; else sections[name] = text }
-    for (const tool of system.toolsAdded ?? []) tools.add(tool.name)
-    for (const name of system.toolsRemoved ?? []) tools.delete(name)
-  }
-  const instructions = Object.values(sections).join('\n\n')
-  return { agent: { instructions, sections, tools: [...tools].map((name) => ({ name })) }, messages: value.entries.filter((e) => e.kind !== 'pi.system').flatMap((e) => e.model ?? []) }
-}
-const textsOf = (content: unknown) => Array.isArray(content) ? (content as { type: string; text?: string }[]).flatMap((b) => b.type === 'text' ? [b.text!] : []) : [String(content)]
 
 it('reaches the model: metadata in the message, no page content, an extension loaded only on request, pane_list', async () => {
   const project = join(dir, 'acme')

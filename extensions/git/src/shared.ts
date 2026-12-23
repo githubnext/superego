@@ -1,5 +1,6 @@
 // What both halves of git agree on: what it is (its pane described to the agent, so pane_open can show the user the
 // changes), the reads the Changes pane makes, and its kind.
+import { int, lit, obj, opt, str, union, type Static } from '@earendil-works/pi-schema'
 import type { ExtensionAbout } from '@superegotools/protocol'
 
 /**
@@ -70,7 +71,22 @@ export const baseLabel = ({ base, branch }: BaseChoice) =>
 export const changesLabel = ({ base, branch }: BaseChoice) =>
   base === 'uncommitted' ? 'Uncommitted changes' : base === 'staged' ? 'Staged changes' : `Changes since ${branch}`
 
+/**
+ * What a Changes pane's `reveal` takes: a file of the changes, and in it a hunk (1 the first, as `pane_read` numbers
+ * them) or lines (on the new side, unless `side: 'old'`: lines removed).
+ */
+export const REVEAL = obj({
+  path: str({ minLength: 1 }), hunk: opt(int({ minimum: 1 })), line: opt(int({ minimum: 1 })), to: opt(int({ minimum: 1 })), side: opt(union([lit('old'), lit('new')])),
+})
+export type RevealArgs = Static<typeof REVEAL>
+
 export const about = {
-  name: 'git', version: '2.3.0', api: '^5.92', title: 'Git', group: 'beside', core: true, description: 'Changes (⌘⇧D): what changed in a thread\'s folder, in a pane.',
-  panes: { [CHANGES]: { about: `the changes in the working folder; optional { base: ${BASES.map((b) => `"${b}"`).join(' | ')} }`, shares: ['base'] } },
+  name: 'git', version: '2.4.0', api: '^5.93', title: 'Git', group: 'beside', core: true, description: 'Changes (⌘⇧D): what changed in a thread\'s folder, in a pane.',
+  panes: {
+    [CHANGES]: {
+      about: `the changes in the working folder; optional { base: ${BASES.map((b) => `"${b}"`).join(' | ')} }`, shares: ['base'], key: ['base'],
+      read: "the files changed, the hunks of those loaded (numbered), what's on screen, and its rev",
+      acts: { reveal: { about: "{ path, hunk? | line?, to?, side? }: show a file's hunk, or its lines (new side; side: \"old\" for removed ones), marked", params: REVEAL } },
+    },
+  },
 } satisfies ExtensionAbout

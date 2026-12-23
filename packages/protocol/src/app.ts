@@ -1,5 +1,6 @@
 // An app built on Superego: its identity. Everything that names the app on disk, on the command line or on screen comes
 // from here, so two apps (and two copies of one, in tests) never share a data dir, socket or lock.
+import type { PaneActAbout } from './pane-acts.ts'
 
 export type AppConfig = {
   /** The display name: window titles, menus, notifications. */
@@ -56,7 +57,24 @@ export const remoteCommand = (app: AppConfig) => `${app.id} connect --start`
  * read it), and `shares`: the params of it that are safe to say too (`['base']`: no secrets, nothing the user typed).
  * `private`: what it shows is the user's (a terminal's output), and the agent is told nothing of an open one but that.
  */
-export type PaneKindAbout = { about: string; shares?: string[]; private?: boolean }
+export type PaneKindAbout = {
+  about: string; shares?: string[]; private?: boolean
+  /**
+   * (API ^5.93) The params that name what an open one shows (an editor's `path`): opening the kind with the same ones
+   * keeps the pane open already (its other params taken in), never a second. Unset: only the very same params do.
+   */
+  key?: string[]
+  /**
+   * (API ^5.93) What `pane_read` tells of an open one, in words (where it is, what's on screen, its version): the pane
+   * kind answers it in the window (`usePaneActs`' `read`). Unset: it's not read.
+   */
+  read?: string
+  /**
+   * (API ^5.93) What the agent may do in an open one (`pane_act`), by name: an editor's `reveal`. Its UI half does each
+   * (`usePaneActs`), the user's keys through the same handler.
+   */
+  acts?: Record<string, PaneActAbout>
+}
 
 /** A pane kind's description, whichever way it's given. */
 export const paneKindAbout = (about: string | PaneKindAbout): PaneKindAbout => typeof about === 'string' ? { about } : about

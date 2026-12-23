@@ -7,6 +7,7 @@ import type { ExtensionManifest } from './contract.ts'
 import type { AuthEvent, CustomProviderInput, Json, SettingsSnapshot } from './settings.ts'
 import type { Status } from './status.ts'
 import type { MachineVersion } from './version.ts'
+import type { PaneActRequest } from './pane-acts.ts'
 
 /**
  * The protocol's generation. It changes only for a break no feature flag can bridge; a daemon and client of different
@@ -130,9 +131,10 @@ export function unsigned(text: string, from: ThreadId): string {
  * model and thinking within its agent kind. `thread-handoff-draft`: the `thread.handoffDraft` action for building an
  * editable sibling handoff without inference. `pane-layout`: the `pane.setLayout` action, and the pane layout kept with
  * a thread (`ThreadInfo.paneLayout`). `file-folders`: the `file.folders` action, the folders in a folder. `pane-view`:
- * `thread.send`'s `view`, what the sending window showed beside the thread (`PaneView`).
+ * `thread.send`'s `view`, what the sending window showed beside the thread (`PaneView`). `pane-acts`: it asks a window
+ * drawing a pane to read or act in it (`pane.act`), answered by the `pane.answer` action (pane-acts.ts).
  */
-export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity', 'project-folder-create', 'thread-fork', 'withdraw-returned', 'project-clone', 'project-delete-folders', 'ui-problems', 'thread-replace', 'thread-snooze', 'thread-model', 'thread-handoff-draft', 'pane-layout', 'file-folders', 'pane-view'] as const
+export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity', 'project-folder-create', 'thread-fork', 'withdraw-returned', 'project-clone', 'project-delete-folders', 'ui-problems', 'thread-replace', 'thread-snooze', 'thread-model', 'thread-handoff-draft', 'pane-layout', 'file-folders', 'pane-view', 'pane-acts'] as const
 export type Feature = (typeof FEATURES)[number]
 
 /** How a thread's panes are laid out beside it: `scroll`, side by side; `stack`, one tabbed column. */
@@ -1085,6 +1087,11 @@ export type Notifications = {
   'clients.changed': { sub: string; value: ClientInfo[] }
   /** Another client asks this one to run a window action. A client that has no such action ignores it. */
   'client.perform': { from: ClientInfo; action: string; params?: Json }
+  /**
+   * (`pane-acts`) Read or act in a pane this window may draw (pane-acts.ts): answered by `pane.answer` with its
+   * `request` only where it's drawn; elsewhere, nothing.
+   */
+  'pane.act': PaneActRequest
   'machines.changed': { sub: string; value: MachineEntry[] }
   /** A notification from a machine reached through this daemon, for a connection that has called it. */
   'relay.event': { machine: string; method: string; params: unknown }
