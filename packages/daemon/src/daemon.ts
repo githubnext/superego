@@ -235,7 +235,6 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   const { mounted } = host
 
   // The parts, each reaching those made after it as it needs them.
-  const away = createAway()
   const extensions = createExtensionHost(host, { profiles: () => profiles, threads: () => threads, relay: () => relay, pages: () => pages, away: () => away })
   const profiles = createProfileHost(host, extensions, { threads: () => threads, installed: () => installed })
   // The user's installed extensions: set up once the bundled ones are, and again as their files change.
@@ -298,12 +297,16 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   /** The daemon's own: what it set up for its life (the bundled extensions), undone as it closes. */
   const daemonLife = new Lifetime('The daemon')
   daemonLife.add(async () => threads.stopSnoozes())
+  /** Threads not at hand, and the machines extensions own: those are taken before the relay links to anything. */
+  const away = createAway({ dataDir: options.dataDir, reach: options.reach?.(machine) })
   // The other machines, reached through links this daemon keeps (see relay.ts); this one first, as 'local'.
-  const relay = createRelay(options.reach?.(machine), () => ({
+  const relay = createRelay(away.reach, () => ({
     id: 'local', label: host.machineName(), state: 'connected', machine: { id: machine.id, hostname: machine.hostname }, ...extensions.offer(),
     keepsRunning: kept(), ...(problems.length ? { problems } : {}),
   }), host.router)
-  daemonLife.add(() => relay.close())
+  daemonLife.add(async () => { await away.close(); await relay.close() })
+  daemonLife.add(away.register(host.router))
+  away.machines.begin()
   // Renamed: windows hear this machine's new name as they hear the others' changes.
   let named = host.machineName()
   daemonLife.add(settings.onChange(() => {

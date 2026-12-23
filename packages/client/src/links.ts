@@ -21,6 +21,8 @@ export type MachineLinksOptions = {
   onEvent(machine: string, method: string, params: unknown): void
   /** The set of links changed (one started, stopped or restarted). */
   onChange?(): void
+  /** Machines of the file that aren't to be linked to nor listed: an extension's now, which the daemon has itself (hub.ts). */
+  not?(id: string): boolean
   /** Daemons reached some other way, which none of these may be too: the app's own local link. */
   others?(): { label: string; id: string }[]
   /** The daemon keeping these links, which never links to itself. */
@@ -44,12 +46,14 @@ export class MachineLinks {
     this.#options = options
   }
 
+  #listed() { return this.#options.store.list().filter((config) => !this.#options.not?.(config.id)) }
+
   get(id: string): Link | undefined { return this.#links.get(id) }
   list(): Link[] { return [...this.#links.values()] }
 
   /** Every configured machine, linked or not (disabled ones have no link). */
   entries(): MachineEntry[] {
-    return this.#options.store.list().map((config): MachineEntry => {
+    return this.#listed().map((config): MachineEntry => {
       const remote = { route: routeOf(config, this.#options.app), enabled: config.enabled, ssh: !config.via }
       const link = this.#links.get(config.id)
       const colour = config.colour ? { colour: config.colour } : {}
@@ -68,7 +72,7 @@ export class MachineLinks {
   /** Start, restart or stop links to match the configured machines. */
   sync() {
     if (this.#closed) return
-    const configs = this.#options.store.list()
+    const configs = this.#listed()
     for (const [id, link] of this.#links) {
       const config = configs.find((c) => c.id === id)
       const gaveUp = link.state !== 'connected' && link.state !== 'connecting' && JSON.stringify(config) !== this.#configs.get(id)

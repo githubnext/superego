@@ -12,6 +12,8 @@ import type { MachineConfig } from './shared.ts'
 export type { Transport } from './link.ts'
 
 const windows = process.platform === 'win32'
+/** How long a transport's program has to end once it's asked to, before it's made to. */
+const KILL_AFTER = 5_000
 
 /**
  * The daemon on this computer, at `socket`. `start` launches one when nothing answers (how depends on the client: the
@@ -88,6 +90,7 @@ function openStdio(program: string, args: string[], verbatim = false): Promise<T
     // Writes after it ended (EPIPE) are expected: the close below says why it ended.
     child.stdin.on('error', () => {})
     let ended = false
+    let killing: ReturnType<typeof setTimeout> | undefined
     // Until its pipes close, not only until it exits: what it left running holds them.
     const kill = () => {
       if (ended || !child.pid) return
@@ -96,13 +99,18 @@ function openStdio(program: string, args: string[], verbatim = false): Promise<T
         return
       }
       try {
-        process.kill(-child.pid, 'SIGTERM')
+        const group = -child.pid
+        process.kill(group, 'SIGTERM')
+        // One that won't end when asked would hold the connection open, and whoever waits for it to close.
+        killing ??= setTimeout(() => { try { if (!ended) process.kill(group, 'SIGKILL') } catch { /* Gone meanwhile (ESRCH). */ } }, KILL_AFTER)
+        killing.unref?.()
       } catch {
         // No such group (ESRCH): all of it has exited already, and only the pipes' close is still to come.
       }
     }
     const closed = new Promise<void>((done) => child.once('close', (code) => {
       ended = true
+      clearTimeout(killing)
       running.delete(kill)
       const why = stderr.trim().split('\n').filter(Boolean).at(-1)
       // ssh's own words for a failed login or host key become kinds a link can act on.

@@ -1,15 +1,23 @@
 // Threads that aren't at hand (see the protocol's away.ts): what this computer's daemon does of it, as the rest of the
-// daemon reaches it. Not built yet: extensions may register their places and how their machines are run, which are kept
-// and asked for nothing; what acts refuses, saying so. How it's divided: parts.ts. The design: the "Cloud VMs: the
-// contract" document.
-import { RpcError } from '@superegotools/protocol'
+// daemon reaches it. The machines extensions own, their links, sleep and copies: machines.ts, link.ts, copies.ts, over
+// one database (store.ts). Places and archiving aren't built yet: extensions may register them, and what acts refuses,
+// saying so. How it's divided: parts.ts. The design: the "Cloud VMs: the contract" document.
+import { defineAction, obj, RpcError, str, type MachineEntry, type Router } from '@superegotools/protocol'
+import type { MachineDraft, MachineReach } from '../relay.ts'
+import { createCopies } from './copies.ts'
 import type { MachineOwner, PlaceSpec, Slept } from './extension.ts'
+import { withOwned } from './link.ts'
+import { createMachines, createOwners, type MachineUse, type TIMES } from './machines.ts'
+import { createQueue } from './queue.ts'
+import { openStore } from './store.ts'
 
 export type Away = {
   /** An extension's place, until the returned stop. */
   place(extension: string, spec: PlaceSpec): () => void
   /** How an extension's own machines are run, until the returned stop; and those it added before it owned them. */
   own(extension: string, owner: MachineOwner, claim: { id: string; target: string }[]): () => void
+  /** A machine of an extension's own (`machines.add` with a `kind`), linked to by this daemon alone. */
+  add(extension: string, machine: MachineDraft): Promise<MachineEntry>
   sleep(extension: string, id: string): Promise<Slept>
   refresh(extension: string, id: string): Promise<void>
 }
@@ -17,21 +25,46 @@ export type Away = {
 /** Said by what isn't built: the contract is, for what uses it to be written against. */
 export const notBuilt = (what: string) => new RpcError('not_built', `${what}: this Superego can't yet`)
 
-export function createAway(): Away {
+/** `reach`: how this daemon reaches other machines, if it does. */
+export function createAway({ dataDir, reach, times }: { dataDir: string; reach: MachineReach | undefined; times?: Partial<typeof TIMES> }) {
+  const store = openStore(dataDir)
+  const copies = createCopies(store)
+  const owners = createOwners()
+  /** What the threads' half says of the machines it uses. */
+  const use: MachineUse = {}
+  const machines = createMachines({ store, copies, queue: createQueue(store), reach: reach?.own, owners, use, ...(times ? { times } : {}) })
   const places = new Map<string, PlaceSpec>()
-  const owners = new Map<string, MachineOwner>()
-  const hold = <T>(all: Map<string, T>, key: string, value: T, taken: string) => {
-    if (all.has(key)) throw new Error(taken)
-    all.set(key, value)
-    return () => { if (all.get(key) === value) all.delete(key) }
+  const away: Away = {
+    place(_extension, spec) {
+      if (places.has(spec.id)) throw new Error(`Place ${spec.id} is already offered`)
+      places.set(spec.id, spec)
+      return () => { if (places.get(spec.id) === spec) places.delete(spec.id) }
+    },
+    own(extension, owner, claim) {
+      const stop = owners.set(extension, owner)
+      // PROVISIONAL: a claim says no kind, which every owned machine has. Until it does, this one.
+      for (const line of claim) machines.claim(extension, line, { icon: 'cloud', noun: 'machine' })
+      return stop
+    },
+    add: async (extension, machine) => machines.add(extension, machine),
+    sleep: async (extension, id) => machines.sleep(extension, id),
+    refresh: async (extension, id) => machines.refresh(extension, id),
   }
   return {
-    place: (_extension, spec) => hold(places, spec.id, spec, `Place ${spec.id} is already offered`),
-    own(extension, owner, claim) {
-      if (claim.length) throw notBuilt('Claiming machines')
-      return hold(owners, extension, owner, `Extension ${extension} already says how its machines are run`)
+    ...away,
+    store, copies, owners, use, machines,
+    /** What the relay reaches: the machines of `machines.json`, and those owned. */
+    reach: withOwned(reach, machines),
+    /** The actions on owned machines: the user's alone, each. */
+    register(router: Pick<Router<never>, 'register'>): () => void {
+      const id = obj({ id: str() })
+      const offs = [
+        defineAction({ id: 'machine.wake', title: 'Wake a machine', expose: ['ui', 'cli'], runs: 'machine', consent: true, params: id, async run({ id }) { await machines.wake(id); return null } }),
+        defineAction({ id: 'machine.keep', title: 'Keep a machine that belongs to one thread', expose: ['ui', 'cli'], runs: 'machine', consent: true, params: obj({ id: str(), name: str() }), async run({ id, name }) { await machines.keep(id, name); return null } }),
+        defineAction({ id: 'machine.delete', title: 'Delete a machine an extension made', expose: ['ui', 'cli'], runs: 'machine', consent: true, params: id, async run({ id }) { await machines.remove(id); return null } }),
+      ].map((action) => router.register(action))
+      return () => { for (const off of offs) off() }
     },
-    async sleep() { throw notBuilt('Putting a machine to sleep') },
-    async refresh() { throw notBuilt('Refreshing a machine') },
+    async close() { await machines.close(); store.close() },
   }
 }

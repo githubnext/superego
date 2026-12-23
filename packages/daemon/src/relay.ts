@@ -7,7 +7,7 @@
 // A call goes with who it's for (a thread's shell, an extension: `Caller`), as `relay.as`, so the machine there refuses
 // it the user's consent as this one would. One whose daemon is older and doesn't know `relay.as` would take a plain call
 // as the user's: what could be consent isn't passed on to it for a caller at all (see `older`).
-import { RpcError, type Caller, type MachineEntry, type MachineKind, type Router, type ThreadInfo } from '@superegotools/protocol'
+import { RpcError, type Caller, type Channel, type MachineEntry, type MachineKind, type Router, type RpcPeer, type ThreadInfo } from '@superegotools/protocol'
 import { RESERVED } from './extension-host.ts'
 
 /**
@@ -43,8 +43,58 @@ export type MachineReach = {
    * undefined for one reached `via` a command, which git can't use.
    */
   git?(machine: string): GitTransport | undefined
+  /** Run git there while nothing else is done with the machine and it's up: an owned one's (away/link.ts), any other as it is. */
+  whileUp?<T>(machine: string, work: () => Promise<T>): Promise<T>
+  /** Link to the machines of the list, once the daemon has said which are an extension's (`own.take`): none is linked to before. */
+  start?(): void
+  /** What the daemon needs to have an extension's machines itself (away/): links of its own to them. */
+  own?: OwnReach
   /** Resolves once what it writes in the data folder (the machines' colours) has landed. */
   close(): Promise<void>
+}
+
+/** How an owned machine is reached: `target` over ssh (running `command` there, if not Superego's own), or `via` a command. */
+export type OwnRoute = { target: string; command?: string; via?: string }
+
+/** A link of the daemon's own to an owned machine: opened only as its `gate` lets it. */
+export type OwnLink = {
+  /** As the link stands: its state, why it isn't connected, and who answered. */
+  entry(): MachineEntry
+  /** A call: `undecided` when it was sent and its answer never came. */
+  call(method: string, params: unknown): Promise<unknown>
+  channel(kind: string, params: unknown): Promise<Channel>
+  has(feature: string): boolean
+  /** Try now, if it's waiting to try again. */
+  nudge(): void
+  /** Let it go: resolves once its ssh has ended. */
+  stop(): Promise<void>
+}
+
+/** What owning machines asks of whoever keeps `machines.json` and makes links (@superegotools/client's hub.ts). */
+export type OwnReach = {
+  link(options: {
+    id: string; label: string; route: OwnRoute
+    /** The daemon first reached there: another one answering is refused. */
+    daemon?: string
+    /** Asked before each time it's opened: a throw, and it isn't (see the client's Link). */
+    gate(): Promise<void>
+    gateRetry?: readonly number[]
+    onEvent(method: string, params: unknown): void
+    /** What the link offers the daemon there, and serves it, on each connection as it opens. */
+    features?: string[]
+    serve?(peer: RpcPeer): void
+  }): OwnLink
+  /** The line of `machines.json` with this id, if there is one. */
+  line(id: string): (OwnRoute & { label: string; colour?: number; daemon?: string }) | undefined
+  /**
+   * From now a machine of an extension's: not listed or linked to from `machines.json`, and its line there removed, again
+   * whenever a save brings it back (an app or command line that had read the file before). `failed`: it couldn't be.
+   */
+  take(id: string, failed: (error: unknown) => void): void
+  route(route: OwnRoute): string
+  git(route: OwnRoute): GitTransport | undefined
+  /** The next colour of the palette, beside those of the list and `taken`. */
+  colour(taken: readonly (number | undefined)[]): number
 }
 
 /**
@@ -99,6 +149,13 @@ export function createRelay(reach: MachineReach | undefined, self: () => Machine
   }
 
   const off = reach?.onEvent((machine, method, params) => {
+    // Answered from elsewhere from now (it sleeps, or is back up): what was watched there ends, for each watcher to ask again.
+    if (method === '$away') {
+      const ended = [...owners].filter(([k]) => k.startsWith(`${machine}\n`))
+      forget(machine)
+      for (const [k, peer] of ended) peer.notify(machine, 'watch.end', { sub: k.slice(machine.length + 1), reason: 'stopped' })
+      return changed()
+    }
     if (method === '$connection' || method === '$machines') {
       if (method === '$connection' && (params as MachineEntry).state !== 'connected') forget(machine)
       return changed()
@@ -141,6 +198,8 @@ export function createRelay(reach: MachineReach | undefined, self: () => Machine
     }
     return reach!.call(machine, method, params)
   }
+
+  reach?.start?.()
 
   return {
     entries,
@@ -269,6 +328,7 @@ export function createRelay(reach: MachineReach | undefined, self: () => Machine
     git(machine: string): GitTransport {
       linked(machine)
       const entry = reach!.list().find((m) => m.id === machine)!
+      if (entry.state === 'asleep' || entry.state === 'waking') throw new RpcError('asleep', `${entry.label} is asleep`, { hint: 'Ask the user to wake it.' })
       if (entry.state !== 'connected') throw new RpcError('disconnected', `${entry.label} isn't connected`, { hint: 'Try again once it is (Settings → Manage machines…).' })
       const transport = reach!.git?.(machine)
       if (!transport) {
@@ -276,6 +336,8 @@ export function createRelay(reach: MachineReach | undefined, self: () => Machine
       }
       return transport
     },
+    /** `work` with git there, the machine up meanwhile: nothing puts an owned one to sleep in the middle. */
+    whileUp: <T,>(machine: string, work: () => Promise<T>): Promise<T> => reach?.whileUp ? reach.whileUp(machine, work) : work(),
     reconnect(id: string) {
       if (id === 'local') throw new RpcError('invalid', 'This machine has no link to itself')
       linked(id)

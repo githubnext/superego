@@ -93,8 +93,8 @@ export function machineGit({ relay, projects, self }: {
       if (!branch) throw new RpcError('invalid', `${local} isn't on a branch: there's no main to mirror`)
       const commit = await git(local, ['rev-parse', '--verify', `refs/heads/${branch}^{commit}`])
       const ref = mirrorRef(self.id)
-      await git(local, ['push', '--quiet', '--no-verify', transport.url(remote), `+refs/heads/${branch}:${ref}`], { env: { GIT_TERMINAL_PROMPT: '0', ...transport.env }, timeout: TIMEOUT })
-        .catch((error: Error) => { throw new RpcError('git_failed', `Mirroring ${branch} into ${remote} failed: ${error.message}`) })
+      await relay().whileUp(machine, () => git(local, ['push', '--quiet', '--no-verify', transport.url(remote), `+refs/heads/${branch}:${ref}`], { env: { GIT_TERMINAL_PROMPT: '0', ...transport.env }, timeout: TIMEOUT })
+        .catch((error: Error) => { throw new RpcError('git_failed', `Mirroring ${branch} into ${remote} failed: ${error.message}`) }))
       return { path: remote, branch, commit, ref }
     },
     /**
@@ -107,8 +107,8 @@ export function machineGit({ relay, projects, self }: {
       const daemon = relay().entries().find((m) => m.id === machine)?.machine?.id ?? machine
       const ref = `${LANES}${daemon}/${branch}@${randomUUID().slice(0, 8)}`
       await sweep()
-      await git(local, ['fetch', '--quiet', '--no-tags', transport.url(remote), `+refs/heads/${branch}:${ref}`], { env: { GIT_TERMINAL_PROMPT: '0', ...transport.env }, timeout: TIMEOUT })
-        .catch((error: Error) => { throw new RpcError('git_failed', `Fetching ${branch} from ${remote} failed: ${error.message}`) })
+      await relay().whileUp(machine, () => git(local, ['fetch', '--quiet', '--no-tags', transport.url(remote), `+refs/heads/${branch}:${ref}`], { env: { GIT_TERMINAL_PROMPT: '0', ...transport.env }, timeout: TIMEOUT })
+        .catch((error: Error) => { throw new RpcError('git_failed', `Fetching ${branch} from ${remote} failed: ${error.message}`) }))
       return { path: remote, ref, commit: await git(local, ['rev-parse', '--verify', `${ref}^{commit}`]) }
     },
   }
