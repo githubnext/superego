@@ -51,7 +51,9 @@ it('asks in the thread, by a click or ⌃1–⌃9, the composer kept for the thr
     { id: 'haiku', label: 'Claude Haiku 5', detail: 'OpenRouter' }, { id: 'other', label: 'Another model…', pick: 'model' }, { id: 'stop', label: 'Cancel', cancel: true },
   ] })
   const { here } = await shown({ job: which })
+  // Its Cancel isn't an answer: it's in the thread's menu.
   expect($$('.job-ask .ask-option__label').map((el) => el.textContent)).toEqual(['Claude Haiku 5', 'Another model…'])
+  expect($('.job-ask .ask-actions')).toBeNull()
   expect($('[data-thread="vm/12"] .superego-status--question')).not.toBeNull()
   expect(box().placeholder).toBe('Reply…')
   box().focus()
@@ -205,5 +207,9 @@ it('wakes and deletes a kept machine from Settings, asking first', async () => {
   await ui.until(() => Boolean($('.superego-confirm')), 'asked')
   await ui.window!.click('Delete')
   await ui.until(() => asked(here.calls, 'machine.delete').length === 1, 'deleted')
-  expect(asked(here.calls, 'machine.delete')).toEqual([{ id: 'kept' }])
+  expect(asked(here.calls, 'machine.delete')).toEqual([{ id: 'kept', thread: null }])
+  // What's on it comes home first, and is asked about: its job, on its row, as a thread's archive is.
+  here.setValue('jobs', { 'kept/': job({ what: 'archive', title: 'Deleting hetzner', detail: 'Bringing its branches to this computer' }) } as never)
+  await ui.until(() => Boolean($('[data-machine="kept"] .job-row')), 'how it goes')
+  expect($('[data-machine="kept"] .job-row')?.textContent).toContain('Bringing its branches to this computer')
 })

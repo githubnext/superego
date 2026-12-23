@@ -86,7 +86,7 @@ export function ThreadSheet({ machine, thread, open, onOpenChange, handle, conta
   const up = isLive(machine, thread)
   const ended = thread.copy?.ended
   const tiles = !thread.hidden && [
-    !renaming && up && <Tile key="rename" id="rename" icon={PencilSimpleIcon} onClick={() => startRename(machine.id, thread.id)}>Rename</Tile>,
+    !renaming && (up || isStart(thread.id)) && <Tile key="rename" id="rename" icon={PencilSimpleIcon} onClick={() => startRename(machine.id, thread.id)}>Rename</Tile>,
     !thread.archived && <Tile key="pin" id="pin" icon={PushPinIcon} pressed={pinned} onClick={() => run(pinned ? 'thread.unpin' : 'thread.pin', ref, {})}>{pinned ? 'Unpin' : 'Pin'}</Tile>,
     thread.snoozed
       ? <Tile key="unsnooze" id="unsnooze" icon={ClockIcon} pressed onClick={() => { close(); void unsnooze(registry.router.dispatch, [ref], 'sheet') }}>Unsnooze</Tile>

@@ -7,7 +7,7 @@
 // snooze.tsx; ⌘⇧S too), Archive all, and Esc. Snoozed or archived, the cards file away and a notice says so, with Undo
 // (`threads.unsnooze`, `thread.unarchive`) and, thread by thread, what failed.
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { statusShape, statusWord, threadPaneParams, type ThreadInfo } from '@superegotools/protocol'
+import { isShared, statusShape, statusWord, threadPaneParams, type ThreadInfo } from '@superegotools/protocol'
 import { ArchiveIcon, ClockIcon, ColumnsIcon, Menu, StatusGlyph, XIcon } from '@superegotools/ui'
 import { sharedOf } from './machine-state.ts'
 import { MachineWhere } from './machine-mark.tsx'
@@ -138,27 +138,29 @@ export function Bundle() {
   const canSnooze = items.some((i) => snoozable(machines.find((m) => m.id === i.machine), i.thread))
 
   /** Archived or snoozed: the cards file away while it runs, then the thread shows again, and the notice says how it went. */
-  const putAway = async (doing: string, past: string, run: () => Promise<BulkResult>, undo: { run: (items: readonly Bundled[]) => Promise<BulkResult>; doing: string }) => {
+  const putAway = async (doing: string, past: string, run: () => Promise<BulkResult>, undo: { run: (items: readonly Bundled[]) => Promise<BulkResult>; doing: string; can?(item: Bundled): boolean }) => {
     setFiling(true)
     const [result] = await Promise.all([run(), new Promise((r) => setTimeout(r, 360))])
     holdStore.set({ held: [] })
     setFiling(false)
     const { done, failed } = result
+    const back = undo.can ? done.filter(undo.can) : done
     said.set({
       ...done.length ? {
         text: `${past} ${plural(done.length)}`,
-        undo: () => {
+        ...back.length ? { undo: () => {
           said.set(null)
-          void undo.run(done).then(({ done: back, failed }) => {
+          void undo.run(back).then(({ done: back, failed }) => {
             if (back.length >= 2) setHeld(back.map((i) => i.key))
             if (failed.length) said.set({ failed: failures(undo.doing, failed) })
           })
-        },
+        } } : {},
       } : {},
       failed: failures(doing, failed),
     })
   }
-  const archive = () => void putAway('archive', 'Archived', () => archiveAll(dispatch, top), { run: (items) => unarchiveAll(dispatch, items), doing: 'unarchive' })
+  // One on a machine of its own goes with it: its archive is a job, and there's no way back from it.
+  const archive = () => void putAway('archive', 'Archived', () => archiveAll(dispatch, top), { run: (items) => unarchiveAll(dispatch, items), doing: 'unarchive', can: (item) => { const on = machines.find((m) => m.id === item.machine); return !on || isShared(on) } })
   // Told by the snooze choices how it went, thread by thread.
   const snoozed = ({ done, failed }: SnoozeResult) => {
     const of = (at: { machine: string; thread: string }) => top.find((i) => i.machine === at.machine && i.thread.id === at.thread)!

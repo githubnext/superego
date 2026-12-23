@@ -1,6 +1,6 @@
 #!/bin/bash
 # The window's layout in the states the design covers, screenshotted:
-# `test/look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|big-images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|titlebar-drag|pins|folds|states|cards|dialogs|machines|lead|lead-looks|lead-close|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|antigravity-agent|setup|extensions|phone-look|header|hotkeys|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|join|canvas|canvas-lines|canvas-big|work-folds|storage|settings-choices|unsaved|mentions|fast-mode|tuning|lead-settings|tiles|snooze|bundle|quiet-failed|unread-pill|skeleton|thread-sheet|folders|pane-target|pane-reveal|pane-kit|pane-resume]` (look, unless given), each a script of
+# `test/look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|big-images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|titlebar-drag|pins|folds|states|cards|dialogs|machines|lead|lead-looks|lead-close|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|antigravity-agent|setup|extensions|phone-look|header|hotkeys|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|cloud|join|canvas|canvas-lines|canvas-big|work-folds|storage|settings-choices|unsaved|mentions|fast-mode|tuning|lead-settings|tiles|snooze|bundle|quiet-failed|unread-pill|skeleton|thread-sheet|folders|pane-target|pane-reveal|pane-kit|pane-resume]` (look, unless given), each a script of
 # that name here:
 # - `pane-target`: lines selected in an editor and in Changes as the composer's chip ("why this?"), its card, the
 #   message sent with it (the chip under it, what the agent was given printed), a selection whose pane closed (Changes'
@@ -189,6 +189,11 @@
 #   and its end, and the pull request's page; light and dark (thread-sheet.mjs).
 # - `fast-mode`: Settings → Models & Providers' Model section with Fast mode on: shown with an OpenAI model, not with an
 #   Anthropic one; light and dark (fast-mode.mjs).
+# - `cloud`: threads on VMs of their own, as the window draws what this computer's daemon says of them (its answers made up
+#   on their way to the window: no VM is): New cloud VM in a draft's machine menu, one place and two, picked, its models, and
+#   in New thread; a start at work, its log, failed, and asking for a model; a thread asleep, waking with a message held,
+#   refused one; archiving, asked over the window, failed, done; Keep this machine; a phone and its drawer; light and dark
+#   (cloud.mjs).
 set -e
 cd "$(dirname "$0")/.."
 # A heavy check: it waits for a slot (../scripts/check.ts), is stopped after 8 minutes (SUPEREGO_SHOWCASE_TIMEOUT, in

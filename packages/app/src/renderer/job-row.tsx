@@ -37,7 +37,11 @@ export function useJobAnswer(job: Job) {
       throw error
     }
   }, [dispatch, job.id, job.token])
-  return { answer, answering: now?.choice, failure: now?.failure }
+  /** The same from a button beside where `failure` is said. */
+  const pick = useCallback((choice: JobChoice, value?: string) => {
+    answer(choice, value).catch(() => { /* logged, and said there */ })
+  }, [answer])
+  return { answer, pick, answering: now?.choice, failure: now?.failure }
 }
 
 /** Whether a job's question is asked over the window: said to be, and one a dialog holds (Cancel, one that destroys, one that does it). */
@@ -90,7 +94,11 @@ function Elapsed({ since }: { since: number }) {
 /** A thread's job, at its transcript's end; `keys`, its question answered by ⌃1–⌃9 (not in a pane, where they're the thread's own). */
 export function JobRow({ machine, thread, keys }: { machine: MachineEntry; thread: ThreadInfo; keys: boolean }) {
   const job = useJob(machine.id, thread.id)
-  if (!job) return null
+  return job ? <JobView job={job} keys={keys} /> : null
+}
+
+/** A job as it is now, wherever it's said: its thread's end, or its machine's row (a kept one's deletion). */
+export function JobView({ job, keys }: { job: Job; keys: boolean }) {
   // Asked over the window (JobDialogs): not twice.
   if (dialogOf(job)) return null
   if (job.state === 'asking') return <JobAsk key={job.token} job={job} keys={keys} />
@@ -112,7 +120,7 @@ function JobRunning({ job }: { job: Job }) {
 }
 
 function JobFailed({ job }: { job: Job }) {
-  const { answer, answering, failure } = useJobAnswer(job)
+  const { pick, answering, failure } = useJobAnswer(job)
   const [log, setLog] = useState(false)
   const choices = job.choices ?? []
   return (
@@ -129,7 +137,7 @@ function JobFailed({ job }: { job: Job }) {
         <div className="job-row__actions">
           {choices.map((choice) => (
             <Button key={choice.id} variant={choice.style === 'primary' ? 'primary' : 'default'} className={choice.style === 'danger' ? 'job-row__danger' : ''} title={choice.detail}
-              disabled={answering !== undefined} onClick={() => void answer(choice).catch(() => {})}>{choice.label}</Button>
+              disabled={answering !== undefined} onClick={() => pick(choice)}>{choice.label}</Button>
           ))}
         </div>
       )}
@@ -140,17 +148,18 @@ function JobFailed({ job }: { job: Job }) {
 
 /** A job's question, drawn as an agent's is; the composer keeps what's typed for the thread, ⌃1–⌃9 pick. */
 function JobAsk({ job, keys }: { job: Job; keys: boolean }) {
-  const { answer, answering, failure } = useJobAnswer(job)
+  const { pick: answer, answering, failure } = useJobAnswer(job)
   // The one that picks a model, pressed: its menu, over all of the machine's.
   const [picking, setPicking] = useState<JobChoice>()
   const card = useRef<HTMLElement>(null)
   const options = (job.choices ?? []).filter((c) => !c.cancel)
-  const cancel = job.choices?.find((c) => c.cancel)
+  // A start's Cancel is in its thread's menu, not among the answers.
+  const cancel = job.what === 'start' ? undefined : job.choices?.find((c) => c.cancel)
   const pick = (index: number) => {
     const choice = options[index]
     if (!choice || answering !== undefined) return
     if (choice.pick === 'model') return setPicking(choice)
-    void answer(choice).catch(() => {})
+    answer(choice)
   }
   const latest = useRef(pick)
   latest.current = pick
@@ -171,8 +180,8 @@ function JobAsk({ job, keys }: { job: Job; keys: boolean }) {
     <section ref={card} className="ask job-ask" role="group" aria-label={job.title}>
       <QuestionView question={<span className="superego-selectable">{job.title}</span>} {...(job.detail || job.items?.length ? { detail: <JobAbout job={job} /> } : {})}
         options={options.map((c) => ({ label: c.label, ...(c.detail ? { description: c.detail } : {}) }))} keys={keys} busy={answering !== undefined} pick={pick} />
-      {picking && <PickModel job={job} onPick={(model) => void answer(picking, model).catch(() => {})} />}
-      {cancel && <div className="ask-actions"><Button disabled={answering !== undefined} onClick={() => void answer(cancel).catch(() => {})}>{cancel.label}</Button></div>}
+      {picking && <PickModel job={job} onPick={(model) => answer(picking, model)} />}
+      {cancel && <div className="ask-actions"><Button disabled={answering !== undefined} onClick={() => answer(cancel)}>{cancel.label}</Button></div>}
       {failure && <div className="ask__error superego-selectable" role="alert">{failure}</div>}
     </section>
   )

@@ -6,6 +6,7 @@ import { Button, IconButton, XIcon } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { APP } from '../shared/app-settings.ts'
 import { useLocalState } from './local-state.ts'
+import { nounOf } from './machine-state.ts'
 import { useRegistry } from './registry.tsx'
 import { useMachines } from './state.tsx'
 
@@ -29,13 +30,17 @@ export function openAuthUrl(url: string) {
   if (safe) window.open(safe, '_blank', 'noopener,noreferrer')
 }
 
+const startCase = (words: string) => words.startsWith('the ') ? `T${words.slice(1)}` : words
+
 function Retry({ machine }: { machine: MachineEntry }) {
   const dispatch = useRegistry().router.dispatch
   const [failure, setFailure] = useState<string>()
   const retry = async () => {
     setFailure(undefined)
     try {
-      await dispatch('machine.reconnect', { id: machine.id }, { machine: APP, source: 'notice' })
+      // One an extension looks after is this computer's daemon's alone to link to: it asks how it stands, and brings it up.
+      if (machine.owner) await dispatch('machine.wake', { id: machine.id }, { machine: 'local', source: 'notice' })
+      else await dispatch('machine.reconnect', { id: machine.id }, { machine: APP, source: 'notice' })
     } catch (error) {
       console.error(error)
       setFailure(String(error))
@@ -55,8 +60,8 @@ export function ThreadConnection({ machine }: { machine: MachineEntry }) {
     {authUrl ? <>
       <span>{machine.label}</span>
       <Button variant="primary" onClick={() => openAuthUrl(authUrl)}>Sign in to Tailscale</Button>
-    </> : <span title={machine.error}>{connecting ? `Connecting to ${machine.label}…` : `${machine.label} is offline`}</span>}
-    {!connecting && machine.state !== 'disabled' && <Retry machine={machine} />}
+    </> : <span title={machine.error}>{connecting ? `Connecting to ${nounOf(machine)}…` : machine.errorKind === 'deleting' ? machine.error : `${startCase(nounOf(machine))} is offline`}</span>}
+    {!connecting && machine.state !== 'disabled' && machine.errorKind !== 'deleting' && <Retry machine={machine} />}
   </div>
 }
 

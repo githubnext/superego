@@ -24,6 +24,7 @@ import { useOptionalRegistry, useRegistryVersion, styleScope } from './registry.
 import { codeBlockOwner, codeBlockView, linkHandler, linkSchemes } from './lookups.ts'
 import { Contained } from './contained.tsx'
 import { Claimed, LinkPlace, WIKILINK, wikilinks } from './links.tsx'
+import { atHand } from './machine-state.ts'
 import { useKnownFile } from './known-files.ts'
 import { proseCell } from './table-cells.ts'
 
@@ -323,7 +324,8 @@ const components: Components = {
     const where = useContext(LinkPlace)
     const text = typeof children === 'string' ? children : undefined
     // Code that names a file is a link once that's known: subscribe only to this exact path on this thread.
-    useKnownFile(!className && text ? where.machine : undefined, !className && text ? where.thread?.id : undefined, !className ? text : undefined)
+    // Asked of the thread's machine: not while it sleeps, nor of a thread that isn't one of a machine's.
+    useKnownFile(!className && text ? where.machine : undefined, !className && text && where.thread && atHand(where.thread) ? where.thread.id : undefined, !className ? text : undefined)
     const handler = registry && !className && text ? linkHandler(registry, text, 'code', where) : undefined
     if (handler) return <Claimed handler={handler} href={text!} kind="code" text={text!}><code {...props}>{text}</code></Claimed>
     const language = /(?:^|\s)language-(\S+)/.exec(className ?? '')?.[1]

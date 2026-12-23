@@ -13,6 +13,7 @@ import { FileTextIcon, SquareSplitHorizontalIcon } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { machine as client, has } from './client.ts'
 import { knownFile } from './known-files.ts'
+import { atHand } from './machine-state.ts'
 import type { LinkAttributes, LinkHandler, LinkProps, LinkWhere, UiApi } from './extension-api.ts'
 import { scopeOfEntry, useRegistry, whose, type Registry, type Where } from './registry.tsx'
 import { fileKind, folderKind, paneKind, sourceKind, urlKind } from './lookups.ts'
@@ -80,6 +81,8 @@ export function useLinkPlace(machine: MachineEntry, thread: ThreadInfo, { near, 
   }, [])
   const file = useCallback((name: string) => {
     const { machineId: machine, thread, near } = latest.current
+    // Asleep, or not a thread of a machine's, there's none to say what's there.
+    if (!atHand(thread)) return null
     const at = withLine(name)
     const beside = near === undefined ? undefined : resolve(near, at.name)
     if (beside !== undefined) {

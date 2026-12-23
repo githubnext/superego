@@ -9,6 +9,7 @@ import type { SlotProps, UiApi } from './extension-api.ts'
 import { dialogOf, JobAbout, useJobAnswer } from './job-row.tsx'
 import { createStore } from './local-state.ts'
 import { useRegistry } from './registry.tsx'
+import { sayFailure } from './sidebar/state.ts'
 import { ThreadMenuItem } from './thread-menu.tsx'
 import { useAllThreads } from './state.tsx'
 
@@ -77,7 +78,7 @@ function Keep() {
   const dispatch = useRegistry().router.dispatch
   if (!asked) return null
   return (
-    <PromptDialog title={`Keep this ${asked.noun}`} description="It stays when this thread is archived, for any thread to use." label="Name" defaultValue={asked.name} confirmLabel="Keep"
+    <PromptDialog title={`Keep this ${asked.noun}`} description="It stays when this thread is archived." label="Name" defaultValue={asked.name} confirmLabel="Keep"
       onSubmit={async (name) => { await dispatch('machine.keep', { id: asked.machine, name }, { machine: 'local', source: 'keep' }) }} onClose={() => keeping.set(null)} />
   )
 }
@@ -88,7 +89,7 @@ function AwayMenu({ machine, thread }: SlotProps['thread.menu']) {
   const home = useHome('away')
   return (
     <>
-      {job?.state === 'running' && job.choices?.map((choice) => <JobItem key={choice.id} job={job} choice={choice} thread={thread.id} />)}
+      {job && meanwhile(job).map((choice) => <JobItem key={choice.id} job={job} choice={choice} thread={thread.id} />)}
       {home && machine.thread === thread.id && !job && !thread.archived && (
         <ThreadMenuItem icon={HardDrivesIcon} onClick={() => keeping.set({ machine: machine.id, noun: machine.kind?.noun ?? 'machine', name: thread.title })}>Keep this machine…</ThreadMenuItem>
       )}
@@ -96,11 +97,14 @@ function AwayMenu({ machine, thread }: SlotProps['thread.menu']) {
   )
 }
 
+/** What may be done about a job besides what it shows: all there is while it runs; asking, a start's Cancel. */
+const meanwhile = (job: Job) => job.state === 'running' ? job.choices ?? [] : job.state === 'asking' && job.what === 'start' ? (job.choices ?? []).filter((c) => c.cancel) : []
+
 function JobItem({ job, choice, thread }: { job: Job; choice: JobChoice; thread: string }) {
   const { answer } = useJobAnswer(job)
   const run = async () => {
     if (choice.cancel && isStart(thread) && !await askGiveUp(thread)) return
     await answer(choice)
   }
-  return <ThreadMenuItem icon={XIcon} onClick={() => void run().catch(() => {})}>{choice.label}</ThreadMenuItem>
+  return <ThreadMenuItem icon={XIcon} onClick={() => void run().catch((error: unknown) => sayFailure('Threads', `Couldn’t ${choice.label.toLowerCase()}`, error))}>{choice.label}</ThreadMenuItem>
 }

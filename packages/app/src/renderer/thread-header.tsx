@@ -52,7 +52,8 @@ export function ThreadTitle({ machine, thread }: { machine: MachineEntry; thread
   const doing = useDoing(machine, thread)
   const own = !isShared(machine) ? machine : isStart(thread.id) && job?.kind ? { id: 'local', kind: job.kind, state: 'connected' as const } : undefined
   const ended = Boolean(thread.copy?.ended)
-  const up = isLive(machine, thread)
+  // A start can be called something else already: what it becomes is called that.
+  const up = isLive(machine, thread) || isStart(thread.id)
   const name = conversation ? conversation.name : thread.title.replace(/\.$/, '')
   return (
     <span className="titlebar__crumb">

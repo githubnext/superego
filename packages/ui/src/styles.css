@@ -236,6 +236,7 @@ input, textarea, [contenteditable]:not([contenteditable="false"]) { -webkit-user
 }
 
 /* A machine's colour (machine.tsx): its name in it; the swatches to pick one, the chosen ringed. */
+.superego-machine__moon { margin-left: .35em; vertical-align: -.1em; }
 .superego-swatches { display: flex; gap: 6px; padding: 2px; }
 .superego-swatch {
   width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; cursor: pointer; outline-offset: 2px;

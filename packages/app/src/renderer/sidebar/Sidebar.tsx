@@ -429,7 +429,8 @@ function SeatMark({ seat }: { seat: Seat | undefined }) {
 function RowEnd({ machine, thread, doing }: { machine: MachineEntry | undefined; thread: ThreadInfo; doing: Doing | undefined }) {
   const job = useJob(machine?.id ?? '', thread.id)
   const own = machine?.thread !== undefined ? machine : isStart(thread.id) && job?.kind ? { id: 'local', kind: job.kind, state: 'connected' as const } : undefined
-  return <>{own && <OwnMark machine={own} />}{doing ?? (isCancelled(thread, job) ? 'not started' : ago(thread.activeAt))}</>
+  const said = doing ?? (isCancelled(thread, job) ? 'not started' : ago(thread.activeAt))
+  return own ? <span className="psb-row-end"><OwnMark machine={own} />{said}</span> : <>{said}</>
 }
 
 /** A word as a row says it: its glyph and its text; quiet, how long ago (`at`). */

@@ -5,6 +5,8 @@ import { remoteCommand, type Json, type ProfileRef, type SettingsSnapshot } from
 import { Button, CaretRightIcon, ColourSwatches, ConfirmDialog, DotsThreeIcon, Glyph, IconButton, machineStyle, Menu, MoonIcon, Popover, Select, TextField, Tooltip, type GlyphShape } from '@superegotools/ui'
 import type { AllowedUi } from '@superegotools/client'
 import type { MachineEntry } from '../../shared/bridge.ts'
+import { useMachineJob } from '../away.tsx'
+import { JobView } from '../job-row.tsx'
 import { isLive } from '../machine-state.ts'
 import { sayFailure } from '../sidebar/state.ts'
 import { useSettings } from '../client.ts'
@@ -129,6 +131,8 @@ function MachineRow({ m, web, onOpen }: { m: MachineEntry; web: boolean; onOpen(
   const [installing, setInstalling] = useState(false)
   const [said, setSaid] = useState<string>()
   const [deleting, setDeleting] = useState(false)
+  const mine = useMachineJob(m.id)
+  const job = m.owner ? mine : undefined
   // Its own failures, on its row.
   const act: Act = (id, params) => {
     setError(undefined)
@@ -185,7 +189,7 @@ function MachineRow({ m, web, onOpen }: { m: MachineEntry; web: boolean; onOpen(
           {drift && !stale && !updating && <MachineDrift machine={m} side="top" />}
           {needed}
         </div>
-        <MachineMenu m={m} web={web} offerUpdate={updatable && !stale && !updating} update={update} act={act} onOpen={onOpen} onDelete={() => setDeleting(true)} />
+        <MachineMenu m={m} web={web} offerUpdate={updatable && !stale && !updating} update={update} act={act} onOpen={onOpen} onDelete={() => setDeleting(true)} busy={Boolean(job)} />
       </div>
       <div className="machine-row__notes">
         {m.sleep?.problem && <div className="settings__note machine-row__warning superego-selectable">{m.sleep.problem}</div>}
@@ -206,9 +210,10 @@ function MachineRow({ m, web, onOpen }: { m: MachineEntry; web: boolean; onOpen(
         {/* Revoked after it ran here: a reload clears what its code may have left going. */}
         <RevokedUiNotice machine={m.id} />
         {error && <div className="setting__error">{error}</div>}
+        {job && <JobView job={job} keys={false} />}
         {deleting && (
-          <ConfirmDialog title={`Delete ${m.label}?`} description="Everything on it goes, its threads too." confirmLabel="Delete" tone="danger"
-            onConfirm={async () => { await dispatch('machine.delete', { id: m.id }, { machine: 'local', source: 'settings' }) }} onClose={() => setDeleting(false)} />
+          <ConfirmDialog title={`Delete ${m.label}?`} description="Its branches are brought here and its conversations kept." confirmLabel="Delete" tone="danger"
+            onConfirm={async () => { await dispatch('machine.delete', { id: m.id, thread: m.thread ?? null }, { machine: 'local', source: 'settings' }) }} onClose={() => setDeleting(false)} />
         )}
       </div>
     </div>
@@ -216,8 +221,8 @@ function MachineRow({ m, web, onOpen }: { m: MachineEntry; web: boolean; onOpen(
 }
 
 /** A machine's ··· menu: its route, its settings, and what's done to it now and then. */
-function MachineMenu({ m, web, offerUpdate, update, act, onOpen, onDelete }: {
-  m: MachineEntry; web: boolean; offerUpdate: boolean; update(): void; act: Act; onOpen(id: string): void; onDelete(): void
+function MachineMenu({ m, web, offerUpdate, update, act, onOpen, onDelete, busy }: {
+  m: MachineEntry; web: boolean; offerUpdate: boolean; update(): void; act: Act; onOpen(id: string): void; onDelete(): void; busy: boolean
 }) {
   const appConfig = useApp()
   const dispatch = useRegistry().router.dispatch
@@ -234,7 +239,7 @@ function MachineMenu({ m, web, offerUpdate, update, act, onOpen, onDelete }: {
         {m.owner && <>
           {m.state === 'asleep' && <Menu.Item onClick={wake}>Wake</Menu.Item>}
           <Menu.Separator />
-          <Menu.Item onClick={onDelete}>Delete…</Menu.Item>
+          <Menu.Item disabled={busy} onClick={onDelete}>Delete…</Menu.Item>
         </>}
         {web && m.remote && !m.owner && m.state !== 'disabled' && <Menu.Item onClick={() => void act('machine.reconnect', { id: m.id }).catch(() => {})}>Reconnect</Menu.Item>}
         {m.remote && !web && !m.owner && <>

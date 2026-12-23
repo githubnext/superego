@@ -30,7 +30,7 @@ export function ArchiveButton({ machine, thread, className = '' }: { machine: Ma
   const keys = useShortcut('thread.archive', machine.id)
   if (thread.hidden) return null
   return (
-    <IconButton variant="ghost" label="Archive" keys={keys} className={`thread__archive ${className}`} onClick={() => void dispatch('thread.archive', { thread: thread.id }, { machine: machine.id, source: 'header' }).catch((error) => console.error(error))}>
+    <IconButton variant="ghost" label="Archive" keys={keys} className={`thread__archive ${className}`} onClick={() => void dispatch('thread.archive', { thread: thread.id }, { machine: machine.id, source: 'header' }).catch((error: unknown) => sayFailure('Threads', `Couldn’t archive ${thread.title}`, error))}>
       <ArchiveIcon size={14} aria-hidden />
     </IconButton>
   )

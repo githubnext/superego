@@ -193,6 +193,7 @@
 
 /* A row's New lead on ▸: each machine a dot in its colour (the muted text's, without one) before its name. */
 .psb-lead-menu .superego-menu__text { display: inline-flex; align-items: center; gap: 7px; }
+.psb-row-end { display: inline-flex; align-items: center; gap: var(--superego-space-3); }
 .psb-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; color: var(--superego-muted); background: currentColor; }
 .psb-lead-menu [data-disabled] .psb-dot { opacity: .5; }
 .psb-menu-danger { color: var(--superego-status-error); }

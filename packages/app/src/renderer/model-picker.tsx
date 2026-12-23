@@ -227,7 +227,7 @@ export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label
                           </span>
                         )
                       )}
-                      {group.about && <span className="model-picker__about">{group.about}</span>}
+                      {group.about && <span className={`model-picker__about ${abouts?.[group.group] === group.about ? 'model-picker__about--below' : ''}`}>{group.about}</span>}
                     </Combobox.GroupLabel>
                   )}
                   {noteVisible && group.capabilityGaps && (

@@ -836,6 +836,7 @@ button.model-picker__badge:focus-visible { outline: 2px solid var(--superego-acc
 .model-picker__label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .model-picker__why { margin-left: 8px; font-size: var(--superego-text-xs); color: var(--superego-muted); }
 /* Another kind of agent's group says what it runs, and why its models can't be picked when they can't. */
+.model-picker__about--below { flex-basis: 100%; padding-bottom: 2px; font-size: var(--superego-text-sm); }
 .model-picker__about { font-weight: 400; text-transform: none; letter-spacing: 0; }
 .model-picker__item[data-highlighted] .model-picker__why { color: inherit; opacity: .8; }
 .model-picker__star { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: var(--superego-radius-xs); background: none; color: inherit; opacity: 0; }
@@ -2449,21 +2450,22 @@ a.pane-header__url:hover { color: var(--superego-link); }
 
 /* ── Machines of a thread's own, and machines asleep (machine-mark.tsx) ── */
 .own-mark { flex: none; display: inline-flex; align-items: center; color: var(--superego-faint); }
-.own-where { display: inline-flex; align-items: center; gap: var(--superego-space-1); }
+.own-where { display: inline-flex; align-items: center; gap: var(--superego-space-1); vertical-align: bottom; }
 .own-where .own-mark, .own-tag .own-mark { color: inherit; }
 .machine-moon { flex: none; display: inline-grid; place-items: center; width: 8px; color: var(--superego-muted); }
 .pane-asleep { display: grid; justify-items: center; align-content: center; gap: var(--superego-space-3); }
 .pane-asleep p { margin: 0; }
 
 /* ── A place to start a thread (machine-pick.tsx): its icon and name, then quietly whose it is ── */
-.place-name { display: inline-flex; align-items: center; gap: var(--superego-space-1); min-width: 0; }
+.place-name { display: inline-flex; align-items: center; gap: var(--superego-space-2); min-width: 0; }
 .place-name > svg { flex: none; }
-.place-name__detail { margin-left: 2px; color: var(--superego-faint); font-size: var(--superego-text-sm); }
+.place-name__detail { color: var(--superego-faint); font-size: var(--superego-text-sm); }
 [data-highlighted] .place-name__detail { color: inherit; opacity: .75; }
 .new-thread__from { direction: ltr; font-family: var(--superego-font); }
 
 /* ── At a transcript's end, what this computer says of the thread (job-row.tsx): its job, its machine, how it ended ── */
-.held-message { display: flex; flex-direction: column; align-items: flex-end; margin-top: 14px; }
+.held-message { display: flex; flex-direction: column; align-items: flex-end; margin-top: 14px; font-size: var(--superego-text-body); line-height: var(--superego-leading-body); }
+.held-message + :is(.job-row, .job-ask) { margin-top: var(--superego-space-6); }
 .transcript:not(:empty) + .held-message { margin-top: 40px; }
 .transcript:empty + .held-message { margin-top: 0; }
 .held-message__foot { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--superego-space-2); min-height: 20px; padding: var(--superego-space-1) var(--superego-space-1) 0; color: var(--superego-muted); font-size: var(--superego-text-sm); line-height: 1.4; }
@@ -2472,7 +2474,7 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .held-message[data-state='waiting'] .held-message__back { opacity: 0; }
 .held-message:is(:hover, :focus-within) .held-message__back, :root[data-finger] .held-message__back { opacity: 1; }
 .job-row { display: flex; align-items: flex-start; gap: 10px; margin: var(--superego-space-4) 0; font-size: var(--superego-text-ui); line-height: 20px; }
-.transcript + .job-row, .transcript + .job-ask { margin-top: var(--superego-space-5); }
+.transcript + :is(.job-row, .job-ask) { margin-top: var(--superego-space-6); }
 .job-row__mark { flex: none; display: inline-grid; place-items: center; width: 13px; height: 20px; color: var(--superego-muted); }
 .job-row__mark .superego-status { font-size: 15px; }
 .job-row__body { flex: 1; min-width: 0; }
@@ -2494,6 +2496,8 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .job-ask { margin-top: var(--superego-space-4); }
 .job-ask__models { max-width: 320px; }
 /* The three together at the trailing edge, as the question reads: Cancel, what destroys, what does it. */
+@media (min-width: 600px) { .superego-alert.job-dialog { width: 440px; } }
+.job-dialog .job-row__items { color: var(--superego-text); }
 .job-dialog .superego-alert__alternative { margin-right: 0; order: 1; color: var(--superego-status-error-text, var(--superego-status-error)); }
 .job-dialog .superego-alert__actions > :last-child { order: 2; }
 .storage__kept { margin-top: var(--superego-space-4); }
