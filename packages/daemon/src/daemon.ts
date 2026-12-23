@@ -379,7 +379,7 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
     if (ref) await profiles.profileOf(ref).catch((error: Error) => console.error(`Profile ${ref.name}: ${error.message}`))
   }
   harness.resume()
-  away.local.resume()
+  away.resume()
   // Waiting on threads gone since (deleted, say) no longer; a provider whose credentials changed while the daemon was
   // down is retried. Then the value says which are rejected (ProviderRejection[]), as it keeps saying.
   for (const rejection of agent.rejections.all()) for (const id of Object.keys(rejection.threads)) if (!mounted.has(id)) agent.rejections.release(id)
@@ -417,7 +417,7 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
     settings,
     profilesLoaded: loadingProfiles,
     serve: (peer, transport = {}) => serveClient(peer, transport, {
-      host, machine, keepsRunning: kept, clients, pages, relay, extensions, profiles, threads, files, images, outsideMayStart, webUi,
+      host, machine, keepsRunning: kept, clients, pages, relay, extensions, profiles, threads, files, images, outsideMayStart, webUi, away: away.synthetic,
     }),
     async close() {
       host.state.closing = true

@@ -2,7 +2,7 @@
 // actions on them. What's asked of each is judged by the router: what spends or deletes, and what a project's scripts
 // said, is the user's alone.
 import { join } from 'node:path'
-import { defineAction, int, isKept, isStart, obj, opt, RpcError, str, type Job, type Router, type StartRefused, type ThreadId, type ThreadInfo, type ThreadPlace } from '@superegotools/protocol'
+import { defineAction, int, isKept, isStart, obj, opt, RpcError, str, type Exposure, type HeldMessage, type Job, type Router, type StartRefused, type ThreadId, type ThreadInfo, type ThreadPlace } from '@superegotools/protocol'
 import type { CopyStore } from './copies.ts'
 import { createArchives } from './archive.ts'
 import { createWent, draftOfKept } from './ended.ts'
@@ -28,6 +28,10 @@ export type Here = {
   extensionTitle(name: string): string
   /** The JOBS value. */
   publish(jobs: Record<string, Job>): void
+  /** The HELD value. */
+  hold(held: Record<string, HeldMessage[]>): void
+  /** Run one of its actions as the user (`thread.send` to a thread a start became here), its answer the action's. */
+  dispatch(id: string, params: Record<string, unknown>, exposure?: Exposure): Promise<unknown>
 }
 
 export type LocalHalf = ReturnType<typeof createLocal>
@@ -39,18 +43,7 @@ export function createLocal({ store, dataDir, machines, copies, owners, use, her
   const places = createPlaces()
   const jobs = createJobs({ store, dir: join(dataDir, 'away'), publish: here.publish })
   const went = createWent(store)
-  // PROVISIONAL: the queue's own (queue.ts) once it takes a refused first message, and lets a start's go.
-  const queue: StartQueue = {
-    move(start, to, refused) {
-      machines.moveQueue(start, to)
-      if (!refused) return
-      const first = store.all<{ seq: number | null }>('SELECT min(seq) AS seq FROM held')[0]?.seq ?? 1
-      const { id, text, attachments, at, why } = refused
-      store.run('INSERT INTO held (seq, machine, thread, id, at, params, failed) VALUES (?, ?, ?, ?, ?, ?, ?)', first - 1, to.machine, to.thread, id, at, JSON.stringify({ text, ...(attachments.length ? { attachments } : {}) }), why)
-    },
-    drop(start) { dropHeld({ machine: LOCAL, thread: start }) },
-  }
-  const dropHeld = ({ machine, thread }: ThreadPlace) => store.run('DELETE FROM held WHERE machine = ? AND thread = ?', machine, thread)
+  const queue: StartQueue = { move: machines.moveQueue, drop: (start) => machines.drop({ machine: LOCAL, thread: start }) }
   const starts = createStarts({
     store, machines, queue, places, jobs, went, startHere: here.start, projectOf: here.projectOf, modelLabel: here.modelLabel, extensionTitle: here.extensionTitle,
     madeFor: (start) => store.all<{ id: string }>('SELECT id FROM machines WHERE thread = ?', start)[0]?.id,
@@ -69,6 +62,9 @@ export function createLocal({ store, dataDir, machines, copies, owners, use, her
     if (method === '$machines') { archives.sweep(); successors.sweep() }
     if (method === '$connection' && (params as { state?: string }).state === 'connected') successors.linked(machine)
   })
+  use.starts = starts.synthetic
+  use.prompt = starts.prompt
+  use.where = where
 
   /** `thread.where`: a machine by its link's id, or its daemon's. */
   function where({ machine, thread }: ThreadPlace): ThreadPlace | null {
@@ -84,7 +80,7 @@ export function createLocal({ store, dataDir, machines, copies, owners, use, her
     if (!isKept(thread)) throw new RpcError('invalid', `Thread ${thread} isn't one kept here alone`)
     store.transaction(() => {
       copies.forget(thread)
-      dropHeld({ machine: LOCAL, thread })
+      machines.drop({ machine: LOCAL, thread })
       went.forget({ machine: LOCAL, thread })
     })
   }

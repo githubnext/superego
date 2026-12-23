@@ -43,6 +43,8 @@ export type MachineReach = {
    * undefined for one reached `via` a command, which git can't use.
    */
   git?(machine: string): GitTransport | undefined
+  /** What's answered here of a call to a machine for `caller`: an owned one's messages, and all of it while it sleeps (away/). */
+  take?(machine: string, method: string, params: unknown, caller: Caller): Promise<unknown> | undefined
   /** Run git there while nothing else is done with the machine and it's up: an owned one's (away/link.ts), any other as it is. */
   whileUp?<T>(machine: string, work: () => Promise<T>): Promise<T>
   /** Link to the machines of the list, once the daemon has said which are an extension's (`own.take`): none is linked to before. */
@@ -195,6 +197,8 @@ export function createRelay(reach: MachineReach | undefined, self: () => Machine
   /** Send a call to `machine` for `caller` (nothing: the user's own). */
   const send = async (machine: string, method: string, params: unknown, caller: Caller) => {
     if (unrelayed(method, params)) throw new RpcError('invalid', `${String(method)} isn't passed on`)
+    const taken = reach!.take?.(machine, method, params, caller)
+    if (taken) return taken
     if (!caller.from && !caller.extension) return reach!.call(machine, method, params)
     if (reach!.offers(machine, 'relay-as')) return reach!.call(machine, 'relay.as', { caller, method, params })
     const what = older(method, params)

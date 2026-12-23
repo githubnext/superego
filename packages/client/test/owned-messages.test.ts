@@ -1,0 +1,305 @@
+// What's written to, and read of, threads on a machine that sleeps (packages/daemon/src/away): messages held and sent
+// once, in order, whatever the machine does meanwhile; taken back; answers from the copies; and threads that are only
+// here. Over real links to real daemons, as owned-machines.test.ts.
+import { join } from 'node:path'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { HELD, isKept, PROTOCOL_VERSION, type HeldMessage, type ReturnedMessage, type RpcPeer, type ThreadInfo } from '@superegotools/protocol'
+import { connectSocket, defineDaemonExtension, listen, openDaemon } from '@superegotools/daemon'
+import { machineHub } from '../src/index.ts'
+import { box, home, homeApp, linked, talk, until, VM, workspace, type Box, type Home, type Workspace } from './owned-machines.ts'
+
+let w: Workspace
+beforeEach(async () => { w = await workspace(); for (const say of ['error', 'warn'] as const) vi.spyOn(console, say).mockImplementation(() => {}) })
+afterEach(async () => { await w.end(); vi.restoreAllMocks() })
+
+type View = { value: { entries: { id: number; kind: string; model?: { role: string; content: unknown }[] }[] } }
+/** What the user said in a thread, in order. */
+const said = async (h: Home, id: string, thread: string) => (await h.call<View>(id, 'thread.watch', { thread })).value.entries
+  .flatMap((entry) => entry.model ?? []).filter((m) => m.role === 'user').map((m) => typeof m.content === 'string' ? m.content : (m.content as { text?: string }[]).map((part) => part.text ?? '').join(''))
+const asleep = async (h: Home, id: string) => { await h.away.sleep('vms', id); await until(() => h.state(id) === 'asleep' && !h.entry(id).sleep?.pausing, 'it asleep') }
+const send = (h: Home, id: string, thread: string, text: string, requestId = text) => h.call<{ submission: string }>(id, 'thread.send', { thread, text, requestId })
+const held = (h: Home, id: string, thread: string) => h.away.machines.held({ machine: id, thread })
+
+it('wakes for a message, and sends what was written meanwhile once, in order', async () => {
+  const b = await box(w)
+  const h = await home(w, b.owner)
+  const id = await linked(h, b)
+  const thread = await talk(h, id, 'one')
+  // Up, with nothing before it, it's passed on, and answered as its thread answers.
+  expect((await send(h, id, thread, 'two')).submission).toMatch(/^\d+$/)
+  expect(held(h, id, thread)).toEqual([])
+  await until(async () => (await h.call<{ thread: ThreadInfo }>(id, 'thread.read', { thread })).thread.status.state === 'done')
+  await asleep(h, id)
+  const start = b.owner.start
+  let go!: () => void
+  b.owner.start = async (machine, call) => { await new Promise<void>((resolve) => { go = resolve }); await start(machine, call) }
+  expect(await send(h, id, thread, 'three')).toEqual({ submission: 'three' })
+  expect(h.state(id)).toBe('waking')
+  await until(() => go)
+  await h.call(id, 'action.run', { id: 'thread.send', params: { thread, text: 'four', requestId: 'four' }, exposure: 'cli' })
+  // The same again is the same one; another under its id isn't.
+  await send(h, id, thread, 'three')
+  await expect(send(h, id, thread, 'thirty', 'three')).rejects.toMatchObject({ kind: 'conflict' })
+  expect(held(h, id, thread)).toMatchObject([{ id: 'three', text: 'three' }, { id: 'four', text: 'four' }])
+  go()
+  await until(() => held(h, id, thread).length === 0, 'them to go')
+  await until(async () => (await said(h, id, thread)).length === 4)
+  expect(await said(h, id, thread)).toEqual(['one', 'two', 'three', 'four'])
+  // Sent again after it went: it isn't sent twice.
+  await send(h, id, thread, 'three')
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  expect(await said(h, id, thread)).toHaveLength(4)
+  expect(b.transports()).not.toContain('STOPPED')
+})
+
+it('sends one written at each step of falling asleep and waking once, in order', async () => {
+  const b = await box(w)
+  const h = await home(w, b.owner)
+  const id = await linked(h, b)
+  const thread = await talk(h, id, 'zero')
+  const texts = ['zero']
+  const write = (text: string) => { texts.push(text); void send(h, id, thread, text) }
+  const { look, start, stop, started } = b.owner
+  let at = ''
+  const step = <A extends unknown[], R>(name: string, was: (...args: A) => Promise<R>) => async (...args: A) => {
+    if (at === `${name} before`) { at = ''; write(name + ' before') }
+    const answer = await was(...args)
+    if (at === `${name} after`) { at = ''; write(name + ' after') }
+    return answer
+  }
+  Object.assign(b.owner, { look: step('look', look), start: step('start', start), stop: step('stop', stop), started: step('started', started!) })
+  for (const when of ['settling', 'stop before', 'stop after', 'start before', 'start after', 'look after', 'started before', 'started after']) {
+    at = when
+    const off = when === 'settling' ? h.relay.watch(() => { if (at === 'settling' && h.state(id) === 'asleep') { at = ''; write('settling') } }) : () => {}
+    await h.away.sleep('vms', id).catch(() => {})
+    if (at) await h.away.machines.wake(id)
+    off()
+    await until(() => at === '' && held(h, id, thread).length === 0 && h.state(id) === 'connected', `“${when}” to be sent`)
+    await until(async () => { const { status } = (await h.call<{ thread: ThreadInfo }>(id, 'thread.read', { thread })).thread; return status.state !== 'working' && (await said(h, id, thread)).length === texts.length }, `“${when}” to be there`)
+  }
+  expect(await said(h, id, thread)).toEqual(texts)
+  expect(b.transports()).not.toContain('STOPPED')
+}, 30_000)
+
+it('is taken back while it waits, and once it went as it would have been; one on its way is waited for', async () => {
+  const b = await box(w)
+  const h = await home(w, b.owner)
+  const id = await linked(h, b)
+  const thread = await talk(h, id, 'one')
+  await asleep(h, id)
+  const start = b.owner.start
+  b.owner.start = async () => { throw new Error('no capacity') }
+  const attachments = [{ name: 'a.txt', mimeType: 'text/plain', data: Buffer.from('seeds').toString('base64') }]
+  await h.call(id, 'thread.send', { thread, text: 'two', requestId: 'two', attachments })
+  await send(h, id, thread, 'three')
+  await until(() => h.entry(id).sleep?.problem)
+  // It couldn't be woken: they stay.
+  expect(held(h, id, thread)).toMatchObject([{ id: 'two', attachments: [{ name: 'a.txt', bytes: 5 }] }, { id: 'three' }])
+  expect(await h.call<{ returned: ReturnedMessage }>(id, 'thread.withdraw', { thread, submission: 'two' })).toEqual({ status: 'withdrawn', returned: { content: 'two', attachments } })
+  // Lost on the way, the machine gone to sleep: not known to have arrived.
+  b.owner.start = start
+  h.away.store.run('UPDATE held SET sending = 1')
+  await expect(h.call(id, 'thread.withdraw', { thread, submission: 'three' })).rejects.toMatchObject({ kind: 'undecided' })
+  await h.away.machines.wake(id)
+  await until(() => held(h, id, thread).length === 0)
+  // It's in the thread by now, and stays.
+  await until(async () => (await said(h, id, thread)).includes('three'))
+  expect(await h.call(id, 'thread.withdraw', { thread, submission: 'three' })).toMatchObject({ status: expect.stringMatching(/placed|settled/) })
+  expect(await said(h, id, thread)).toEqual(['one', 'three'])
+})
+
+it('one its thread refuses says why, and holds those behind it alone until it is taken back', async () => {
+  const b = await box(w)
+  const h = await home(w, b.owner)
+  const id = await linked(h, b)
+  const thread = await talk(h, id, 'one')
+  const other = await talk(h, id, 'other')
+  // Refused as it's passed on: its sender has it still.
+  await expect(h.call(id, 'thread.send', { thread: '99', text: 'x', requestId: 'x' })).rejects.toMatchObject({ kind: 'not_found' })
+  expect(h.away.queue.all()).toEqual({})
+  await asleep(h, id)
+  await h.call(id, 'thread.send', { thread, text: 'two', requestId: 'two', view: { nonsense: true } })
+  await send(h, id, thread, 'three')
+  await send(h, id, other, 'elsewhere')
+  await until(() => held(h, id, thread)[0]?.failed, 'it refused')
+  expect(held(h, id, thread)).toMatchObject([{ id: 'two', failed: expect.any(String) }, { id: 'three' }])
+  await until(() => held(h, id, other).length === 0)
+  // Neither keeps the machine up.
+  await until(async () => (await h.call<ThreadInfo[]>(id, 'thread.list')).every((t) => t.status.state !== 'working'))
+  await asleep(h, id)
+  await h.away.machines.wake(id)
+  expect(held(h, id, thread)).toHaveLength(2)
+  await h.call(id, 'thread.withdraw', { thread, submission: 'two' })
+  await until(() => held(h, id, thread).length === 0)
+  await until(async () => (await said(h, id, thread)).length === 2)
+  expect(await said(h, id, thread)).toEqual(['one', 'three'])
+})
+
+it("holds nothing of an agent's or an extension's, and wakes for neither", async () => {
+  const b = await box(w)
+  const h = await home(w, b.owner)
+  const id = await linked(h, b)
+  const thread = await talk(h, id, 'one')
+  await asleep(h, id)
+  const message = { thread, text: 'psst' }
+  await expect(h.relay.call(id, 'thread.send', message, { extension: 'vms' })).rejects.toMatchObject({ kind: 'asleep', hint: 'Ask the user to wake it.' })
+  await expect(h.relay.call(id, 'action.run', { id: 'thread.send', params: message }, { from: '7' })).rejects.toMatchObject({ kind: 'asleep' })
+  await expect(h.call(id, 'action.run', { id: 'thread.send', params: message, exposure: 'outside' })).rejects.toMatchObject({ kind: 'asleep' })
+  expect(await h.relay.call(id, 'thread.lastAnswer', { thread }, { from: '7' })).toMatchObject({ text: expect.any(String) })
+  expect(h.state(id)).toBe('asleep')
+  expect(h.away.queue.all()).toEqual({})
+})
+
+it('answers from the copies what the machine would, and says so', async () => {
+  const b = await box(w)
+  const h = await home(w, b.owner)
+  const id = await linked(h, b)
+  const thread = await talk(h, id, 'Count the seeds')
+  const put = await talk(h, id, 'Put away')
+  await h.call(id, 'thread.archive', { thread: put })
+  const reads: [string, object][] = [
+    ['thread.history', { thread, before: 1_000_000 }], ['thread.lastAnswer', { thread }], ['thread.archived', {}], ['agent.models', {}], ['thread.list', { archived: true }],
+  ]
+  const plain = (value: unknown) => JSON.parse(JSON.stringify(value, (key, v) => key === 'copy' ? undefined : v)) as unknown
+  const there = []
+  for (const [method, params] of reads) there.push(plain(await h.call(id, method, params)))
+  const view = await h.call<View>(id, 'thread.watch', { thread })
+  expect((await h.call<ThreadInfo[]>(id, 'thread.list'))[0]!.copy).toBeUndefined()
+  await asleep(h, id)
+  for (const [i, [method, params]] of reads.entries()) expect(plain(await h.call(id, method, params)), method).toEqual(there[i])
+  const copy = await h.call<View & { value: { docs: object } }>(id, 'thread.watch', { thread })
+  expect(copy.value.entries).toEqual(view.value.entries)
+  expect(Object.keys(copy.value.docs)).toContain('pi.agent')
+  expect(await h.call(id, 'action.run', { id: 'thread.lastAnswer', params: { thread } })).toEqual(there[1])
+  expect((await h.call<{ value: unknown }>(id, 'value.watch', { key: 'projects' })).value).toBeInstanceOf(Array)
+  expect((await h.call<{ value: unknown }>(id, 'value.watch', { key: 'git.status', scope: thread })).value).toBeNull()
+
+  // Looked at here: clear here at once, for whoever lists them, and there once it's up.
+  const list = await h.call<{ sub: string; value: ThreadInfo[] }>(id, 'threads.watch')
+  expect(list.value).toMatchObject([{ id: thread, status: { state: 'done' }, copy: { at: expect.any(Number) } }])
+  await h.call(id, 'thread.seen', { thread })
+  await until(() => h.events.some((e) => e.method === 'threads.changed' && (e.params as { sub: string; value: ThreadInfo[] }).sub === list.sub && (e.params as { value: ThreadInfo[] }).value[0]!.status.state === 'idle'))
+  await expect(h.call(id, 'thread.rename', { thread, title: 'x' })).rejects.toMatchObject({ kind: 'asleep' })
+  await expect(h.call(id, 'image.read', { thread, image: { path: 'a.png' } })).rejects.toMatchObject({ kind: 'not_found' })
+  await expect(h.call(id, 'thread.watch', { thread: '99' })).rejects.toMatchObject({ kind: 'not_found' })
+  expect(b.running).toBe(false)
+  await h.away.machines.wake(id)
+  await until(() => h.events.some((e) => e.method === 'watch.end' && (e.params as { sub: string }).sub === list.sub))
+  expect((await h.call<ThreadInfo[]>(id, 'thread.list'))[0]).toMatchObject({ id: thread, status: { state: 'idle' } })
+
+  // Looked at here, and gone on there since: it's new to them still.
+  const again = await talk(h, id, 'Again')
+  await asleep(h, id)
+  await b.start()
+  const direct = await connectSocket(join(w.dir, 'box.sock'))
+  await direct.peer.call('hello', { client: 'test', version: PROTOCOL_VERSION })
+  await direct.peer.call('thread.send', { thread: again, text: 'More' })
+  await until(async () => (await direct.peer.call<{ thread: ThreadInfo }>('thread.read', { thread: again, wait: true })).thread.status.state === 'done')
+  direct.socket.destroy()
+  await h.call(id, 'thread.seen', { thread: again })
+  await h.away.machines.wake(id)
+  expect((await h.call<ThreadInfo[]>(id, 'thread.list')).find((t) => t.id === again)).toMatchObject({ status: { state: 'done' } })
+})
+
+it('gives back what was held once the machine is gone, with the conversation it was for', async () => {
+  const b = await box(w)
+  const h = await home(w, b.owner)
+  const id = await linked(h, b)
+  const thread = await talk(h, id, 'one')
+  await asleep(h, id)
+  b.gone = true
+  b.owner.start = async () => {}
+  await send(h, id, thread, 'two')
+  await until(() => !h.entry(id), 'it off the list')
+  const { synthetic } = h.away
+  const [kept] = synthetic.list({ archived: true })
+  expect(isKept(kept!.id)).toBe(true)
+  const call = <T>(method: string, params: object) => synthetic.answer(method, { thread: kept!.id, ...params }, {})!.answer() as Promise<T>
+  expect(h.away.queue.held({ machine: 'local', thread: kept!.id })).toMatchObject([{ id: 'two', failed: 'The VM is gone' }])
+  expect(await call('thread.withdraw', { submission: 'two' })).toMatchObject({ status: 'withdrawn', returned: { content: 'two' } })
+  expect((await call<View>('thread.watch', {})).value.entries.length).toBeGreaterThan(0)
+  expect(await call('thread.read', {})).toMatchObject({ thread: { id: kept!.id, archived: true }, answer: expect.any(String) })
+  expect(await call('thread.handoffDraft', {})).toMatchObject({ title: 'one (handoff)', prompt: expect.stringContaining('one') })
+  for (const [method, params] of [['thread.send', { text: 'x' }], ['thread.unarchive', {}]] as const) await expect(call(method, params)).rejects.toMatchObject({ kind: 'gone' })
+  expect(synthetic.answer('thread.forget', { thread: kept!.id }, {})).toBeUndefined()
+})
+
+/** Home as the app runs it, with an extension that starts threads on `b`: what a window sees of it. */
+async function daemon(b: Box, prepare: () => Promise<void>) {
+  const vms = defineDaemonExtension({ name: 'vms', version: '1.0.0', api: '^5.96', setup(superego) {
+    superego.machines.own(b.owner)
+    superego.place({
+      id: 'vms', label: 'New VM', kind: VM, starting: 'Starting a VM', failed: "Couldn't start a VM", offer: () => true, describe: () => ({}),
+      async prepare(at) {
+        const machine = superego.machines.list().find((m) => m.thread === at.id) ?? await superego.machines.add({ label: at.title, target: 'box', kind: VM, thread: at.id })
+        await prepare()
+        return { machine: machine.id, cwd: w.dir }
+      },
+      discard: async () => {},
+    })
+  } })
+  const dataDir = join(w.dir, 'home')
+  const daemon = await openDaemon({ app: homeApp, dataDir, defaultCwd: w.dir, agentsDir: join(w.dir, 'agents'), extensions: [vms], reach(self) {
+    const hub = machineHub({ app: homeApp, dataDir, self })
+    return { ...hub, own: { ...hub.own!, link: (options) => hub.own!.link({ ...options, route: { target: '', via: b.via } }) } }
+  } })
+  const socket = join(w.dir, 'home.sock')
+  const server = await listen(daemon, socket)
+  w.cleanups.push(async () => { server.close(); await daemon.close() })
+  const { peer, socket: conn } = await connectSocket(socket)
+  w.cleanups.push(() => conn.destroy())
+  await peer.call('hello', { client: 'test', version: PROTOCOL_VERSION })
+  return peer
+}
+const heldIn = async (peer: RpcPeer) => (await peer.call<{ value: Record<string, HeldMessage[]> }>('value.watch', { key: HELD })).value
+
+it('holds what is written to a start, behind the message it goes with, and sends it to the thread it becomes', async () => {
+  const b = await box(w)
+  let go!: () => void
+  const window = await daemon(b, () => new Promise<void>((resolve) => { go = resolve }))
+  const listed: ThreadInfo[][] = []
+  const { sub, value } = await window.call<{ sub: string; value: ThreadInfo[] }>('threads.watch', {})
+  listed.push(value)
+  window.on('threads.changed', (change: { sub: string; value: ThreadInfo[] }) => { if (change.sub === sub) listed.push(change.value) })
+  const mine = await window.call<ThreadInfo>('thread.start', { title: 'Mine' })
+  const { id } = await window.call<ThreadInfo>('thread.start', { cwd: w.dir, place: 'vms', prompt: 'one' })
+  await until(() => listed.at(-1)!.length === 2, 'both listed')
+  expect(listed.at(-1)!.map((t) => t.id)).toEqual([id, mine.id])
+  expect((await window.call<ThreadInfo[]>('thread.list', {})).map((t) => t.id)).toEqual([id, mine.id])
+  expect(await window.call('action.run', { id: 'thread.send', params: { thread: id, text: 'two', requestId: 'two' } })).toEqual({ submission: 'two' })
+  await window.call('thread.send', { thread: id, text: 'three', requestId: 'three' })
+  expect((await heldIn(window))[`local/${id}`]).toMatchObject([{ id, text: 'one', prompt: true }, { id: 'two' }, { id: 'three' }])
+  await window.call('thread.withdraw', { thread: id, submission: 'three' })
+  await expect(window.call('relay.as', { caller: { from: mine.id }, method: 'thread.send', params: { thread: id, text: 'x' } })).rejects.toMatchObject({ kind: 'consent' })
+  expect((await window.call<View>('thread.watch', { thread: id })).value.entries).toEqual([])
+  await expect(window.call('thread.stop', { thread: id })).rejects.toMatchObject({ kind: 'not_found' })
+  await until(() => go)
+  go()
+  const where = () => window.call<{ machine: string; thread: string } | null>('thread.where', { machine: 'local', thread: id })
+  await until(where, 'it to be the thread')
+  const there = (await where())!
+  // From a window that didn't hear: to the same thread.
+  await window.call('thread.send', { thread: id, text: 'four', requestId: 'four' })
+  await until(async () => Object.keys(await heldIn(window)).length === 0, 'all sent')
+  const said = async () => (await window.call<View>('relay.call', { machine: there.machine, method: 'thread.watch', params: { thread: there.thread } })).value.entries
+    .flatMap((entry) => entry.model ?? []).filter((m) => m.role === 'user').map((m) => typeof m.content === 'string' ? m.content : (m.content as { text?: string }[]).map((part) => part.text ?? '').join(''))
+  await until(async () => (await said()).length === 3)
+  expect(await said()).toEqual(['one', 'two', 'four'])
+})
+
+it('holds what was written to a start for the thread it becomes here, its refused first message before it', async () => {
+  const b = await box(w)
+  const window = await daemon(b, async () => { throw new Error('setup exited 1') })
+  const { id } = await window.call<ThreadInfo>('thread.start', { cwd: w.dir, place: 'vms', prompt: 'one' })
+  await window.call('thread.send', { thread: id, text: 'two', requestId: 'two' })
+  const job = async () => (await window.call<{ value: Record<string, { state: string; token: string }> }>('value.watch', { key: 'jobs' })).value[`local/${id}`]
+  await until(async () => (await job())?.state === 'failed')
+  await window.call('job.answer', { job: id, token: (await job())!.token, choice: 'here' })
+  const where = () => window.call<{ machine: string; thread: string } | null>('thread.where', { machine: 'local', thread: id })
+  await until(where)
+  const { machine, thread } = (await where())!
+  expect(machine).toBe('local')
+  const said = async () => (await window.call<View>('thread.watch', { thread })).value.entries.flatMap((entry) => entry.model ?? []).filter((m) => m.role === 'user').length
+  await until(async () => await said() === 2, 'both there')
+  expect(await heldIn(window)).toEqual({})
+})

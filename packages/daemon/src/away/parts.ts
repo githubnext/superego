@@ -1,7 +1,7 @@
 // How the away module is divided between those who build it: what the machines' half (`Machines`: owned machines, their
 // one link, copies, held messages) gives the threads' half (starts, archives, what's kept for good), and what that gives
 // back (`Synthetic`: the threads that are only here). Types alone; each half is written and tested against the other's.
-import type { Caller, HeldMessage, MachineEntry, MachineKind, ModelCatalog, ThreadEnded, ThreadId, ThreadInfo } from '@superegotools/protocol'
+import type { Attachment, Caller, HeldMessage, MachineEntry, MachineKind, ModelCatalog, ThreadEnded, ThreadId, ThreadInfo, ThreadPlace } from '@superegotools/protocol'
 import type { MachineStands } from './extension.ts'
 
 /** The database both write in (`away.sqlite`): what must be true together is written in one `transaction`, synchronous. */
@@ -31,11 +31,17 @@ export type Machines = {
    * again, whatever happens, and `AtMachine.erase` is what's left to do, until it's certain; then the row is `removed`.
    */
   deleting(id: string): void
-  /** A start's queue is its thread's from now, inside a `Store.transaction`; a send to the start goes there too. */
-  moveQueue(start: ThreadId, to: { machine: string; thread: ThreadId }): void
+  /**
+   * What's held for a start is held for `to` from now, and sent there in order, inside a `Store.transaction`: a thread of
+   * a machine's, or of this daemon's own (`local`). `refused`: its first message was, and `why`: it goes before them all
+   * as `failed`, to be taken back. A send to the start goes there too, once `thread.where` says so.
+   */
+  moveQueue(start: ThreadId, to: ThreadPlace, refused?: { id: string; text: string; attachments: Attachment[]; at: number; why: string }): void
   /** What's held for a thread, oldest first; taken out of the queue, inside a `Store.transaction`, as failed rows of another (`why`). */
   held(at: { machine: string; thread: ThreadId }): HeldMessage[]
   giveBack(from: { machine: string; thread: ThreadId }, to: ThreadId, why: string): void
+  /** What's held for a thread is gone with it, inside a `Store.transaction`: a start's (`local`), or a kept copy's, forgotten. */
+  drop(at: ThreadPlace): void
 }
 
 /** A machine while something has it to itself (`Machines.exclusive`). */

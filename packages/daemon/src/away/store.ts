@@ -14,9 +14,10 @@ import type { Store } from './parts.ts'
  * to be gone yet, so nothing is done with it; `resting`, its Superego was put to rest (`machine.quiesce`) and not back; `facts`, who it was and what it offered
  * as it was last connected; `catalog` and `projects`, its models and projects then.
  * `copies`: a thread as last copied, `info` its ThreadInfo, `view` what of its transcript view isn't entries; `pull` the
- * number of the copying that wrote it. Kept for good (`keptId`), its `machine` is '' and it says how it `ended`.
+ * number of the copying that wrote it, `seen` the entry the user saw it up to here, which its machine isn't told yet. Kept for good (`keptId`), its `machine` is '' and it says how it `ended`.
  * `moved`: the machines gone, by their link's id, to the daemon's that names what's kept of them.
- * `held`: messages waiting, in the order of `seq`, as they'd be sent (`params`).
+ * `held`: messages waiting, in the order of `seq`, as they'd be sent (`params`). `sent`: what those that went are known by
+ * where they went, for a while.
  */
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS machines (
@@ -26,7 +27,7 @@ CREATE TABLE IF NOT EXISTS machines (
 ) STRICT;
 CREATE TABLE IF NOT EXISTS copies (
   machine TEXT NOT NULL, thread TEXT NOT NULL, info TEXT NOT NULL, view TEXT NOT NULL, pull INTEGER NOT NULL, at INTEGER NOT NULL,
-  behind TEXT, ended TEXT, PRIMARY KEY (machine, thread)
+  behind TEXT, ended TEXT, seen INTEGER, PRIMARY KEY (machine, thread)
 ) STRICT;
 CREATE TABLE IF NOT EXISTS entries (machine TEXT NOT NULL, thread TEXT NOT NULL, id INTEGER NOT NULL, json TEXT NOT NULL, PRIMARY KEY (machine, thread, id)) STRICT, WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS images (
@@ -38,7 +39,12 @@ CREATE TABLE IF NOT EXISTS held (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, machine TEXT NOT NULL, thread TEXT NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL,
   params TEXT NOT NULL, sending INTEGER NOT NULL DEFAULT 0, failed TEXT, UNIQUE (machine, thread, id)
 ) STRICT;
+CREATE TABLE IF NOT EXISTS sent (machine TEXT NOT NULL, thread TEXT NOT NULL, id TEXT NOT NULL, submission TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (machine, thread, id)) STRICT;
 `
+/** Columns a table got after it was first made: added to one made before. */
+const ADDED: [table: string, column: string, type: string][] = [
+  ['machines', 'claiming', 'INTEGER NOT NULL DEFAULT 0'], ['machines', 'resting', 'INTEGER NOT NULL DEFAULT 0'], ['copies', 'seen', 'INTEGER'],
+]
 
 export function openStore(dataDir: string): Store & { close(): void } {
   const { DatabaseSync: Database } = process.getBuiltinModule('node:sqlite')
@@ -49,6 +55,9 @@ export function openStore(dataDir: string): Store & { close(): void } {
   // FULL: what's written before the provider is asked for something is there after a power cut, too.
   db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;')
   db.exec(SCHEMA)
+  for (const [table, column, type] of ADDED) {
+    if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get(table, column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
+  }
   const statements = new Map<string, ReturnType<DatabaseSync['prepare']>>()
   const prepared = (sql: string) => {
     let statement = statements.get(sql)

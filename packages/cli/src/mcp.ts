@@ -7,7 +7,7 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, type Tool } from '@modelcontextprotocol/sdk/types.js'
-import { PROTOCOL_VERSION, RpcError, type ActionInfo, type AppConfig, type Hello, type ThreadInfo } from '@superegotools/protocol'
+import { isStart, PROTOCOL_VERSION, RpcError, type ActionInfo, type AppConfig, type Hello, type ThreadInfo } from '@superegotools/protocol'
 import type { Transport } from '@superegotools/client'
 import { brief, readThread } from './read.ts'
 
@@ -90,7 +90,7 @@ export async function serveMcp({ app, label, connect }: McpOptions): Promise<voi
 
   server.setRequestHandler(CallToolRequestSchema, async ({ params: { name, arguments: args = {} } }, { signal }) => {
     try {
-      if (name === 'thread_list') return text((await call<ThreadInfo[]>('thread.list', { archived: Boolean(args.archived) })).map(brief))
+      if (name === 'thread_list') return text((await call<ThreadInfo[]>('thread.list', { archived: Boolean(args.archived) })).filter((thread) => !isStart(thread.id)).map(brief))
       if (name === 'thread_read') return text(await readThread(call, (await daemon()).hello, String(args.thread ?? ''), { wait: Boolean(args.wait), signal, label }))
       // Any other is an action, by its id: the daemon refuses one that isn't exposed, or isn't allowed now, saying why.
       return text(await call('action.run', { id: name.replaceAll('_', '.'), params: args, exposure: 'outside' }) ?? { ok: true })

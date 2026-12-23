@@ -13,11 +13,13 @@
 //             erased, and takes the row out once that's certain
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
-import { isStart, PROJECTS, RpcError, type Caller, type Json, type MachineEntry, type MachineKind, type ModelCatalog, type ThreadEnded, type ThreadId, type ThreadInfo } from '@superegotools/protocol'
+import { isStart, PROJECTS, RpcError, type Caller, type HeldMessage, type Json, type MachineEntry, type MachineKind, type ModelCatalog, type ThreadEnded, type ThreadId, type ThreadInfo, type ThreadPlace } from '@superegotools/protocol'
 import type { MachineDraft, OwnLink, OwnReach, OwnRoute } from '../relay.ts'
 import { allThreads, isBusy, type Ask, type CopyStore } from './copies.ts'
 import type { MachineClaim, MachineOwner, MachineStands, OwnerCall, Slept } from './extension.ts'
-import type { AtMachine, Machines, Owned, Store } from './parts.ts'
+import type { AtMachine, Machines, Owned, Store, Synthetic } from './parts.ts'
+import type { Queue, Sent } from './queue.ts'
+import { createAsleep, meant } from './serve.ts'
 
 type State = 'up' | 'settling' | 'pausing' | 'asleep' | 'waking' | 'deleting'
 type Row = {
@@ -47,8 +49,6 @@ export const TIMES = {
 
 const reason = (error: unknown) => error instanceof Error ? error.message : String(error)
 const kindOf = (error: unknown) => error instanceof RpcError ? error.kind : 'error'
-/** An extension's name as a sentence starts with it: "Cloud machines". */
-const said = (extension: string) => extension.charAt(0).toUpperCase() + extension.slice(1).replace(/-/g, ' ')
 const delay = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms).unref?.() })
 const within = <T>(work: Promise<T>, ms: number, late: () => Error): Promise<T> => {
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -58,19 +58,20 @@ const within = <T>(work: Promise<T>, ms: number, late: () => Error): Promise<T> 
 /** What `ask` rejects with when nobody answers for a machine now: what was asked for stands, and is asked again once someone does. */
 const UNOWNED = 'unowned'
 
-/** How the machines of each extension are run, as it says (`machines.own`), while it's set up. */
-export function createOwners() {
+/** How the machines of each extension are run, as it says (`machines.own`), while it's set up. `said`: what an extension is called. */
+export function createOwners(said: (extension: string) => string) {
   const owners = new Map<string, { owner: MachineOwner; gone: Promise<never>; leave(error: Error): void; signal: AbortSignal }>()
   const listeners = new Set<(extension: string) => void>()
   const off = (extension: string) => new RpcError(UNOWNED, `${said(extension)} isn't on`)
   let closed = false
   return {
+    said,
     set(extension: string, owner: MachineOwner): () => void {
       if (owners.has(extension)) throw new Error(`Extension ${extension} already says how its machines are run`)
       let leave!: (error: Error) => void
       const ended = new AbortController()
       const gone = new Promise<never>((_, reject) => { leave = (error) => { reject(error); ended.abort(error) } })
-      gone.catch(() => {})
+      gone.catch(() => {}) // Nobody may be asking as it goes.
       const entry = { owner, gone, leave, signal: ended.signal }
       owners.set(extension, entry)
       // Once its setup is over: it's asked nothing in the middle of it.
@@ -120,6 +121,11 @@ export type MachineUse = {
   archive?(machine: Owned): void
   /** What a call to it is taken for by the threads' half instead of passed on (its thread archived, or started over), if it is. */
   takes?(machine: Owned, method: string, params: unknown): Promise<unknown> | undefined
+  /** The threads being started here, and the first message each goes with. */
+  starts?: Synthetic
+  prompt?(start: ThreadId): HeldMessage | undefined
+  /** Where a thread that isn't where it was is now. */
+  where?(at: ThreadPlace): ThreadPlace | null
 }
 
 /** A machine, as this process has it. */
@@ -152,7 +158,7 @@ export type OwnedMachines = ReturnType<typeof createMachines>
 export function createMachines({ store, copies, queue, reach, owners, use = {}, times: given = {} }: {
   store: Store
   copies: CopyStore
-  queue: Pick<Machines, 'moveQueue' | 'held' | 'giveBack'>
+  queue: Queue
   /** Unset, this daemon reaches no other machine: none can be owned. */
   reach: OwnReach | undefined
   owners: Owners
@@ -163,6 +169,8 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
   const lives = new Map<string, Live>()
   const listeners = new Set<(machine: string, method: string, params: unknown) => void>()
   let closed = false
+  const { said } = owners
+  const asleep = createAsleep({ copies, tell: (machine, method, params) => emit(machine, method, params) })
   /** Which operation what runs now is part of (`exclusive`). */
   const inside = new AsyncLocalStorage<object>()
   // Whoever hears of a change does what it does of its own accord: it's no part of the operation that made it.
@@ -292,8 +300,11 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
       write(live.id, { facts: JSON.stringify(factsOf(entry)), daemon: entry.machine!.id })
       if (!live.op) void unrest(live)
       follow(live)
+      void queue.pump(live.id)
     } else live.follow?.stop()
-    emit(live.id, method, { ...entry, state: entryOf(need(live.id)).state })
+    // While it isn't up, its copies answer: a link coming or going meanwhile ends none of the watches there.
+    if (need(live.id).state === 'up') emit(live.id, method, entry)
+    else changed()
     for (const tell of [...live.waiting]) tell()
     tend(live)
   }
@@ -318,7 +329,11 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
   async function readFacts(live: Live) {
     const [catalog, projects] = await Promise.all([
       ask(live)('agent.models', {}),
-      (ask(live)('value.watch', { key: PROJECTS }) as Promise<{ sub: string; value: Json }>).then(({ sub, value }) => { void ask(live)('unwatch', { sub }).catch(() => {}); return value }),
+      (ask(live)('value.watch', { key: PROJECTS }) as Promise<{ sub: string; value: Json }>).then(({ sub, value }) => {
+        // One that can't be let go of ends with the link.
+        void ask(live)('unwatch', { sub }).catch(() => {})
+        return value
+      }),
     ])
     if (rowOf(live.id)) write(live.id, { catalog: JSON.stringify(catalog), projects: JSON.stringify(projects) })
   }
@@ -358,7 +373,7 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
         delete live.op
         const left = closed ? undefined : rowOf(id)
         // What it left up is linked to, whatever it did with the link meanwhile, and at work again.
-        if (left?.state === 'up') { open(live); tend(live); void unrest(live) }
+        if (left?.state === 'up') { open(live); tend(live); void unrest(live).then(() => queue.pump(id)) }
         else if (!left && !closed) forget(live)
       }
     })
@@ -388,8 +403,8 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
     async bar() { live.barred = true; await unlink(live) },
     unbar() { delete live.barred },
     async settle() {
-      const threads = store.all<{ thread: string }>('SELECT DISTINCT thread FROM held WHERE machine = ?', live.id)
-      return threads.map(({ thread }) => ({ thread, messages: queue.held({ machine: live.id, thread }) }))
+      await queue.settle(live.id)
+      return queue.threads(live.id).map((thread) => ({ thread, messages: queue.held({ machine: live.id, thread }) }))
     },
     erase: () => erase(live),
   })
@@ -411,7 +426,7 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
   }
 
   /** Every change between it and its copies: what was watched there ends, and is asked for again where it's answered now. */
-  const turned = (live: Live) => emit(live.id, '$away', null)
+  const turned = (live: Live) => { asleep.ended(live.id); emit(live.id, '$away', null) }
 
   /** Up and linked to: started if it's asleep, or turns out to be. */
   async function raise(live: Live): Promise<void> {
@@ -448,6 +463,7 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
         console.error(`Machine ${id}, once started:`, error)
         live.problem = `It's up, but what's done as it wakes failed: ${reason(error)}`
       })
+      await copies.tellSeen(id, ask(live)).catch((error: unknown) => console.error(`Telling machine ${id} what was seen of its threads:`, error))
       write(id, { state: 'up', wanted: 0 })
       turned(live)
     } catch (error) {
@@ -531,16 +547,28 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
       return { title: `The ${noun} is gone`, detail: `Deleted${detail ? ` at ${detail}` : ''}. The conversation is as of ${at ? new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'when it was last here'}; its branches weren't brought here.` }
     }
     store.transaction(() => {
-      const threads = store.all<{ thread: string }>('SELECT DISTINCT thread FROM held WHERE machine = ?', live.id)
+      const threads = queue.threads(live.id)
+      for (const thread of threads) {
+        const at = Date.now()
+        copies.stub(live.id, { id: thread, title: row.label, cwd: '', createdAt: at, activeAt: at, project: { root: '', name: '' }, status: { state: 'idle' } }, 'It was gone before it was ever copied here')
+      }
       copies.keep(live.id, ended)
-      for (const { thread } of threads) {
+      for (const thread of threads) {
         const to = copies.keptOf(live.id, thread)
         if (to) queue.giveBack({ machine: live.id, thread }, to, `The ${noun} is gone`)
       }
-      store.run('DELETE FROM machines WHERE id = ?', live.id)
+      gone(live.id)
     })
+
     turned(live)
     changed()
+  }
+
+  /** Its row out, and with it what's here of it: its threads' copies (those kept for good are no longer its), and what's held for them. */
+  function gone(id: string) {
+    copies.drop(id)
+    queue.dropAll(id)
+    store.run('DELETE FROM machines WHERE id = ?', id)
   }
 
   /** A machine off the list: nothing of it goes on here. */
@@ -561,7 +589,9 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
     if (row.state === 'up') { open(live); live.link?.nudge(); return }
     // Being deleted, it's its job's to go on with.
     if (!owners.has(row.owner) || row.state === 'deleting') return
-    if (row.wanted || row.state === 'waking') return void wake(live.id).catch(() => { /* Said on its row. */ })
+    // Written to, and this daemon stopped before it could wake it; or sent, and whether it arrived isn't known.
+    const written = row.state === 'asleep' && queue.wants(live.id, { sending: row.problem !== null })
+    if (row.wanted || row.state === 'waking' || written) return void wake(live.id).catch(() => { /* Said on its row. */ })
     if (row.state === 'pausing') return again(async () => { if (rowOf(live.id)?.state === 'pausing' && !rowOf(live.id)!.wanted) await stop(live) })
   }
 
@@ -584,9 +614,10 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
         if (now.state === 'up' || now.state === 'deleting') await raise(live)
         // Told as it fails: that it's then stopped again is no part of the answer.
         else await start(live, (error) => end(() => reject(error)))
-      }).then(() => end(resolve), (error) => end(() => reject(error)))
+        // What was held for it is sent first: not waited for past that by what comes next for it.
+      }).then(() => queue.pump(id)).then(() => end(resolve), (error) => end(() => reject(error)))
     })
-    waking.catch(() => {})
+    waking.catch(() => {}) // Said on its row, whether anyone waits for it or not.
     return waking
   }
 
@@ -608,7 +639,7 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
         if (row.state === 'asleep' || row.state === 'pausing') return resolve(behind())
         if (row.state === 'deleting') throw goneError(row)
         if (row.claiming) throw new RpcError('busy', 'It is still being taken over from machines.json, so something else may link to it')
-        const stays = use.stays?.(ownedOf(row))
+        const stays = use.stays?.(ownedOf(row)) ?? (queue.wants(id) ? 'A message is on its way to it' : undefined)
         if (stays) throw new RpcError('busy', stays)
         // Out of reach now, its threads can't be looked at: it may be at work.
         if (stateOf(live) !== 'connected') throw new RpcError('disconnected', `${labelOf(row)} is not connected, so its threads can't be copied here`)
@@ -622,7 +653,7 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
           await quiesce(live)
           live.follow?.stop()
           await copyBefore(live, threads)
-          if (rowOf(id)!.wanted) throw new RpcError('busy', 'It was written to as it went to sleep')
+          if (rowOf(id)!.wanted || queue.wants(id)) throw new RpcError('busy', 'It was written to as it went to sleep')
         } catch (error) {
           write(id, { state: 'up', wanted: 0 })
           turned(live)
@@ -680,27 +711,96 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
     return ask(live)('relay.as', { caller, method, params })
   }
 
+  /** A call over its link, one it isn't put to sleep in the middle of. */
+  async function through(live: Live, over: Promise<unknown>): Promise<unknown> {
+    const key = {}
+    let cut!: (error: Error) => void
+    const given = new Promise<never>((_, reject) => { cut = reject })
+    live.calls.set(key, { over, cut })
+    try { return await Promise.race([over, given]) } finally { live.calls.delete(key) }
+  }
+
+  const ASLEEP = 'Ask the user to wake it.'
+  const isAsleep = (row: Row) => new RpcError('asleep', `${labelOf(row)} is asleep`, { hint: ASLEEP })
+  const archiving = () => new RpcError('busy', 'Archiving…')
+
   /** A call over its link, for anyone here: `asleep` when it isn't up, refused what writes while it's being archived. */
   async function call(id: string, method: string, params: unknown): Promise<unknown> {
     const row = need(id)
     const live = liveOf(id)
     if (row.state === 'deleting') throw goneError(row)
-    const taken = use.takes?.(ownedOf(row), method, params)
-    if (taken) return taken
-    if (row.state !== 'up') throw new RpcError('asleep', `${labelOf(row)} is asleep`, { hint: 'Ask the user to wake it.' })
-    const meant = method === 'relay.as' ? (params as { method?: string }).method ?? '' : method
-    if (row.reserved && !READS.has(meant)) throw new RpcError('busy', 'Archiving…')
-    const key = {}
-    let cut!: (error: Error) => void
-    const given = new Promise<never>((_, reject) => { cut = reject })
-    const over = ask(live)(method, params)
-    live.calls.set(key, { over, cut })
-    try { return await Promise.race([over, given]) } finally { live.calls.delete(key) }
+    if (row.state !== 'up') throw isAsleep(row)
+    const inner = method === 'relay.as' ? params as { method: string; params: unknown } : { method, params }
+    const { id: what } = meant(inner.method, inner.params)
+    if (row.reserved && !READS.has(what)) throw archiving()
+    return through(live, ask(live)(method, params))
+  }
+
+  /**
+   * What's answered here of a call to a machine: what the threads' half takes, a message of the user's (held, or passed on
+   * in its turn), and, while it isn't up, what its copies say. Undefined: it's for the machine itself (`call`).
+   */
+  function take(id: string, method: string, given: unknown, caller: Caller): Promise<unknown> | undefined {
+    const row = need(id)
+    if (row.state === 'deleting') return Promise.reject(goneError(row))
+    const { id: what, params, exposure, agent } = meant(method, given, caller)
+    const theirs = caller.from || caller.extension ? use.takes?.(ownedOf(row), 'relay.as', { caller, method, params: given }) : use.takes?.(ownedOf(row), method, given)
+    if (theirs) return theirs
+    if (what === 'thread.send') {
+      const { thread, requestId, ...message } = params as { thread: string; requestId?: string } & Sent
+      if (row.reserved) return Promise.reject(archiving())
+      // An agent's isn't held, nor does it wake anything: it's told, and it doesn't overtake the user's.
+      if (agent) {
+        if (row.state !== 'up') return Promise.reject(isAsleep(row))
+        return queue.held({ machine: id, thread }).length ? Promise.reject(new RpcError('busy', 'What the user wrote to it goes first, and is still waiting')) : undefined
+      }
+      return admit(row, thread, requestId, { ...message, ...(exposure ? { exposure } : {}) })
+    }
+    if (what === 'thread.withdraw' && !agent) return withdraw({ machine: id, thread: String(params.thread) }, String(params.submission))
+    if (row.state === 'up') return undefined
+    return (async () => {
+      const answer = asleep.answer(id, row, what, params)
+      if (!answer) throw isAsleep(row)
+      return answer.value
+    })()
+  }
+
+  /** The user's message to a thread there: it wakes the machine, or finds its link, when that's what it waits for. */
+  async function admit(row: Row, thread: string, requestId: string | undefined, message: Sent) {
+    // To a thread that is there, as far as is known here: one never copied is its machine's to say.
+    if (row.state !== 'up' && !copies.info(row.id, thread)) throw new RpcError('not_found', `No thread ${thread}`)
+    if (copies.info(row.id, thread)?.archived && row.state !== 'up') throw new RpcError('archived', 'It is archived: unarchive it first')
+    const answer = await queue.admit({ machine: row.id, thread }, requestId, message)
+    if (queue.wants(row.id) && !ready(row.id)) inside.exit(() => { wake(row.id).catch((error: unknown) => console.error(`Waking machine ${row.id} for a message:`, error)) })
+    return answer
+  }
+
+  /** Take back a message to a thread there: from the queue here, or, gone there, out of its own. */
+  async function withdraw({ machine, thread }: ThreadPlace, submission: string): Promise<unknown> {
+    const taken = await queue.withdraw({ machine, thread }, submission)
+    if (taken && 'status' in taken) return taken
+    const row = need(machine)
+    // Nothing waits its turn in a thread of a machine that sleeps.
+    if (row.state !== 'up') return { status: 'settled' }
+    return call(machine, 'thread.withdraw', { thread, submission: taken?.sent ?? submission })
+  }
+
+  /** Whether a machine takes what's held for it now. */
+  const ready = (id: string) => {
+    const row = rowOf(id)
+    const live = lives.get(id)
+    return row !== undefined && row.state === 'up' && !row.reserved && !row.resting && live !== undefined && stateOf(live) === 'connected'
+  }
+  const send = async ({ machine, thread }: ThreadPlace, id: string, { exposure, ...message }: Sent) => {
+    const live = liveOf(machine)
+    const params = { ...message, thread, requestId: id }
+    const [method, given] = exposure ? ['action.run', { id: 'thread.send', params, exposure }] as const : ['thread.send', params] as const
+    return through(live, ask(live)(method, given)) as Promise<{ submission: string }>
   }
 
   const change: Machines['change'] = (id, patch) => {
     if (patch === 'removed') {
-      store.run('DELETE FROM machines WHERE id = ?', id)
+      gone(id)
       const live = lives.get(id)
       // Once the transaction it's in is over, if it went through; its worker sees to it when it's at it.
       if (live) queueMicrotask(() => { if (!live.op && !rowOf(id)) forget(live) })
@@ -708,9 +808,11 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
       return
     }
     write(id, patch)
+    // Its thread isn't archived after all: what's written to it goes on.
+    if (patch.reserved === null) setImmediate(() => { if (!closed && rowOf(id)) void queue.pump(id) })
   }
 
-  const kept = () => rows().filter((row) => !row.thread).map((row) => row.colour ?? undefined)
+  const colours = () => rows().filter((row) => !row.thread).map((row) => row.colour ?? undefined)
 
   function insert(row: Pick<Row, 'id' | 'owner' | 'label' | 'kind' | 'target'> & Partial<Row>) {
     store.run('INSERT INTO machines (id, owner, label, kind, target, command, via, colour, daemon, thread, claiming, state, since) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -722,7 +824,7 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
     return reach
   }
   /** It's this daemon's alone from now: its line of `machines.json`, if it has one, is taken out, and until it is nothing is done with it. */
-  async function take(id: string) {
+  async function takeOut(id: string) {
     const live = liveOf(id)
     try {
       await reaching().take(id, (error) => {
@@ -736,7 +838,7 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
       console.error(`Taking machine ${id} out of machines.json:`, error)
       live.problem = `It couldn't be taken out of machines.json yet: ${reason(error)}`
       changed()
-      setTimeout(() => { if (!closed && rowOf(id)) void take(id) }, times.gate[0]).unref?.()
+      setTimeout(() => { if (!closed && rowOf(id)) void takeOut(id) }, times.gate[0]).unref?.()
       return
     }
     if (closed || !rowOf(id)?.claiming) return
@@ -748,7 +850,7 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
   const machines: Machines = {
     get: (id) => { const row = rowOf(id); return row && ownedOf(row) },
     entry: (id) => { const row = rowOf(id); return row && entryOf(row) },
-    exclusive, change, ...queue,
+    exclusive, change, moveQueue: queue.moveQueue, held: queue.held, giveBack: queue.giveBack, drop: queue.drop,
     deleting(id) {
       const row = need(id)
       if (row.state === 'deleting') return
@@ -759,9 +861,9 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
 
   // As it starts: whatever `machines.json` says of a machine that's owned is out of it before anything links to it.
   for (const { id, state } of rows()) {
-    if (reach) void take(id)
+    if (reach) void takeOut(id)
     // Nothing was asked of its owner yet: it's as it was.
-    if (state === 'settling') write(id, { state: 'up' })
+    if (state === 'settling') write(id, { state: 'up', wanted: 0 })
   }
   owners.onChange((extension) => {
     for (const row of rows()) if (row.owner === extension && owners.has(extension)) void resume(liveOf(row.id))
@@ -770,7 +872,7 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
 
   return {
     ...machines,
-    wake, sleep, refresh, call,
+    wake, sleep, refresh, call, take, withdraw, ready, send,
     /** Link to those that are up. */
     begin() { for (const row of rows()) if (row.state === 'up') open(liveOf(row.id)) },
     has: (id: string) => rowOf(id) !== undefined,
@@ -792,7 +894,7 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
     async git<T>(id: string, work: () => Promise<T>): Promise<T> {
       return exclusive(id, async () => {
         const row = need(id)
-        if (row.state !== 'up') throw new RpcError('asleep', `${labelOf(row)} is asleep`, { hint: 'Ask the user to wake it.' })
+        if (row.state !== 'up') throw isAsleep(row)
         if (stateOf(liveOf(id)) !== 'connected') throw new RpcError('disconnected', `${labelOf(row)} isn't connected`)
         return work()
       })
@@ -807,7 +909,7 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
       const id = randomUUID()
       insert({
         id, owner: extension, label: label?.trim() || where || via!, kind: JSON.stringify(kind), target: where, command: command?.trim() || null, via: via ?? null,
-        ...(thread ? { thread } : { colour: at.colour(kept()) }),
+        ...(thread ? { thread } : { colour: at.colour(colours()) }),
       })
       open(liveOf(id))
       return entryOf(need(id))
@@ -827,8 +929,8 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
         console.warn(`Machine ${id} isn't claimed for ${extension}: ${line ? `its target is ${line.target}, not ${target}` : 'it isn’t in machines.json'}`)
         return
       }
-      insert({ id, owner: extension, kind: JSON.stringify(kind), ...line, colour: line.colour ?? reaching().colour(kept()), claiming: 1 })
-      void take(id)
+      insert({ id, owner: extension, kind: JSON.stringify(kind), ...line, colour: line.colour ?? reaching().colour(colours()), claiming: 1 })
+      void takeOut(id)
     },
     /** A machine that belongs to a thread, kept as an ordinary one by this name. */
     async keep(id: string, name: string): Promise<void> {
@@ -840,7 +942,7 @@ export function createMachines({ store, copies, queue, reach, owners, use = {}, 
       }
       may()
       if (!name.trim()) throw new RpcError('invalid', 'A kept machine needs a name')
-      return alone(id, async () => { may(); write(id, { thread: null, label: name.trim(), colour: reaching().colour(kept()) }) })
+      return alone(id, async () => { may(); write(id, { thread: null, label: name.trim(), colour: reaching().colour(colours()) }) })
     },
     /**
      * Remove it, as the user asks: a job of the threads' half brings home what's there, then deletes it. `thread`: the one

@@ -293,7 +293,7 @@ it('gives up on an owner that does not answer, and looks at what came of it', as
   b.owner.start = () => new Promise(() => {})
   b.owner.look = async () => 'running'
   b.owner.stop = () => new Promise(() => {})
-  await expect(h.away.machines.wake(id)).rejects.toThrow("Vms didn't answer in 0.1s")
+  await expect(h.away.machines.wake(id)).rejects.toThrow("vms didn't answer in 0.1s")
   await until(() => h.entry(id).sleep?.problem?.startsWith('Still running, and may cost'), 'it to say it may cost')
 })
 
@@ -409,8 +409,8 @@ it('without its owner a wake says so, and is made once it is back', async () => 
   await until(() => !b.running && !h.entry(id).sleep?.pausing)
   await h.close()
   h = await home(w, undefined, SHORT)
-  await expect(h.away.machines.wake(id)).rejects.toThrow("Vms isn't on, so the VM can't be woken")
-  expect(h.entry(id)).toMatchObject({ state: 'asleep', sleep: { problem: "Vms isn't on, so the VM can't be woken" } })
+  await expect(h.away.machines.wake(id)).rejects.toThrow("vms isn't on, so the VM can't be woken")
+  expect(h.entry(id)).toMatchObject({ state: 'asleep', sleep: { problem: "vms isn't on, so the VM can't be woken" } })
   h.away.own('vms', b.owner, [])
   await until(() => h.state(id) === 'connected', 'it up')
 })

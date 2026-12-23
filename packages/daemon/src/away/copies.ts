@@ -25,7 +25,7 @@ const WATCHED = LISTS.slice(0, 4)
 
 type Entry = { id: number; kind: string; model?: { role?: string; content?: unknown }[] }
 type View = { conversation: unknown; docs: Record<string, unknown> }
-type Row = { machine: string; thread: string; info: string; view: string; pull: number; at: number; behind: string | null; ended: string | null }
+type Row = { machine: string; thread: string; info: string; view: string; pull: number; at: number; behind: string | null; ended: string | null; seen: number | null }
 type Behind = { thread: ThreadId; why: string }
 
 const reason = (error: unknown) => error instanceof Error ? error.message : String(error)
@@ -54,6 +54,9 @@ export function createCopies(store: Store) {
   const drop = (machine: string, thread: string) => {
     for (const table of ['copies', 'entries', 'images']) store.run(`DELETE FROM ${table} WHERE machine = ? AND thread = ?`, machine, thread)
   }
+  const listeners = new Set<() => void>()
+  /** Those kept for good changed: told once the transaction it's in is over. */
+  const keptChanged = () => queueMicrotask(() => { for (const listener of listeners) listener() })
   const plain = ({ copy: _copy, ...info }: ThreadInfo) => info
 
   /** Bring one thread's copy up to date, all of it. */
@@ -62,7 +65,7 @@ export function createCopies(store: Store) {
     const thread = info.id
     const { sub, value } = await ask('thread.watch', { thread }) as { sub: string; value: View & { entries: Entry[]; before?: number } }
     // Only its value was wanted. One that can't be let go of ends with the link.
-    void ask('unwatch', { sub }).catch(() => {})
+    void ask('unwatch', { sub }).catch(() => {}) // (It says so there.)
     const newest = store.all<{ id: number | null }>('SELECT max(id) AS id FROM entries WHERE machine = ? AND thread = ?', machine, thread)[0]?.id ?? undefined
     let entries = value.entries
     // Whether the first of `entries` is the transcript's first.
@@ -234,11 +237,23 @@ export function createCopies(store: Store) {
   const before = (machine: string, thread: string, id: number) =>
     store.all<{ id: number | null }>('SELECT max(id) AS id FROM entries WHERE machine = ? AND thread = ? AND id < ?', machine, thread, id)[0]?.id ?? undefined
 
+  /** The last thing its agent said, as `thread.lastAnswer` has it. */
+  const answerOf = (machine: string, thread: string) => {
+    for (const entry of entriesOf(machine, thread, Number.MAX_SAFE_INTEGER, 50).reverse()) {
+      const message = entry.model?.[0]
+      if (message?.role !== 'assistant' || !Array.isArray(message.content)) continue
+      const said = (message.content as { type: string; text?: string }[]).filter((part) => part.type === 'text').map((part) => part.text ?? '').join('').trim()
+      if (said) return said
+    }
+    return undefined
+  }
+
   const kept: Copies = {
     keep(machine, ended) {
       const daemon = store.all<{ daemon: string | null }>('SELECT daemon FROM machines WHERE id = ?', machine)[0]?.daemon
       // Never connected to: there's nothing of it here.
       if (!daemon) return
+      keptChanged()
       store.transaction(() => {
         store.run('INSERT OR REPLACE INTO moved (machine, daemon) VALUES (?, ?)', machine, daemon)
         const rows = store.all<Row>('SELECT * FROM copies WHERE machine = ?', machine)
@@ -258,12 +273,15 @@ export function createCopies(store: Store) {
       if (!isKept(thread)) throw new RpcError('invalid', `Thread ${thread} isn't one kept here alone`)
       found('', thread)
       store.transaction(() => drop('', thread))
+      keptChanged()
     },
   }
 
   return {
     ...kept,
     pullAll, follow, late,
+    /** Hear of the threads kept for good as there are more, or fewer. */
+    onKept(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } },
     /** The copies of a machine's threads (`''`: those kept for good), the newest made first. */
     threads: (machine: string) => store.all<Row>('SELECT * FROM copies WHERE machine = ?', machine).map(infoOf).sort((a, b) => b.createdAt - a.createdAt),
     info: (machine: string, thread: ThreadId) => { const row = rowOf(machine, thread); return row && infoOf(row) },
@@ -290,6 +308,32 @@ export function createCopies(store: Store) {
     image(machine: string, thread: ThreadId, at: { entry: number; message: number; block: number }) {
       return store.all<{ mime: string; width: number | null; height: number | null; data: Uint8Array }>('SELECT mime, width, height, data FROM images WHERE machine = ? AND thread = ? AND entry = ? AND message = ? AND block = ?', machine, thread, at.entry, at.message, at.block)[0]
     },
+    answer: answerOf,
+    /**
+     * The user looked at a copy: what it said was new to them isn't now. Whether that changed it. Its machine is told as
+     * it's up (`seen`), if nothing newer is there by then: a pull that finds something forgets it.
+     */
+    see(machine: string, thread: ThreadId): boolean {
+      const row = found(machine, thread)
+      const { unsnoozed, snoozed, ...info } = JSON.parse(row.info) as ThreadInfo
+      const state = info.status.state
+      if (state !== 'done' && state !== 'error' && !unsnoozed && !snoozed) return false
+      const next: ThreadInfo = { ...info, status: state === 'done' || state === 'error' ? { state: 'idle' } : info.status }
+      const newest = before(machine, thread, Number.MAX_SAFE_INTEGER) ?? -1
+      store.run('UPDATE copies SET info = ?, seen = ? WHERE machine = ? AND thread = ?', JSON.stringify(next), newest, machine, thread)
+      return true
+    },
+    /** Tell a machine, up now, what the user saw of its threads here. */
+    async tellSeen(machine: string, ask: Ask): Promise<void> {
+      for (const { thread, seen } of store.all<{ thread: string; seen: number }>('SELECT thread, seen FROM copies WHERE machine = ? AND seen IS NOT NULL', machine)) {
+        const { sub, value } = await ask('thread.watch', { thread }) as { sub: string; value: { entries: Entry[] } }
+        void ask('unwatch', { sub }).catch(() => {}) // As in `pull`.
+        if ((value.entries.at(-1)?.id ?? -1) === seen) await ask('thread.seen', { thread })
+        store.run('UPDATE copies SET seen = NULL WHERE machine = ? AND thread = ? AND seen = ?', machine, thread, seen)
+      }
+    },
+    /** One a message is held for that was never copied: there to be given it back with. */
+    stub(machine: string, info: ThreadInfo, why: string) { if (!rowOf(machine, info.id)) markBehind(machine, info, why) },
     /** Drop what's here of a machine's threads: it was deleted with them. */
     drop(machine: string) { for (const table of ['copies', 'entries', 'images']) store.run(`DELETE FROM ${table} WHERE machine = ?`, machine) },
   }

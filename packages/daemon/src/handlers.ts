@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto'
 import {
   arr, bool, consentRefused, EXTENSION_API, int, lit, num, obj, opt, paramsParser, PROTOCOL_VERSION, RpcError, str, union, unknown, type Caller, type ExtensionAbout, type JsonSchema, type KeepsRunning,
-  type Json, type MachineInfo, type Methods, type Notifications, type PageEvent, type PaneCheckpointResult, type RpcPeer,
+  type Json, type MachineInfo, type ThreadInfo, type Methods, type Notifications, type PageEvent, type PaneCheckpointResult, type RpcPeer,
 } from '@superegotools/protocol'
 import { serveSettings } from '@superegotools/settings'
 import type { Clients, Via } from './clients.ts'
@@ -16,6 +16,7 @@ import type { threadFiles } from './files.ts'
 import type { DaemonContext, Host } from './host.ts'
 import { inProject } from './profile-writes.ts'
 import type { ProfileHost } from './profile-host.ts'
+import type { createSynthetic } from './away/serve.ts'
 import type { Relay } from './relay.ts'
 import type { Threads } from './threads.ts'
 import type { WebUiAllowed } from './web-ui.ts'
@@ -93,13 +94,15 @@ export type Served = {
   files: ReturnType<typeof threadFiles>
   images: WindowImages
   outsideMayStart(): boolean
+  /** The threads only here: being started elsewhere, or kept once their machine was gone. Listed with this machine's own, and answered for. */
+  away: ReturnType<typeof createSynthetic>
   /** What each browser's window lets run of other machines' UI (web-ui.ts). */
   webUi: WebUiAllowed
 }
 
 /** Serve one connection: its methods registered on `peer`, until the returned cleanup, as it disconnects. */
 export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?: () => void }, served: Served): () => void {
-  const { host, machine, clients, pages, relay, extensions, profiles, threads, files, images, webUi } = served
+  const { host, machine, clients, pages, relay, extensions, profiles, threads, files, images, webUi, away } = served
   const { options, settings, router, values } = host
   const subs = new Map<string, () => unknown>()
   const connection = serveConnection(peer, { ...(hangUp ? { hangUp } : {}) })
@@ -182,8 +185,17 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
       const caller: Caller = { ...own(), ...(given.from && !from ? { from: given.from } : {}), ...(given.extension ? { extension: given.extension } : {}) }
       return run(params, caller)
     },
-    'thread.list': ({ archived, hidden, snoozed }: Methods['thread.list']['params']) => threads.list({ archived: Boolean(archived), hidden: Boolean(hidden), snoozed: Boolean(snoozed) }),
-    'thread.archived': ({ limit }: Methods['thread.archived']['params']) => threads.archived({ limit }),
+    'thread.list': async ({ archived, hidden, snoozed }: Methods['thread.list']['params']) => [
+      ...(hidden || snoozed ? [] : away.list({ archived: Boolean(archived) })),
+      ...await threads.list({ archived: Boolean(archived), hidden: Boolean(hidden), snoozed: Boolean(snoozed) }),
+    ],
+    async 'thread.archived'({ limit }: Methods['thread.archived']['params']) {
+      const own = await threads.archived({ limit })
+      const kept = away.list({ archived: true })
+      if (!kept.length) return own
+      const when = (thread: ThreadInfo) => thread.archivedAt ?? thread.activeAt
+      return { threads: [...own.threads, ...kept].sort((a, b) => when(b) - when(a)).slice(0, limit), total: own.total + kept.length }
+    },
     'agent.models': async () => {
       const agents = await extensions.agentMenus()
       return { ...host.agent.catalog(), ...(agents.length ? { agents } : {}) }
@@ -259,11 +271,19 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
     async 'threads.watch'({ hidden = false, snoozed = false }: Methods['threads.watch']['params']) {
       const id = sub()
       const prefix = `{"jsonrpc":"2.0","method":"threads.changed","params":{"sub":${JSON.stringify(id)},"value":`
-      const { value, stop } = await threads.watchList({ hidden: Boolean(hidden), snoozed: Boolean(snoozed) }, (_next, json) => {
-        if (subs.has(id)) peer.notifyRaw(`${prefix}${json}}}\n`)
-      })
-      subs.set(id, stop)
-      return { sub: id, value }
+      // Those only here come before this machine's own: joined as text, as its own list is written once for every watcher.
+      const only = () => hidden || snoozed ? [] : away.list({ archived: false })
+      let own = '[]'
+      const tell = () => {
+        if (!subs.has(id)) return
+        const more = only()
+        peer.notifyRaw(`${prefix}${more.length ? `${JSON.stringify(more).slice(0, -1)}${own === '[]' ? '' : ','}${own.slice(1)}` : own}}}\n`)
+      }
+      const { value, stop } = await threads.watchList({ hidden: Boolean(hidden), snoozed: Boolean(snoozed) }, (_next, json) => { own = json; tell() })
+      own = JSON.stringify(value)
+      const off = hidden || snoozed ? undefined : away.onChange(tell)
+      subs.set(id, () => { off?.(); return stop() })
+      return { sub: id, value: [...only(), ...value] }
     },
     'settings.watch': serveSettings(settings, (params) => notify('settings.changed', params), subs)['settings.watch'],
     async 'file.saveEditor'({ thread, path, sub, before, content }: { thread: string; path: string; sub: string; before: string; content: string }, caller) {
@@ -323,6 +343,8 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
       clients.touch(self)
       const resolved = connection.resolve(method, params)
       const parsed = parse ? parse(resolved) : resolved
+      const theirs = away.answer(method, parsed, caller)
+      if (theirs) return router.has(theirs.id) ? router.track(theirs.id, theirs.params, caller.extension ?? client, theirs.answer, { client: by(caller) }) : theirs.answer()
       const result = handler(parsed, caller)
       if (caller === desktop && (method === 'profile.develop' || (method === 'action.run' && (parsed as { id: string }).id === 'profile.develop'))) {
         return Promise.resolve(result).then((session) => {
