@@ -8,17 +8,18 @@
 // is dressed up: the turns are scripted (test/showcase/lead.mjs), and everything else is the daemon's and the profile's.
 // Last, the lead's lanes on other machines (`lead-board-remote`), which are made up on their way to the window (as
 // machines.mjs makes up its machines): two on workbox (one at its tests, its Change a draft; one done, its pull request
-// approved, opened from its row and its Proof card rather than landed here), one on mbp, away; and the push rule.
+// approved, opened from its row rather than landed here, with no Proof card), one on mbp, away; and the push rule.
 // Then workbox's lane at its tests stalled, made up the same way: its chip and its menu (`lead-stalled`,
-// `lead-stalled-menu`), its card and Sound effects' report as a Proof card on their rows
-// (`lead-card-stalled`, `lead-card-proof`), and the board once it's ignored (`lead-stalled-ignored`).
+// `lead-stalled-menu`), its card on its row (`lead-card-stalled`), and the board once it's ignored (`lead-stalled-ignored`). Last, the push
+// grant: offered in the rules, granted, its header line, its remote repointed (`lead-push-*`), and a lane in review's
+// Archive (`lead-archive-review`).
 import { writeFileSync } from 'node:fs'
 import { ipcMain, app } from 'electron'
 import { openApp, threadRow as row } from './harness.mjs'
 import { CHILDREN, EARLIER, LEAD, LONG_GATE, MORE, PLAN, REQUEST } from './showcase/lead.mjs'
 
 // Off until the scene's last part: the lead's id and this machine's daemon id, which its lanes there name, known then.
-const remote = { on: false, lead: '', self: '', away: 0, stall: 0, ignored: false }
+const remote = { on: false, lead: '', self: '', away: 0, stall: 0, ignored: false, push: undefined, granted: '' }
 const WORKBOX = { id: 'workbox', label: 'workbox', state: 'connected', features: [], extensions: [], machine: { id: 'workbox-id', hostname: 'mikker-workbox' }, colour: 4 }
 const MBP = { id: 'mbp', label: 'mbp', state: 'offline', features: [], extensions: [], machine: { id: 'mbp-id', hostname: 'Mikkels-MBP.localdomain' }, colour: 2 }
 const farm = { root: '/home/me/hamster-farm', name: 'hamster-farm' }
@@ -45,7 +46,7 @@ const lanesThere = () => [
 ]
 const withMachines = (list) => remote.on ? [...list.filter((m) => m.id !== 'workbox' && m.id !== 'mbp'), WORKBOX, MBP] : list
 const WHEEL_TESTS = { tool: 'bash', subject: 'npm test -- test/wheel.test.mjs', intent: 'test' }
-/** Sound effects' report, as the lead's machine kept it when it reported: its Proof card's. */
+/** Sound effects' report, as the lead's machine kept it when it reported: kept, though its pull request lands it. */
 const SOUND_REPORT = {
   id: 'workbox-id/wb9', title: 'Sound effects', outcome: 'done', work: true, merged: false,
   answer: "Squeaks, the wheel's rattle and a chime for the shop, all off until the first click (browsers won't play before one).\n\n" +
@@ -60,11 +61,14 @@ const REVIEWS = {
   'workbox-id/wb9': { provider: 'github', key: 'github.com/mikker/hamster-farm#42', repo: 'mikker/hamster-farm', number: 42, url: 'https://github.com/mikker/hamster-farm/pull/42', bound: 'branch', title: 'Sound effects', state: 'open', checks: 'passing', failing: 0, review: 'approved' },
   'workbox-id/wb7': { provider: 'reforge', key: 'mikker/hamster-farm#7', repo: 'mikker/hamster-farm', number: 7, url: 'https://reforge.build/mikker/hamster-farm/changes/7', bound: 'branch', title: 'Wheel physics', state: 'draft', checks: 'pending', failing: 0, review: 'none' },
 }
-const PUSH = { remote: 'origin', url: 'git@github.com:mikker/hamster-farm.git' }
+const ORIGIN = 'git@github.com:mikker/hamster-farm.git'
+const REMOTES = [{ name: 'fork', urls: ['https://github.com/hamster-fan/hamster-farm.git'] }, { name: 'origin', urls: [ORIGIN] }]
+/** The push rule as the board has it: granted for origin, until the scene's push part (`lead-push-*`) changes it. */
+const PUSH = { remote: 'origin', url: ORIGIN, base: 'main', remotes: REMOTES }
 /** The board's value with mbp unreachable since `remote.away`, workbox's lane at its tests stalled since `remote.stall`, Sound effects' report and their reviews. */
 const boardOf = (value) => remote.on && value && typeof value === 'object' ? {
   ...value, unreachable: { 'mbp-id': remote.away }, remoteReports: [{ ...SOUND_REPORT, at: remote.away + 30 * 60_000 }],
-  reviews: { ...value.reviews, ...REVIEWS }, push: PUSH,
+  reviews: { ...value.reviews, ...REVIEWS }, push: remote.push ?? PUSH,
   ...(remote.stall ? { stalled: { ...value.stalled, 'workbox-id/wb7': { since: remote.stall, title: 'Wheel physics', activity: { ...WHEEL_TESTS, since: remote.stall } } } } : {}),
 } : value
 /** Each board the window watches, by lead: its watch and its value as last sent, to send again once mbp is away. */
@@ -79,6 +83,12 @@ ipcMain.handle = (channel, run) => handle(channel, channel === 'superego:machine
       if (machine === 'workbox' || machine === 'mbp') {
         const value = method === 'threads.watch' && machine === 'workbox' && !params?.hidden ? there() : method === 'threads.watch' ? [] : null
         return { ok: true, result: method.endsWith('.watch') ? { sub: `${machine}-${method}`, value } : null }
+      }
+      // A grant from the board's rules: made up too (the scene's repository has no remotes), the board's rule with it.
+      if (remote.on && machine === 'local' && method === 'action.run' && params?.id === 'lead.push') {
+        remote.granted = params.params?.remote ?? 'none'
+        remote.push = params.params?.remote ? { remote: params.params.remote, url: REMOTES.find((r) => r.name === params.params.remote).urls[0], base: 'main', remotes: REMOTES } : { base: 'main', remotes: REMOTES }
+        return { ok: true, result: null }
       }
       // Its stall ignored on the board: the lead's machine has none to let be (it's made up), so it goes here.
       if (remote.stall && machine === 'local' && method === 'action.run' && params?.id === 'lead.quietStall' && params.params?.lane === 'workbox-id/wb7') {
@@ -432,7 +442,7 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   await until(`!(${card})`, 'its card gone')
 
   // Lanes on other machines: the lanes here past the first three put away, workbox's two and mbp's drawn, each its
-  // machine's chip after its title in its colour; one at its tests, one to land (its Proof card's Land), mbp's muted, away since 40
+  // machine's chip after its title in its colour; one at its tests, one in review (its pull request on its row), mbp's muted, away since 40
   // minutes ago.
   for (const { title } of MORE) {
     const { id } = await run(byTitle(title))
@@ -448,8 +458,8 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   // workbox's lane to land, opened where it's folded past the last track.
   await run(`document.querySelector('.lead-board [data-key="more"]')?.click()`)
   const board = `document.querySelector('.lead-board')`
-  await until(`(() => { const b = ${board}; return b?.querySelectorAll('.lead-board__machine').length === 3 && Boolean(b.querySelector('.lead-board__flag [data-action="land"], .lead-board__flag [data-action="review"]')) && b.textContent.includes('mbp · unreachable since') && !${JSON.stringify(MORE.map((m) => m.title))}.some((t) => b.textContent.includes(t)) })()`, 'the lanes on other machines', 30_000)
-  await run(`document.activeElement?.blur(); ${board}.querySelector('.lead-board__flag [data-action="land"], .lead-board__flag [data-action="review"]').closest('.lead-board__row').scrollIntoView({ block: 'end' })`)
+  await until(`(() => { const b = ${board}; return b?.querySelectorAll('.lead-board__machine').length === 3 && Boolean(b.querySelector('.lead-board__review[data-review="github.com/mikker/hamster-farm#42"]')) && b.textContent.includes('mbp · unreachable since') && !${JSON.stringify(MORE.map((m) => m.title))}.some((t) => b.textContent.includes(t)) })()`, 'the lanes on other machines', 30_000)
+  await run(`document.activeElement?.blur(); ${board}.querySelector('.lead-board__review[data-review="github.com/mikker/hamster-farm#42"]').closest('.lead-board__row').scrollIntoView({ block: 'end' })`)
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)
     await t.shot(`lead-board-remote-${theme}`, `${board}.closest('[data-column]')`)
@@ -469,14 +479,15 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
     await t.theme(theme)
     await t.shot(`lead-stalled-${theme}`, `${board}.closest('[data-column]')`)
   }
-  // Their flags on their rows: the stall's (It's fine, a reply to the lane) and Sound effects' report as Proof (Land,
-  // Send back), not in the lead's thread (they're the board's). Send back's field opened.
+  // The stall's flag on its row (It's fine, a reply to the lane), not in the lead's thread (it's the board's); Send
+  // back's field opened. Sound effects has none: its pull request lands it, and its row says how that stands.
   const laneCard = (key) => `document.querySelector('.lead-board__flag[data-flag="${key}"]')`
-  await until(`Boolean(${laneCard('stalled:workbox-id/wb7')} && ${laneCard('proof:workbox-id/wb9')})`, "the lanes' Stalled and Proof flags on the board")
-  if (await run(`Boolean(document.querySelector('.thread__scroll .lead-board__flag'))`)) t.fail('a Proof or Stalled flag in the thread')
-  await run(`${laneCard('proof:workbox-id/wb9')}.querySelector('[data-action="reply"]').click()`)
-  await until(`Boolean(${laneCard('proof:workbox-id/wb9')}.querySelector('.lead-board__reply'))`, 'Send back opened')
-  for (const [file, key] of [['lead-card-stalled', 'stalled:workbox-id/wb7'], ['lead-card-proof', 'proof:workbox-id/wb9']]) {
+  await until(`Boolean(${laneCard('stalled:workbox-id/wb7')})`, "the lane's Stalled flag on the board")
+  if (await run(`Boolean(${laneCard('proof:workbox-id/wb9')})`)) t.fail('a Proof flag on a lane its pull request lands')
+  if (await run(`Boolean(document.querySelector('.thread__scroll .lead-board__flag'))`)) t.fail('a Stalled flag in the thread')
+  await run(`${laneCard('stalled:workbox-id/wb7')}.querySelector('[data-action="reply"]').click()`)
+  await until(`Boolean(${laneCard('stalled:workbox-id/wb7')}.querySelector('.lead-board__reply'))`, 'its reply opened')
+  for (const [file, key] of [['lead-card-stalled', 'stalled:workbox-id/wb7']]) {
     await run(`document.activeElement?.blur(); ${laneCard(key)}.closest('.lead-board__row').scrollIntoView({ block: 'center' })`)
     for (const theme of ['light', 'dark']) {
       await t.theme(theme)
@@ -499,5 +510,66 @@ await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)
     await t.shot(`lead-stalled-ignored-${theme}`, `${board}.closest('[data-column]')`)
+  }
+
+  // The push rule (`lead-push-*`): none granted, the board's ··· → Pushing and keys offers each remote; granted for
+  // origin there, its line in the header; origin repointed since, the line red and the rules offering it again. And
+  // Sound effects' Archive, its pull request still open: it says it still lands when that merges.
+  remote.push = { base: 'main', remotes: REMOTES }
+  resend()
+  await until(`!${board}.querySelector('.lead-board__push')`, 'no push line while none is granted')
+  await run(`document.querySelector('.lead-board__more[aria-label="More"]').click()`)
+  await until(`[...document.querySelectorAll('.superego-menu .superego-menu__item')].some((i) => i.textContent === 'Pushing and keys…')`, 'Pushing and keys in ···')
+  await t.click('.superego-menu .superego-menu__item', 'Pushing and keys…')
+  const offer = (name) => `[...document.querySelectorAll('.lead-board__grants button')].find((b) => b.textContent.startsWith('Let it push review branches to ${name}'))`
+  await until(`Boolean(${offer('origin')} && ${offer('fork')})`, 'each remote offered')
+  await run(`document.activeElement?.blur()`)
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`lead-push-offer-${theme}`, `${board}.closest('[data-column]')`)
+  }
+  await run(`${offer('origin')}.click()`)
+  for (const end = Date.now() + 10_000; remote.granted !== 'origin';) {
+    if (Date.now() > end) t.fail('Let it push never asked lead.push')
+    await new Promise((r) => setTimeout(r, 50))
+  }
+  resend()
+  await until(`!${offer('origin')} && Boolean(${offer('fork')}) && [...document.querySelectorAll('.lead-board__grants button')].some((b) => b.textContent === 'Ask before every push') && ${board}.querySelector('.lead-board__rule p').textContent.startsWith('Pushes review branches to origin (github.com/mikker/hamster-farm) without asking.')`, 'granted, in the rules')
+  await run(`document.activeElement?.blur()`)
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`lead-push-granted-${theme}`, `${board}.closest('[data-column]')`)
+  }
+  await run(`${board}.querySelector('.lead-board__help').click()`)
+  await until(`!${board}.querySelector('.lead-board__help') && ${board}.querySelector('.lead-board__push')?.textContent === 'Pushes review branches to origin'`, 'its line in the header')
+  await run(`document.activeElement?.blur()`)
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`lead-push-line-${theme}`, `${board}.closest('[data-column]')`)
+  }
+  remote.push = { remote: 'origin', problem: `origin points to git@github.com:someone-else/hamster-farm.git now (granted for ${ORIGIN})`, base: 'main', remotes: [REMOTES[0], { name: 'origin', urls: ['git@github.com:someone-else/hamster-farm.git'] }] }
+  resend()
+  await until(`Boolean(${board}.querySelector('.lead-board__push.is-problem'))`, 'the problem in red')
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`lead-push-problem-${theme}`, `${board}.closest('[data-column]')`)
+  }
+  await run(`${board}.querySelector('.lead-board__push').click()`)
+  await until(`Boolean(${offer('origin')})`, 'origin offered again')
+  await run(`document.activeElement?.blur()`)
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`lead-push-problem-rules-${theme}`, `${board}.closest('[data-column]')`)
+  }
+  await run(`${board}.querySelector('.lead-board__help').click()`)
+  const archiveSound = `[...${board}.querySelectorAll('.lead-board__row')].find((r) => r.textContent.includes('Sound effects'))?.querySelector('[aria-label^="Archive"]')`
+  await until(`${archiveSound}?.getAttribute('aria-label') === 'Archive (lands when PR #42 merges)'`, "Sound effects' Archive")
+  await run(`${archiveSound}.setAttribute('data-look-archive', ''); ${archiveSound}.closest('.lead-board__row').scrollIntoView({ block: 'center' })`)
+  await t.hover('[data-look-archive]')
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.hover('[data-look-archive]')
+    await new Promise((r) => setTimeout(r, 900))
+    await t.shot(`lead-archive-review-${theme}`, `${board}.closest('[data-column]')`)
   }
 })

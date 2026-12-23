@@ -128,7 +128,8 @@ describe('the push rule', () => {
     expect(pushWords(undefined)).toBe('Asks before every push.')
     expect(pushWords({ remote: 'origin', url: 'git@github.com:acme/app.git' })).toBe('Pushes review branches to origin')
     expect(pushWords({ remote: 'fork', url: 'https://github.com/me/app.git', base: 'trunk' }, true)).toBe('Pushes review branches to fork (github.com/me/app) without asking. Never trunk, another remote, a force push, a merge or a release.')
-    expect(pushWords({ remote: 'origin', problem: 'this repository has no remote origin now' })).toBe('Asks before every push: this repository has no remote origin now.')
+    expect(pushWords({ remote: 'origin', problem: 'this repository has no remote origin now' })).toBe('Asks before every push: origin changed since you allowed it')
+    expect(pushWords({ remote: 'origin', problem: 'this repository has no remote origin now' }, true)).toBe('Asks before every push: this repository has no remote origin now.')
   })
 
   it('holds a grant only while its remote pushes to the one URL pinned', () => {

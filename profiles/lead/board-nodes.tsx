@@ -556,7 +556,7 @@ export function nodeRows({
   const archiveButton = (node: Node, child: Child | undefined) => {
     const waiting = node.review && waitsOnReview(node.review)
     return (
-      <IconButton label={waiting ? `Archive: it still lands when ${reviewName(node.review!)} merges` : 'Archive'} onClick={(e) => { e.stopPropagation(); archive(child) }}>
+      <IconButton label={waiting ? `Archive (lands when ${reviewName(node.review!)} merges)` : 'Archive'} side={waiting ? 'left' : 'bottom'} onClick={(e) => { e.stopPropagation(); archive(child) }}>
         <ArchiveIcon />
       </IconButton>
     )

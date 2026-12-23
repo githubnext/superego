@@ -398,7 +398,7 @@ it("tells the lead the push rule as it stands: the user's grant alone, pinned to
   await w.dispatch('pane.open', { thread: lead.id, kind: 'lead-board' })
   await w.until(() => Boolean(document.querySelector('.lead-board')), 'the board')
   await w.key('?')
-  const offer = () => [...document.querySelectorAll<HTMLButtonElement>('.lead-board__grants button')].find((b) => b.textContent === 'Let it push review branches to origin (github.com/acme/app)')
+  const offer = () => [...document.querySelectorAll<HTMLButtonElement>('.lead-board__grants button')].find((b) => b.textContent === 'Let it push review branches to origin github.com/acme/app')
   await w.until(() => Boolean(offer()), 'origin offered')
   offer()!.click()
   await board.until((b) => b.push?.url === 'git@github.com:acme/app.git', 'granted')

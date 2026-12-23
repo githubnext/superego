@@ -1087,6 +1087,7 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
   const clearMenu = <>
     <Menu.Item disabled={!landedNodes.length} onClick={clearLanded} title="Remove completed lanes and their reports (x)">Clear landed</Menu.Item>
     <Menu.Item disabled={!clearable} onClick={clear} title="The plan, reports and answered decisions (X)">Clear everything</Menu.Item>
+    <Menu.Item onClick={() => setHelp(true)} title="What Lead may push without asking, and the board's keys (?)">Pushing and keys…</Menu.Item>
   </>
   const nowRow = graph.rows.find((r) => r.type === 'now')!
   // A wave of the plan is a divider (its title), not a badge on each row: only before one with more than three lanes,
@@ -1154,7 +1155,7 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
           </div>
         )}
         {mine?.push?.remote && (
-          <div className={`lead-board__push${mine.push.url ? '' : ' is-problem'}`} title={`${pushWords(mine.push, true)} Press ? to change it.`}>{pushWords(mine.push)}</div>
+          <button type="button" className={`lead-board__push${mine.push.url ? '' : ' is-problem'}`} title={`${pushWords(mine.push, true)} Click to change it.`} onClick={() => setHelp(true)}>{pushWords(mine.push)}</button>
         )}
         {needsLine.length > 0 && <div className="lead-board__needs">{needsLine}{needs.length > 1 && <span className="lead-board__hint">n jumps to the next</span>}</div>}
       </div>
@@ -1186,8 +1187,8 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
       {looking && <Lightbox machine={machine} thread={thread.id} images={looking.images} start={looking.start} onClose={() => setLooking(undefined)} />}
       {help && (
         <div className="lead-board__help" onClick={() => setHelp(false)}>
-          <table><tbody>{KEYS.map(([keys, what]) => <tr key={keys}><td>{keys.split(' ').map((k) => <kbd key={k}>{k}</kbd>)}</td><td>{what}</td></tr>)}</tbody></table>
           <PushRules rule={mine?.push} grant={(remote) => act('lead.push', { id: thread.id, remote })} />
+          <table><tbody>{KEYS.map(([keys, what]) => <tr key={keys}><td>{keys.split(' ').map((k) => <kbd key={k}>{k}</kbd>)}</td><td>{what}</td></tr>)}</tbody></table>
         </div>
       )}
     </div>
@@ -1207,7 +1208,7 @@ function PushRules({ rule, grant }: { rule: PushRule | undefined; grant(remote: 
         <div className="lead-board__grants">
           {offers.map((r) => (
             <button key={r.name} type="button" className="lead-board__inlinebtn" title={r.urls[0]} onClick={() => grant(r.name)}>
-              Let it push review branches to {r.name} ({whereTo(r.urls[0]!)})
+              Let it push review branches to {r.name} <span className="lead-board__granturl">{whereTo(r.urls[0]!)}</span>
             </button>
           ))}
           {rule?.remote && <button type="button" className="lead-board__inlinebtn" onClick={() => grant(null)}>Ask before every push</button>}
@@ -1679,11 +1680,14 @@ export function leadBoard(options: BoardOptions = {}) {
         .lead-board__review.is-problem > span:last-child { color: var(--superego-status-error-text); }
         .lead-board__review.is-landed > span:last-child { color: var(--superego-status-success); }
         .lead-board__review.is-unknown > span:last-child { font-style: italic; }
-        .lead-board__push { font-size: var(--superego-text-sm); color: var(--superego-muted); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .lead-board__push { display: block; max-width: 100%; padding: 0; border: 0; background: none; font: inherit; font-size: var(--superego-text-sm); color: var(--superego-muted); margin-top: 4px; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .lead-board__push:hover { color: var(--superego-text); }
         .lead-board__push.is-problem { color: var(--superego-status-error-text); white-space: normal; }
-        .lead-board__rule { max-width: 60ch; margin-top: var(--superego-space-4); color: var(--superego-muted); cursor: default; }
+        .lead-board__rule { max-width: 60ch; margin-bottom: var(--superego-space-5); padding-bottom: var(--superego-space-4); border-bottom: 1px solid var(--superego-border); color: var(--superego-muted); cursor: default; }
         .lead-board__rule p { margin: 0 0 var(--superego-space-2); }
-        .lead-board__grants { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: var(--superego-space-2); }
+        .lead-board__grants { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-bottom: var(--superego-space-2); }
+        .lead-board__grants button { white-space: normal; text-align: left; max-width: 100%; overflow-wrap: anywhere; }
+        .lead-board__granturl { color: var(--superego-muted); margin-left: 4px; }
         .lead-board__said { margin-top: 1px; font-size: var(--superego-text-sm); color: var(--superego-faint); min-width: 0; }
         .lead-board__chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 3px 0 1px; cursor: pointer; width: fit-content; }
         .lead-board__row .lead-board__said { cursor: pointer; }
@@ -1787,7 +1791,7 @@ export function leadBoard(options: BoardOptions = {}) {
         .lead-board__heldhead { font-weight: 600; color: var(--superego-accent); margin-bottom: 2px; }
         .lead-board__files { display: flex; flex-direction: column; gap: 2px; }
         .lead-board__file { display: flex; justify-content: space-between; gap: 12px; color: var(--superego-muted); font-family: var(--superego-mono); font-size: var(--superego-text-sm); }
-        .lead-board__help { position: absolute; inset: 0; z-index: 4; background: color-mix(in oklab, var(--superego-bg) 92%, transparent); backdrop-filter: blur(6px); padding: var(--superego-space-6); }
+        .lead-board__help { position: absolute; inset: 0; z-index: 4; background: color-mix(in oklab, var(--superego-bg) 92%, transparent); backdrop-filter: blur(6px); padding: var(--superego-space-6); overflow: auto; }
         .lead-board__help td { padding: 4px 18px 4px 0; vertical-align: top; }
         .lead-board__help td:first-child { white-space: nowrap; display: flex; gap: 4px; }
         /* Maximized: a lane's live line beside its title, in a second column. */

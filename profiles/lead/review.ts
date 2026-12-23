@@ -167,7 +167,7 @@ export function reviewPane(r: Pick<LaneReview, 'provider' | 'url' | 'repo' | 'nu
  */
 export function pushPrompt(rule: PushRule | undefined, base = 'main'): string {
   const ask = 'Ask the user before every push, and before publishing anything.'
-  const grant = 'Only the user can let you push without asking, on the board (press ? there); you can\'t give it yourself.'
+  const grant = 'Only the user can let you push without asking, on the board (its ··· menu → Pushing and keys); you can\'t give it yourself.'
   if (!rule?.remote) return `Pushing: no standing permission. ${ask} ${grant}`
   if (!rule.url) return `Pushing: the user let you push review branches to \`${rule.remote}\`, but ${rule.problem ?? 'that remote can\'t be read'}. ${ask} Tell them, so they can grant it again on the board.`
   return `Pushing: the user allows you, without asking each time, to push your lanes' review branches to \`${rule.remote}\` ` +
@@ -190,7 +190,8 @@ export const whereTo = (url: string) => withoutSecrets(url).replace(/^[\w+.-]+:\
  */
 export function pushWords(rule: PushRule | undefined, whole = false): string {
   if (!rule?.remote) return 'Asks before every push.'
-  if (!rule.url) return `Asks before every push: ${rule.problem ?? `${rule.remote} can't be read`}.`
+  // On the board's line, short (its title and the rules say what changed); in the rules, whole.
+  if (!rule.url) return whole ? `Asks before every push: ${rule.problem ?? `${rule.remote} can't be read`}.` : `Asks before every push: ${rule.remote} changed since you allowed it`
   const line = whole ? `Pushes review branches to ${rule.remote} (${whereTo(rule.url)}) without asking.` : `Pushes review branches to ${rule.remote}`
   return whole ? `${line} Never ${rule.base ?? 'main'}, another remote, a force push, a merge or a release.` : line
 }
