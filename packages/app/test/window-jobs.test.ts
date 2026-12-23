@@ -5,6 +5,7 @@
 // on its way up, or not. A start given up, asked first. A machine kept. And a thread whose machine went with it.
 import { afterEach, expect, it } from 'vitest'
 import type { Job } from '@superegotools/protocol'
+import { noteAsked } from '../src/renderer/asked-here.ts'
 import { elapsed } from '../src/renderer/job-row.tsx'
 import { mountUi, type TestWindow } from '../../sdk/src/testing.ts'
 import { $, $$, asked, at, box, held, home, inFarm, job, kept, MODELS, vm } from './away-fakes.ts'
@@ -13,10 +14,11 @@ let ui: TestWindow | undefined
 afterEach(async () => { await ui?.unmount(); ui = undefined; localStorage.clear() })
 const KEY = at('vm', '12')
 const row = () => $('.thread .job-row')
-type Options = { job?: Job; methods?: Record<string, (params: any) => unknown>; messages?: ReturnType<typeof held>[]; machine?: ReturnType<typeof vm> }
-async function shown({ job: is, methods = {}, messages = [], machine = vm({ state: 'connected', texts: ['Two bugs'] }) }: Options = {}) {
+type Options = { /** Asked for in this window. */ asked?: boolean; job?: Job; methods?: Record<string, (params: any) => unknown>; messages?: ReturnType<typeof held>[]; machine?: ReturnType<typeof vm> }
+async function shown({ asked: mine, job: is, methods = {}, messages = [], machine = vm({ state: 'connected', texts: ['Two bugs'] }) }: Options = {}) {
   const here = home({ values: { jobs: is ? { [KEY]: is } : {}, held: { [KEY]: messages } }, methods: { 'job.answer': () => null, ...methods } })
   ui = await mountUi({ window: true, machines: [here, machine], select: { machine: 'vm', thread: '12' } })
+  if (mine) noteAsked(KEY)
   await ui.until(() => Boolean($('.transcript')), 'the thread')
   return { here, machine }
 }
@@ -77,7 +79,7 @@ const commit = job({ what: 'archive', state: 'asking', dialog: true, title: 'Com
 
 it('asks over the window, whichever thread is shown; answered in another window first, it just goes', async () => {
   const stale = () => { throw Object.assign(new Error('That was answered already'), { kind: 'stale' }) }
-  const { here } = await shown({ job: commit, methods: { 'job.answer': stale } })
+  const { here } = await shown({ asked: true, job: commit, methods: { 'job.answer': stale } })
   const dialog = () => $('.job-dialog')
   await ui!.until(() => Boolean(dialog()), 'the question')
   expect(dialog()!.textContent).toContain('Anything not committed is deleted with the VM.')
@@ -96,8 +98,50 @@ it('asks over the window, whichever thread is shown; answered in another window 
   expect(asked(here.calls, 'job.answer')[1]).toEqual({ job: 'j1', token: 't2', choice: 'cancel' })
 })
 
+it('asks over the window that archived alone; any other has it as a row, and can answer', async () => {
+  const { here } = await shown({ job: commit, machine: vm({ state: 'connected', methods: { 'thread.archive': () => ({ notes: {} }) } }) })
+  expect($('.job-dialog')).toBeNull()
+  expect($$('.job-ask .ask-option__label').map((el) => el.textContent)).toEqual(['Commit and archive', 'Delete them'])
+  await ui!.window!.click('Commit and archive')
+  expect(asked(here.calls, 'job.answer')).toEqual([{ job: 'j1', token: 't1', choice: 'commit' }])
+  await setJob(here)
+  // Archived from this one: over it. Once that's over, the next is whoever's asks for it.
+  $('.thread__archive')!.click()
+  await ui!.settle()
+  await setJob(here, { ...commit, token: 't2' })
+  await ui!.until(() => Boolean($('.job-dialog')), 'over the window')
+  await setJob(here)
+  await setJob(here, { ...commit, token: 't3' })
+  await ui!.until(() => Boolean($('.job-ask')) && !$('.job-dialog'), 'a row again')
+})
+
+it('keeps a machine that couldn’t be put away as it’s written to, then sends', async () => {
+  const failed = job({ what: 'archive', state: 'failed', title: 'Not archived: no room', choices: [{ id: 'again', label: 'Try again', style: 'primary' }, { id: 'keep', label: 'Keep working', cancel: true }] })
+  const { here, machine } = await shown({ job: failed, machine: vm({ state: 'connected', methods: { 'thread.send': () => ({ submission: 's' }) } }) })
+  await ui!.type('.dock .composer textarea', 'One more thing')
+  await ui!.key('enter')
+  await ui!.until(() => asked(here.calls, 'job.answer').length === 1, 'kept')
+  expect(asked(here.calls, 'job.answer')).toEqual([{ job: 'j1', token: 't1', choice: 'keep' }])
+  // What was stopped is put back first: nothing's sent till it's over.
+  await setJob(here, job({ what: 'archive', token: 't2', title: 'Keeping the VM' }))
+  expect(box().placeholder).toBe('Keeping the VM…')
+  expect(asked(machine.calls, 'thread.send')).toEqual([])
+  await setJob(here)
+  await ui!.until(() => asked(machine.calls, 'thread.send').length === 1, 'sent')
+  expect(asked(machine.calls, 'thread.send')[0]).toMatchObject({ thread: '12', text: 'One more thing' })
+  // It can't be put back: what's typed is back, and why.
+  await setJob(here, { ...failed, token: 't3' })
+  await ui!.type('.dock .composer textarea', 'And another')
+  await ui!.key('enter')
+  await ui!.until(() => asked(here.calls, 'job.answer').length === 2, 'kept again')
+  await setJob(here, { ...failed, token: 't4', title: 'The VM is kept, but isn’t back up yet' })
+  await ui!.until(() => Boolean($('.composer__error')?.textContent?.includes('isn’t back up yet')), 'why not')
+  expect(box().value).toBe('And another')
+  expect(asked(machine.calls, 'thread.send')).toHaveLength(1)
+})
+
 it('says why an answer couldn’t be given, and takes another', async () => {
-  const { here } = await shown({ job: commit, methods: { 'job.answer': () => { throw new Error('No daemon') } } })
+  const { here } = await shown({ asked: true, job: commit, methods: { 'job.answer': () => { throw new Error('No daemon') } } })
   await ui!.until(() => Boolean($('.job-dialog')), 'the question')
   await ui!.window!.click('Delete them')
   await ui!.until(() => Boolean($('.job-dialog')?.textContent?.includes('No daemon')), 'why')
@@ -116,9 +160,10 @@ it('shows what’s held for a thread that sleeps, and takes one back to the comp
   await ui!.until(() => box().value === 'And refuse that', 'in the composer')
   expect(asked(machine.calls, 'thread.withdraw')).toEqual([{ thread: '12', submission: 'm2' }])
   // Refused, it says why, and holds up what's after it.
-  here.setValue('held', { [KEY]: [held('m1', 'Good.', { failed: 'No model' })] } as never)
+  here.setValue('held', { [KEY]: [held('m1', 'Good.', { failed: 'No model' }), held('m2', 'And that')] } as never)
   await ui!.until(() => Boolean($('.held-message__failed')), 'refused')
   expect($('.held-message__failed')?.textContent).toBe('Not sent: No model')
+  expect($('[data-state="behind"] .held-message__foot')?.textContent).toContain('Waiting')
 })
 
 it('says a machine that couldn’t be woken, or stopped, and a copy that’s behind', async () => {
@@ -160,7 +205,7 @@ it('keeps a thread’s own machine, by a name', async () => {
   const { here } = await shown({ methods: { 'machine.keep': () => null } })
   $('[data-thread="vm/12"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }))
   await ui!.until(() => Boolean($('.psb-thread-menu')), 'its menu')
-  await ui!.window!.click('Keep this machine…')
+  await ui!.window!.click('Keep this VM…')
   await ui!.until(() => Boolean($('.superego-prompt')), 'its name asked')
   await ui!.type('.superego-prompt input', 'hetzner')
   await ui!.window!.click('Keep')

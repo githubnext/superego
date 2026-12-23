@@ -390,6 +390,24 @@ export function useHeardValue<T>(machine: MachineEntry | undefined, key: string,
   return state.kept ? undefined : state.value
 }
 
+/** Wait for one of a machine's live values to be as `check` says, whatever's drawn meanwhile: what it is then. */
+export function untilValue<T>(machineId: MachineId, key: string, check: (value: T | null) => boolean): Promise<T | null> {
+  const watch = sharedWatch<T | null>(machineId, 'value.watch', { key }, foldValue(key) as never, ['value.changed'], KEEP)
+  const holder = {}
+  return new Promise((resolve) => {
+    const look = () => {
+      const { value, kept } = watch.state
+      if (value === undefined || kept || !check(value)) return false
+      off()
+      watch.unwant(holder)
+      resolve(value)
+      return true
+    }
+    const off = watch.subscribe(() => { look() })
+    if (!look()) watch.want(holder, true)
+  })
+}
+
 /** Call any method on a machine, including an extension's own (`<extension>.<method>`). */
 export const call = <R = unknown,>(machineId: MachineId, method: string, params: unknown = {}) => window.superego.call(machineId, method, params) as Promise<R>
 

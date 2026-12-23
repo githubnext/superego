@@ -192,7 +192,7 @@
 # - `cloud`: threads on VMs of their own, as the window draws what this computer's daemon says of them (its answers made up
 #   on their way to the window: no VM is): New cloud VM in a draft's machine menu, one place and two, picked, its models, and
 #   in New thread; a start at work, its log, failed, and asking for a model; a thread asleep, waking with a message held,
-#   refused one; archiving, asked over the window, failed, done; Keep this machine; a phone and its drawer; light and dark
+#   refused one; archiving, asked over the window, failed, done; Keep this VM; a phone and its drawer; light and dark
 #   (cloud.mjs).
 set -e
 cd "$(dirname "$0")/.."

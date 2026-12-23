@@ -3,9 +3,10 @@
 // at work, with the step it's at, for how long and what it prints; asking, its choices to pick from; failed, with what
 // to do about it; or its machine on its way up, or not; and how it ended, when its machine went with it.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { isShared, type HeldMessage, type Job, type JobChoice, type Json, type Result, type ThreadEnded, type ThreadInfo } from '@superegotools/protocol'
+import { isShared, placeKey, type HeldMessage, type Job, type JobChoice, type Json, type Result, type ThreadEnded, type ThreadInfo } from '@superegotools/protocol'
 import { Button, CheckIcon, FileIcon, Glyph } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
+import { useAskedHere } from './asked-here.ts'
 import { useHeldMessages, useJob, useMachineJob, useWake } from './away.tsx'
 import { call } from './client.ts'
 import { errorWords } from './each-thread.ts'
@@ -96,13 +97,14 @@ function Elapsed({ since }: { since: number }) {
 /** A thread's job, at its transcript's end; `keys`, its question answered by ⌃1–⌃9 (not in a pane, where they're the thread's own). */
 export function JobRow({ machine, thread, keys }: { machine: MachineEntry; thread: ThreadInfo; keys: boolean }) {
   const job = useJob(machine.id, thread.id)
-  return job ? <JobView job={job} keys={keys} /> : null
+  return job ? <JobView at={placeKey({ machine: machine.id, thread: thread.id })} job={job} keys={keys} /> : null
 }
 
 /** A job as it is now, wherever it's said: its thread's end, or its machine's row (a kept one's deletion). */
-export function JobView({ job, keys, inline = false }: { job: Job; keys: boolean; /** What may be done while it runs is said with it: where there's no thread's menu for it. */ inline?: boolean }) {
-  // Asked over the window (JobDialogs): not twice.
-  if (dialogOf(job)) return null
+export function JobView({ at, job, keys, inline = false }: { /** Its place, by which it's asked over the window that asked for it. */ at: string; job: Job; keys: boolean; /** What may be done while it runs is said with it: where there's no thread's menu for it. */ inline?: boolean }) {
+  const here = useAskedHere().includes(at)
+  // Asked over this window (away-asks.tsx): not twice. In any other, here.
+  if (here && dialogOf(job)) return null
   if (job.state === 'asking') return <JobAsk key={job.token} job={job} keys={keys} />
   return job.state === 'failed' ? <JobFailed key={job.token} job={job} /> : <JobRunning job={job} inline={inline} />
 }
@@ -112,8 +114,8 @@ export function JobView({ job, keys, inline = false }: { job: Job; keys: boolean
  * thread it belongs to, or, a kept one, deleted; at work, asking or failed, with what may be done. Nothing when it isn't.
  */
 export function MachineJob({ machine }: { machine: Pick<MachineEntry, 'id'> }) {
-  const job = useMachineJob(machine.id)
-  return job ? <JobView job={job} keys={false} inline /> : null
+  const found = useMachineJob(machine.id)
+  return found ? <JobView at={found.key} job={found.job} keys={false} inline /> : null
 }
 
 function JobRunning({ job, inline }: { job: Job; inline: boolean }) {
@@ -168,7 +170,9 @@ function JobAsk({ job, keys }: { job: Job; keys: boolean }) {
   // The one that picks a model, pressed: its menu, over all of the machine's.
   const [picking, setPicking] = useState<JobChoice>()
   const card = useRef<HTMLElement>(null)
-  const options = (job.choices ?? []).filter((c) => !c.cancel)
+  // What it's meant to be answered with first, what destroys something last: never under ⌃1.
+  const rank = (c: JobChoice) => c.style === 'primary' ? 0 : c.style === 'danger' ? 2 : 1
+  const options = (job.choices ?? []).filter((c) => !c.cancel).sort((a, b) => rank(a) - rank(b))
   // A start's Cancel is in its thread's menu, not among the answers.
   const cancel = job.what === 'start' ? undefined : job.choices?.find((c) => c.cancel)
   const pick = (index: number) => {
@@ -298,10 +302,12 @@ export const EndedRow = ({ ended }: { ended: ThreadEnded }) => (
  */
 export function HeldMessages({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }) {
   const held = useHeldMessages(machine.id, thread.id)
-  return <>{held.map((message) => <HeldBubble key={message.id} machine={machine} thread={thread} message={message} />)}</>
+  const refused = held.findIndex((message) => message.failed)
+  return <>{held.map((message, i) => <HeldBubble key={message.id} machine={machine} thread={thread} message={message} behind={refused >= 0 && i > refused} />)}</>
 }
 
-function HeldBubble({ machine, thread, message }: { machine: MachineEntry; thread: ThreadInfo; message: HeldMessage }) {
+/** `behind`: one before it was refused, so nothing sends it until that's taken back: drawn faint, and said. */
+function HeldBubble({ machine, thread, message, behind }: { machine: MachineEntry; thread: ThreadInfo; message: HeldMessage; behind: boolean }) {
   const dispatch = useRegistry().router.dispatch
   const [problem, setProblem] = useState<string>()
   const [busy, setBusy] = useState(false)
@@ -323,9 +329,9 @@ function HeldBubble({ machine, thread, message }: { machine: MachineEntry; threa
     }
     setBusy(false)
   }
-  const said = message.failed ? `Not sent: ${message.failed}` : message.sending ? 'On its way' : undefined
+  const said = message.failed ? `Not sent: ${message.failed}` : message.sending ? 'On its way' : behind ? 'Waiting' : undefined
   return (
-    <div className="held-message" data-held={message.id} data-state={message.failed ? 'failed' : message.sending ? 'sending' : 'waiting'}>
+    <div className="held-message" data-held={message.id} data-state={message.failed ? 'failed' : message.sending ? 'sending' : behind ? 'behind' : 'waiting'}>
       <div className="msg msg--user">
         {message.text && <Markdown text={message.text} breaks />}
         {message.attachments && message.attachments.length > 0 && (

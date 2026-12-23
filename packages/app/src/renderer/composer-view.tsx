@@ -5,7 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { InboxState } from '@earendil-works/pi-durable'
 import { MESSAGE_ENTRY, type MessageOrigin, type Result, type ThreadInfo } from '@superegotools/protocol'
 import { autoFocusOnOpen, ArrowDownIcon, ArrowElbowRightIcon, Button, ContextMenu, IconButton, ListIcon, Menu, useUnderFinger, XIcon } from '@superegotools/ui'
-import { useJob } from './away.tsx'
+import { keepWorking, useMachineJob } from './away.tsx'
 import { isLive, isReadable } from './machine-state.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { extensionCommands, useRegistry } from './registry.tsx'
@@ -227,10 +227,12 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
   })
   // Archived, it can be read, not written to, until it's brought back (the Unarchive button where Send would be).
   const archived = Boolean(thread.archived)
-  // Its archive under way, or asking, it takes nothing till that's over; failed, the machine says so itself.
-  const job = useJob(machine.id, thread.id)
-  const archiving = job?.what === 'archive' && job.state !== 'failed'
-  const disabled = !isReadable(machine) || archived || archiving
+  // Its machine being put away, or that asking, it takes nothing till that's over.
+  // (The whole machine's: its other threads take nothing meanwhile either.) Failed, it's kept as it's written to.
+  const found = useMachineJob(machine.id)
+  const putAway = machine.owner ? found : undefined
+  const archiving = putAway && putAway.job.state !== 'failed' ? putAway.job : undefined
+  const disabled = !isReadable(machine) || archived || Boolean(archiving)
   // Kept here alone, its machine gone: it can't be brought back, but its work can be gone on with.
   const ended = thread.copy?.ended
   // Opened, it takes the keyboard while the thread is its focused column (not from a dialog open over it); a pane
@@ -347,6 +349,12 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
     setModelError(undefined)
     try {
       if (claim) { await claim.submit(value); return }
+      // Kept with its id from here: what follows may take a while.
+      const requestId = command ? undefined : sendingAs(sent, [value, attachments], { text: value, files: attachments })
+      if (putAway?.job.state === 'failed') {
+        await keepWorking(dispatch, putAway)
+        focusAt()
+      }
       if (command?.command === 'clear') {
         // A new thread like this one in its place, sent the rest and the files.
         const prompt = command.rest
@@ -356,9 +364,8 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
       // What this window shows beside the thread goes with it, as it is now: the selection pinned to this message.
       const view = withView && isLive(machine, thread) ? viewToSend(where, thread.panes, visibleColumns(input.current)) : undefined
       const upTo = selectionsNow()
-      const requestId = sendingAs(sent, [value, attachments], { text: value, files: attachments })
       await dispatch('thread.send', {
-        thread: thread.id, text: value, ...(attachments.length ? { attachments } : {}), requestId, ...(busy ? { whenBusy } : {}), ...(view ? { view } : {}),
+        thread: thread.id, text: value, ...(attachments.length ? { attachments } : {}), requestId: requestId!, ...(busy ? { whenBusy } : {}), ...(view ? { view } : {}),
       }, { machine: machine.id, source: 'composer' })
       arrived(sent)
       // Sent with it: off the composer until another is selected, as is every other selection then (one made since stays).
@@ -372,6 +379,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
         if (!claim) setFiles((files) => [...sending, ...files])
         if (sendingItems.length) setComposerItems(where, [...sendingItems, ...composerItems(where)])
       }
+      console.error(`Writing to ${thread.title} failed`, error)
       setError(error as { kind?: string; message: string })
     }
   }
@@ -477,7 +485,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
       {...(paneTarget && withView && !claim ? { target: { selection: paneTarget, onRemove: () => dismissTarget(where, thread.panes) } } : {})}
       open={!claim} disabled={disabled} inputRef={input} onKeyDown={onKeyDown} onSubmit={(typed) => void send('steer', typed)}
       onError={(message) => setError({ message })}
-      placeholder={archived ? 'Archived: read only' : archiving ? 'Archiving…' : machine.state === 'needs-login' ? 'Sign in to reply' : disabled ? `${machine.label} is ${machine.state}` : claim ? claim.placeholder : busy ? 'Steer the agent…' : suggested ? (finger ? suggested : `${suggested}  ${keyLabel('enter')}`) : 'Reply…'}
+      placeholder={archived ? 'Archived: read only' : archiving ? `${archiving.state === 'running' ? archiving.title : archiving.what === 'archive' ? 'Archiving' : 'Deleting'}…` : machine.state === 'needs-login' ? 'Sign in to reply' : disabled ? `${machine.label} is ${machine.state}` : claim ? claim.placeholder : busy ? 'Steer the agent…' : suggested ? (finger ? suggested : `${suggested}  ${keyLabel('enter')}`) : 'Reply…'}
       error={(composerError || modelError) && (
         composerError && modelError
           ? <span className="composer__errors"><span>{composerError}</span><span>{modelError}</span></span>

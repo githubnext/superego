@@ -2,7 +2,7 @@
 // forwarded to where they run (see `dispatch`). Every dispatch from this window is logged, and the log is one action
 // away (Show action log).
 import { useEffect, useState } from 'react'
-import { bool, createRouter, int, isStart, lit, obj, offers, opt, str, type Router, union, type ActionDef, type ActionInfo, type ActionLogEntry, type AppConfig, type SettingsSnapshot, type Exposure, type Json, type JsonSchema, type Static } from '@superegotools/protocol'
+import { bool, createRouter, int, isStart, placeKey, lit, obj, offers, opt, str, type Router, union, type ActionDef, type ActionInfo, type ActionLogEntry, type AppConfig, type SettingsSnapshot, type Exposure, type Json, type JsonSchema, type Static } from '@superegotools/protocol'
 import { Dialog } from '@superegotools/ui'
 import type { HandoffDraftResult, ReturnedMessage, ThreadInfo } from '@superegotools/protocol'
 import { isLive } from './machine-state.ts'
@@ -23,6 +23,7 @@ import { giveBack } from './returned.ts'
 import { watched } from './client.ts'
 import { clearProblem, reportProblem } from './machine-problems.ts'
 import { openSetup } from './Setup.tsx'
+import { forgetAsked, noteAsked } from './asked-here.ts'
 import { askGiveUp } from './away-asks.tsx'
 import { maximizedStore, THREAD_COLUMN, toggleMaximized } from './maximized.ts'
 import { matchesMedia, NARROW } from './media.ts'
@@ -160,7 +161,12 @@ export function createWindowRouter() {
       noteLocalFocus({ machine: target, thread: filled.thread }, typeof filled.pane === 'string' ? filled.pane : undefined)
       if (offers(context?.machines.find((m) => m.id === target), 'pane-resume')) filled = { ...filled, quiet: true }
     }
+    // A machine put away from here: what that asks over the window is asked in this one (asked-here.ts).
+    const put = id === 'machine.delete' ? `${String(filled.id)}/`
+      : id === 'thread.archive' && typeof filled.thread === 'string' && context?.machines.find((m) => m.id === target)?.thread === filled.thread ? placeKey({ machine: target, thread: filled.thread }) : undefined
+    if (put) noteAsked(put)
     const ran = router.track(id, filled, `${source} → ${target}`, () => window.superego.call(target, 'action.run', { id, params: filled }), { secret: secretOf(target, id, filled) })
+    if (put) void ran.then(() => {}, () => forgetAsked(put))
     // A pane opened from this window was asked for here: the focus goes into it. (The agent's open beside, unfocused.)
     if (id === 'pane.open') void ran.then((pane) => { const opened = (pane as { id?: string } | null)?.id; if (opened) focusColumn(opened) }, () => {})
     // A stop from this window gives the messages you'd queued back to the thread's composer here, to write again: this

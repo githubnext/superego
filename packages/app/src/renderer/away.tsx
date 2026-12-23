@@ -5,7 +5,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { HELD, JOBS, placeKey, type Feature, type HeldMessage, type Job, type Json, type ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { doingOf, isCancelled, type Doing } from './away-threads.ts'
-import { has, useValue } from './client.ts'
+import type { Dispatch } from './actions.tsx'
+import { has, untilValue, useValue } from './client.ts'
 import { errorWords } from './each-thread.ts'
 import type { ThreadDraft } from './history.ts'
 import { useRegistry } from './registry.tsx'
@@ -40,8 +41,25 @@ export function useDoing(machine: MachineEntry | undefined, thread: ThreadInfo):
 }
 
 /** The job a machine is being put away by: its thread's archive, or a kept one's deletion (under no thread). */
-export const useMachineJob = (machine: string): Job | undefined =>
-  Object.entries(useJobs()).find(([key, job]) => key.startsWith(`${machine}/`) && job.what !== 'start')?.[1]
+export function useMachineJob(machine: string): { key: string; job: Job } | undefined {
+  const found = Object.entries(useJobs()).find(([key, job]) => key.startsWith(`${machine}/`) && job.what !== 'start')
+  return found && { key: found[0], job: found[1] }
+}
+
+/**
+ * Writing on a machine that couldn't be put away is going on with it: Keep working, and wait until it takes work again.
+ * Rejects with why it doesn't. One that offers no such way is left as it is, to refuse for itself.
+ */
+export async function keepWorking(dispatch: Dispatch, { key, job }: { key: string; job: Job }) {
+  const keep = job.choices?.find((c) => c.cancel)
+  if (job.state !== 'failed' || !keep) return
+  await dispatch('job.answer', { job: job.id, token: job.token, choice: keep.id }, { machine: 'local', source: 'composer' })
+  const now = (await untilValue<Record<string, Job>>('local', JOBS, (jobs) => {
+    const is = jobs?.[key]
+    return !is || (is.token !== job.token && is.state !== 'running')
+  }))?.[key]
+  if (now) throw new Error(now.detail ? `${now.title}: ${now.detail}` : now.title)
+}
 
 const NONE_HELD: HeldMessage[] = []
 /** What's held here for a thread, oldest first. */

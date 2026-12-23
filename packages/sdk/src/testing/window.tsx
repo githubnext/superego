@@ -9,7 +9,7 @@ import {
 } from '@superegotools/protocol'
 import type { MachineEntry, SuperegoBridge, SuperegoEvent } from '@superegotools/app/shared'
 import {
-  bindings, bridgeChannel, closeWebViews, DescribedCall, describeRun, LAYOUT, layoutOf, linkHandler, mainKind, normalize, pageApp, PaneBody, paneKind, placedFor, PlacedViews, NO_SHELL, profileUisLoaded, provideProfileUi, RegistryProvider, resetClient, resetDraftFiles, resetLocalFocus, resetMessageIds, resetPaneResume, resetProfileUi, resetWindowView,
+  bindings, bridgeChannel, closeWebViews, DescribedCall, describeRun, LAYOUT, layoutOf, linkHandler, mainKind, normalize, pageApp, PaneBody, paneKind, placedFor, PlacedViews, NO_SHELL, profileUisLoaded, provideProfileUi, RegistryProvider, resetClient, resetDraftFiles, resetLocalFocus, resetAskedHere, resetMessageIds, resetPaneResume, resetProfileUi, resetWindowView,
   scopedViews, seenIn, setLocalState, Shell as Window, ShellStateProvider, Slot, toolRow, urlKind, ViewScopeProvider, WatchedAsks, useAllThreads, useMachines, useSelection, useWindowContext, windowRegistry,
   type BehaviourSlot, type Layout, type Place, type Registry, type SlotProps, type UiExtension, type ViewProps,
 } from '@superegotools/app/internals'
@@ -759,6 +759,7 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
       resetClient()
       resetDraftFiles()
       resetMessageIds()
+      resetAskedHere()
       // A new page next: where it had panes (its focus beside each thread, where each was left) and what it showed.
       resetLocalFocus()
       resetPaneResume()

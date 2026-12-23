@@ -132,8 +132,7 @@ function MachineRow({ m, web, onOpen }: { m: MachineEntry; web: boolean; onOpen(
   const [said, setSaid] = useState<string>()
   // Asked about: whose it was as the question was put, which is what's agreed to.
   const [deleting, setDeleting] = useState<{ thread: string | null }>()
-  const mine = useMachineJob(m.id)
-  const job = m.owner ? mine : undefined
+  const job = useMachineJob(m.id)
   // Its own failures, on its row.
   const act: Act = (id, params) => {
     setError(undefined)

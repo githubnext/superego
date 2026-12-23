@@ -220,7 +220,12 @@ await openApp({ name: 'cloud', timeout: 460_000 }, async (t) => {
   const archive = (job) => { on('connected'); S.jobs = { [at('vm', '12')]: { id: 'j', token: String(++count), what: 'archive', kind: VM, since: Date.now(), ...job } } }
   archive({ state: 'asking', dialog: true, title: 'Commit 2 files before archiving?', detail: 'Anything not committed is deleted with the VM.', items: ['src/wheel.mjs', 'test/offline.test.mjs'],
     choices: [{ id: 'cancel', label: 'Cancel', cancel: true }, { id: 'delete', label: 'Delete them', style: 'danger' }, { id: 'commit', label: 'Commit and archive', style: 'primary' }] })
-  await ready(`Boolean(document.querySelector('.job-dialog'))`, 'what to do with the files')
+  // Asked elsewhere, it's a row here; asked for in this window, over it.
+  await ready(`Boolean(document.querySelector('.job-ask'))`, 'what to do with the files, in another window')
+  await end()
+  await both('archive-ask-row')
+  await run(`document.querySelector('.thread__archive').click(); 1`)
+  await until(`Boolean(document.querySelector('.job-dialog'))`, 'what to do with the files')
   await both('archive-ask')
   archive({ state: 'running', title: 'Archiving', detail: 'Bringing fix-offline-earnings to this computer' })
   await ready(`!document.querySelector('.job-dialog') && document.querySelector('.job-row')?.textContent.startsWith('Archiving')`, 'archiving')
@@ -246,9 +251,9 @@ await openApp({ name: 'cloud', timeout: 460_000 }, async (t) => {
   await ready(`Boolean(${threadRow(ME)}?.classList.contains('is-selected'))`, 'the thread on its VM')
   await run(`${threadRow(ME)}.setAttribute('data-shot', '')`)
   await t.mouse('[data-shot]', { button: 'right' })
-  await until(`document.querySelector('.psb-thread-menu')?.textContent.includes('Keep this machine…')`, 'its menu')
+  await until(`document.querySelector('.psb-thread-menu')?.textContent.includes('Keep this VM…')`, 'its menu')
   await both('keep-menu')
-  await t.click('.psb-thread-menu .superego-menu__item', 'Keep this machine…')
+  await t.click('.psb-thread-menu .superego-menu__item', 'Keep this VM…')
   await until(`Boolean(document.querySelector('.superego-prompt'))`, 'its name')
   await both('keep')
   await shut('.superego-prompt')

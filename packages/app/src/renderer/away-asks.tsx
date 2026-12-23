@@ -1,9 +1,10 @@
 // What's asked over the window about threads that aren't at hand: a job's question said to be a dialog (uncommitted files
 // before archiving), whichever thread is shown; giving a start up, as its archive or its Cancel asks; and the name a
 // thread's own machine is kept under. And the thread menu's items for them. The core's.
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { isStart, type Job, type JobChoice } from '@superegotools/protocol'
 import { ConfirmDialog, HardDrivesIcon, PromptDialog, XIcon } from '@superegotools/ui'
+import { forgetAsked, useAskedHere } from './asked-here.ts'
 import { useHome, useJob, useJobs } from './away.tsx'
 import type { SlotProps, UiApi } from './extension-api.ts'
 import { dialogOf, JobAbout, useJobAnswer } from './job-row.tsx'
@@ -18,19 +19,26 @@ export function registerAway(core: UiApi) {
   core.slot('thread.menu', AwayMenu)
 }
 
-/** Every job's question said to be asked over the window; and what this window asks itself. */
+/** The questions, said to be asked over the window, of what this window asked for; and what this window asks itself. */
 function AwayAsks() {
   const jobs = useJobs()
+  const here = useAskedHere()
+  // Over, it's no longer this window's: the next time may be another's.
+  const seen = useRef(new Set<string>())
+  useEffect(() => {
+    for (const key of here) if (jobs[key]) seen.current.add(key)
+    else if (seen.current.delete(key)) forgetAsked(key)
+  }, [jobs, here])
   return (
     <>
-      {Object.values(jobs).filter(dialogOf).map((job) => <JobDialog key={`${job.id}/${job.token}`} job={job} />)}
+      {Object.entries(jobs).filter(([key, job]) => here.includes(key) && dialogOf(job)).map(([key, job]) => <JobDialog key={`${job.id}/${job.token}`} at={key} job={job} />)}
       <GiveUp />
       <Keep />
     </>
   )
 }
 
-function JobDialog({ job }: { job: Job }) {
+function JobDialog({ at, job }: { at: string; job: Job }) {
   const { answer } = useJobAnswer(job)
   const { confirm, alternative, cancel } = dialogOf(job)!
   // Answered (or closed with nothing to say so to), it goes; a failure keeps it, saying why.
@@ -42,7 +50,7 @@ function JobDialog({ job }: { job: Job }) {
     <ConfirmDialog className="job-dialog" title={job.title} description={job.detail} confirmLabel={confirm.label} cancelLabel={cancel?.label ?? 'Not now'}
       {...(alternative ? { alternative: { label: alternative.label, onSelect: () => pick(alternative) } } : {})}
       onConfirm={() => pick(confirm)}
-      onClose={() => { setClosed(true); if (!answered.current && cancel) void answer(cancel).catch(() => setClosed(false)) }}>
+      onClose={() => { setClosed(true); if (answered.current) return; if (cancel) void answer(cancel).catch(() => setClosed(false)); else forgetAsked(at) }}>
       <JobAbout job={job} detail={false} />
     </ConfirmDialog>
   )
@@ -91,7 +99,7 @@ function AwayMenu({ machine, thread }: SlotProps['thread.menu']) {
     <>
       {job && meanwhile(job).map((choice) => <JobItem key={choice.id} job={job} choice={choice} thread={thread.id} />)}
       {home && machine.thread === thread.id && !job && !thread.archived && (
-        <ThreadMenuItem icon={HardDrivesIcon} onClick={() => keeping.set({ machine: machine.id, noun: machine.kind?.noun ?? 'machine', name: thread.title })}>Keep this machine…</ThreadMenuItem>
+        <ThreadMenuItem icon={HardDrivesIcon} onClick={() => keeping.set({ machine: machine.id, noun: machine.kind?.noun ?? 'machine', name: thread.title })}>Keep this {machine.kind?.noun ?? 'machine'}…</ThreadMenuItem>
       )}
     </>
   )

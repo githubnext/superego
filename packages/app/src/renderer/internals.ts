@@ -19,6 +19,7 @@ export { profileUisLoaded, provideProfileUi, resetProfileUi } from './profile-ui
 export { windowRegistry } from './index.tsx'
 export { resetClient } from './client.ts'
 export { resetDraftFiles } from './prompt-state.ts'
+export { resetAskedHere } from './asked-here.ts'
 export { resetMessageIds } from './message-ids.ts'
 export { resetLocalFocus } from './pane-focus.ts'
 export { resetPaneResume } from './pane-resume.tsx'

@@ -2470,6 +2470,8 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .transcript:empty + .held-message { margin-top: 0; }
 .held-message__foot { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--superego-space-2); min-height: 20px; padding: var(--superego-space-1) var(--superego-space-1) 0; color: var(--superego-muted); font-size: var(--superego-text-sm); line-height: 1.4; }
 .held-message__failed { color: var(--superego-status-error-text, var(--superego-status-error)); }
+/* Behind one that was refused: not sent, and not about to be. */
+.held-message[data-state='behind'] .msg--user { opacity: .55; }
 /* A waiting one's Take back shows as it's pointed at or focused, its room kept; under a finger, and refused, always. */
 .held-message[data-state='waiting'] .held-message__back { opacity: 0; }
 .held-message:is(:hover, :focus-within) .held-message__back, :root[data-finger] .held-message__back { opacity: 1; }
