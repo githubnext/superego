@@ -10,14 +10,17 @@
 //   while the machine was away goes when it's back, over the version it knew only (`base`): newer work stands.
 // - Said where it couldn't come back as it was: the content moved (near it), or what it was at is gone; a note in the
 //   pane, until dismissed or the pane's used.
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Json, PaneCheckpoint, PaneCheckpointResult } from '@superegotools/protocol'
 import { call, has } from './client.ts'
 import { readLocalState, setLocalState } from './local-state.ts'
 import { useMachinesIfAny } from './state.tsx'
 import { WebViewPane } from './web-view.tsx'
 import { getPaneScroll, setPaneScroll } from './pane-scroll.ts'
-import { PaneMoved } from './pane-acts.tsx'
+import { agentActedAt, PaneMoved } from './pane-acts.tsx'
+
+/** The params of the pane drawn (set by the window for each): what it shows, said with each place kept of it. */
+export const PaneParams = createContext<Json | undefined>(undefined)
 
 /** What came of going back: there, near it (the content moved: why), or not (what it was at is gone: why). */
 export type ResumeOutcome = { ok: true } | { moved: string } | { gone: string }
@@ -57,7 +60,7 @@ const here = new Map<string, { anchor: Json; top?: number }>()
 const versions = new Map<string, number>()
 
 /** A place not yet taken by the machine (made while it was away, or the window closing), kept across a reload. */
-type Pending = { anchor: Json; base?: number }
+type Pending = { anchor: Json; base?: number; shows?: Json }
 const PENDING = 'pane.resume.pending'
 const PENDING_KEPT = 100
 const pendingAll = () => readLocalState<Record<string, Pending>>(PENDING, {})
@@ -94,15 +97,18 @@ if (typeof addEventListener === 'function') {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') leaving() })
 }
 
-/** Send a place to the machine; what came of it. Not taken (gone, refused): kept to send again, over the version known. */
-async function send(where: Where, anchor: Json, base: number | undefined): Promise<void> {
+/**
+ * Send a place to the machine; what came of it. Not taken (gone, refused): kept to send again, over the version known.
+ * `shows`: the pane's params as it was made (where the machine says `pane-claim`): not kept where it shows another since.
+ */
+async function send(where: Where, anchor: Json, base: number | undefined, shows: Json | undefined): Promise<void> {
   const key = keyOf(where)
   let result: PaneCheckpointResult
   try {
-    result = await call<PaneCheckpointResult>(where.machine, 'pane.checkpoint', { thread: where.thread, pane: where.pane, anchor, view, seq: ++seq, ...(base !== undefined ? { base } : {}) })
+    result = await call<PaneCheckpointResult>(where.machine, 'pane.checkpoint', { thread: where.thread, pane: where.pane, anchor, view, seq: ++seq, ...(base !== undefined ? { base } : {}), ...(shows !== undefined ? { shows } : {}) })
   } catch (error) {
     console.warn(`Keeping where pane ${where.pane} was left, for when ${where.machine} is back:`, (error as Error).message)
-    setPending(key, { anchor, ...(versions.has(key) ? { base: versions.get(key)! } : {}) })
+    setPending(key, { anchor, ...(versions.has(key) ? { base: versions.get(key)! } : {}), ...(shows !== undefined ? { shows } : {}) })
     return
   }
   setPending(key, undefined)
@@ -122,6 +128,11 @@ export function usePaneResume<A extends Record<string, Json>>(owner: PaneResumeO
   const machine = where && machines.find((m) => m.id === where.machine)
   const resumes = has(machine, 'pane-resume')
   const connected = machine?.state === 'connected'
+  // What it shows, said with each place (none to a machine that doesn't check it): {} for a pane of no params.
+  const params = useContext(PaneParams)
+  const shows = has(machine, 'pane-claim') ? params ?? {} : undefined
+  const showsNow = useRef(shows)
+  showsNow.current = shows
   const latest = useRef(owner)
   latest.current = owner
   const key = where ? keyOf(where) : ''
@@ -151,11 +162,14 @@ export function usePaneResume<A extends Record<string, Json>>(owner: PaneResumeO
     const el = latest.current.scroller()
     here.set(key, { anchor, ...(el ? { top: el.scrollTop } : {}) })
     const json = JSON.stringify(anchor)
+    // Moved by the agent since the user's last input there (its reveal): where it is now isn't theirs.
+    if (s.moved && (agentActedAt(where) ?? 0) > s.input) s.moved = false
     if ((!s.moved && !always) || json === s.written) return
     s.moved = false
     s.written = json
-    if (online.current) void send(where, anchor, undefined)
-    else setPending(key, { anchor, ...(versions.has(key) ? { base: versions.get(key)! } : {}) })
+    const shows = showsNow.current
+    if (online.current) void send(where, anchor, undefined, shows)
+    else setPending(key, { anchor, ...(versions.has(key) ? { base: versions.get(key)! } : {}), ...(shows !== undefined ? { shows } : {}) })
   }
   const keepRef = useRef(keep)
   keepRef.current = keep
@@ -186,7 +200,7 @@ export function usePaneResume<A extends Record<string, Json>>(owner: PaneResumeO
           // This window's own place from before, unless another was kept since: then that, and this one dropped.
           if (pending && (kept ? pending.base === kept.version : true)) {
             anchor = pending.anchor
-            void send(where, pending.anchor, kept?.version)
+            void send(where, pending.anchor, kept?.version, pending.shows)
           } else {
             if (pending) setPending(key, undefined)
             anchor = kept?.anchor
@@ -227,7 +241,8 @@ export function usePaneResume<A extends Record<string, Json>>(owner: PaneResumeO
     const s = state.current
     const el = latest.current.scroller()
     const input = () => { s.input = Date.now(); setNote(undefined) }
-    const scrolled = () => { if (Date.now() - s.input < INPUT_HOLDS) settle() }
+    // Theirs: after input of theirs, and not after the agent moved it since (its reveal, scrolling as a wheel's glide ends).
+    const scrolled = () => { if (Date.now() - s.input < INPUT_HOLDS && (agentActedAt(where) ?? 0) <= s.input) settle() }
     const write = () => keepRef.current()
     live.add(write)
     el?.addEventListener('wheel', input, { passive: true })
@@ -251,7 +266,7 @@ export function usePaneResume<A extends Record<string, Json>>(owner: PaneResumeO
   useEffect(() => {
     if (!where || !resumes || !connected) return
     const pending = pendingAll()[key]
-    if (pending && state.current.seeded) void send(where, pending.anchor, pending.base)
+    if (pending && state.current.seeded) void send(where, pending.anchor, pending.base, pending.shows)
   }, [resumes, connected, key])
 
   const shown = note && (
@@ -261,28 +276,37 @@ export function usePaneResume<A extends Record<string, Json>>(owner: PaneResumeO
 }
 
 /**
- * Hold `el` scrolled to `top` as what's in it is laid out (an editor measures itself, a list draws its rows): each frame
- * until it holds for a few, a second has gone, or the user takes it over.
+ * Hold `el` scrolled to `top` (or as `top` scrolls it) as what's in it is laid out (an editor measures itself, a list
+ * draws its rows): each frame until it holds for a few, `frames` have gone (a second), or the user takes it over. Holds:
+ * it stays put; with `there`, it's there (a list that can't place a line until it has its rows: tried until it can).
+ * Whether it got there.
  */
-export function holdScroll(el: HTMLElement, top: number | (() => void)) {
-  let frames = 0
-  let held = 0
-  let last = Number.NaN
-  let taken = false
-  const take = () => { taken = true }
-  const events = ['wheel', 'pointerdown', 'touchstart', 'keydown'] as const
-  for (const type of events) el.addEventListener(type, take, { passive: true, once: true })
-  const done = () => { for (const type of events) el.removeEventListener(type, take) }
-  const step = () => {
-    if (taken || !el.isConnected) return done()
-    if (typeof top === 'number') el.scrollTop = top
-    else top()
-    held = Math.abs(el.scrollTop - last) < 1 ? held + 1 : 0
-    last = el.scrollTop
-    if (held < 3 && ++frames < 60) requestAnimationFrame(step)
-    else done()
-  }
-  step()
+export function holdScroll(el: HTMLElement, top: number | (() => void), { there, frames: most = 60 }: { there?: () => boolean; frames?: number } = {}): Promise<boolean> {
+  return new Promise((done) => {
+    let frames = 0
+    let held = 0
+    let last = Number.NaN
+    let taken = false
+    const take = () => { taken = true }
+    const events = ['wheel', 'pointerdown', 'touchstart', 'keydown'] as const
+    for (const type of events) el.addEventListener(type, take, { passive: true, once: true })
+    const end = (got: boolean) => { for (const type of events) el.removeEventListener(type, take); done(got) }
+    const step = () => {
+      if (taken || !el.isConnected) return end(held > 0)
+      // Placed again only while it isn't there: a list that can't place it yet says so, each time it's asked.
+      if (!there || !there()) {
+        if (typeof top === 'number') el.scrollTop = top
+        else top()
+      }
+      const holds = there ? there() : Math.abs(el.scrollTop - last) < 1
+      held = holds ? held + 1 : 0
+      last = el.scrollTop
+      if (held >= 3) return end(true)
+      if (++frames < most) requestAnimationFrame(step)
+      else end(held > 0)
+    }
+    step()
+  })
 }
 
 /** Forget what this window kept in memory, as a new page would; not what it keeps in its storage (tests). */

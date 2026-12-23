@@ -51,6 +51,7 @@ import { maximizedColumn, maximizedStore, restored as withoutMaximized, restores
 import { useShortcut } from './keys.ts'
 import { Overflow, OverflowMenu, OverflowProvider, OverflowRow, PANE_TITLE_KEPT, useOverflowItem } from './overflow.tsx'
 import { WebViewPane } from './web-view.tsx'
+import { PaneParams } from './pane-resume.tsx'
 import { leaveUnsaved, unsavedInPane } from './unsaved-files.tsx'
 import { MatHidden, matNotice, PaneMat } from './pane-mat.tsx'
 import { MissingPane, PaneLoadError } from './profile-ui-notice.tsx'
@@ -952,7 +953,9 @@ export function PaneBody({ machine, thread, pane }: PaneProps) {
     <ViewScopeProvider value={{ machine: machine.id, thread }}>
       <WebViewPane.Provider value={{ machine: machine.id, thread: thread.id, pane: pane.id }}>
         {scope && <PaneLoadError scope={scope} machine={machine} thread={thread} />}
-        <Contained name={whose(kind, pane.kind)} scope={scope}><Component machine={machine} thread={thread} pane={pane} /></Contained>
+        <PaneParams.Provider value={pane.params}>
+          <Contained name={whose(kind, pane.kind)} scope={scope}><Component machine={machine} thread={thread} pane={pane} /></Contained>
+        </PaneParams.Provider>
       </WebViewPane.Provider>
     </ViewScopeProvider>
   )

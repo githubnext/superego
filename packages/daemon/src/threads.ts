@@ -342,7 +342,9 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       ...(meta.model || meta.thinking ? { chosen: { ...(meta.model ? { model: meta.model } : {}), ...(meta.thinking ? { thinking: meta.thinking } : {}) } } : {}),
       ...(meta.profile ? { profile: meta.profile } : {}),
       ...extensions.modelFromOf(id, meta),
-      ...(meta.panes?.length ? { panes: meta.panes, ...(meta.pane ? { pane: meta.pane } : {}), ...(meta.paneAsked ? { paneAsked: meta.paneAsked } : {}) } : {}),
+      ...(meta.panes?.length ? { panes: meta.panes, ...(meta.pane ? { pane: meta.pane } : {}) } : {}),
+      // Said with no panes too: gone and back as the last one closes and another opens, live windows would take it as asked.
+      ...(meta.paneAsked ? { paneAsked: meta.paneAsked } : {}),
       ...(meta.width !== undefined ? { width: meta.width } : {}), ...(meta.lastWidth !== undefined ? { lastWidth: meta.lastWidth } : {}),
       ...(meta.paneLayout ? { paneLayout: meta.paneLayout } : {}),
       project: projectOf(root),

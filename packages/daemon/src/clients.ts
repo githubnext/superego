@@ -22,8 +22,12 @@ export type Via = {
  */
 export type Windows = { here: boolean; elsewhere: string[]; browser: boolean; reached: string[] }
 
+/** How many windows' views a connection keeps (the desktop app's windows share one). */
+const VIEWS_PER_CONNECTION = 32
+
 export class Clients {
-  #entries = new Map<string, { info: ClientInfo; peer: RpcPeer; tailnet?: string; view?: WindowView & { at: number } }>()
+  /** Each connection, and what its windows said they show (`views`, by each window's id: '' for one that gives none). */
+  #entries = new Map<string, { info: ClientInfo; peer: RpcPeer; tailnet?: string; views?: Map<string, WindowView & { at: number }> }>()
   #listeners = new Set<(list: ClientInfo[]) => void>()
   #timer: ReturnType<typeof setTimeout> | undefined
   #hostname: string
@@ -135,22 +139,34 @@ export class Clients {
   /**
    * The user's windows connected now (the app's, browsers'; not an agent's command line), the most recently active
    * first, with a way to tell each something, and what each said it shows (`view`: none from a window that doesn't say).
+   * A connection the windows of one app share (the desktop's) is one window each, by the id each gave in its view
+   * (`view.window`), the one that said so last first.
    */
   windowPeers(): { info: ClientInfo; view?: WindowView & { at: number }; notify(method: string, params: unknown): void }[] {
     return [...this.#entries.values()]
       .filter(({ info }) => !info.from && this.#windowKinds.has(info.kind))
       .sort((a, b) => b.info.activeAt - a.info.activeAt)
-      .map(({ info, peer, view }) => ({ info: { ...info }, ...(view ? { view } : {}), notify: (method: string, params: unknown) => peer.notify(method, params) }))
+      .flatMap(({ info, peer, views }) => {
+        const notify = (method: string, params: unknown) => peer.notify(method, params)
+        if (!views?.size) return [{ info: { ...info }, notify }]
+        return [...views.values()].sort((a, b) => b.at - a.at).map((view) => ({ info: { ...info }, view, notify }))
+      })
   }
 
   /**
    * What a window shows beside a thread of this machine's now (`client.view`), as it settled: held until it says
-   * otherwise, or goes. Not activity: told as the window settles, not as the user types.
+   * otherwise, or its connection goes. Each window of a connection its own (`view.window`), the latest few kept: a
+   * window closed says it shows nothing as it goes.
    */
   view(id: string, view: WindowView) {
     const entry = this.#entries.get(id)
     if (!entry) return
-    entry.view = { ...view, at: Date.now() }
+    const views = entry.views ??= new Map()
+    const key = view.window ?? ''
+    views.delete(key)
+    views.set(key, { ...view, at: Date.now() })
+    // The oldest said first: a window long gone (one that never said it closed) goes first.
+    for (const [old] of views) { if (views.size <= VIEWS_PER_CONNECTION) break; views.delete(old) }
   }
 
   /** Pass a window action to another client. It runs there, if that client has it; this only says it was sent. */

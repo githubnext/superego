@@ -337,15 +337,29 @@ export default function DiffList<F extends DiffEntry, A>({ files, more, onMore, 
       await nextFrame()
       if ('problem' in got) { toFile(); return { moved: `Back at ${at.path}: ${got.problem}` } }
       const side = at.side === 'old' ? 'deletions' as const : 'additions' as const
+      /**
+       * The line at the top, held there: tried each frame until the list can place it (its rows made as the patch came,
+       * the column laid out, off screen a swipe away on a phone) and it stays, for up to three seconds.
+       */
+      const toLine = async (line: number, side: 'deletions' | 'additions' | undefined) => {
+        const el = box.current
+        const go = () => handle.scrollTo({ type: 'line', id: at.path!, lineNumber: line, ...(side ? { side } : {}), align: 'start' })
+        if (!el) return go()
+        const there = () => {
+          const top = el.clientHeight > 0 ? handle.getInstance()?.getScrollAnchor(el.scrollTop) : undefined
+          return top?.type === 'line' && top.id === at.path && Math.abs(top.lineNumber - line) <= 1
+        }
+        if (!await holdScroll(el, go, { there, frames: 180 })) console.warn(`Changes: couldn't come back to ${at.path} line ${line}: left where the list put it.`)
+      }
       const found = diffSelection(got.patch, { start: at.line, end: at.line, side })
       if (found && (at.text === undefined || found.text.slice(0, 160) === at.text)) {
-        handle.scrollTo({ type: 'line', id: at.path, lineNumber: at.line, side, align: 'start' })
+        await toLine(at.line, side)
         return { ok: true }
       }
       const hunk = at.hunk === undefined ? undefined : hunksOf(got.patch)[at.hunk - 1]
       if (hunk) {
         const range = hunkRange(hunk)
-        handle.scrollTo({ type: 'line', id: at.path, lineNumber: range.start, ...(range.side ? { side: range.side } : {}), align: 'start' })
+        await toLine(range.start, range.side)
         return { moved: `${at.path} changed: back at its hunk ${at.hunk}.` }
       }
       toFile()

@@ -35,7 +35,15 @@ export const PANE_ANCHOR_MAX = 2_000
  * writes counted, newest highest; `base`, the version it knew, when it was made before the window last reconnected (a
  * reload, a sleep): refused if another was written since.
  */
-export type PaneCheckpointWrite = { thread: string; pane: string; anchor: Json; view: string; seq: number; base?: number }
+export type PaneCheckpointWrite = {
+  thread: string; pane: string; anchor: Json; view: string; seq: number; base?: number
+  /**
+   * The pane's params as the window showed it when the place was made: refused (`closed`) where the pane shows something
+   * else now (another file, another base), but for the params its kind's checkpoint replaces (`resume.replaces`). None
+   * (an older window): not checked.
+   */
+  shows?: Json
+}
 
 /**
  * What became of a write: kept (`version`), or not and why: `closed` (no such pane open: none is brought back), `newer`
@@ -50,6 +58,8 @@ export type PaneCheckpointResult =
 /**
  * What a window shows beside a thread on one machine (`client.view`): the thread (none: no thread of this machine's),
  * the panes it draws there (`drawn`, those behind others too), those on screen (`visible`), and whether the window has
- * the user's focus and is shown (`focused`).
+ * the user's focus and is shown (`focused`). `window`: its own id (each page load its own), for the windows sharing one
+ * connection (the desktop app's): each says its own view, and is asked by it (`PaneActRequest.window`). None: the
+ * connection's one window.
  */
-export type WindowView = { thread?: string; drawn?: string[]; visible?: string[]; focused?: boolean }
+export type WindowView = { window?: string; thread?: string; drawn?: string[]; visible?: string[]; focused?: boolean }

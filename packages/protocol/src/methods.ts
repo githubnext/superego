@@ -136,8 +136,10 @@ export function unsigned(text: string, from: ThreadId): string {
  * drawing a pane to read or act in it (`pane.act`), answered by the `pane.answer` action (pane-acts.ts). `pane-resume`:
  * the `pane.resume` and `pane.checkpoint` methods, where a thread's panes were left (pane-resume.ts). `client-view`: the
  * `client.view` method, what a window shows beside a thread, by which acts in a pane go to the window the user is in.
+ * `pane-claim`: a window takes an act (`pane.answer`'s `claim`) before doing it, and is asked by its own id
+ * (`PaneActRequest.window`, `WindowView.window`); a checkpoint says what the pane showed (`PaneCheckpointWrite.shows`).
  */
-export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity', 'project-folder-create', 'thread-fork', 'withdraw-returned', 'project-clone', 'project-delete-folders', 'ui-problems', 'thread-replace', 'thread-snooze', 'thread-model', 'thread-handoff-draft', 'pane-layout', 'file-folders', 'pane-view', 'pane-acts', 'pane-resume', 'client-view'] as const
+export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity', 'project-folder-create', 'thread-fork', 'withdraw-returned', 'project-clone', 'project-delete-folders', 'ui-problems', 'thread-replace', 'thread-snooze', 'thread-model', 'thread-handoff-draft', 'pane-layout', 'file-folders', 'pane-view', 'pane-acts', 'pane-resume', 'client-view', 'pane-claim'] as const
 export type Feature = (typeof FEATURES)[number]
 
 /** How a thread's panes are laid out beside it: `scroll`, side by side; `stack`, one tabbed column. */
@@ -1108,8 +1110,8 @@ export type Notifications = {
   /** Another client asks this one to run a window action. A client that has no such action ignores it. */
   'client.perform': { from: ClientInfo; action: string; params?: Json }
   /**
-   * (`pane-acts`) Read or act in a pane this window may draw (pane-acts.ts): answered by `pane.answer` with its
-   * `request` only where it's drawn; elsewhere, nothing.
+   * (`pane-acts`) Read or act in a pane this window may draw (pane-acts.ts): taken (`pane-claim`) and answered by
+   * `pane.answer` with its `request` only where it's drawn, by the window asked (`window`); elsewhere, nothing.
    */
   'pane.act': PaneActRequest
   'machines.changed': { sub: string; value: MachineEntry[] }

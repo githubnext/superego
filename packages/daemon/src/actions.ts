@@ -292,13 +292,17 @@ export function registerCoreActions(host: Host, { machine, threads, files, relay
     },
   }))
   router.register(defineAction({
-    // A window's answer to `pane.act`, by the request's id (only the windows asked know it).
+    // A window's answer to `pane.act`, by the request's id (only the windows asked know it): first whether it takes it
+    // (`claim`, `pane-claim`: `{ taken }` says whether to act), then what came of it.
     id: 'pane.answer', title: "Answer for a pane", expose: ['ui'],
     params: obj({
       request: str({ minLength: 1 }),
-      answer: obj({ ok: bool(), text: opt(str({ maxLength: 20_000 })), rev: opt(str({ maxLength: 64 })), shown: opt(bool()), refused: opt(union([lit('stale'), lit('dirty'), lit('busy'), lit('invalid'), lit('failed')])), message: opt(str({ maxLength: 2_000 })) }),
+      claim: opt(union([lit('take'), lit('pass')])),
+      answer: opt(obj({ ok: bool(), text: opt(str({ maxLength: 20_000 })), rev: opt(str({ maxLength: 64 })), shown: opt(bool()), refused: opt(union([lit('stale'), lit('dirty'), lit('busy'), lit('invalid'), lit('failed')])), message: opt(str({ maxLength: 2_000 })) })),
     }),
-    run({ request, answer }) {
+    run({ request, claim, answer }) {
+      if (claim) return { taken: paneActs.claim(request, claim) }
+      if (!answer) throw new RpcError('invalid_params', 'pane.answer takes a claim or an answer')
       const given: PaneActAnswer = answer.ok
         ? { ok: true, text: answer.text ?? '', ...(answer.rev ? { rev: answer.rev } : {}), ...(answer.shown !== undefined ? { shown: answer.shown } : {}) }
         : { ok: false, refused: answer.refused ?? 'failed', message: answer.message ?? 'It went wrong, and the window said nothing of why.' }

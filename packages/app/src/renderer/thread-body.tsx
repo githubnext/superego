@@ -24,6 +24,11 @@ import { usePaneResume, type ResumeOutcome } from './pane-resume.tsx'
 /** How long a place shown on asking (a call, a question) stays lit. */
 const LIT_MS = 1_600
 /** Far enough up from the end to be offered the way back down. */
+/** Whether a message (by its item: its entry's id, `12` or `12:0`) is among those loaded, from the oldest (`oldest`'s id) on. */
+const loadedPast = (item: string, oldest: unknown) => {
+  const entry = Number.parseInt(item, 10)
+  return Number.isFinite(entry) && typeof oldest === 'number' && entry >= oldest
+}
 const isAway = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight > 200
 
 /** Where a thread shown in a pane was left: the message at its top (its transcript item's key), or its end. */
@@ -237,7 +242,7 @@ export const ThreadBody = memo(function ThreadBody({ machine, thread, readOnly =
 
   // In a pane (another thread beside this one), where it was left, on any device (pane-resume.tsx): the message at its
   // top, or its end. A message not drawn yet is in earlier ones, loaded until it's found; not there once its start is,
-  // it's gone (cleared, or forked from before it).
+  // or once those loaded go back past it (its entry's id: `12` or `12:0`), it's gone (cleared, or forked from before it).
   const [seeking, setSeeking] = useState<{ item: string; done(outcome: ResumeOutcome): void }>()
   const resume = usePaneResume<ThreadAnchor>({
     version: 1, ready: drawn && readOnly,
@@ -265,7 +270,8 @@ export const ThreadBody = memo(function ThreadBody({ machine, thread, readOnly =
       el.scrollTop += found.getBoundingClientRect().top - el.getBoundingClientRect().top - 8
       setSeeking(undefined)
       seeking.done({ ok: true })
-    } else if (atStart) {
+    } else if (atStart || loadedPast(seeking.item, view.entries[0]?.id)) {
+      // Not drawn, though those loaded go back past it (entries count up): it's gone, no need to load them all.
       setSeeking(undefined)
       seeking.done({ gone: "The message you left it at isn't in this thread any more." })
     } else if (!older.loading) loadOlder()

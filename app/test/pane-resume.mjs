@@ -1,7 +1,8 @@
 // Panes coming back where they were left, on any device (run by `test/look.sh <dir> pane-resume`): a thread with an
 // editor on a long file and Changes (the file changed all through) beside it, on the desktop; the user scrolls the
 // editor to line 120 and Changes to the file's eighth hunk, and works in the editor. Reloaded, the desktop is back at line 120. Then a phone (the web build, paired
-// by Web access) opens the thread: it lands on the editor at line 120, and Changes at the same hunk, a swipe apart; its
+// by Web access) opens the thread: it lands on the editor at line 120, and Changes at the same line (checked: the lap at
+// its top is the desktop's), a swipe apart; its
 // swipe to Changes doesn't move the desktop. Last, the file changes under it (three lines in above): the phone,
 // reloaded, comes back at the same text (line 123) and says so. Screenshots into $SUPEREGO_SHOWCASE_OUT: desktop,
 // desktop-reloaded, phone-editor, phone-changes and phone-moved, light and dark (the desktop's) or the phone's.
@@ -74,6 +75,15 @@ await openApp({ name: 'pane-resume', timeout: 360_000 }, async (t) => {
     el.scrollTop = ${to}
     el.dispatchEvent(new Event('scroll'))
   })()`
+  /** The lap at the top of Changes (its first row of a lap below the file's sticky header), in a page. */
+  const diffTopLap = (pane) => `(() => {
+    const scroller = document.querySelector('[data-column="${pane}"] .diffs')
+    const top = scroller.getBoundingClientRect().top + 48
+    const rows = [...scroller.querySelectorAll('diffs-container')].flatMap((h) => [...(h.shadowRoot?.querySelectorAll('[data-line-type]') ?? [])])
+    const laps = rows.map((r) => ({ box: r.getBoundingClientRect(), n: Number(/lap(\\d+)\\b/.exec(r.textContent)?.[1]) }))
+      .filter((l) => l.n && l.box.height > 0 && l.box.bottom > top).sort((a, b) => a.box.top - b.box.top)
+    return laps[0]?.n
+  })()`
   const kept = () => run(`window.superego.call('local', 'pane.resume', { thread: '${id}' })`)
 
   step('the desktop: the editor scrolled to line 120, Changes to a hunk part way down, the user in the editor')
@@ -93,6 +103,9 @@ await openApp({ name: 'pane-resume', timeout: 360_000 }, async (t) => {
   await until(`window.superego.call('local', 'pane.resume', { thread: '${id}' }).then((k) => k['${editor.id}']?.anchor.line === 120 && k['${diff.id}']?.anchor.path === 'src/laps.mjs')`, 'both places kept', 10_000)
   const places = await kept()
   const diffLeft = await run(`document.querySelector('${D} .diffs').scrollTop`)
+  const deskLap = await run(diffTopLap(diff.id))
+  if (!deskLap) throw new Error("No lap at the top of the desktop's Changes")
+  console.log(`pane-resume: the desktop's Changes at lap ${deskLap}`)
   console.log(`pane-resume: kept ${JSON.stringify(places)}`)
   await t.settled()
   await t.both('pane-resume-desktop')
@@ -123,7 +136,13 @@ await openApp({ name: 'pane-resume', timeout: 360_000 }, async (t) => {
   await p.run(`[...document.querySelectorAll('.strip__tab')].find((tab) => tab.dataset.pane === '${diff.id}').click()`)
   await p.until(`(() => { const c = document.querySelector('${D}'); const r = c.getBoundingClientRect(); return Math.abs(r.left) < 4 })()`, 'Changes on screen')
   await p.until(`[...document.querySelectorAll('${D} diffs-container')].some((h) => h.shadowRoot?.querySelector('[data-line-type="change-addition"]'))`, "the phone's diff")
-  await new Promise((resolve) => setTimeout(resolve, 1_500))
+  // At the desktop's line (a line or two either way: the phone's header and rows are its own size), and staying there.
+  const atDesk = `Math.abs((${diffTopLap(diff.id)} ?? 0) - ${deskLap}) <= 2`
+  await p.until(atDesk, `the phone's Changes at lap ${deskLap}, as the desktop's`, 10_000)
+  await new Promise((resolve) => setTimeout(resolve, 1_000))
+  const phoneLap = await p.run(diffTopLap(diff.id))
+  if (Math.abs((phoneLap ?? 0) - deskLap) > 2) throw new Error(`The phone's Changes moved off the desktop's place: lap ${phoneLap}, not ${deskLap}`)
+  console.log(`pane-resume: the phone's Changes at lap ${phoneLap}`)
   await shot('pane-resume-phone-changes')
   // The desktop, in use, hasn't moved.
   const after = await desk()

@@ -2,8 +2,11 @@
 // what it shows (`pane_read`), and act in it (`pane_act`: an editor's `reveal`, a diff's), in the window that draws it.
 // The daemon checks what it can (the pane is the thread's, its kind is shown there and not private, the act is one its
 // owner declares, its args fit the owner's schema), then asks the windows drawing the pane (`pane.act`, a notification
-// to each window of the user's, the most recently active first, one at a time); the one that draws it answers
-// (`pane.answer`, with the request's id: only those told it know it), and a window that doesn't draw it says nothing.
+// to each window of the user's, the one the user is in first, one at a time, each by its own id: `window`). The one
+// that draws it takes it at once (`pane.answer` with `claim: 'take'`, by the request's id: only those told it know it),
+// and only once the machine says it's still the one asked does it act, then answers; so no act is done twice, however
+// late a window wakes. One asked by its id that doesn't draw it passes (`claim: 'pass'`): the next is asked at once.
+// A window older than that (no `pane-claim`) answers in one go, within the short wait, or not at all.
 // What it does there is the owner's handler, the same one the user's keys call (`by`: whose it is). A handler never
 // takes the keyboard nor opens another pane: it moves what the pane shows, marks it, and says so.
 import type { JsonSchema } from '@earendil-works/pi-schema'
@@ -19,8 +22,17 @@ export const PANE_READ = 'read'
  * Asked of the windows drawing a pane (`pane.act`): `act`, `read` or one of the kind's `acts`, with its `args` as the
  * owner's schema took them. `rev`: the version of what it shows the asker last read (`PaneActAnswer.rev`): a pane that
  * shows another refuses (`stale`). `by`: the agent's, or the user's (the command line's, outside a thread's shell).
+ * `window`: the one window asked, by the id it gives in `client.view` (`WindowView.window`): the others on the same
+ * connection (the desktop app's windows share one) say nothing. None: every window that hears it may take it (one
+ * that never said its id), the first to take it doing it.
  */
-export type PaneActRequest = { request: string; thread: string; pane: string; act: string; args?: Json; rev?: string; by: 'agent' | 'user' }
+export type PaneActRequest = { request: string; thread: string; pane: string; act: string; args?: Json; rev?: string; by: 'agent' | 'user'; window?: string }
+
+/**
+ * (`pane-claim`) What a window asked says before it acts (`pane.answer`'s `claim`): `take`, it draws the pane and will do
+ * it (answered `{ taken }`: only if still the one asked does it act); `pass`, asked by its id, it doesn't draw it.
+ */
+export type PaneActClaim = 'take' | 'pass'
 
 /**
  * Why a window refused an act: `stale` (it shows another version than `rev`), `dirty` (edits there not yet saved: its
@@ -37,8 +49,19 @@ export type PaneActAnswer =
   | { ok: true; text: string; rev?: string; shown?: boolean }
   | { ok: false; refused: PaneActRefusal; message: string }
 
-/** How long a window has to answer for a pane it draws: past it, the next is asked, and none is taken as not drawing it. */
+/**
+ * How long a window asked has to take the act (`claim: 'take'`), or, older (no `pane-claim`), to answer it: past it, it's
+ * taken as not drawing the pane (gone to sleep), and the next is asked. Only "does anyone draw it": once taken, the act
+ * has `PANE_ACT_DONE` to finish (an owner's handler may wait on a patch or a file). A conformance check timing an owner's
+ * handler holds it to `PANE_ACT_DONE`, not this.
+ */
 export const PANE_ACT_WAIT = 2_500
+
+/**
+ * How long a window that took an act has to finish it and answer: past it, the asker is told it may yet be done there,
+ * and no other window is asked.
+ */
+export const PANE_ACT_DONE = 30_000
 
 /** A version of a text (cyrb53, base 36): what a pane says it shows, to be given back as `rev`. */
 export function revOf(text: string): string {

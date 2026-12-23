@@ -237,8 +237,10 @@ it, with the handlers its component gives `usePaneActs`. Each takes the act's ar
 `invalid`, `failed`. While the user's keyboard is in the pane, an agent's act is refused (`busy`) before yours runs.
 Move what it shows and mark it; never take the keyboard, bring the pane forward or open another. Say what the agent
 showed with `<PaneMoved onBack onDone>` under its header, gone at the user's next click or key in the pane. Give your
-own keys the same handler (`by: 'user'`), so what the agent can do is what a key does. A pane not drawn in any window
-isn't read: the agent's told so. The editor and Changes (and any pane drawing `DiffFilesView`) do `read` and `reveal`,
+own keys the same handler (`by: 'user'`), so what the agent can do is what a key does. One window does it, the one
+the user is in (each of the app's windows its own), and takes it before your handler runs: a handler may wait on what
+it shows (a file, a patch) for up to `PANE_ACT_DONE` (30 s), never done twice. A pane not drawn in any window isn't
+read: the agent's told so. The editor and Changes (and any pane drawing `DiffFilesView`) do `read` and `reveal`,
 a folder `read` and `reveal { path }`, Processes `read`, `select` and `follow`. An act that names what it shows (a path, a
 process) rather than a place on screen needs no `rev`. A kind the agent can't read or act in this way says what does
 instead, or why nothing does (`instead`, API ^5.94: a Browser pane's page is the browser tools', a terminal's output the

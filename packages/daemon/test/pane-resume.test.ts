@@ -9,7 +9,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { defineApp, PROTOCOL_VERSION, type Pane, type PaneActRequest, type PaneCheckpoint, type PaneCheckpointResult, type ThreadInfo } from '@superegotools/protocol'
+import { defineApp, PANE_ACT_WAIT, PROTOCOL_VERSION, type Json, type Pane, type PaneActRequest, type PaneCheckpoint, type PaneCheckpointResult, type ThreadInfo } from '@superegotools/protocol'
 import { connectSocket, listen, openDaemon } from '../src/index.ts'
 import { createPaneActs, windowsFor, type PaneWindow } from '../src/pane-acts.ts'
 import { writeCheckpoint } from '../src/pane-resume.ts'
@@ -173,6 +173,169 @@ it('routes end to end by what each window says it shows: the focused one answers
   } finally {
     desk.socket.destroy()
     phone.socket.destroy()
+    server.close()
+    await daemon.close()
+  }
+})
+
+it('waits long for an act a window took, asks no other meanwhile, refuses a late take, and moves on at once past one that passes', async () => {
+  /** A window that takes what it's asked after `takeIn` ms (none: never), and answers `doneIn` ms after that (none: never); or passes. */
+  const heard: string[] = []
+  let acts: ReturnType<typeof createPaneActs>
+  const late: boolean[] = []
+  const win = (id: string, how: { takeIn?: number; doneIn?: number; pass?: boolean }): PaneWindow => ({
+    info: { id, label: id }, view: { window: id, thread: 't1', drawn: ['e1'], visible: ['e1'], focused: id === 'a' },
+    notify(_method, params) {
+      const { request } = params as PaneActRequest
+      heard.push(id)
+      if (how.pass) return void setTimeout(() => acts.claim(request, 'pass'), 5)
+      if (how.takeIn === undefined) return
+      setTimeout(() => {
+        const taken = acts.claim(request, 'take')
+        if (!taken) return void late.push(true)
+        if (how.doneIn !== undefined) setTimeout(() => acts.answer(request, { ok: true, text: `${id} did it` }), how.doneIn)
+      }, how.takeIn)
+    },
+  })
+  const make = (windows: PaneWindow[]) => acts = createPaneActs({ windows: () => windows, panesIn: async () => [{ id: 'e1', kind: 'editor' }], kindsOf: () => [{ kind: 'editor', about: '{ path }', acts: { reveal: { about: '{ line }' } } }], wait: 100, done: 1_000, said: 50 })
+  const reveal = () => acts.act({ thread: 't1', pane: 'e1', act: 'reveal', by: 'agent' })
+
+  // Taken at once, done well past the short wait (a patch fetched): its answer, and the other never asked.
+  make([win('a', { takeIn: 5, doneIn: 300 }), win('b', { takeIn: 5, doneIn: 5 })])
+  expect((await reveal()).text).toBe('a did it')
+  expect(heard).toEqual(['a'])
+
+  // One that passes (it doesn't draw it): the next asked at once, not after the wait.
+  heard.length = 0
+  make([win('a', { pass: true }), win('b', { takeIn: 5, doneIn: 5 })])
+  const started = Date.now()
+  expect((await reveal()).text).toBe('b did it')
+  expect(Date.now() - started).toBeLessThan(90)
+  expect(heard).toEqual(['a', 'b'])
+
+  // Asleep past the wait, then waking to take it: the next did it, and the late one is told not to.
+  heard.length = 0
+  make([win('a', { takeIn: 150, doneIn: 5 }), win('b', { takeIn: 5, doneIn: 5 })])
+  expect((await reveal()).text).toBe('b did it')
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  expect(late).toEqual([true])
+
+  // Taken and never answered: said it may yet be done there; nothing more asked.
+  heard.length = 0
+  make([win('a', { takeIn: 5 }), win('b', { takeIn: 5, doneIn: 5 })])
+  await expect(reveal()).rejects.toMatchObject({ kind: 'timeout', message: expect.stringContaining('it may yet be done there') })
+  expect(heard).toEqual(['a'])
+})
+
+it('asks again once a window has had time to say it draws a pane just opened', async () => {
+  let views: PaneWindow[] = []
+  const acts = createPaneActs({ windows: () => views, panesIn: async () => [{ id: 'e1', kind: 'editor' }], kindsOf: () => [{ kind: 'editor', about: '{ path }', read: 'it' }], wait: 200, said: 150 })
+  const desk: PaneWindow = { info: { id: 'desk', label: 'desk' }, view: { window: 'w1', thread: 't1', drawn: [], focused: true }, notify(_m, params) { setTimeout(() => acts.answer((params as PaneActRequest).request, { ok: true, text: 'read' }), 5) } }
+  views = [desk]
+  const asked = acts.act({ thread: 't1', pane: 'e1', act: 'read', by: 'agent' })
+  // It said what it draws before the pane came; it says so again as it settles.
+  setTimeout(() => { views = [{ ...desk, view: { ...desk.view, drawn: ['e1'], visible: ['e1'] } }] }, 50)
+  expect((await asked).text).toBe('read')
+})
+
+it('two windows of one desktop app, on one connection: each its own lease, an act asked of the one the user is in alone, done however slow', async () => {
+  const project = join(dir, 'acme')
+  mkdirSync(project, { recursive: true })
+  const home = join(dir, 'home')
+  const daemon = await openDaemon({ app: defineApp({ name: 'superego', id: 'superego' }), dataDir: home, defaultCwd: project })
+  const server = await listen(daemon, join(home, 'superego.sock'))
+  // The app's main process: one connection to the machine, its windows' calls and notifications all through it.
+  const app = await connectSocket(join(home, 'superego.sock'))
+  try {
+    await app.peer.call('hello', { client: 'superego-app', version: PROTOCOL_VERSION })
+    const thread = await app.peer.call<ThreadInfo>('thread.start', { cwd: project })
+    const other = await app.peer.call<ThreadInfo>('thread.start', { cwd: project })
+    const editor = await app.peer.call<Pane>('pane.open', { thread: thread.id, kind: 'editor', params: { path: 'a.ts' } })
+    const did: string[] = []
+    // Each window hears every notification (the main process broadcasts it), and answers only what's asked of it: taken,
+    // then done slowly (longer than the wait for a window to take it), then answered.
+    const windowOf = (id: string) => app.peer.on('pane.act', (params) => {
+      const request = params as PaneActRequest
+      if (request.window !== id) return
+      void (async () => {
+        const { taken } = await app.peer.call<{ taken: boolean }>('action.run', { id: 'pane.answer', params: { request: request.request, claim: 'take' } })
+        if (!taken) return
+        await new Promise((resolve) => setTimeout(resolve, PANE_ACT_WAIT + 500))
+        did.push(id)
+        await app.peer.call('action.run', { id: 'pane.answer', params: { request: request.request, answer: { ok: true, text: `${id} showed it` } } })
+      })()
+    })
+    windowOf('A')
+    windowOf('B')
+    const view = (params: object) => app.peer.call('client.view', params)
+    const reveal = () => app.peer.call<{ text: string }>('action.run', { id: 'pane.act', exposure: 'cli', params: { thread: thread.id, pane: editor.id, act: 'reveal', args: { line: 1 } } })
+
+    // A has the user on the thread; B, said last, shows another thread: it doesn't overwrite A's.
+    await view({ window: 'A', thread: thread.id, drawn: [editor.id], visible: [editor.id], focused: true })
+    await view({ window: 'B', thread: other.id, drawn: [], focused: false })
+    expect((await reveal()).text).toContain('A showed it')
+    expect(did).toEqual(['A'])
+
+    // Both draw it, the user in B now: B alone does it, however slow.
+    await view({ window: 'A', thread: thread.id, drawn: [editor.id], visible: [editor.id], focused: false })
+    await view({ window: 'B', thread: thread.id, drawn: [editor.id], visible: [editor.id], focused: true })
+    expect((await reveal()).text).toContain('B showed it')
+    expect(did).toEqual(['A', 'B'])
+  } finally {
+    app.socket.destroy()
+    server.close()
+    await daemon.close()
+  }
+}, 20_000)
+
+it("keeps a place only of what the pane still shows; the windows that wrote last; paneAsked with no panes; another thread's places and a window's lease not an agent's", async () => {
+  const meta = { title: 't', cwd: '/w', createdAt: 0, panes: [{ id: 'd1', kind: 'diff', params: { base: 'main' } }] } as ThreadMeta
+  const write = (view: string, seq: number, shows?: Json) => writeCheckpoint(meta, { thread: 't', pane: 'd1', view, seq, anchor: { v: 1, path: 'a.ts' }, ...(shows !== undefined ? { shows } : {}) }, ['line'])
+  expect(write('desk', 1, { base: 'main' })).toMatchObject({ taken: true })
+  // Made as the pane showed another base (late, from a window that hadn't heard): of something else.
+  expect(write('desk', 2, { base: 'uncommitted' })).toEqual({ taken: false, why: 'closed' })
+  // Where it is (a param its kind's checkpoint replaces) isn't what it shows.
+  expect(write('desk', 3, { base: 'main', line: 9 })).toMatchObject({ taken: true })
+  // An editor with no params at all, said as none.
+  meta.panes!.push({ id: 'p2', kind: 'processes' })
+  expect(writeCheckpoint(meta, { thread: 't', pane: 'p2', view: 'desk', seq: 1, anchor: { v: 1 }, shows: {} })).toMatchObject({ taken: true })
+  // Many windows: those that wrote last are kept, a new page's (counting from 1) among them.
+  for (let i = 0; i < 10; i++) write(`old${i}`, 100 + i)
+  write('new-page', 1)
+  const seqs = Object.keys(meta.checkpoints!.d1!.seqs)
+  expect(seqs).toHaveLength(8)
+  expect(seqs.at(-1)).toBe('new-page')
+  expect(seqs).not.toContain('desk')
+
+  const project = join(dir, 'acme')
+  mkdirSync(project, { recursive: true })
+  const home = join(dir, 'home')
+  const daemon = await openDaemon({ app: defineApp({ name: 'superego', id: 'superego' }), dataDir: home, defaultCwd: project })
+  const server = await listen(daemon, join(home, 'superego.sock'))
+  const desk = await connectSocket(join(home, 'superego.sock'))
+  const shell = await connectSocket(join(home, 'superego.sock'))
+  try {
+    await desk.peer.call('hello', { client: 'superego-app', version: PROTOCOL_VERSION })
+    const thread = await desk.peer.call<ThreadInfo>('thread.start', { cwd: project })
+    const elsewhere = await desk.peer.call<ThreadInfo>('thread.start', { cwd: project })
+    const info = async () => (await desk.peer.call<ThreadInfo[]>('thread.list', {})).find((t) => t.id === thread.id)!
+    // Brought forward on purpose, then its last pane closed: the count stays, so a pane opened again isn't an ask.
+    const pane = await desk.peer.call<Pane>('pane.open', { thread: thread.id, kind: 'editor', params: { path: 'a.ts' } })
+    await desk.peer.call('action.run', { id: 'pane.focus', exposure: 'cli', params: { thread: thread.id, pane: pane.id } })
+    await desk.peer.call('action.run', { id: 'pane.close', params: { thread: thread.id, pane: pane.id } })
+    expect(await info()).toMatchObject({ paneAsked: 1 })
+    expect((await info()).panes).toBeUndefined()
+    await desk.peer.call('pane.open', { thread: thread.id, kind: 'editor', params: { path: 'b.ts' } })
+    expect(await info()).toMatchObject({ paneAsked: 1 })
+
+    // An agent's shell: its own thread's places, not another's; and no lease of a window's.
+    await shell.peer.call('hello', { client: 'superego-cli', version: PROTOCOL_VERSION, from: thread.id })
+    expect(await shell.peer.call('pane.resume', { thread: thread.id })).toEqual({})
+    await expect(shell.peer.call('pane.resume', { thread: elsewhere.id })).rejects.toMatchObject({ kind: 'denied' })
+    await expect(shell.peer.call('client.view', { thread: thread.id, drawn: [pane.id], focused: true })).rejects.toMatchObject({ kind: 'denied' })
+  } finally {
+    desk.socket.destroy()
+    shell.socket.destroy()
     server.close()
     await daemon.close()
   }

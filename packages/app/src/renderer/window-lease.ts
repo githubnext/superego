@@ -1,8 +1,10 @@
 // What this window shows beside a thread, told to the thread's machine (`client.view`, protocol/pane-resume.ts): the
 // panes it draws, those on screen, and whether the window has the user (focused and shown). The machine asks the window
-// the user is in to read or act in a pane (pane-acts.ts), not each in turn. Told as it settles (a thread shown, a pane
-// opened, closed or brought forward, the window focused, blurred or hidden: coalesced over a moment), never as the user
-// types or scrolls; again as the machine reconnects. A machine that doesn't take it (older) isn't told.
+// the user is in to read or act in a pane (pane-acts.ts), not each in turn, by this window's own id (`thisWindow`: the
+// desktop app's windows share one connection to each machine). Told as it settles (a thread shown, a pane opened,
+// closed or brought forward, the window focused: coalesced over a moment), never as the user types or scrolls; at once
+// as it loses the user (blurred, hidden: a phone put away may not run again to say so), and as it goes (it shows
+// nothing then); again as the machine reconnects. A machine that doesn't take it (older) isn't told.
 import type { WindowView } from '@superegotools/protocol'
 
 /** How long changes are gathered before they're told: a thread switch is one unmount and one mount. */
@@ -15,17 +17,25 @@ const shown = new Map<string, Shown>()
 const told = new Map<string, string>()
 const senders = new Map<string, (view: WindowView) => Promise<unknown>>()
 let timer: ReturnType<typeof setTimeout> | undefined
+/** Gone: the page is going away, and draws nothing from now. */
+let gone = false
+
+const newId = () => typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `w${Math.random().toString(36).slice(2)}`
+let id = newId()
+/** This window's own id, as it tells the machines (`WindowView.window`) and they ask it (`PaneActRequest.window`): each page load its own. */
+export const thisWindow = () => id
 
 const focusedNow = () => typeof document !== 'undefined' && document.visibilityState === 'visible' && document.hasFocus()
 
 function viewOf(machine: string): WindowView {
-  const now = shown.get(machine)
-  const focused = focusedNow()
-  if (!now) return { focused }
-  return { thread: now.thread, drawn: now.drawn, visible: now.visible(), focused }
+  const now = gone ? undefined : shown.get(machine)
+  const focused = !gone && focusedNow()
+  if (!now) return { window: id, focused }
+  return { window: id, thread: now.thread, drawn: now.drawn, visible: now.visible(), focused }
 }
 
 function flush() {
+  clearTimeout(timer)
   timer = undefined
   for (const [machine, send] of senders) {
     const view = viewOf(machine)
@@ -66,14 +76,18 @@ export function showsThread(machine: string, view: Shown | undefined) {
 
 if (typeof addEventListener === 'function') {
   addEventListener('focus', viewChanged)
-  addEventListener('blur', viewChanged)
-  document.addEventListener('visibilitychange', viewChanged)
+  addEventListener('blur', flush)
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); else viewChanged() })
+  addEventListener('pagehide', () => { gone = true; flush() })
+  addEventListener('pageshow', (event) => { if ((event as PageTransitionEvent).persisted) { gone = false; viewChanged() } })
 }
 
-/** Forget it all (tests). */
+/** Forget it all, as a new page would (tests). */
 export function resetWindowView() {
   clearTimeout(timer)
   timer = undefined
+  gone = false
+  id = newId()
   shown.clear()
   told.clear()
   senders.clear()

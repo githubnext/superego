@@ -60,8 +60,8 @@ const PARAMS: Record<string, JsonSchema> = {
   'thread.activity': params({ thread }),
   'thread.watch': params({ thread }),
   'pane.resume': params({ thread }),
-  'pane.checkpoint': params({ thread, pane: str({ minLength: 1 }), anchor: unknown(), view: str({ minLength: 1, maxLength: 64 }), seq: int({ minimum: 0 }), base: opt(int({ minimum: 0 })) }),
-  'client.view': params({ thread: opt(str()), drawn: opt(arr(str(), { maxItems: 64 })), visible: opt(arr(str(), { maxItems: 64 })), focused: opt(bool()) }),
+  'pane.checkpoint': params({ thread, pane: str({ minLength: 1 }), anchor: unknown(), view: str({ minLength: 1, maxLength: 64 }), seq: int({ minimum: 0 }), base: opt(int({ minimum: 0 })), shows: opt(unknown()) }),
+  'client.view': params({ window: opt(str({ minLength: 1, maxLength: 64 })), thread: opt(str()), drawn: opt(arr(str(), { maxItems: 64 })), visible: opt(arr(str(), { maxItems: 64 })), focused: opt(bool()) }),
   'threads.watch': params({ hidden: opt(bool()), snoozed: opt(bool()) }),
   'value.watch': params({ key: str(), scope: opt(str()) }),
   unwatch: params({ sub: str() }),
@@ -204,7 +204,9 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
     'thread.lastAnswer': async ({ thread: id }: Methods['thread.lastAnswer']['params']) => ({ text: (await threads.lastAnswer(id)) ?? null }),
     // Where a thread's panes were left (pane-resume.ts): read as a window first shows them, written as the user's place
     // in one settles. The user's alone: an agent's shell or an extension doesn't move where they come back to.
-    async 'pane.resume'({ thread: id }: Methods['pane.resume']['params']) {
+    async 'pane.resume'({ thread: id }: Methods['pane.resume']['params'], caller) {
+      // An agent's shell reads its own thread's at most: another's places (a saved line's text) aren't its.
+      if (caller.from && caller.from !== id) throw new RpcError('denied', "Where another thread's panes were left is the user's, not this agent's")
       return checkpointsOf((await threads.get(id)).meta)
     },
     async 'pane.checkpoint'(write: Methods['pane.checkpoint']['params'], caller) {
@@ -217,7 +219,9 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
       return result
     },
     // What this window shows beside a thread of this machine's now, as it settles (clients.ts): where acts in panes go.
-    'client.view'(view: Methods['client.view']['params']) {
+    'client.view'(view: Methods['client.view']['params'], caller) {
+      // A window's alone: an agent's shell saying it has the user would be asked the user's panes.
+      if (caller.from || caller.extension) throw new RpcError('denied', "What a window shows is the window's to say, not an agent's or an extension's")
       clients.view(self, view)
       return null
     },

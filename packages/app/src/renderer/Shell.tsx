@@ -438,6 +438,10 @@ function useKeyRouting() {
  */
 function useAppEvents(runKeys: (pressed: string) => boolean): boolean {
   const registry = useRegistry()
+  // Whether a machine takes a window's claim on an act (pane-acts.tsx), as it is when one's asked.
+  const machines = useMachines()
+  const machinesNow = useRef(machines)
+  machinesNow.current = machines
   const [fullScreen, setFullScreen] = useState(false)
   const { select } = useSelection()
   const { openSettings } = useShell()
@@ -472,7 +476,7 @@ function useAppEvents(runKeys: (pressed: string) => boolean): boolean {
         return
       }
       // A machine asks for an act in a pane drawn here (pane-acts.tsx): answered by the pane, or not at all.
-      if (event.method === 'pane.act') return answerPaneAct(event, (machine, request, answer) => registry.router.dispatch('pane.answer', { request, answer }, { machine, source: 'pane' }))
+      if (event.method === 'pane.act') return answerPaneAct(event, (machine, params) => registry.router.dispatch('pane.answer', params, { machine, source: 'pane' }), has(machinesNow.current.find((m) => m.id === event.machine), 'pane-claim'))
       if (event.machine !== APP) return
       if (event.method === 'app.select') show({ open: event.params as Selection })
       if (event.method === 'app.settings') show({ settings: true })
