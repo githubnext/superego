@@ -1,17 +1,16 @@
 // Threads that aren't at hand: on a machine that sleeps, on one that's gone, or on one still being made. What this
-// computer's daemon (the one beside `machines.json`) keeps and says of them, so any window, phone or command line that
-// reaches it sees the same. Four things, the design in full in the "Cloud VMs: the contract" document:
+// computer's daemon keeps and says of them, so any window, phone or command line that reaches it sees the same. Four
+// things, the design in full in the "Cloud VMs: the contract" document:
 //
-// - a machine an extension owns: it may sleep (`MachineSleep`), and may belong to one thread (`MachineEntry.thread`);
+// - a machine an extension owns: only this daemon knows how to reach it, and links to it; everyone else goes through
+//   `relay.call`. It may sleep, and may belong to one thread (`MachineEntry`'s `owner`, `sleep`, `thread`);
 // - a copy of its threads kept here (`ThreadCopy`): read while it sleeps, and for good once it's gone;
 // - messages written meanwhile, held here until the thread can take them (`HeldMessage`);
 // - work an extension does for a thread that the user follows and answers (`Job`): starting it somewhere, archiving it.
 //
-// Features (none announced until it's built): `away`, this daemon answers for sleeping machines through `relay.call`,
-// holds messages, keeps copies (`thread.where`, `thread.forget`, `machine.wake`, `machine.keep`, the HELD value);
-// `places`, `place.list`, `place.describe`, `thread.start`'s `place`, `job.answer`, `job.log` and the JOBS value;
-// `start-once`, `thread.start`'s `requestId`.
-import type { ModelCatalog, NewThread, ReturnedMessage, ThreadId } from './methods.ts'
+// Features (none announced until it's built): `away`, owned machines and all of the first three; `places`, places to
+// start and jobs; `start-once`, `thread.start`'s and `thread.replace`'s `requestId`.
+import type { ModelCatalog, NewThread, ThreadId } from './methods.ts'
 
 // ── Machines ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -23,19 +22,11 @@ import type { ModelCatalog, NewThread, ReturnedMessage, ThreadId } from './metho
 export type MachineKind = { icon: string; detail?: string; noun: string }
 
 /**
- * A machine asleep, as `machines.json` keeps it: while it's there no process links to the machine, but the daemon beside
- * the file, and it only to settle it or wake it. `settling`: about to sleep, its threads' copies being brought up to
- * date. `waking`: its extension was asked to start it; it's awake (this gone) once it's linked and what was held for it
- * is sent. `failed`: why the last wake didn't work. `said`: what its daemon last offered, for a window to draw its
- * threads by.
+ * A machine not up (`MachineEntry.sleep`): `since` when (ms). `pausing`: nothing here links to it any more, but it isn't
+ * known to have stopped yet, so it may still cost. `problem`: why it couldn't be stopped, or woken; tried again by itself
+ * (stopping), or as the user asks (waking).
  */
-export type MachineSleep = {
-  state: 'settling' | 'asleep' | 'waking'
-  /** Since when it's in `state` (ms). */
-  since: number
-  failed?: string
-  said?: { hostname: string; features: string[]; extensions: { name: string; version?: string; api?: string; title?: string }[] }
-}
+export type MachineSleep = { since: number; pausing?: true; problem?: string }
 
 // ── Threads not at hand ───────────────────────────────────────────────────────────────────────────────────────────
 
@@ -75,11 +66,12 @@ export type ThreadCopy = { at: number; behind?: string; ended?: ThreadEnded }
 export type ThreadEnded = { title: string; detail?: string; next?: Pick<NewThread, 'cwd' | 'options' | 'profile' | 'model' | 'thinking'> }
 
 /**
- * A message the user wrote to a thread that can't take it yet (asleep, or still starting: its first is the prompt), kept
- * here until it's sent, once. Taken back with `thread.withdraw` (its `submission` is `id`). `failed`: the thread refused
- * it, and why; those after it wait.
+ * A message the user wrote to a thread that can't take it yet (asleep, still starting, or behind one it refused), kept
+ * here until it's sent, once. `prompt`: a start's first message, which goes with the start itself. `sending`: on its
+ * way, so it can't be taken back until it's known whether it arrived. `failed`: the thread refused it, or is gone, and
+ * why: those after it wait until it's taken back (`thread.withdraw`, its `submission` being `id`).
  */
-export type HeldMessage = { id: string; at: number; text: string; attachments?: { name: string; mimeType: string; bytes: number }[]; failed?: string }
+export type HeldMessage = { id: string; at: number; text: string; attachments?: { name: string; mimeType: string; bytes: number }[]; prompt?: true; sending?: true; failed?: string }
 
 /** The core value of every thread's held messages, oldest first: `Record<placeKey, HeldMessage[]>`. Watch one with its key as `scope`. */
 export const HELD = 'held'
@@ -87,7 +79,7 @@ export const HELD = 'held'
 // ── Jobs ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * Something to pick in a job. `cancel`: the job is given up, the thread as it was (a start: nothing's left of it).
+ * Something to pick in a job. `cancel`: the job is given up, the thread as it was (a start: not started, its messages kept).
  * `pick: 'model'`: the window opens its model menu on the job's catalogue (`Job.models`), and answers with what's picked
  * as `value`.
  */
@@ -95,15 +87,17 @@ export type JobChoice = { id: string; label: string; detail?: string; style?: 'p
 
 /**
  * Work done for a thread that the user follows at its transcript's end, kept on this daemon's disk: a thread's `start`
- * at a place, or its `archive` with its machine. `running`: `title` what ("Starting a cloud VM"), `detail` the step it's
+ * at a place, its `archive` with its machine, or what's left of that once it's archived, the machine's `delete`. `running`: `title` what ("Starting a cloud VM"), `detail` the step it's
  * at; `asking`: `title` the question, `detail` and `items` (files) what it's about, `choices` to pick from, over the
  * window as a dialog with `dialog`; `failed`: `title` what didn't work, `detail` why, `choices` what to do. `choices`
  * while it runs are what may be done meanwhile (Cancel), for a menu. `since`: when this try began (ms). `log`: it has
- * output (`job.log`). `kind`: the machine it's for, for its thread's icon.
+ * output (`job.log`). `kind`: the machine it's for, for its thread's icon. `token`: this asking, or this failure, given
+ * back with the answer (`job.answer`): another window's answer to one before it is refused.
  */
 export type Job = {
   id: string
-  what: 'start' | 'archive'
+  token: string
+  what: 'start' | 'archive' | 'delete'
   state: 'running' | 'asking' | 'failed'
   title: string
   detail?: string
@@ -118,9 +112,6 @@ export type Job = {
 
 /** The core value of the jobs there are now: `Record<placeKey, Job>`, the thread each is for. */
 export const JOBS = 'jobs'
-
-/** What `job.answer` answers: a start cancelled gives what was written back, to write again. */
-export type JobAnswered = { returned?: ReturnedMessage[] }
 
 // ── Places ────────────────────────────────────────────────────────────────────────────────────────────────────────
 

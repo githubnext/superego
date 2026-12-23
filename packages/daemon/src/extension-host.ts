@@ -732,6 +732,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
           ownSecret(key)
           undo(settings.onSecretChange((changed) => { if (changed === key) listener() }), 'a secret listener')
         },
+        async move(from, to) { ownSecret(from); ownSecret(to); throw notBuilt('Moving a secret') },
       },
       agentsDir: host.agentsDir,
       loginEnv: host.loginEnv,
@@ -1039,19 +1040,18 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
         // One reached by running a command is the user's consent to give, as `dispatch` is refused it.
         add: async (machine) => {
           refuseConsent(machineConsent(machine))
-          if (machine.kind || machine.thread) throw notBuilt('Adding a machine of a kind, or for one thread')
+          if (machine.kind || machine.thread) throw notBuilt('Owning a machine')
           return later.relay().list.add(machine)
         },
         update: async (id, patch) => { refuseConsent(machineConsent(patch)); return later.relay().list.update(id, patch) },
         remove: (id) => later.relay().list.remove(id),
-        own(owner) {
-          life.live('what it does with its machines')
-          undo(later.away().own(extension.name, owner), 'what it does with its machines')
+        own(owner, { claim = [] } = {}) {
+          life.live('how its machines are run')
+          undo(later.away().own(extension.name, owner, claim), 'how its machines are run')
           note('machines', 'its own')
         },
-        claim: (id) => later.away().claim(extension.name, id),
         sleep: (id) => later.away().sleep(extension.name, id),
-        wake: (id) => later.away().wake(extension.name, id),
+        refresh: (id) => later.away().refresh(extension.name, id),
         // As this extension: the far machine judges its `project.get` as it would the extension's own call.
         git: {
           mirror: (machine, at) => machineGits.mirror(machine, at, { extension: extension.name }),

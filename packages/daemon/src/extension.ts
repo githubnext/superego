@@ -43,7 +43,7 @@ export type ToolCallRecord = {
   result: { isError: boolean; text?: string }
 }
 export type { AuthFlowEvent } from './auth-flows.ts'
-export type { JobChoice, JobHandle, JobQuestion, MachineArchive, MachineKind, MachineOwner, MachineWake, PlaceDescription, PlaceOffer, PlaceQuery, PlaceSpec, PlaceStart, Slept, ThreadCopy, ThreadEnded } from './away/extension.ts'
+export type { Brought, JobChoice, JobHandle, JobQuestion, MachineArchive, MachineKind, MachineOwner, MachineStands, PlaceDescription, PlaceOffer, PlaceQuery, PlaceSpec, PlaceStart, Slept, ThreadCopy, ThreadEnded } from './away/extension.ts'
 
 /**
  * A daemon half: what the extension is (`ExtensionAbout`: its name, title, description, whether it's required, and the
@@ -510,6 +510,11 @@ export type DaemonApi = {
     get(key: string): Promise<string | undefined>
     /** Hear `key` (`<name>.<key>`) set, replaced or cleared: reconnect with the new one. Settings' `onChange` hears it too. */
     onChange(key: string, listener: () => void): void
+    /**
+     * (API ^5.96) Move a secret of its own to another of its keys, one a section of its declares and that isn't set: the
+     * user isn't asked for it again. False when there was none at `from`.
+     */
+    move(from: string, to: string): Promise<boolean>
   }
   /** The folder agents share on this machine (`~/.agents`, or `<APPID>_AGENTS`): skills, `AGENTS.md`. */
   agentsDir: string
@@ -948,20 +953,20 @@ export type DaemonApi = {
     /** Take one off the list, by id. */
     remove(id: string): Promise<void>
     /**
-     * (API ^5.96) What this extension does with the machines it owns: those it added since it said so, and those it
-     * claimed. Once per extension.
+     * (API ^5.96) Own the machines this extension adds with a `kind`: how they're run (`MachineOwner`). Only this daemon
+     * links to those, and `update` and `remove` refuse them (`owned`): the core changes and removes them, as the user asks.
+     * Once per extension. `claim`: machines it added before it could say so, each by its id and the `target` it wrote
+     * down as it added it; one that isn't on the list with that target is left alone, and said.
      */
-    own(owner: MachineOwner): void
-    /** (API ^5.96) Own a machine it added before it could say so. Refused (`not_yours`) for another extension's. */
-    claim(id: string): Promise<void>
+    own(owner: MachineOwner, options?: { claim?: { id: string; target: string }[] }): void
     /**
-     * (API ^5.96) Put one of its machines to sleep: its threads' copies here are brought up to date, then every link from
-     * this computer is let go and none is made again (so nothing wakes it by reaching for it). Then stop it. Refused
-     * (`busy`) while a thread there works or waits on the user, or once the user writes to one as it settles: it stays awake.
+     * (API ^5.96) Let one of its machines rest: its threads' copies here are brought up to date, every link to it is let go,
+     * and it's stopped (`MachineOwner.stop`). Refused (`busy`) while a thread there works or waits on the user, or once the
+     * user writes to one as it settles: it stays up. Resolves once nothing links to it; stopping it is seen to until it's done.
      */
     sleep(id: string): Promise<Slept>
-    /** (API ^5.96) Wake one of its machines, as the user's Wake does (`MachineOwner.wake`): for its own upkeep. */
-    wake(id: string): Promise<void>
+    /** (API ^5.96) Start a sleeping one and stop it again at once, linked to by nothing: for a provider that deletes what's unused. */
+    refresh(id: string): Promise<void>
     /**
      * (API ^5.65) git between a project's checkout here and its checkout on `machine` (by id), over that machine's ssh
      * (its link's login): refused for one reached `via` a command (`unsupported`) and one not connected now. The folder

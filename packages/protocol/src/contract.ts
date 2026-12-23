@@ -358,9 +358,9 @@ import type { ExtensionAbout } from './app.ts'
  * checkpoint replaces), and the UI's `usePaneResume`, which keeps and restores it.
  * 5.96: places and sleeping machines, for an extension that makes machines: `superego.place` (`PlaceSpec`: a place to
  * start a thread besides the machines, "New cloud VM", which the extension makes ready while the thread shows how it
- * goes), and the machines it owns (`machines.own`, `MachineOwner`: waking one, archiving its thread with it, deleting it;
- * `machines.sleep`, `wake` and `claim`; `machines.add`'s `kind` and `thread`), with `JobHandle` for what the user
- * follows and answers. A `MachineEntry`'s `state` may be `asleep` or `waking`, and it says its `owner`, `kind`, `thread`
+ * goes), and the machines it owns (`machines.own`, `MachineOwner`: how one is started, stopped, looked at and deleted,
+ * and what must come home before that; `machines.sleep` and `refresh`; `machines.add`'s `kind` and `thread`), with
+ * `JobHandle` for what the user follows and answers; `secrets.move`. A `MachineEntry`'s `state` may be `asleep` or `waking`, and it says its `owner`, `kind`, `thread`
  * and `sleep`; `ThreadInfo.copy` and `movedTo`. `CloudIcon` and `MoonIcon` on 'superego/ui'. Until
  * it's built, what acts refuses (`not_built`): a daemon that has it announces the features `away` and `places`.
  * Minor: something added (an extension that uses it asks for `^5.<minor>`); major: something an extension could rely

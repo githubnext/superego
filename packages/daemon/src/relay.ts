@@ -12,8 +12,8 @@ import { RESERVED } from './extension-host.ts'
 
 /**
  * A machine to add: reached with ssh (`target`, running `command` there if not Superego's own), or `via` any command piping
- * stdio to it. (API ^5.96) `kind`, what sort of machine it is; `thread`, the one thread it's for (a start's id), which
- * need `machines.own`.
+ * stdio to it. (API ^5.96) `kind`: it's the extension's own (`machines.own`), of this sort; `thread`, with it, the one
+ * thread it's for (a start's id).
  */
 export type MachineDraft = { label?: string; target?: string; command?: string; via?: string; kind?: MachineKind; thread?: string }
 /** What can change of a machine. */

@@ -8,7 +8,7 @@ import type { AuthEvent, CustomProviderInput, Json, SettingsSnapshot } from './s
 import type { Status } from './status.ts'
 import type { MachineVersion } from './version.ts'
 import type { PaneActRequest } from './pane-acts.ts'
-import type { JobAnswered, MachineKind, MachineSleep, PlaceDescription, PlaceInfo, PlaceQuery, ThreadCopy, ThreadPlace } from './away.ts'
+import type { MachineKind, MachineSleep, PlaceDescription, PlaceInfo, PlaceQuery, ThreadCopy, ThreadPlace } from './away.ts'
 import type { PaneCheckpoint, PaneCheckpointResult, PaneCheckpointWrite, WindowView } from './pane-resume.ts'
 
 /**
@@ -669,17 +669,19 @@ export type NewThread = {
    * Its project's conversation here, as the window's empty one for it starts it (the sidebar's row, New project): it's
    * the project's (`Project.conversations`) when it's at the project's top level, on its conversation profile, and none
    * live is named. Only a window's start: an extension's, the command line's or an agent's is a thread like any.
+   * (`start-once`) `false`: it never becomes that, however it runs; kept with the thread.
    */
   conversation?: boolean
   /**
    * (`places`) Start it at a place an extension offers (`place.list`'s `id`) instead of on this machine: `cwd` is this
-   * machine's folder it starts from. Answers at once with the start (`isStart`), a thread of this daemon's that
-   * becomes the real one. The user's alone (consent). Not with `conversation`, `parent` or `parentAt`.
+   * machine's folder it starts from. Or on an owned machine that sleeps, by its id (`away`): `cwd` is then its own.
+   * Answers at once with the start (`isStart`), a thread of this daemon's that becomes the real one. The user's alone
+   * (consent). Not with `conversation`, `parent` or `parentAt`.
    */
   place?: string
   /**
-   * (`start-once`) Asked again with the same one (an answer lost with its link, a daemon restarted), the thread made
-   * the first time is answered, its first message sent once.
+   * (`start-once`) Asked again with the same one (an answer lost with its link, a daemon restarted, twice at once), the
+   * thread made the first time is answered, its first message sent once. `conflict` with anything else asked under it.
    */
   requestId?: string
 }
@@ -754,8 +756,8 @@ export type ConnectionState = 'connecting' | 'connected' | 'disconnected' | 'nee
 export type MachineEntry = {
   id: string; label: string
   /**
-   * `asleep`: put to sleep by the extension whose it is, and linked to by nothing; its threads are shown from the copy
-   * here, and writing to one wakes it. `waking`: on its way up, what was written not sent yet. Neither is `disabled`
+   * `asleep`: an owned machine at rest, linked to by nothing; its threads are shown from the copy here, and writing to
+   * one wakes it. `waking`: on its way up, what was written not sent yet. Neither is `disabled`
    * (switched off by the user) nor out of reach: calls to it are answered (`relay.call`).
    */
   state: ConnectionState | 'disabled' | 'asleep' | 'waking'; error?: string; errorKind?: string
@@ -776,7 +778,10 @@ export type MachineEntry = {
   remote?: { route: string; enabled: boolean; /** Reached with ssh, so it can log in. */ ssh: boolean }
   /** Its colour, as the client's list of machines keeps it: a slot of the palette, 1 to MACHINE_COLOURS (`--superego-machine-<n>`). */
   colour?: number
-  /** The extension on this computer whose it is: it made it, puts it to sleep and wakes it. Absent: the user added it. */
+  /**
+   * The extension on this computer whose it is: it made it, starts, stops and deletes it. Only this daemon links to it, so
+   * it's in no `machines.json`: a client calls it with `relay.call`. Absent: the user added it.
+   */
   owner?: string
   /** What sort of machine it is, as its owner says. */
   kind?: MachineKind
@@ -786,8 +791,8 @@ export type MachineEntry = {
    * until it has become a thread. Absent: a machine like any.
    */
   thread?: ThreadId
-  /** Asleep or waking: since when, and why the last wake failed. */
-  sleep?: Pick<MachineSleep, 'since' | 'failed'>
+  /** Not up (`asleep`, `waking`): since when, and what's wrong. */
+  sleep?: MachineSleep
 }
 
 /** Whether a machine is offered where any thread may start or go: not one that belongs to another thread. */
@@ -1060,11 +1065,16 @@ export type Methods = {
    */
   'machine.keep': { params: { id: string; name: string }; result: null }
   /**
+   * (`away`) Remove an owned machine: one that belongs to a thread by archiving that (a job, answered at once), another
+   * by deleting it with what's on it. The user's alone (consent).
+   */
+  'machine.delete': { params: { id: string }; result: null }
+  /**
    * (`away`) Where a thread that isn't where it was is now: a start's real thread, or the copy of one whose machine is
-   * gone. `machine`: a link's id, or a daemon's. Null: it isn't anywhere else.
+   * gone, however many moves on. `machine`: a link's id, or a daemon's. Null: it isn't anywhere else.
    */
   'thread.where': { params: ThreadPlace; result: ThreadPlace | null }
-  /** (`away`) Delete the copy of a thread whose machine is gone (`isKept`), for good. The user's alone (consent). */
+  /** (`away`) Delete a thread kept here alone, for good: the copy of one whose machine is gone (`isKept`), a start that was cancelled. The user's alone (consent). */
   'thread.forget': { params: { thread: ThreadId }; result: null }
 
   /** (`places`) The places extensions here offer to start a thread from a folder of this machine's, besides the machines. Quick. */
@@ -1072,11 +1082,11 @@ export type Methods = {
   /** (`places`) One of them, picked: what it starts from, and the models there'll be. */
   'place.describe': { params: PlaceQuery & { place: string }; result: PlaceDescription }
   /**
-   * (`places`) Pick one of a job's choices, by its id (`value`: the model, for one that picks it). `stale`, when it isn't
-   * asking that any more (answered in another window). The user's alone (consent).
+   * (`places`) Pick one of a job's choices, by its id, with the job's `token` (`value`: the model, for one that picks
+   * it). `stale`, when that asking is over (answered in another window). The user's alone (consent).
    */
-  'job.answer': { params: { job: string; choice: string; value?: string }; result: JobAnswered }
-  /** (`places`) A job's output from character `from` on (its newest 400,000 at most), and where to go on from. */
+  'job.answer': { params: { job: string; token: string; choice: string; value?: string }; result: null }
+  /** (`places`) The user's alone, as it may say what a project's scripts said: a job's output from character `from` on (its newest 400,000 at most), and where to go on from. */
   'job.log': { params: { job: string; from?: number }; result: { text: string; next: number } }
 
   /**

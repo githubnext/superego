@@ -1,5 +1,5 @@
 // Machine types and helpers with no Node imports, so a browser renderer can use them too.
-import { MACHINE_COLOURS, remoteCommand, type AppConfig, type MachineKind, type MachineSleep } from '@superegotools/protocol'
+import { MACHINE_COLOURS, remoteCommand, type AppConfig } from '@superegotools/protocol'
 
 /**
  * A machine a client connects to besides this computer: reached with `ssh <target> <command>`, or with `via`, any shell
@@ -11,12 +11,6 @@ export type MachineConfig = {
   daemonId?: string
   /** Its colour: a slot of the palette, 1 to MACHINE_COLOURS (`--superego-machine-<n>`). Given when it's added. */
   colour?: number
-  /** The extension whose it is, what sort of machine, and the one thread it belongs to: as `MachineEntry` says them. */
-  owner?: string
-  kind?: MachineKind
-  thread?: string
-  /** Asleep: linked to by no process but the daemon beside this file, and by it only to settle or wake it. */
-  sleep?: MachineSleep
 }
 
 /** Whether `value` is a slot of the palette. */

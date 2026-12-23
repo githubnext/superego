@@ -18,13 +18,17 @@ it('takes a place and what an extension does with its machines, and refuses what
     id, label: 'New VM', kind, starting: 'Starting', failed: 'Failed', offer: () => true, describe: () => ({}),
     prepare: async () => ({ machine: 'x', cwd: '/' }), discard: async () => {},
   })
+  const owner: Parameters<DaemonApi['machines']['own']>[0] = {
+    look: async () => 'running', start: async () => {}, stop: async () => {}, print: async () => '', delete: async () => {},
+    archive: async () => ({ print: '', commits: [], ended: { title: 'Done' } }),
+  }
   let api!: DaemonApi
   const vms = defineDaemonExtension({
     name: 'vms', version: '1.0.0', api: '^5.96',
     setup(superego) {
       api = superego
       superego.place(place('vms.small'))
-      superego.machines.own({ wake: async () => {}, archive: async () => ({ title: 'Done' }), discard: async () => {} })
+      superego.machines.own(owner)
     },
   })
   const other = defineDaemonExtension({ name: 'other', setup(superego) { superego.place(place('vms.small')) } })
@@ -37,8 +41,8 @@ it('takes a place and what an extension does with its machines, and refuses what
   // Another's name isn't its to offer.
   expect(extensions.find((e) => e.name === 'other')).toMatchObject({ state: 'failed', error: expect.stringContaining('"other.<place>"') })
   expect(() => api.place(place('vms.small'))).toThrow(/already offered/)
-  expect(() => api.machines.own({ wake: async () => {}, archive: async () => ({ title: '' }), discard: async () => {} })).toThrow(/already says/)
-  for (const act of [() => api.machines.sleep('x'), () => api.machines.wake('x'), () => api.machines.claim('x'), () => api.machines.add({ target: 'x', kind })]) {
+  expect(() => api.machines.own(owner)).toThrow(/already says/)
+  for (const act of [() => api.machines.sleep('x'), () => api.machines.refresh('x'), () => api.secrets.move('vms.a', 'vms.b'), () => api.machines.add({ target: 'x', kind })]) {
     await expect(act()).rejects.toMatchObject({ kind: 'not_built' })
   }
   // Nor is it taken for a start here.

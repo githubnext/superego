@@ -32,8 +32,13 @@ export type JobHandle = {
   ask(question: JobQuestion): Promise<string>
 }
 
-/** (API ^5.96) A thread to be started at a place: `id`, the same each time it's tried; what it's called; the folder on this computer it starts from. */
-export type PlaceStart = PlaceQuery & { id: string; title: string }
+/**
+ * (API ^5.96) A thread to be started at a place: `id`, the same each time it's tried (label what you make with it); what
+ * it's called; the folder on this computer it starts from. `from`: the commit that folder was at as the user started it,
+ * and the branch it had out: what the machine gets, whatever happens to the folder since. `branch`: the name of the
+ * branch the thread is to work on, its own, made there at that commit. Neither, for a folder that's no repository.
+ */
+export type PlaceStart = PlaceQuery & { id: string; title: string; from?: { commit: string; branch?: string }; branch?: string }
 
 /** (API ^5.96) What a place offers in a folder (`PlaceSpec.offer`): itself, or why it can't now (listed, not to be picked). */
 export type PlaceOffer = true | { unavailable: string }
@@ -57,45 +62,63 @@ export type PlaceSpec = {
   /** What a thread there would start from, and the models there'll be, as it's picked. Never makes or wakes anything. */
   describe(at: PlaceQuery): PlaceDescription | Promise<PlaceDescription>
   /**
-   * Make a machine ready for the thread and answer its id (`machines.list()`) and the folder there to work in. The
-   * machine is added with `thread: start.id`, so it's this thread's alone. Then the core waits for its link, checks the
-   * model picked is there (asking if not), starts the thread and sends what was written meanwhile. A throw is the
-   * start's failure, its message said in the thread: the machine stays as it is, for Try again.
+   * Make a machine ready for the thread, `start.from` checked out there on `start.branch`, and answer its id
+   * (`machines.list()`) and the folder there to work in. The machine is added with `kind` and `thread: start.id`, and
+   * runs a Superego with `start-once`. Then the core waits for its link, checks the model picked is there (asking if
+   * not), starts the thread and sends what was written meanwhile. A throw is the start's failure: name the step and its
+   * exit code, never a command's output.
    */
   prepare(start: PlaceStart, job: JobHandle): Promise<{ machine: string; cwd: string }>
   /**
-   * The start `id` is given up (Cancel, Run on this computer): delete whatever `prepare` made for it, the machine off the
-   * list too. Again if it's gone already: nothing. A throw is said among the extension's problems, and it's called again
-   * later until it doesn't.
+   * The start `id` is given up before its thread was (Cancel, Run on this computer): delete whatever was made for it,
+   * found by its label too, not only by what `prepare` got to write down. Called once `prepare` has settled. Resolves
+   * only when there's nothing left; a throw is said, and it's called again until it does.
    */
   discard(id: string): Promise<void>
 }
 
-/** (API ^5.96) A machine as it's woken (`MachineOwner.wake`). */
-export type MachineWake = {
-  readonly signal: AbortSignal
-  /** Once it's started: link to it, and resolve when its daemon answers (reject after 3 minutes). */
-  connected(): Promise<void>
-}
+/** (API ^5.96) How a machine stands at its provider (`MachineOwner.look`). `gone`: there is no such machine any more, and that's certain. */
+export type MachineStands = 'running' | 'stopped' | 'gone'
 
 /** (API ^5.96) A thread to be archived with its machine: the machine, the thread, and every thread there (its lanes). */
 export type MachineArchive = { machine: string; thread: ThreadInfo; threads: ThreadInfo[] }
 
-/** (API ^5.96) What the extension does with the machines it owns (`superego.machines.own`), as the user asks. */
+/**
+ * (API ^5.96) What `MachineOwner.archive` brought home. `print`: `MachineOwner.print` as it was after. `commits`: the tip of
+ * every branch, tag and worktree there; `checkout`, the folder on this computer that must have each, in a branch or tag of
+ * its own: the core checks, and deletes nothing otherwise. `ended`: what the archived thread ends with; that the machine
+ * is deleted is the core's to say.
+ */
+export type Brought = { print: string; commits: string[]; checkout?: string; ended: ThreadEnded }
+
+/**
+ * (API ^5.96) How the machines an extension owns are run (`superego.machines.own`). The core decides when, one thing at a
+ * time for each machine, and never calls one while another is under way. All but `archive` ask the provider, never the
+ * machine over its link; each may be called again after a restart, and does nothing where it's done already.
+ */
 export type MachineOwner = {
+  /** How it stands now. Asked before each time it's linked to, so nothing wakes it by reaching for it. A throw: not known, so it isn't linked to. */
+  look(machine: string): Promise<MachineStands>
+  /** Start it: resolves once it runs, its Superego too. */
+  start(machine: string): Promise<void>
+  /** Stop it, what it has kept: resolves once it's certain it stopped. Nothing here is linked to it by then. */
+  stop(machine: string): Promise<void>
+  /** It's up and linked after a `start`, before anything's sent to it: what's to be done then (`.agents/resume`). A throw is said, not a stop. */
+  started?(machine: string): Promise<void>
   /**
-   * Start a sleeping machine: the user wrote to a thread there, or pressed Wake. Start it, await `wake.connected()`, do
-   * what's to be done as it's up. A throw leaves it asleep, saying why; put it back to rest first.
+   * The user archives the thread it belongs to; nothing there works, it's up, and nothing here writes to it. Bring home
+   * every commit there and ask about what isn't committed. A file or ref that can't be read is a throw, which keeps the
+   * thread and the machine, saying why. Run again from its top if anything there changed since.
    */
-  wake(machine: string, wake: MachineWake): Promise<void>
+  archive(at: MachineArchive, job: JobHandle): Promise<Brought>
   /**
-   * The user archives the thread a machine belongs to; nothing there works, and it's awake. Bring home what must
-   * outlive it, asking what's the user's to say. Its answer is what the archived thread ends with (`ThreadEnded`). Then
-   * the core copies its threads here for good, and calls `discard`. A throw keeps the thread and the machine, saying why.
+   * A print of all there that isn't the conversations: every ref and worktree with its commit, and the contents of every
+   * file not committed. `last`: stop what could still change it first (its Superego too), as it's deleted next if
+   * it's as `archive` left it. It isn't, or home stopped meanwhile: `start` comes next, which puts back what this stopped.
    */
-  archive(at: MachineArchive, job: JobHandle): Promise<ThreadEnded>
-  /** Delete a machine: its thread's archived, everything's home. As `PlaceSpec.discard`: again, nothing. The core then takes it off the list. */
-  discard(machine: string): Promise<void>
+  print(machine: string, options: { last: boolean }): Promise<string>
+  /** Delete it, found by its label too. Resolves once it's certain it's gone. There's no way back from the first call. */
+  delete(machine: string): Promise<void>
 }
 
 /** (API ^5.96) What `machines.sleep` answers: the threads whose copy here may miss their newest messages, and why. */

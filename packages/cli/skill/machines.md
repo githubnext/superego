@@ -108,18 +108,23 @@ core knows nothing of clouds: it lists the place, keeps the start, shows how it 
 |---|---|
 | `place({ id, label, kind, starting, failed, offer, describe, prepare, discard })` | a place in the machine menus ("New cloud VM"). `offer({ cwd, project? })`: whether it's listed for a folder; `describe`: what a thread there starts from and the models there'll be; `prepare(start, job)`: make a machine ready, and answer its id and the folder there; `discard(id)`: a start given up, delete what it made |
 | `machines.add({ …, kind, thread })` | a machine of a `kind` (`{ icon, detail?, noun }`), for one `thread` only (the start's id: it's no other thread's to pick) |
-| `machines.own({ wake, archive, discard })` | what it does with the machines it owns: start one the user wrote to; bring home what must outlive one as its thread is archived; delete one |
-| `machines.sleep(id)` | its threads copied here, then no link to it from this computer: now stop it. `busy` while a thread there works or waits on the user |
-| `machines.wake(id)`, `machines.claim(id)` | wake one as the user's Wake does; own one it added before it could say so |
+| `machines.own({ look, start, stop, started?, archive, print, delete })` | how the machines it adds with a `kind` are run, asked by the core, one thing at a time for each: how one stands at its provider (`running`, `stopped`, `gone`), start it, stop it, bring home what must outlive it as its thread is archived, delete it |
+| `machines.sleep(id)` | let one rest: its threads copied here, no link to it, then stopped. `busy` while a thread there works or waits on the user |
+| `machines.refresh(id)` | start a sleeping one and stop it again, linked to by nothing |
+| `secrets.move(from, to)` | a secret of its own under another of its keys |
 
-A `MachineEntry`'s `state` is then `asleep` or `waking` besides the rest, and it says its `owner`, `kind`, `thread` and
-`sleep`. A machine with a `thread` belongs to it: leave it out where a thread picks a machine.
+Only this computer's daemon links to an owned machine; windows, phones and the command line reach it through that. It's in
+no `machines.json`, and `machines.update` and `remove` refuse it (`owned`). Its `MachineEntry`'s `state` may be `asleep` or
+`waking`, and it says its `owner`, `kind`, `thread` and `sleep`. One with a `thread` belongs to it: leave it out where a
+thread picks a machine.
 
 `prepare` and `archive` are jobs (`JobHandle`): `step` and `log` say how it goes, `ask` waits for the user's answer
 however long, `signal` aborts when they give it up. A job is kept on disk and its handler run again from the top after a
-restart or Try again, so each takes up what's done already, by `job.id`; a question it asked before answers at once.
+restart or Try again, so each takes up what's done already; a question it asked before answers at once, so put what the
+answer holds for (the files' contents, hashed) in its `id`. A failure names the step and its exit code, never a command's
+output, which may hold a secret.
 
-<!-- check: daemon; declare const vms: { ready(id: string, say: (text: string) => void, signal: AbortSignal): Promise<{ target: string; home: string }>; start(link: string): Promise<void>; stop(link: string): Promise<void>; delete(of: string): Promise<void> } -->
+<!-- check: daemon; import type { MachineStands, PlaceStart } from 'superego'; declare const vms: { ready(start: PlaceStart, say: (text: string) => void, signal: AbortSignal): Promise<{ target: string; home: string }>; look(link: string): Promise<MachineStands>; start(link: string): Promise<void>; stop(link: string): Promise<void>; delete(of: string): Promise<void>; print(link: string, last: boolean): Promise<string>; dirty(link: string): Promise<{ files: string[]; hash: string }>; commit(link: string): Promise<void>; fetchAll(link: string): Promise<{ commits: string[]; checkout: string; branch: string }> } -->
 ```ts
 const kind = { icon: 'cloud', detail: 'Acme', noun: 'VM' }
 superego.place({
@@ -127,7 +132,7 @@ superego.place({
   offer: ({ project }) => project ? true : undefined,
   describe: () => ({ note: 'main as it is on this computer' }),
   async prepare(start, job) {
-    const { target, home } = await vms.ready(start.id, job.step, job.signal)
+    const { target, home } = await vms.ready(start, job.step, job.signal)
     const made = superego.machines.list().find((m) => m.thread === start.id)
       ?? await superego.machines.add({ target, label: start.title, kind, thread: start.id })
     return { machine: made.id, cwd: `${home}/app` }
@@ -135,15 +140,20 @@ superego.place({
   discard: (id) => vms.delete(id),
 })
 superego.machines.own({
-  async wake(machine, { connected }) { await vms.start(machine); await connected() },
-  async archive({ thread }, job) {
-    const choice = await job.ask({ id: 'commit', title: 'Commit before archiving?', dialog: true, choices: [
-      { id: 'cancel', label: 'Cancel', cancel: true }, { id: 'commit', label: 'Commit and archive', style: 'primary' },
-    ] })
-    job.step(choice === 'commit' ? 'Committing' : 'Archiving')
-    return { title: `${thread.title} is on this computer` }
+  look: vms.look, start: vms.start, stop: vms.stop, delete: vms.delete,
+  print: (machine, { last }) => vms.print(machine, last),
+  async archive({ machine }, job) {
+    const { files, hash } = await vms.dirty(machine)
+    if (files.length) {
+      const choice = await job.ask({ id: `dirty:${hash}`, title: `Commit ${files.length} files before archiving?`, items: files, dialog: true, choices: [
+        { id: 'cancel', label: 'Cancel', cancel: true }, { id: 'delete', label: 'Delete them', style: 'danger' }, { id: 'commit', label: 'Commit and archive', style: 'primary' },
+      ] })
+      if (choice === 'commit') await vms.commit(machine)
+    }
+    job.step('Bringing its branches to this computer')
+    const { commits, checkout, branch } = await vms.fetchAll(machine)
+    return { print: await vms.print(machine, false), commits, checkout, ended: { title: `${branch} is on this computer` } }
   },
-  discard: (machine) => vms.delete(machine),
 })
 ```
 
