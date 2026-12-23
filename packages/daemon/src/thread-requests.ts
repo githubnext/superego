@@ -18,6 +18,16 @@ const ordered = (value: unknown): unknown =>
 export const requestOf = (id: string, what: object): ThreadRequest =>
   ({ id, asked: createHash('sha256').update(JSON.stringify(ordered(what))).digest('base64url') })
 
+/**
+ * How long a request is remembered: far past the longest anyone goes on asking (a start whose machine sleeps, or whose
+ * home does), and not for good, as every thread a window starts has one.
+ */
+const REMEMBERED = 30 * 24 * 60 * 60_000
+type Requests = Record<string, { thread: number; asked: string; at?: number }>
+/** Those that may be asked again. One kept before it was said when counts from now. */
+export const stillAsked = (requests: Requests, now = Date.now()): Requests =>
+  Object.fromEntries(Object.entries(requests).filter(([, { at }]) => at === undefined || now - at < REMEMBERED).map(([id, request]) => [id, { ...request, at: request.at ?? now }]))
+
 /** One at a time under each id: the next waits for what's under way, however it ends. */
 export function oneAtATime() {
   const underWay = new Map<string, Promise<unknown>>()

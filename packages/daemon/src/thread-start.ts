@@ -13,7 +13,7 @@ import type { ProfileHost } from './profile-host.ts'
 import type { ProfileRef } from './profiles.ts'
 import { predictThreadRuntime, resolveThreadRuntime } from './runtime-resolution.ts'
 import type { ReservePurpose } from './thread-gate.ts'
-import { requestOf, type ThreadRequest, type ThreadRequests } from './thread-requests.ts'
+import { requestOf, stillAsked, type ThreadRequest, type ThreadRequests } from './thread-requests.ts'
 import { hookRefusal } from './thread-hooks.ts'
 import { isArchived } from './thread-archive.ts'
 
@@ -306,7 +306,7 @@ export function createThreadStart({
         const cat = await tx.doc(Catalog)
         cat.ids.push(created)
         cat.index = { ...clone(cat.index ?? {}), [String(created)]: catalogEntryOf(meta) }
-        if (request) cat.requests = { ...clone(cat.requests ?? {}), [request.id]: { thread: Number(created), asked: request.asked } }
+        if (request) cat.requests = { ...stillAsked(clone(cat.requests ?? {})), [request.id]: { thread: Number(created), asked: request.asked, at: Date.now() } }
       },
     }
     const made = fork ? await fork.conversation.fork(fork.at, options, context) : await harness.createConversation(options, context)

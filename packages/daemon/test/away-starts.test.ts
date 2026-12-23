@@ -88,7 +88,7 @@ function world() {
 type World = ReturnType<typeof world>
 
 /** This daemon's half: opened again on the same store, it's one started again. */
-function home(w: World, { absent = 40 }: { absent?: number } = {}) {
+function home(w: World, { absent = 40, answering = 5_000, unknown = 5_000 }: { absent?: number; answering?: number; unknown?: number } = {}) {
   let shown: Record<string, Job> = {}
   const chains = new Map<string, Promise<unknown>>()
   const machines: Pick<Machines, 'get' | 'entry' | 'exclusive' | 'change'> = {
@@ -129,7 +129,7 @@ function home(w: World, { absent = 40 }: { absent?: number } = {}) {
     startHere: (params) => w.startThread('local', params),
     projectOf: async (cwd) => ({ root: cwd, name: 'Farm' }), modelLabel: (model) => model === 'anthropic/opus' ? 'Claude Opus' : undefined,
     extensionTitle: () => 'Cloud machines',
-    times: { absent, askAgain: [5], discardAgain: 60_000, handover: 10_000, settling: 30 },
+    times: { absent, askAgain: [5], discardAgain: 60_000, handover: 10_000, settling: 30, answering, unknown },
   })
   let over = false
   const it = {
@@ -294,8 +294,8 @@ it('is given up: listed as not started with its message until forgotten, and all
   // Not before what's making it is over.
   expect(w.calls).toEqual([])
   finish()
-  await until(() => h.starts.leftOver().length === 1)
-  expect(h.starts.leftOver()[0]).toMatchObject({ start: id, problem: 'Cubicle answered 500' })
+  await until(() => h.all()[`local/${id}`]?.state === 'failed')
+  expect(h.all()[`local/${id}`]?.detail).toBe('Cubicle answered 500')
   // Still on record for the next daemon.
   await h.end()
   const after = home(w)
@@ -632,4 +632,57 @@ it('lists the starts there are without reading those long gone over, nor their f
   h.starts.synthetic.list({ archived: false })
   h.starts.synthetic.list({ archived: false })
   expect(reads.mock.calls.filter(([sql]) => /FROM starts/.test(sql)).length).toBeLessThanOrEqual(1)
+})
+
+it("stops finding out whether it started after a while: failed, with its VM to be deleted, its messages kept, and another made", async () => {
+  const w = world(), h = home(w, { answering: 20, unknown: 60 })
+  h.places.add('vms', place(w))
+  // Asked for, and never answered: it doesn't hold the machine for ever.
+  w.next = Array.from({ length: 50 }, () => 'held' as const)
+  const { id } = await h.starts.start(ask())
+  await failed(h, id)
+  expect(h.job(id)).toMatchObject({ detail: "Couldn't find out whether it started. It may have run.", choices: [{ id: 'again' }, { id: 'delete', label: 'Delete the VM', style: 'danger' }] })
+  // It may rest meanwhile; and it's still not known, so it isn't given up.
+  expect(h.starts.using(w.machines.get('m1')!)).toBe(false)
+  await expect(h.starts.synthetic.answer(id, 'thread.archive', { thread: id }, {})).rejects.toMatchObject({ kind: 'too_late' })
+  await h.answer(id, 'again')
+  await until(() => h.job(id)?.state === 'running')
+  await failed(h, id)
+  expect(w.machines.size).toBe(1)
+  await h.answer(id, 'delete')
+  await until(() => h.job(id)?.detail === 'The VM is deleted. The thread may have run on it for a while.')
+  expect(h.job(id)?.choices).toMatchObject([{ id: 'again' }, { id: 'cancel' }])
+  expect(w.calls.filter((c) => !c.startsWith('up'))).toEqual(['unlink m1', 'stop m1', `discard ${id}`])
+  expect(w.machines.size).toBe(0)
+  expect(h.starts.prompt(id)?.text).toBe(ask().prompt)
+  w.next = []
+  await h.answer(id, 'again')
+  await movedTo(h, id)
+  expect(w.threads).toHaveLength(1)
+})
+
+it("on a kept machine that never answers, is let go of rather than its machine deleted", async () => {
+  const w = world(), h = home(w, { answering: 20, unknown: 30 })
+  w.machines.set('box', { id: 'box', owner: 'vms', label: 'Beefy', kind })
+  w.next = Array.from({ length: 50 }, () => 'held' as const)
+  const { id } = await h.starts.start({ cwd: '/home/me/x', place: 'box', prompt: 'Go' })
+  await failed(h, id)
+  expect(h.job(id)?.choices).toMatchObject([{ id: 'again' }, { id: 'leave', label: 'Stop waiting' }])
+  await h.answer(id, 'leave')
+  await until(() => h.job(id) === undefined)
+  expect(h.info(id)?.status).toEqual({ state: 'idle', msg: 'Not started' })
+  expect(h.starts.prompt(id)?.text).toBe('Go')
+  expect(w.machines.has('box')).toBe(true)
+  expect(store.all('SELECT * FROM discards')).toEqual([])
+})
+
+it('takes the machine its extension made though it was reloaded as it answered, and makes no other', async () => {
+  const w = world(), h = home(w)
+  let made = 0
+  const spec = place(w, { async prepare(start) { made++; const machine = w.make(start); off(); return { machine, cwd: '/x' } } })
+  const off = h.places.add('vms', spec)
+  const { id } = await h.starts.start(ask())
+  await movedTo(h, id)
+  expect(made).toBe(1)
+  expect(w.machines.size).toBe(1)
 })

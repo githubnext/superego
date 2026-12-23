@@ -20,6 +20,12 @@ import type { Places } from './places.ts'
 const ABSENT = 60_000
 /** Between asks for a thread whose answer never came, the last repeated. */
 const ASK_AGAIN = [5_000, 30_000, 120_000]
+/** How long a machine is given to answer each thing it's asked: past it, nobody knows what came of it. */
+const ANSWERING = 3 * 60_000
+/** How long nobody may know whether a thread started before that's the user's to say what to do about. */
+const UNKNOWN = 10 * 60_000
+/** How long one that became a thread is remembered by what it was asked for under, and for windows that weren't there. */
+const REMEMBERED = 30 * 24 * 60 * 60_000
 /** How often what couldn't be discarded is tried again. */
 const DISCARD_AGAIN = 60 * 60_000
 /** How long a start that became a thread is still listed, for windows to go over to it. */
@@ -65,6 +71,9 @@ export type StartQueue = {
 }
 
 const AGAIN: JobChoice = { id: 'again', label: 'Try again', style: 'primary' }
+const DELETE = (noun: string): JobChoice => ({ id: 'delete', label: `Delete the ${noun}`, style: 'danger' })
+/** On a kept machine, which isn't its own to delete. */
+const LEAVE: JobChoice = { id: 'leave', label: 'Stop waiting' }
 const HERE: JobChoice = { id: 'here', label: 'Run on this computer' }
 const CANCEL: JobChoice = { id: 'cancel', label: 'Cancel', cancel: true }
 /** How many models are offered in place of one that isn't there, before Another model…. */
@@ -115,11 +124,11 @@ export function createStarts({ store, machines, queue, places, jobs, went, madeF
   /** A model's name here, for one that isn't there. */
   modelLabel(model: string): string | undefined
   extensionTitle(name: string): string
-  times?: { absent?: number; askAgain?: number[]; discardAgain?: number; handover?: number; settling?: number }
+  times?: { absent?: number; askAgain?: number[]; discardAgain?: number; handover?: number; settling?: number; answering?: number; unknown?: number }
 }) {
   store.run(STARTS)
   store.run(DISCARDS)
-  const { absent = ABSENT, askAgain = ASK_AGAIN, discardAgain = DISCARD_AGAIN, handover = HANDOVER, settling = SETTLING } = times
+  const { absent = ABSENT, askAgain = ASK_AGAIN, discardAgain = DISCARD_AGAIN, handover = HANDOVER, settling = SETTLING, answering = ANSWERING, unknown = UNKNOWN } = times
   const once = oneAtATime()
   const listeners = new Set<() => void>()
   /** The list as last told, until something changes. */
@@ -287,9 +296,11 @@ export function createStarts({ store, machines, queue, places, jobs, went, madeF
         void making.then(ended, ended)
         const made = await whileOn(making, run, settling)
         run.check()
-        if (place.signal.aborted) continue
         const machine = machines.get(made.machine)
-        if (!machine || machine.owner !== extension || machine.thread !== row.id) throw new NotStarted(`${extensionTitle(extension)} made no ${noun(row)} for this thread`)
+        // Made for it, it's its machine, though what made it was torn down as it answered.
+        const its = machine && machine.owner === extension && machine.thread === row.id
+        if (!its && place.signal.aborted) continue
+        if (!its) throw new NotStarted(`${extensionTitle(extension)} made no ${noun(row)} for this thread`)
         store.run('UPDATE starts SET machine = ?, there = ? WHERE id = ?', made.machine, made.cwd, row.id)
         return
       } catch (error) {
@@ -310,7 +321,7 @@ export function createStarts({ store, machines, queue, places, jobs, went, madeF
   const titled = (row: Row) => row.title === UNTITLED ? {} : { title: row.title }
 
   /** What the thread is asked for with on its machine: its model and profile there, or what the user picks instead. */
-  async function askFor(row: Row, at: AtMachine, run: JobRun): Promise<StartParams> {
+  async function askFor(row: Row, at: Pick<AtMachine, 'call' | 'models'>, run: JobRun): Promise<StartParams> {
     const { place: _place, cwd: _cwd, conversation: _conversation, options, ...params } = paramsOf(row)
     const others = row.owned ? [HERE, CANCEL] : [CANCEL]
     const catalog = await at.models()
@@ -404,10 +415,21 @@ export function createStarts({ store, machines, queue, places, jobs, went, madeF
     showLeft(id)
   }
 
+  /** The same machine, each thing it's asked given its time: one that hangs doesn't hold the machine for ever. */
+  const limited = (at: AtMachine): Pick<AtMachine, 'up' | 'call' | 'models'> => {
+    const inTime = async <T>(work: Promise<T>, what: string): Promise<T> => {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const late = new Promise<never>((_done, fail) => { timer = setTimeout(() => fail(new RpcError('undecided', `It didn't answer ${what} in ${Math.round(answering / 1000)}s`)), answering) })
+      try { return await Promise.race([work, late]) } finally { clearTimeout(timer) }
+    }
+    return { up: () => at.up(), call: (method, params) => inTime(at.call(method, params), method), models: () => inTime(at.models(), 'which models it has') }
+  }
+
   /** One go at the last mile: on its machine, with it to itself. Whether the thread's there. */
   const lastMile = (id: string, run: JobRun) => {
     const { machine } = rowOf(id)!
-    return machines.exclusive(machine!, async (at) => {
+    return machines.exclusive(machine!, async (whole) => {
+      const at = limited(whole)
       run.check()
       if (rowOf(id)!.phase === 'making') {
         // Put away since, and that waiting on the user: nothing's begun there.
@@ -441,8 +463,16 @@ export function createStarts({ store, machines, queue, places, jobs, went, madeF
   jobs.flow('start', {
     async run(id, run) {
       if (rowOf(id)!.absent) store.run('UPDATE starts SET absent = 0 WHERE id = ?', id)
+      const since = Date.now()
       for (let tries = 0; ; tries++) {
         const row = rowOf(id)!
+        // Its machine was to be deleted, as nobody knew what came of it there: all of it, before another's made.
+        if (row.phase === 'making' && !row.here && recordOf(id)) {
+          run.step(`Deleting the ${noun(row)}`)
+          await clean(id).catch((error: unknown) => { run.check(); throw new NotStarted(`${leftFailure(id, error).title}: ${reason(error)}`, { cause: error, choices: [AGAIN, CANCEL] }) })
+          run.check()
+          throw new NotStarted(`The ${noun(row)} is deleted. The thread may have run on it for a while.`, { choices: [AGAIN, CANCEL] })
+        }
         try {
           if (row.here) { if (await lastMileHere(id)) return }
           else {
@@ -471,6 +501,7 @@ export function createStarts({ store, machines, queue, places, jobs, went, madeF
           if (now.phase !== 'issued') throw error
           console.error(`Start ${id}: finding out whether its thread started:`, error)
         }
+        if (Date.now() - since > unknown) throw new NotStarted("Couldn't find out whether it started. It may have run.", { choices: row.here ? [AGAIN] : [AGAIN, row.owned ? DELETE(noun(row)) : LEAVE] })
         run.step('Finding out whether it started')
         await pause(askAgain[Math.min(tries, askAgain.length - 1)]!, run.signal)
         run.check()
@@ -486,6 +517,18 @@ export function createStarts({ store, machines, queue, places, jobs, went, madeF
     pick(id, choice) {
       const row = rowOf(id)!
       if (choice === AGAIN.id) return go(row)
+      // Whether it started there isn't known, and won't be: what there is of it goes, or it's left be.
+      if (choice === 'delete') {
+        store.transaction(() => {
+          toDiscard(row)
+          store.run("UPDATE starts SET phase = 'making', sent = NULL, machine = NULL, there = NULL WHERE id = ?", id)
+        })
+        return go(rowOf(id)!)
+      }
+      if (choice === LEAVE.id) {
+        store.run("UPDATE starts SET phase = 'making', sent = NULL WHERE id = ?", id)
+        return cancel(id)
+      }
       if (choice !== HERE.id) throw new RpcError('invalid', `${choice} isn't something to do with a start`)
       here(id)
     },
@@ -709,13 +752,13 @@ export function createStarts({ store, machines, queue, places, jobs, went, madeF
       const rows = store.all<Row>("SELECT * FROM starts WHERE (id = ? OR machine = ?) AND phase IN ('making', 'issued')", machine.thread ?? '', machine.id)
       return rows.some((row) => jobs.get(row.id)?.state === 'running')
     },
-    /** Whether a thread was asked for on a machine, and nobody knows yet that it isn't starting there. */
-    asked: (machine: string) => store.all("SELECT 1 FROM starts WHERE machine = ? AND phase = 'issued'", machine).length > 0,
-    /** What couldn't be deleted yet, and why. */
-    leftOver: () => store.all<Discard>('SELECT * FROM discards WHERE problem IS NOT NULL'),
+    /** Whether a thread is on its way to a machine, or was asked for there and nobody knows yet that it isn't starting. */
+    asked: (machine: string) => store.all<Pick<Row, 'id' | 'phase'>>("SELECT id, phase FROM starts WHERE machine = ? AND phase IN ('making', 'issued')", machine)
+      .some(({ id, phase }) => phase === 'issued' || jobs.get(id)?.state === 'running'),
     /** Taken up where it was as this daemon last stopped: before `jobs.resume`. */
     resume() {
-      for (const row of store.all<Row>("SELECT * FROM starts WHERE phase = 'moved'")) letGo(row)
+      store.run("DELETE FROM starts WHERE phase = 'moved' AND went < ? AND id NOT IN (SELECT start FROM discards)", Date.now() - REMEMBERED)
+      for (const row of store.all<Row>("SELECT * FROM starts WHERE phase = 'moved' AND went > ?", Date.now() - handover)) letGo(row)
       for (const row of store.all<Row>("SELECT * FROM starts WHERE absent = 1 AND phase = 'making'")) if (places.get(row.place)) go(row)
       discardAll()
       const timer = setInterval(discardAll, discardAgain)

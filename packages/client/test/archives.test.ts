@@ -429,6 +429,10 @@ it('is not deleted while a thread asked for there may be starting', async () => 
   const id = await linked(h, v.b)
   h.away.store.run("INSERT INTO starts (id, at, title, cwd, params, place, owned, words, phase, machine) VALUES ('start.9', 1, 'x', '/', '{}', ?, 0, '{}', 'issued', ?)", id, id)
   await expect(h.away.machines.remove(id, null)).rejects.toMatchObject({ kind: 'busy' })
+  // Nor while one's on its way there; one that failed and waits on the user is in nobody's way.
+  h.away.store.run("UPDATE starts SET phase = 'making'")
+  h.away.store.run("INSERT INTO jobs (id, machine, thread, what, token, running, shown) VALUES ('start.9', 'local', 'start.9', 'start', 't', '{}', ?)", JSON.stringify({ state: 'running', title: 'x', since: 1 }))
+  await expect(h.away.machines.remove(id, null)).rejects.toMatchObject({ kind: 'busy' })
   expect(h.away.machines.get(id)?.reserved).toBeUndefined()
 })
 

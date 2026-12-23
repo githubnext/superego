@@ -335,7 +335,6 @@ export function createArchives({ store, machines, copies, jobs, owners, starting
 
   return {
     begin,
-    of: (machine: string) => of(machine)?.id,
     /** Whether a machine is wanted up now: it's being put away, and that isn't waiting on the user. */
     using: (machine: Owned) => { const row = of(machine.id); return row !== undefined && jobs.get(row.id)?.state === 'running' },
     /** Those whose machine was found gone meanwhile are over. */

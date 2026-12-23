@@ -3,9 +3,11 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { Harness } from '@earendil-works/pi-durable'
 import { defineApp, type Hello, MESSAGE_ENTRY, PROTOCOL_VERSION, type RpcPeer, type StartRefused, type ThreadInfo } from '@superegotools/protocol'
 import { connectSocket, type DaemonApi, type DaemonExtension, defineDaemonExtension, listen, openDaemon } from '../src/index.ts'
+import { Catalog, context } from '../src/host.ts'
 import { until } from './until.ts'
 
 for (const key of ['ANTHROPIC_API_KEY', 'ANTHROPIC_OAUTH_TOKEN', 'OPENAI_API_KEY']) delete process.env[key]
@@ -255,5 +257,22 @@ it("answers which thread it handed off to when the handoff's message was refused
   expect(await peer.call('thread.handoff', ask)).toEqual({ thread: answer.thread })
   await done(peer, answer.thread)
   expect(await said(peer, answer.thread)).toHaveLength(1)
+  await close()
+})
+
+it('lets go of what was asked for under a request once nobody can be asking any more', async () => {
+  const snapshot = vi.spyOn(Harness, 'open')
+  const { peer, close } = await open()
+  const harness = await snapshot.mock.results[0]!.value as Harness
+  const requests = async () => Object.keys((await harness.snapshot(Catalog, context))?.requests ?? {})
+  const now = Date.now()
+  const clock = vi.spyOn(Date, 'now')
+  try {
+    for (const [day, requestId] of [[0, 'a'], [20, 'b'], [31, 'c']] as const) {
+      clock.mockReturnValue(now + day * 86_400_000)
+      await peer.call('thread.start', { cwd: dir, requestId })
+    }
+    expect(await requests()).toEqual(['b', 'c'])
+  } finally { clock.mockRestore(); snapshot.mockRestore() }
   await close()
 })

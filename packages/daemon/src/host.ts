@@ -36,9 +36,9 @@ export type DaemonContext = {
 export type CatalogEntry = { archived?: boolean; hidden?: boolean; archivedAt?: number }
 /**
  * Which conversations are threads, oldest first; child conversations (subagents) aren't. `requests`: the thread made under
- * each `requestId`, and what was asked, hashed (thread-requests.ts).
+ * each `requestId`, what was asked, hashed, and when (thread-requests.ts), for as long as it may be asked again.
  */
-export const Catalog = defineDoc<{ ids: number[]; index?: Record<string, CatalogEntry>; requests?: Record<string, { thread: number; asked: string }> }>({
+export const Catalog = defineDoc<{ ids: number[]; index?: Record<string, CatalogEntry>; requests?: Record<string, { thread: number; asked: string; at?: number }> }>({
   kind: 'superego.catalog', version: 1, scope: 'session', initial: () => ({ ids: [] }), checkpointWhen: () => true,
 })
 
