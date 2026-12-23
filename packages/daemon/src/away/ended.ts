@@ -1,0 +1,39 @@
+// Where a thread went that isn't where it was (`thread.where`): a start to the thread it became, a thread to the copy kept
+// of it once its machine is gone. Each step is written in the transaction that makes it so.
+import type { ThreadPlace } from '@superegotools/protocol'
+import type { Store } from './parts.ts'
+
+const SCHEMA = `CREATE TABLE IF NOT EXISTS went (
+  machine TEXT NOT NULL, thread TEXT NOT NULL, to_machine TEXT NOT NULL, to_thread TEXT NOT NULL, PRIMARY KEY (machine, thread)
+) STRICT`
+
+export type Went = ReturnType<typeof createWent>
+
+export function createWent(store: Store) {
+  store.run(SCHEMA)
+  const next = ({ machine, thread }: ThreadPlace): ThreadPlace | undefined =>
+    store.all<ThreadPlace>('SELECT to_machine AS machine, to_thread AS thread FROM went WHERE machine = ? AND thread = ?', machine, thread)[0]
+  return {
+    /** It's there from now: inside a `Store.transaction`. */
+    to(from: ThreadPlace, to: ThreadPlace) {
+      store.run('INSERT OR REPLACE INTO went (machine, thread, to_machine, to_thread) VALUES (?, ?, ?, ?)', from.machine, from.thread, to.machine, to.thread)
+    },
+    /** What it leads to is gone for good: nothing leads there any more, however many steps on. */
+    forget(at: ThreadPlace) {
+      for (const from of store.all<ThreadPlace>('SELECT machine, thread FROM went WHERE to_machine = ? AND to_thread = ?', at.machine, at.thread)) {
+        store.run('DELETE FROM went WHERE machine = ? AND thread = ?', from.machine, from.thread)
+        this.forget(from)
+      }
+    },
+    /** `thread.where`: where it is now, to the end; null, nowhere else. */
+    where(at: ThreadPlace): ThreadPlace | null {
+      let found: ThreadPlace | undefined
+      const seen = new Set<string>()
+      for (let now = next(at); now && !seen.has(`${now.machine}/${now.thread}`); now = next(now)) {
+        seen.add(`${now.machine}/${now.thread}`)
+        found = now
+      }
+      return found ?? null
+    },
+  }
+}

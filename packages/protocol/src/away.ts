@@ -9,7 +9,8 @@
 // - work an extension does for a thread that the user follows and answers (`Job`): starting it somewhere, archiving it.
 //
 // Features (none announced until it's built): `away`, owned machines and all of the first three; `places`, places to
-// start and jobs; `start-once`, `thread.start`'s and `thread.replace`'s `requestId`.
+// start and jobs; `start-once`, the `requestId` of `thread.start`, `thread.replace` and `thread.handoff`, and
+// `machine.quiesce`.
 import type { ModelCatalog, NewThread, ThreadId } from './methods.ts'
 
 // ── Machines ──────────────────────────────────────────────────────────────────────────────────────────────────────

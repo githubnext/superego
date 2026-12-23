@@ -18,18 +18,20 @@ const ordered = (value: unknown): unknown =>
 export const requestOf = (id: string, what: object): ThreadRequest =>
   ({ id, asked: createHash('sha256').update(JSON.stringify(ordered(what))).digest('base64url') })
 
-export function createThreadRequests({ harness }: { harness: Harness }) {
-  /** The last asked under each id, still under way: the next waits for it. */
+/** One at a time under each id: the next waits for what's under way, however it ends. */
+export function oneAtATime() {
   const underWay = new Map<string, Promise<unknown>>()
-
-  /** Do `run` once what's under way for the same request is over, however that ended. Without one, right away. */
-  async function once<T>(request: ThreadRequest | undefined, run: () => Promise<T>): Promise<T> {
+  return async function once<T>(request: Pick<ThreadRequest, 'id'> | undefined, run: () => Promise<T>): Promise<T> {
     if (!request) return run()
     const before = underWay.get(request.id)
     const mine = (before ?? Promise.resolve()).then(run, run)
     underWay.set(request.id, mine)
     try { return await mine } finally { if (underWay.get(request.id) === mine) underWay.delete(request.id) }
   }
+}
+
+export function createThreadRequests({ harness }: { harness: Harness }) {
+  const once = oneAtATime()
 
   /** The thread made under `request`, if one was. `conflict`, if it was asked for something else. */
   async function find(request: ThreadRequest, found?: () => void): Promise<string | undefined> {

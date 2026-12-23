@@ -513,6 +513,8 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     const named = project.settings[CONVERSATION_PROFILE_SETTING]
     const picked = (typeof named === 'string' && Boolean(named)) || project.conversationProfile === DEFAULT_CONVERSATION_PROFILE
     if (when === 'start' ? !asked : !picked) return
+    // Beside one that's never it (its machine is that thread's), what an extension there starts isn't either.
+    if (when === 'run' && [...mounted.values()].some((o) => o.meta.conversation === false && !isArchived(o.meta) && host.projects.at(rootOf(o))?.id === project.id)) return
     const live = async (named: string) => {
       const meta = await metaOf(named).catch((error: unknown) => {
         if (error instanceof RpcError && error.kind === 'not_found') return undefined
