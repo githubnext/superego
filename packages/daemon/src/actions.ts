@@ -14,6 +14,8 @@ import { dropCheckpoint } from './pane-resume.ts'
 
 /** The setting that lets outside agents (`superego mcp`) start threads here. Off unless turned on. */
 export const OUTSIDE_THREADS = 'outside.startThreads'
+/** What a thread is asked for under, once however often it's asked (`start-once`). */
+const REQUEST_ID = str({ minLength: 1, maxLength: 200 })
 /** The kinds of setting whose value is text. */
 const TEXT_SETTINGS = new Set(['string', 'secret', 'choice', 'font', 'color', 'theme'])
 
@@ -48,7 +50,7 @@ export function registerCoreActions(host: Host, { machine, threads, files, relay
   const startFields = {
     cwd: opt(str()), title: opt(str()), model: opt(str()), thinking: opt(str()), prompt: opt(str()), attachments: opt(arr(ATTACHMENT)), profile: opt(str()), noProfile: opt(bool()),
     parent: opt(str()), parentAt: opt(obj({ machine: str({ minLength: 1 }), thread: str({ minLength: 1 }) })), options: opt(obj({}, { open: true })), without: opt(arr(str())),
-    conversation: opt(bool()),
+    conversation: opt(bool()), requestId: opt(REQUEST_ID),
   }
   router.register(defineAction({
     id: 'thread.replace', title: 'Replace an idle thread', expose: ['ui'],
@@ -67,7 +69,7 @@ export function registerCoreActions(host: Host, { machine, threads, files, relay
   }))
   router.register(defineAction({
     id: 'thread.start', title: 'Start a thread (no dialog)', expose: ['ui', 'cli', 'outside'],
-    description: 'Start a thread: an agent working in `cwd` (default: the machine\'s), with `prompt` as its first message. Its id comes back; thread.send sends it more. `profile` by name; unset, the default there (profile.default); `noProfile`, none. `without`: optional extensions it goes without for its life.',
+    description: 'Start a thread: an agent working in `cwd` (default: the machine\'s), with `prompt` as its first message. Its id comes back; thread.send sends it more. `profile` by name; unset, the default there (profile.default); `noProfile`, none. `without`: optional extensions it goes without for its life. `requestId`: asked again with the same one, the thread made the first time.',
     params: obj(startFields),
     // An extension's (`machines.call` from another machine, say): its first message is that extension's, not the user's.
     run(params, { exposure, from, by }) {
@@ -101,9 +103,9 @@ export function registerCoreActions(host: Host, { machine, threads, files, relay
   }))
   router.register(defineAction({
     id: 'thread.handoff', title: 'Start a fresh thread from this one', expose: ['ui', 'cli', 'outside'], ...thread,
-    description: 'Continue a thread that can\'t go on (its request too large for its provider, say) in a fresh one: same folder, profile, model and parent, starting from a handoff its model writes (goal, what\'s done, decisions, what\'s open). The old thread links to it; its children move to it. Answers with the new `thread`.',
-    params: obj({ thread: str() }),
-    run: ({ thread: id }) => threads.handoff(id),
+    description: 'Continue a thread that can\'t go on (its request too large for its provider, say) in a fresh one: same folder, profile, model and parent, starting from a handoff its model writes (goal, what\'s done, decisions, what\'s open). The old thread links to it; its children move to it. Answers with the new `thread`. `requestId`: asked again with the same one, the same thread.',
+    params: obj({ thread: str(), requestId: opt(REQUEST_ID) }),
+    run: ({ thread: id, requestId }) => threads.handoff(id, requestId),
   }))
   router.register(defineAction({
     id: 'thread.handoffDraft', title: 'Prepare an editable sibling handoff draft', expose: ['ui', 'cli'], ...thread,

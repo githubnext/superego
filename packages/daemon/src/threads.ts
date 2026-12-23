@@ -28,6 +28,7 @@ import { createThreadHooks } from './thread-hooks.ts'
 import { createThreadListWatch } from './thread-list-watch.ts'
 import { createThreadNotices, noticeForAgent } from './thread-notice.ts'
 import { createThreadSnooze } from './thread-snooze.ts'
+import { createThreadRequests } from './thread-requests.ts'
 import { createThreadStart, type ThreadStart } from './thread-start.ts'
 import { opsWithoutPixels, withoutPixels } from './window-images.ts'
 
@@ -116,6 +117,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     },
   })
   const { input, reserved } = gate
+  const requests = createThreadRequests({ harness })
   const resume = input(async (_id, m: Mounted) => m.conversation.submit({ type: 'continue' }, context))
   /** The transcript watches open on each thread, to end when it's cleared (clients then watch again). */
   const transcriptWatches = new Map<string, Set<() => unknown>>()
@@ -505,7 +507,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
    * the conversation. Failing to is logged and said in the thread.
    */
   async function claimConversation(id: string, m: Mounted, when: 'start' | 'run', asked = false) {
-    if (m.meta.parent || m.meta.parentAt || m.meta.hidden || isArchived(m.meta)) return
+    if (m.meta.conversation === false || m.meta.parent || m.meta.parentAt || m.meta.hidden || isArchived(m.meta)) return
     const project = host.projects.at(rootOf(m))
     if (!project || project.conversations?.[host.projects.machine] === id || m.meta.profile?.name !== project.conversationProfile) return
     const named = project.settings[CONVERSATION_PROFILE_SETTING]
@@ -696,6 +698,9 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
   const submit = input(async (id: string, text: string, requestId: string, whenBusy?: 'steer' | 'followUp', attachments: Attachment[] = [], origin: MessageOrigin = {}, { context: extra, failed = false, prompt = false, view }: { context?: string; failed?: boolean; prompt?: boolean; view?: PaneView } = {}) => {
     if (!text.trim() && !attachments.length) throw new RpcError('invalid', 'Nothing to send')
     const m = await get(id)
+    // Sent already (asked again, its answer lost): that one, whatever became of the thread since.
+    const before = await requests.sent(id, requestId)
+    if (before !== undefined) return String(before)
     await ready(id, m, 'send to it')
     // The user writing to it: back from a snooze, if it was snoozed (an extension's or another thread's message isn't them).
     if (!origin.by && !origin.from) await snoozes.lookedAt(id)
@@ -838,12 +843,12 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     return { retried: true }
   })
 
-  const { startThread, resolveStart, handoff, handoffDraft, fork } = createThreadStart({
-    host, harness, extensions, profiles, get, metaOf, info, mount, updateMeta,
+  const { startThread, madeFor, resolveStart, handoff, handoffDraft, fork } = createThreadStart({
+    host, harness, extensions, profiles, get, metaOf, info, infoOf, mount, updateMeta,
     invalidateInfo: (id) => { infoCache.delete(id) },
     catalogEntryOf, note, tell, profileFor, claimConversation, runnerOf, submit,
     archive: (thread) => archive(thread),
-    complete, input, reserved,
+    complete, input, reserved, requests,
   })
 
   /**
@@ -1037,7 +1042,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     for (const stop of transcriptWatches.get(id) ?? []) void stop()
     await tellPaneClosed(id, closed)
   })
-  const { archive, replace, unarchive, archiveWhenDone, archiveIfDone } = createThreadArchive({ gate, hooks, get, info, updateMeta, unmount, note, startThread })
+  const { archive, replace, unarchive, archiveWhenDone, archiveIfDone } = createThreadArchive({ gate, hooks, get, info, updateMeta, unmount, note, metaOf, startThread, madeFor, requests })
   const snoozes = createThreadSnooze({ mounted, get, metaOf, info, updateMeta, onChanged: host.onChanged, input })
 
   const { stop, withdraw, steer } = createThreadInbox({ harness, dataDir: options.dataDir, get, info, note, tellLater })

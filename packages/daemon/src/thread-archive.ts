@@ -7,7 +7,8 @@ import type { ArchiveNotes } from './extension.ts'
 import type { ArchiveMeta, CatalogEntry, Mounted, ThreadMeta } from './host.ts'
 import { busyError, type createThreadGate } from './thread-gate.ts'
 import type { createThreadHooks } from './thread-hooks.ts'
-import type { ThreadStart } from './thread-start.ts'
+import { requestOf, type ThreadRequests } from './thread-requests.ts'
+import type { Made, ThreadStart } from './thread-start.ts'
 
 /** Where a thread is in its archive lifecycle, as its metadata keeps it (`ThreadMeta.archive`). */
 export type ArchiveState = 'active' | ArchiveMeta['state']
@@ -117,6 +118,9 @@ function archivedMeta(meta: ThreadMeta, snap: ThreadInfo) {
 /** Active again: everything an archive kept, gone. */
 const activeMeta = (meta: ThreadMeta) => setArchive(meta, undefined)
 
+/** What `thread.replace` answers: the new thread, and what putting the old one away said, or why it couldn't be. */
+type Replaced = { created: ThreadInfo; notes: ArchiveNotes } | { created: ThreadInfo; archiveError: string }
+
 type Gate = ReturnType<typeof createThreadGate>
 type Hooks = ReturnType<typeof createThreadHooks>
 
@@ -128,7 +132,10 @@ export function createThreadArchive({
   updateMeta,
   unmount,
   note,
+  metaOf,
   startThread,
+  madeFor,
+  requests,
 }: {
   gate: Pick<Gate, 'reserved' | 'markProgress' | 'isHeld' | 'input'>
   hooks: Pick<Hooks, 'withProfile' | 'ask' | 'tell' | 'abandonUnarchive'>
@@ -137,7 +144,10 @@ export function createThreadArchive({
   updateMeta(id: string, edit: (meta: ThreadMeta) => void): Promise<void>
   unmount(id: string): Promise<void>
   note(id: string, text: string): Promise<void>
-  startThread(start: ThreadStart, options: { replacement: true }): Promise<ThreadInfo>
+  metaOf(id: string): Promise<ThreadMeta>
+  startThread(start: ThreadStart, how: Made): Promise<ThreadInfo>
+  madeFor(start: ThreadStart, how: Made): Promise<string | undefined>
+  requests: Pick<ThreadRequests, 'once'>
 }) {
   /**
    * Put a thread away, unless an extension's `archiving` refuses; then its `archived` hooks clean up (a worktree, say).
@@ -147,19 +157,37 @@ export function createThreadArchive({
   const archive = (thread: string) => reserved(thread, putAway)
   // /clear must not create a replacement until the old thread is reserved. If a hook then refuses,
   // return the new thread too: its prompt has already been sent and must not be offered again.
-  const replace = (thread: string, start: ThreadStart) => reserved(thread, async (id, archived) => {
-    if (archived) throw new RpcError('archived', 'This thread is archived')
-    const created = await startThread(start, { replacement: true })
+  // Asked again (`requestId`), with the replacement there: only what's left of it, the old thread put away if it isn't.
+  async function replace(thread: string, { requestId, ...asked }: ThreadStart): Promise<Replaced> {
+    const request = requestId ? requestOf(requestId, { replace: thread, ...asked }) : undefined
+    return requests.once(request, async () => {
+      // One that's never its project's conversation is replaced by another that isn't.
+      const start: ThreadStart = (await metaOf(thread)).conversation === false ? { ...asked, conversation: false } : asked
+      const how: Made = { replacement: true, ...(request ? { request } : {}) }
+      if (await madeFor(start, how)) {
+        const created = await startThread(start, how)
+        return reserved(thread, (id, archived) => retire(id, archived, created)).catch((error: unknown) => notRetired(thread, created, error))
+      }
+      return reserved(thread, async (id, archived) => {
+        if (archived) throw new RpcError('archived', 'This thread is archived')
+        return retire(id, false, await startThread(start, how))
+      })
+    })
+  }
+  async function retire(id: string, archived: boolean, created: ThreadInfo): Promise<Replaced> {
     try {
-      const { notes } = await putAway(id, false)
+      const { notes } = await putAway(id, archived)
       const said = Object.values(notes)
       if (said.length) await note(created.id, `Archived the previous thread. ${said.join(' ')}`)
       return { created, notes }
     } catch (error) {
-      console.error(`Couldn't archive thread ${id}:`, error)
-      return { created, archiveError: error instanceof Error ? error.message : String(error) }
+      return notRetired(id, created, error)
     }
-  })
+  }
+  function notRetired(id: string, created: ThreadInfo, error: unknown): Replaced {
+    console.error(`Couldn't archive thread ${id}:`, error)
+    return { created, archiveError: error instanceof Error ? error.message : String(error) }
+  }
   /** Under a reservation (`reserved`): `archived` already, nothing to do. */
   async function putAway(id: string, archived: boolean): Promise<{ notes: ArchiveNotes }> {
     const notes: ArchiveNotes = {}

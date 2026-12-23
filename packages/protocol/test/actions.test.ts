@@ -70,5 +70,10 @@ describe('Router', () => {
     expect(await consent.dispatch('thing.set', { key: 'lamp' }, {}, { extension: 'x' })).toBe('set')
     expect(await consent.dispatch('thing.set', { key: 'door' }, {})).toBe('set')
     expect(consent.get('thing.set')).not.toHaveProperty('consentIn')
+    // An outside agent alike: what it's offered may record consent for some params, and those aren't its to give.
+    consent.register(defineAction({ id: 'thing.start', title: 'Start', runs: 'machine', expose: ['ui', 'cli', 'outside'], params: obj({ place: opt(str()) }), consentIn: ({ place }) => place ? 'Start it at a place' : undefined, run: () => 'started' }))
+    await expect(consent.dispatch('thing.start', { place: 'vm' }, {}, { exposure: 'outside' })).rejects.toMatchObject({ kind: 'consent', message: expect.stringContaining('Start it at a place') })
+    expect(await consent.dispatch('thing.start', {}, {}, { exposure: 'outside' })).toBe('started')
+    expect(await consent.dispatch('thing.start', { place: 'vm' }, {}, { exposure: 'cli' })).toBe('started')
   })
 })

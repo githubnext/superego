@@ -31,7 +31,8 @@ export type ActionInfo = {
    * It records the user's consent: to run a command or a project's code, to let a device or outside agents in. Only the
    * user gives it, in a window or in their own terminal, never an agent nor an extension: it's refused for a client that
    * said it runs in a thread's shell (`hello`'s `from`) and to an extension's `dispatch`, on this machine or passed on
-   * from another (`relay.as`), and it can't be exposed to `outside`.
+   * from another (`relay.as`), and it can't be exposed to `outside`. One that records it only for some params
+   * (`ActionDef.consentIn`) is refused to an outside agent for those.
    */
   consent?: true
   /** Its parameters by these names hold secrets (a key, a token): the action log keeps them as `•••`, never their values. */
@@ -108,12 +109,12 @@ export type Router<C = unknown> = {
   /**
    * Run `id`. `exposure`: who is asking, refused if the action isn't exposed to it. `from`: the thread whose agent's shell
    * is asking (its command line); `extension`: the extension asking (its `dispatch`). Either is refused what records the
-   * user's consent (`consent`, `consentIn`).
+   * user's consent (`consent`, `consentIn`), and so is an outside agent (`exposure`).
    */
   dispatch(id: string, params: unknown, context: C, options?: { source?: string; exposure?: Exposure; from?: string; extension?: string; client?: ActionLogEntry['client'] }): Promise<unknown>
   /**
    * What dispatching `id` with `params` records the user's consent to (`consent`'s title, or what `consentIn` says), if
-   * anything: what `dispatch` refuses to `from` and `extension`. Nothing for an action it doesn't hold.
+   * anything: what `dispatch` refuses to `from`, `extension` and outside agents. Nothing for an action it doesn't hold.
    */
   consentOf(id: string, params: unknown): string | undefined
   /**
@@ -150,7 +151,7 @@ export function createRouter<C = unknown>({ logSize = 500 }: { logSize?: number 
         if (!action) throw new RpcError('unknown_action', `No action ${id}`)
         if (exposure && !action.def.expose.includes(exposure)) throw new RpcError('not_exposed', `${id} can't be run from ${exposure}`)
         const parsed = action.parse(params)
-        if (from || extension) {
+        if (from || extension || exposure === 'outside') {
           const consent = consentOf(action.def, parsed)
           if (consent) throw consentRefused(consent)
         }

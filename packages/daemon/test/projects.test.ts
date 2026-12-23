@@ -542,6 +542,28 @@ it("names as the conversation only the window's empty conversation as it starts,
   await close()
 })
 
+it("never makes a thread started with `conversation: false` its project's, as it runs or in what takes its place", async () => {
+  const { peer, close } = await open()
+  const made = await run<Project>(peer, 'project.create', { path: repo, name: 'Acme' })
+  const me = (await readFile(join(home, 'machine-id'), 'utf8')).trim()
+  const named = async () => (await run<Project>(peer, 'project.get', { id: made.id })).conversations?.[me]
+  const idle = (id: string) => until(async () => (await peer.call<ThreadInfo[]>('thread.list', {})).find((t) => t.id === id)?.status.state === 'done')
+  mine('lead')
+  const first = await peer.call<ThreadInfo>('thread.start', { cwd: repo, profile: 'lead', conversation: false, prompt: 'Go' })
+  await idle(first.id)
+  await peer.call('thread.send', { thread: first.id, text: 'Go on' })
+  await idle(first.id)
+  const { created } = await peer.call<{ created: ThreadInfo }>('thread.replace', { thread: first.id, cwd: repo, profile: 'lead', conversation: true, prompt: 'Afresh' })
+  await idle(created.id)
+  const { thread } = await peer.call<{ thread: string }>('thread.handoff', { thread: created.id })
+  await idle(thread)
+  expect(await named()).toBeUndefined()
+  // One that didn't say so, on the same profile, is it once it runs.
+  const other = await peer.call<ThreadInfo>('thread.start', { cwd: repo, profile: 'lead', prompt: 'Go' })
+  await until(async () => await named() === other.id)
+  await close()
+})
+
 it("works a project's conversation profile out again as a lead profile appears on disk, when the profiles are listed or a thread starts", async () => {
   const { peer, close } = await open()
   const made = await run<Project>(peer, 'project.create', { path: repo, name: 'Acme' })

@@ -13,6 +13,7 @@ import type { ProfileHost } from './profile-host.ts'
 import type { ProfileRef } from './profiles.ts'
 import { predictThreadRuntime, resolveThreadRuntime } from './runtime-resolution.ts'
 import type { ReservePurpose } from './thread-gate.ts'
+import { requestOf, type ThreadRequest, type ThreadRequests } from './thread-requests.ts'
 import { hookRefusal } from './thread-hooks.ts'
 import { isArchived } from './thread-archive.ts'
 
@@ -26,10 +27,11 @@ export type ThreadStart = Omit<NewThread, 'attachments'> & { attachments?: Attac
  * How a thread is made, besides what it's started with (`thread.fork`, `thread.handoff`): `profile`, the very profile
  * another thread runs (found where it is, not by name from the folder: a worktree hasn't its checkout's untracked
  * project profiles); `fork`, its conversation another's up to entry `at` (with that one's `cleared` and `lean`); `note`,
- * said first in its transcript.
+ * said first in its transcript; `request`, what it's made under, by whoever waits its turn for it already.
  */
 export type Made = {
   replacement?: boolean
+  request?: ThreadRequest
   profile?: ProfileRef
   fork?: { conversation: Conversation; at: EntryId; cleared?: number; lean?: boolean }
   note?: string
@@ -43,6 +45,7 @@ export function createThreadStart({
   get,
   metaOf,
   info,
+  infoOf,
   mount,
   updateMeta,
   invalidateInfo,
@@ -57,6 +60,7 @@ export function createThreadStart({
   complete,
   input,
   reserved,
+  requests,
 }: {
   host: Pick<Host, 'agent' | 'mounted' | 'changed' | 'profileSources' | 'folderOf' | 'projects' | 'machine'>
   harness: Harness
@@ -65,6 +69,7 @@ export function createThreadStart({
   get(id: string): Promise<Mounted>
   metaOf(id: string): Promise<ThreadMeta>
   info(id: string, m: Mounted): ThreadInfo
+  infoOf(id: string): Promise<ThreadInfo>
   mount(id: ConversationId): Promise<Mounted>
   updateMeta(id: string, edit: (meta: ThreadMeta) => void): Promise<void>
   invalidateInfo(id: string): void
@@ -91,6 +96,7 @@ export function createThreadStart({
     run: (id: string, archived: boolean) => Promise<R>,
     options?: { refused?: RpcError; purpose?: ReservePurpose; onBusyWithProgress?: () => void },
   ): Promise<R>
+  requests: ThreadRequests
 }) {
   const { agent, mounted, changed, profileSources, folderOf } = host
 
@@ -110,9 +116,25 @@ export function createThreadStart({
   /**
    * A new thread as asked for: where, with what; a child of `parent` when a thread starts it (a hidden one's too, Ego's:
    * it hears from it, though no list shows it there); `hidden`, in no list and the extension's of that name. Extensions' `starting` hooks
-   * may move it (a worktree) and give it state.
+   * may move it (a worktree) and give it state. With a `requestId`, asked again it's the thread made the first time.
    */
-  async function startThread(params: ThreadStart, how: Made = {}) {
+  function startThread({ requestId, ...params }: ThreadStart, how: Made = {}) {
+    if (how.request || !requestId) return startOrSay(params, how)
+    const request = requestOf(requestId, params)
+    return requests.once(request, () => startOrSay(params, { ...how, request }))
+  }
+
+  /**
+   * The thread already made for this request. A replacement put away because its first message was refused isn't one:
+   * asked again, another is made. `found`: told before a request for something else is refused.
+   */
+  async function madeFor({ prompt, attachments }: ThreadStart, { request, replacement }: Made, found?: () => void) {
+    const id = request && await requests.find(request, found)
+    if (!id || !replacement || !(prompt?.trim() || attachments?.length)) return id
+    return isArchived(await metaOf(id)) && !await requests.sent(id, request.id) ? undefined : id
+  }
+
+  async function startOrSay(params: ThreadStart, how: Made) {
     // The same failure (no_model, a hook's refusal…) can also come from submit, after creation.
     // Tell callers when they can safely retire a pending start, even across RPC.
     let creating = false
@@ -129,12 +151,15 @@ export function createThreadStart({
   }
 
   async function start(params: ThreadStart, how: Made, creating: () => void) {
-    const id = await usingFolder(folderOf(params.cwd), (move) => startInFolder(params, how, move, creating))
+    // Asked again: it's there, so a failure from here on isn't one of a thread that wasn't made.
+    const made = await madeFor(params, how, creating)
+    const id = made ?? await usingFolder(folderOf(params.cwd), (move) => startInFolder(params, how, move, creating))
     const { parent, from, by, exposure, prompt, attachments } = params
     const sender = parent ?? from
-    if (prompt?.trim() || attachments?.length) {
+    const { request } = how
+    if ((prompt?.trim() || attachments?.length) && !(made && request && await requests.sent(id, request.id))) {
       try {
-        await submit(id, prompt ?? '', randomUUID(), undefined, attachments, { by, exposure, ...(sender ? { from: sender } : {}) }, { prompt: true })
+        await submit(id, prompt ?? '', request?.id ?? randomUUID(), undefined, attachments, { by, exposure, ...(sender ? { from: sender } : {}) }, { prompt: true })
       } catch (error) {
         // A transform can refuse the first message after publication. Retire that
         // empty replacement through normal hooks; leave the source and draft alone.
@@ -147,7 +172,7 @@ export function createThreadStart({
         throw error
       }
     }
-    return info(id, await get(id))
+    return infoOf(id)
   }
 
   async function startInFolder(
@@ -221,6 +246,7 @@ export function createThreadStart({
         ...(ownModel ? { model: ownModel } : {}), ...(thinking ? { thinking } : {}), ...(ref ? { profile: ref } : {}), ...(kind ? { agent: kind } : {}), ...(parent ? { parent } : {}),
         ...(parentAt ? { parentAt: { machine: parentAt.machine, thread: parentAt.thread } } : {}),
         ...(without.length ? { without } : {}), ...(hidden ? { hidden: true, owner: hidden } : {}),
+        ...(conversation === false ? { conversation } : {}),
       }, { conversation: Boolean(conversation) && !by && !exposure && !from, ...how })
     } catch (error) {
       for (const hook of took.reverse()) {
@@ -242,9 +268,9 @@ export function createThreadStart({
    * A new thread with `meta`: its id, once extensions were told it's there (`started`). `conversation`: the user started
    * it from a window as its project's conversation (see `claimConversation`). `fork`: its conversation another's up to
    * entry `at`, as pi-durable forks it, with none of that one's metadata (which a fork copies) but what's said here.
-   * `note`: said first in its transcript, seen.
+   * `note`: said first in its transcript, seen. `request`: kept as what it was made for, as it's made.
    */
-  async function createThread(meta: ThreadMeta, { conversation = false, fork, note: firstNote }: Made & { conversation?: boolean } = {}) {
+  async function createThread(meta: ThreadMeta, { conversation = false, fork, note: firstNote, request }: Made & { conversation?: boolean } = {}) {
     const { model, thinkingLevel } = await extensions.agentOf(undefined, meta)
     // Another kind of agent's thread has no model of Superego's: its runner answers.
     const runner = runnerOf(meta, new Set())
@@ -265,6 +291,7 @@ export function createThreadStart({
         const cat = await tx.doc(Catalog)
         cat.ids.push(created)
         cat.index = { ...clone(cat.index ?? {}), [String(created)]: catalogEntryOf(meta) }
+        if (request) cat.requests = { ...clone(cat.requests ?? {}), [request.id]: { thread: Number(created), asked: request.asked } }
       },
     }
     const made = fork ? await fork.conversation.fork(fork.at, options, context) : await harness.createConversation(options, context)
@@ -309,6 +336,7 @@ export function createThreadStart({
       cwd: m.meta.cwd, title: title.endsWith(` (${suffix})`) ? title : `${title} (${suffix})`, noProfile: true,
       ...(m.meta.model ? { model: m.meta.model } : {}), ...(m.meta.thinking ? { thinking: m.meta.thinking } : {}),
       ...(m.meta.parent ? { parent: m.meta.parent } : {}), ...(m.meta.parentAt ? { parentAt: m.meta.parentAt } : {}),
+      ...(m.meta.conversation === false ? { conversation: false } : {}),
       options: { worktrees: false }, ...without,
     }, { ...how, ...(profile ? { profile } : {}) })
   }
@@ -317,19 +345,29 @@ export function createThreadStart({
    * Start a fresh thread from one that can't go on (`thread.handoff`): in the same folder, with its profile, model and
    * parent, its first message a handoff its model writes from the old one's transcript (handoff.ts). The old one links
    * to it, and it takes over: the old one's children (they report to it now) and its extensions' state (its worktree).
+   * With a `requestId`, asked again it goes on from where it got to.
    */
-  const handoff = (thread: string) => reserved(thread, async (id) => {
+  const handoff = (thread: string, requestId?: string) => {
+    const request = requestId ? requestOf(requestId, { handoff: thread }) : undefined
+    return requests.once(request, async () => {
+      const made = request && await requests.find(request)
+      if (made && (await metaOf(thread)).continuedIn === made && await requests.sent(made, request.id)) return { thread: made }
+      return handOff(thread, request, made)
+    })
+  }
+  const handOff = (thread: string, request: ThreadRequest | undefined, made: string | undefined) => reserved(thread, async (id) => {
     const m = await get(id)
     if (isArchived(m.meta)) throw new RpcError('archived', 'This thread is archived', { hint: 'Unarchive it to start a fresh thread from it.' })
     if (m.meta.hidden) throw new RpcError('invalid', 'An extension\'s own thread can\'t be continued in another')
     if (m.meta.agent) throw new RpcError('invalid', `${extensions.kindTitle(m.meta.agent)} threads can't be continued from here`)
-    if (m.meta.continuedIn) throw new RpcError('invalid', `It's continued in thread ${m.meta.continuedIn} already`)
+    if (m.meta.continuedIn && m.meta.continuedIn !== made) throw new RpcError('invalid', `It's continued in thread ${m.meta.continuedIn} already`)
     const old = info(id, m)
     const transcript = transcriptOf((await m.conversation.context(context)).messages)
     const written = await writeHandoff(id, transcript)
-    const fresh = await startFrom(id, m, 'continued')
+    const fresh = made ? await infoOf(made) : await startFrom(id, m, 'continued', {}, { ...(request ? { request } : {}) })
     const transfer = input(async (next: string) => {
       if (isArchived(await metaOf(next))) throw new RpcError('archived', 'The new thread was archived before handoff')
+      const linked = m.meta.continuedIn === next
       // Move, never copy then delete: a claim or receipt committed between those writes could be lost
       // or leave the successor free to deliver a note the source already claimed.
       const successor = await get(next)
@@ -348,8 +386,8 @@ export function createThreadStart({
       invalidateInfo(next)
       changed()
       for (const [child, c] of mounted) if (c.meta.parent === id) await updateMeta(child, (meta) => { meta.parent = fresh.id })
-      await note(id, `Continued in ${linkTo(fresh)}.`)
-      await submit(fresh.id, handoffMessage(linkTo(old), written), randomUUID(), undefined, [], { from: id })
+      if (!linked) await note(id, `Continued in ${linkTo(fresh)}.`)
+      await submit(fresh.id, handoffMessage(linkTo(old), written), request?.id ?? randomUUID(), undefined, [], { from: id })
       return { thread: fresh.id }
     })
     return transfer(fresh.id)
@@ -416,5 +454,5 @@ export function createThreadStart({
     return { thread: fresh.id }
   })
 
-  return { startThread, resolveStart, handoff, handoffDraft, fork }
+  return { startThread, madeFor, resolveStart, handoff, handoffDraft, fork }
 }

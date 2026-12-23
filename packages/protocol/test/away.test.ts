@@ -18,5 +18,5 @@ it('offers a machine that belongs to a thread to no other', () => {
 
 // Until a daemon does it, it doesn't say so: a window asks `has(machine, 'away')` before any of it.
 it('announces none of it before it is built', () => {
-  for (const feature of ['away', 'places', 'start-once']) expect(FEATURES).not.toContain(feature)
+  for (const feature of ['away', 'places']) expect(FEATURES).not.toContain(feature)
 })

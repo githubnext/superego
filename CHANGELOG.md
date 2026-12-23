@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `superego do thread.start`, `thread.replace` and `thread.handoff` take a `requestId`: asked again with the same one (a lost connection, a restart), you get the thread made the first time, its first message sent once.
 - Extensions: API 5.96 lays down places to start a thread and machines that sleep (`superego.place`, `superego.machines.own`), to be written against; nothing uses them yet.
 - `superego project path add <dir> -m <machine>` adds this computer's project on another machine again, instead of refusing with "project.records can't be run from cli".
 - Lead's board: the plan's title and summary have room above them (under a held note, say) and below, where the rows scroll.

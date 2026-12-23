@@ -34,8 +34,11 @@ export type DaemonContext = {
 
 /** Lightweight index entry kept in `Catalog` so archived/hidden threads don't need mounting to be filtered out. */
 export type CatalogEntry = { archived?: boolean; hidden?: boolean; archivedAt?: number }
-/** Which conversations are threads, oldest first; child conversations (subagents) aren't. */
-export const Catalog = defineDoc<{ ids: number[]; index?: Record<string, CatalogEntry> }>({
+/**
+ * Which conversations are threads, oldest first; child conversations (subagents) aren't. `requests`: the thread made under
+ * each `requestId`, and what was asked, hashed (thread-requests.ts).
+ */
+export const Catalog = defineDoc<{ ids: number[]; index?: Record<string, CatalogEntry>; requests?: Record<string, { thread: number; asked: string }> }>({
   kind: 'superego.catalog', version: 1, scope: 'session', initial: () => ({ ids: [] }), checkpointWhen: () => true,
 })
 
@@ -93,6 +96,8 @@ export type ThreadMeta = {
   owner?: string
   /** Extensions' state with it, by extension name (see `superego.state`). */
   ext?: Record<string, Json>
+  /** `false`: never its project's conversation, however it runs (`NewThread.conversation`); its successors neither. */
+  conversation?: false
   /** Where its transcript starts now: the entry after the reset that last cleared it (`threads.clear`). */
   cleared?: number
   /** The thread that started it (by thread_start, or thread.start's `parent`). */
