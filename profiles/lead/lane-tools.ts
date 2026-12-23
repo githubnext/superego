@@ -7,10 +7,10 @@ import {
   bool, defineTool, int, obj, opt, str,
   type DaemonApi, type MachineEntry, type ThreadActivity, type ThreadInfo,
 } from 'superego'
-import { describe, type HeldNote, type LaneActivity, type LaneReview, type LeadPaused, type Proof } from './shared.ts'
+import { describe, type HeldNote, type LaneActivity, type LaneReview, type LanesAsleep, type LeadPaused, type Proof } from './shared.ts'
 import { reviewName, waitsOnReview } from './review.ts'
 import { landTool, type lander, type LaneAt } from './land.ts'
-import { linkTo, named, type Remote } from './remote.ts'
+import { linkTo, named, Resting, resting, type Remote } from './remote.ts'
 import { externalAgent } from './slots.ts'
 import { marker, type EnqueueResult, type Launching, type Queued, type Start } from './delivery.ts'
 import { noWorktree } from './remote-lanes.ts'
@@ -33,6 +33,7 @@ export type LaneToolsState = {
   sending?: Record<string, HeldNote>
   remote?: Record<string, Remote>
   paused?: LeadPaused
+  asleep?: LanesAsleep
 }
 
 export type FoundLane =
@@ -124,7 +125,19 @@ export function createLaneTools<S extends LaneToolsState>({
         slots.markParentActive(leadThread)
         const at = Date.now()
         // Another machine's, checked now and named by its daemon id from here on (queued too).
-        const { link, said = '' } = remotes.laneMachineFor(leadThread, machine)
+        const { link, said = '' } = await (async () => remotes.laneMachineFor(leadThread, machine))().catch(async (error: unknown) => {
+          // Where the project's lanes run, and no machine named: the board says so too, with Wake.
+          if (error instanceof Resting && !machine?.trim()) {
+            const { id: link, label, machine: daemon } = error.machine
+            const wasEmpty = await boardEmpty(leadThread.id)
+            await keep(leadThread.id, (s) => ({ ...s, asleep: { machine: daemon!.id, link, label, title: rest.title ?? rest.prompt.slice(0, 60), at } }))
+            if (wasEmpty) await showBoard(leadThread.id)
+            void poke()
+          }
+          throw error
+        })
+        // Started somewhere: what couldn't be is past.
+        if ((await state.get(leadThread.id))?.asleep) await keep(leadThread.id, ({ asleep: _, ...s }) => s as S)
         if (link && rest.worktree === false) throw noWorktree(link.label)
         const args: Start = link ? { ...rest, machine: link.machine.id } : rest
         // Validate admission eagerly for external-agent Leads so invalid profile overrides, missing models, or
@@ -305,7 +318,7 @@ export function createLaneTools<S extends LaneToolsState>({
           for (const [key, r] of remote.filter(([, r]) => r.machine === machine)) {
             const lane = there?.find((t) => t.id === r.thread)
             const held = mine.held?.[key]
-            const how = !there ? `unknown (${label} is unreachable)` : lane ? `${lane.status.state}, ${lane.cwd}`
+            const how = !there ? `unknown (${label} is ${resting(link) ? 'asleep: ask the user to wake it' : 'unreachable'})` : lane ? `${lane.status.state}, ${lane.cwd}`
               : r.archived ? 'archived there, its work not landed here' : 'archived or gone'
             lines.push(`- ${named(r, label)} (id ${r.thread}, on ${label}): ${how}${held ? ` [${plural(held.count, 'note')} held]` : ''}`)
           }

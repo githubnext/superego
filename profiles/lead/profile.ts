@@ -52,8 +52,8 @@ Other machines: lane_start with \`machine\` (by name) runs a lane in the project
 or AGENTS.md sends heavy work there. If Project settings → Lanes run on names a machine, lanes go there by default and
 \`machine: "here"\` keeps one here. It always gets a worktree, from this machine's main as it is (committed or not),
 mirrored there and kept current; its brief is told to rebase onto that once before reporting, run the checks there,
-commit and report, never merge or push. The lane_* tools reach it (\`machine\` where ids clash). You're told once if its machine
-stays unreachable (wait), or if it's archived there unlanded, with its branch. The lane cap is per machine.
+commit and report, never merge or push. The lane_* tools reach it (\`machine\` where ids clash). One that's asleep only the user
+wakes: ask them. You're told once if its machine stays unreachable (wait), or if it's archived there unlanded, with its branch. The lane cap is per machine.
 
 When a lane reports, read it whole (lane_read). If it went well: lane_land and lane_archive, plan the board again. A
 lane bound to an open review lands by its merge instead: don't archive it until that merges (review fixes go to it).

@@ -21,14 +21,14 @@ import {
 } from 'superego'
 import {
   about, BOARD, EMPTY_BOARD, finishedWords, isEmpty, LANES_PROFILE, PANE, RECEIPT, RETIRED, SETTINGS, STALLED_AFTER, STALLED_DEFAULT, type Board, type Decision,
-  type Finished, type HeldNote, type Known, type LaneReview, type LeadPaused, type Plan, type Proof, type PushGrant, type PushRule, type Receipt, type Report,
+  type Finished, type HeldNote, type Known, type LanesAsleep, type LaneReview, type LeadPaused, type Plan, type Proof, type PushGrant, type PushRule, type Receipt, type Report,
 } from './shared.ts'
 import { createReviewing, type SeenLane } from './reviewing.ts'
 import { pushPrompt, pushRuleFor, reviewName, withoutSecrets } from './review.ts'
 import { finishedOf, nodesOf, storedPlan, type LiveLane } from './graph.ts'
 import { clearStaleScratch, landingOf, lander, scratchIn, type LaneAt } from './land.ts'
 import { proofOf, type EntryLike } from './proof.ts'
-import { git, isRemoteKey, linkTo, machineError, machineNamed, mainCheckout, named, remoteKey, type Remote } from './remote.ts'
+import { git, isRemoteKey, linkTo, machineError, machineNamed, mainCheckout, named, remoteKey, Resting, resting, type Remote } from './remote.ts'
 import { createSlots, externalAgent, running } from './slots.ts'
 import { createDelivery, marker, type Queued, type Start } from './delivery.ts'
 import { createRemoteLanes } from './remote-lanes.ts'
@@ -81,6 +81,8 @@ export type State = {
   outbox?: Outgoing[]
   /** Structured pause on an external vendor quota/rate-limit rejection; cleared only by explicit user resume (`lead.resume`). */
   paused?: LeadPaused
+  /** The machine its project's lanes run on, asleep as one was to start there: on the board with Wake, until it's awake. */
+  asleep?: LanesAsleep
   /** Quota rejection timestamps (`quota.at`) already resumed past, by thread id, so old failures don't re-pause. */
   quotaSeen?: Record<string, number>
   /** Local child lanes whose non-quota report arrived while paused (lane id → activeAt), to drain after restart if thread-reports' memory cleared. */
@@ -465,6 +467,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         decisions: s?.decisions ?? [],
         ...(s?.plan ? { plan: s.plan } : {}),
         ...(s?.paused ? { paused: s.paused } : {}),
+        ...(s?.asleep ? { asleep: s.asleep } : {}),
         ...(s?.last ? { last: s.last } : {}),
         ...(s?.unreachable && Object.keys(s.unreachable).length ? { unreachable: s.unreachable } : {}),
         ...(s?.reviews && Object.keys(s.reviews).length ? { reviews: s.reviews } : {}),
@@ -486,7 +489,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           if (edit) await state.update(leadId, (s) => edit(s ?? {}))
           const next = await state.get(leadId)
           board.update(leadId, (b) => {
-            const { plan: _, paused: _p, last: _l, ...rest } = b ?? EMPTY_BOARD
+            const { plan: _, paused: _p, asleep: _a, last: _l, ...rest } = b ?? EMPTY_BOARD
             const merged = known && Object.fromEntries(Object.entries(known).map(([ref, k]) => [ref, { ...rest.known[ref], ...k }]))
             return { ...rest, ...(merged ? { known: { ...rest.known, ...merged } } : {}), ...kept(next) }
           })
@@ -558,7 +561,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           plan: Boolean(s?.plan), decisions: s?.decisions?.length ?? 0, reports: s?.reports?.length ?? 0, queued: s?.queue?.length ?? 0,
           lanes: here.length + Object.keys(s?.remote ?? {}).length,
           held: Object.keys(s?.held ?? {}).length + Object.keys(s?.sending ?? {}).length,
-          paused: Boolean(s?.paused), asking: thread?.status.state === 'blocked',
+          paused: Boolean(s?.paused ?? s?.asleep), asking: thread?.status.state === 'blocked',
         })
       }
 
@@ -741,6 +744,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       }
       /** The link to a remote lane's machine, connected: else refused, saying it's away. */
       function reach(found: Extract<Found, { key: string }>) {
+        if (found.link && resting(found.link)) throw new Resting(found.link)
         if (found.link?.state !== 'connected') throw new Error(`${found.label} is unreachable now (${found.link?.state ?? 'no longer reached'}): its lane ${named(found.remote, found.label)} can't be reached`)
         return found.link
       }
@@ -752,7 +756,8 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         const method = 'thread-reports.claim'
         const request = link ? remoteCall<Claims>(link.id, method, { threads }) : superego.call(method, { threads }) as Promise<Claims>
         const answer = await request.catch((error: unknown) => {
-          if ((error as { kind?: unknown } | null)?.kind === 'disconnected') return null
+          // Gone out of reach, or to sleep, as it was asked: nothing wrong with it.
+          if (['disconnected', 'asleep'].includes(String((error as { kind?: unknown } | null)?.kind))) return null
           if (!superego.signal.aborted) superego.problem(`Checking lane ownership failed: ${message(link ? machineError(error, link.label) : error)}`)
           return null
         })
@@ -772,6 +777,9 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
             const link = linkOf(r.machine)
             if (link) remoteOn.add(link.id)
           }
+          // One a lane waits on to be woken, to hear it's awake.
+          const asleep = (await state.get(leadThread.id))?.asleep
+          if (asleep && linkOf(asleep.machine)) remoteOn.add(asleep.link)
         }
         if (!superego.signal.aborted) remotes.follow(remoteOn)
         for (const leadThread of leads) {
@@ -808,6 +816,16 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         if (failed) throw failed.error
       }
 
+      /** The machine a lane waited on is awake, as the user made it: the lead told, to start it now. No longer reached, it's let go. */
+      async function awake(leadId: string) {
+        const asleep = (await state.get(leadId))?.asleep
+        const link = asleep && linkOf(asleep.machine)
+        if (!asleep || (link && link.state !== 'connected')) return
+        const without = ({ asleep: _, ...s }: State): State => s
+        if (link) await post(leadId, `${link.label} is awake: start "${asleep.title}" there now.`, { mark: without })
+        else await keep(leadId, without)
+      }
+
       async function tickLeadNow(leadThread: ThreadInfo, all: ThreadInfo[]) {
         const at = Date.now()
         const lanes = all.filter((t) => t.parent === leadThread.id && !t.archived)
@@ -840,6 +858,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         }
 
         await admitQueue(leadThread, at, isPaused, problems)
+        await awake(leadThread.id)
 
         // What the lead itself is at, when it's a check, a build, a push…: the Now line says so.
         const ownCall = leadThread.status.state === 'working' ? await activityOf(leadThread.id) : undefined

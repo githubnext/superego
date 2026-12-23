@@ -260,6 +260,8 @@ export type Board = {
   reported?: Record<string, number>
   /** Machines its lanes run on that can't be read now (by daemon id), since when: their lanes drawn muted. */
   unreachable?: Record<string, number>
+  /** Its project's lanes run on a machine that's asleep, so one couldn't start: said with Wake, until it's awake. */
+  asleep?: LanesAsleep
   /** What failed in the lead's last tick, while it fails: the board says it may be behind, and why. */
   failing?: string
   /** Paused on a verified vendor quota/rate-limit rejection until the user explicitly resumes. */
@@ -293,6 +295,8 @@ export type RemoteLane = {
   machine: string; label: string; thread: string; title: string
   activity?: LaneActivity; changes?: WorktreeChanges
   unread?: true; problem?: string
+  /** Not read as its machine is asleep. */
+  asleep?: true
   /** Archived there with its work not landed here: drawn as its kept report ("archived, not merged"), not as a lane at work. */
   archived?: true
 }
@@ -333,6 +337,9 @@ export type Finished = { title: string; landed: number; pushed?: true; at: numbe
 /** A finished plan's line after its title: "6 landed · pushed". Never "not pushed": that can't be told. */
 export const finishedWords = (f: Finished) => [`${f.landed} landed`, ...(f.pushed ? ['pushed'] : [])].join(' · ')
 
+/** A machine a lane couldn't start on, asleep: by its daemon's id, the lead's machine's link to it and its name; the lane's title, and when. */
+export type LanesAsleep = { machine: string; link: string; label: string; title: string; at: number }
+
 /** What's on a lead's board, counted: what both the daemon and the pane say is empty by (`isEmpty`). */
 export type Occupancy = {
   plan: boolean; decisions: number; reports: number; queued: number
@@ -340,6 +347,7 @@ export type Occupancy = {
   lanes: number
   /** Held notes, and those sent and not yet confirmed. */
   held: number
+  /** Paused on a usage limit, or a lane waiting on a machine to be woken. */
   paused: boolean
   /** The lead's own thread waits on the user (its own question, drawn on the board). */
   asking: boolean

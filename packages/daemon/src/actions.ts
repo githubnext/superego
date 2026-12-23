@@ -464,7 +464,8 @@ export function registerCoreActions(host: Host, { machine, threads, files, relay
     description: "For the daemon that puts this machine away with its threads: no run, message, start or note begins in any thread from here, though all can be read, until `off` or a restart. `busy`, with the `threads`, if any is working.",
     params: obj({ off: opt(bool()) }),
     async run({ off }, { source, exposure, from, by }) {
-      if (source !== `${options.app.id}-daemon` || exposure || from || by) throw new RpcError('denied', 'Only the daemon this machine is reached from puts it to rest')
+      // A daemon's own link (hub.ts), whatever the app there is called: not a window's, a command line's or an agent's.
+      if (!source.endsWith('-daemon') || exposure || from || by) throw new RpcError('denied', 'Only the daemon this machine is reached from puts it to rest')
       await threads.quiesce(off)
       return null
     },

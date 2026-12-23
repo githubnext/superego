@@ -42,6 +42,18 @@ export function mayRunOn(setting: string | null | undefined, machine: MachineEnt
   return names.some((n) => machineNamed([machine], n))
 }
 
+/** Whether a machine an extension owns rests: only the user wakes it, and what's asked of it waits until they do. */
+export const resting = (machine: Pick<MachineEntry, 'state'> | undefined) => machine?.state === 'asleep' || machine?.state === 'waking'
+/** That it rests, and what the lead is to do about it. */
+export const restingWords = (machine: MachineEntry) => machine.state === 'waking'
+  ? `${machine.label} is waking: try again in a moment`
+  : `${machine.label} is asleep: only the user can wake it, so ask them to${machine.sleep?.problem ? ` (${machine.sleep.problem})` : ''}`
+/** A lane can't start on a machine as it rests. */
+export class Resting extends Error {
+  readonly machine: MachineEntry
+  constructor(machine: MachineEntry, words = restingWords(machine)) { super(words); this.machine = machine }
+}
+
 /** The machine a lane may start on now, by name: refused, saying why, unless it's reached, allowed, connected and new enough. */
 export function laneMachine(machines: readonly MachineEntry[], name: string, setting: string | null | undefined): MachineEntry & { machine: { id: string; hostname: string } } {
   // One that belongs to a thread is no other's to run lanes on.
@@ -49,6 +61,7 @@ export function laneMachine(machines: readonly MachineEntry[], name: string, set
   const found = machineNamed(machines, name)
   if (!found) throw new Error(`No machine ${name} here${machines.length ? `: ${machines.map((m) => m.label).join(', ')}` : '; this machine reaches no others'}`)
   if (!mayRunOn(setting, found)) throw new Error(`Lanes may not run on ${found.label} (Settings → Agents & Profiles → Lanes may run on)`)
+  if (found.machine && resting(found)) throw new Resting(found)
   if (found.state !== 'connected' || !found.machine) throw new Error(`${found.label} is ${found.state}${found.error ? ` (${found.error})` : ''}: lanes can't start there now`)
   const missing = FEATURES.filter((f) => !found.features?.includes(f))
   if (missing.length) throw new Error(`${found.label} runs a Superego too old for lanes (it lacks ${missing.join(', ')}): update it there`)

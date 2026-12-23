@@ -13,7 +13,7 @@ import { reviewName, waitsOnReview } from './review.ts'
 import type { EntryLike } from './proof.ts'
 import type { Mirrored } from './land.ts'
 import {
-  git, landingFooter, laneMachine, machineError, mayRunOn, named, onMain, type Remote,
+  git, landingFooter, laneMachine, machineError, mayRunOn, named, onMain, Resting, resting, type Remote,
 } from './remote.ts'
 import { externalAgent, running } from './slots.ts'
 import { keyedLock } from './lock.ts'
@@ -198,8 +198,9 @@ export function createRemoteLanes<S extends RemoteState>({
   }
 
   /** The machines a project's lanes may be set to run on (Project settings → Lanes run on). */
-  // Only machines reached over ssh: git can't reach one reached through a command (`via`), so lanes can't run there.
-  const lanesMachineChoices = () => superego.machines.list().filter((m) => m.machine && m.thread === undefined && m.remote?.ssh && mayRunOn(allowedOn(), m))
+  // Only machines git reaches: over ssh, or an extension's own, which this daemon does it for; not one reached through a
+  // command (`via`).
+  const lanesMachineChoices = () => superego.machines.list().filter((m) => m.machine && m.thread === undefined && (m.remote?.ssh || m.owner) && mayRunOn(allowedOn(), m))
   /** Project settings naming a machine that's no longer a choice, by `project:machine`: said once each. */
   const staleChoice = new Set<string>()
 
@@ -232,6 +233,7 @@ export function createRemoteLanes<S extends RemoteState>({
     try {
       return { link: laneMachine(superego.machines.list(), fallback, allowedOn()) }
     } catch (error) {
+      if (error instanceof Resting) throw new Resting(error.machine, `${error.message}. It's where ${leadThread.project.name}'s lanes run (Project settings → Lanes run on), so the board offers them to; or name another with \`machine\`, or "here" for this one`)
       throw new Error(`${message(error)}. It's where ${leadThread.project.name}'s lanes run (Project settings → Lanes run on): name another with \`machine\`, or "here" for this one`)
     }
   }
@@ -291,7 +293,7 @@ export function createRemoteLanes<S extends RemoteState>({
     const machines = await remoteThreads(leadId)
     return (await Promise.all(machines.map(({ machine, link, label, there, lanes }) => Promise.all(lanes.map(async ({ key, r, lane }): Promise<Lane | undefined> => {
       const known: RemoteLane = { machine, label, thread: r.thread, title: r.title }
-      if (!there || !link) return { id: key, answer: null, work: null, merged: null, remote: { ...known, unread: true } }
+      if (!there || !link) return { id: key, answer: null, work: null, merged: null, remote: { ...known, unread: true, ...(resting(link) ? { asleep: true as const } : {}) } }
       // Archived there with work not landed: its kept report draws it. Else gone there: the tick lets it go.
       if (!lane) return r.archived ? { id: key, answer: null, work: true, merged: false, remote: { ...known, archived: true } } : undefined
       const problems: string[] = []
@@ -395,6 +397,11 @@ export function createRemoteLanes<S extends RemoteState>({
           return undefined
         })
         : undefined
+      // An extension's own at rest: put there with nothing at work, so nothing's missed until the user wakes it. Not away.
+      if (resting(link)) {
+        if (since !== undefined) await state.update(leadId, (s) => ({ ...(s ?? {} as S), unreachable: withoutKey(s?.unreachable, machine), awayTold: (s?.awayTold ?? []).filter((m) => m !== machine) }))
+        continue
+      }
       const theirs = lanes.length === 1 ? 'its lane there' : `its ${lanes.length} lanes there`
       if (!link?.machine || !there) {
         if (since === undefined) await state.update(leadId, (s) => ({ ...(s ?? {} as S), unreachable: { ...s?.unreachable, [machine]: at } }))

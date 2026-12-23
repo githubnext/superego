@@ -52,7 +52,7 @@ export function liveState(c: Child, asks: boolean, stalled: boolean): LiveState 
  * Another machine a lane runs on: its daemon id, its name and colour, and whether it's out of reach (`away`: from here
  * or from the lead's machine), since when the lead's machine found so (`since`).
  */
-type There = { daemon: string; label: string; colour?: number; away: boolean; since?: number; archived?: true }
+type There = { daemon: string; label: string; colour?: number; away: boolean; since?: number; asleep?: true; archived?: true }
 
 /**
  * What a row asks the user, if it does: a decision (board_ask), a lane's own question, or the lead's own (an ask of its
@@ -577,7 +577,7 @@ export function nodeRows({
     const since = there?.since ? ` since ${clock(there.since, now)}` : ''
     return rowOf(item, row, `${cls} is-away`, <>
       <div className="lead-board__l1">{titleOf(node)}{heldBadge(child?.key ?? '', note)}</div>
-      <div className="lead-board__l2"><span>{there?.label ?? 'its machine'} · unreachable{since}</span></div>
+      <div className="lead-board__l2"><span>{there?.label ?? 'its machine'} · {there?.asleep ? 'asleep' : <>unreachable{since}</>}</span></div>
       {review}{decided(node)}{extra}
       {inspectBlock(item.key, note, changes)}
     </>, node.mark)

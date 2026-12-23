@@ -537,13 +537,14 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
    */
   const children = useMemo((): Child[] => {
     const there = new Map<string, Child>()
+    const asleep = (on: MachineEntry | undefined) => on?.state === 'asleep' || on?.state === 'waking'
     const at = (on: MachineEntry | undefined, daemon: string, label: string) => ({ daemon, label: on?.label ?? label, ...(on?.colour ? { colour: on.colour } : {}) })
     for (const { key, on, info } of [...seen].sort((a, b) => a.info.createdAt - b.info.createdAt)) {
       const daemon = on.machine!.id
       const since = unreachable[daemon]
       there.set(key, {
         key, id: info.id, title: info.title, on, info,
-        remote: { ...at(on, daemon, on.label), away: on.state !== 'connected' || since !== undefined, ...(since !== undefined ? { since } : {}) },
+        remote: { ...at(on, daemon, on.label), away: on.state !== 'connected' || since !== undefined, ...(asleep(on) ? { asleep: true as const } : {}), ...(since !== undefined ? { since } : {}) },
       })
     }
     for (const lane of data ?? []) {
@@ -555,7 +556,7 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
       const away = since !== undefined || Boolean(r.unread) || on?.state !== 'connected'
       there.set(lane.id, {
         key: lane.id, id: r.thread, title: before?.title ?? r.title, ...(on ? { on } : {}), ...(before?.info ? { info: before.info } : {}),
-        remote: { ...at(on, r.machine, r.label), away, ...(since !== undefined ? { since } : {}), ...(r.archived ? { archived: true } : {}) },
+        remote: { ...at(on, r.machine, r.label), away, ...(r.asleep || asleep(on) ? { asleep: true as const } : {}), ...(since !== undefined ? { since } : {}), ...(r.archived ? { archived: true } : {}) },
       })
     }
     return [...local.map((t): Child => ({ key: t.id, id: t.id, title: t.title, on: machine, info: t })), ...there.values()]
@@ -655,7 +656,7 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
   // Empty (shared.ts's `isEmpty`, as the daemon says it): only Now, and the last plan's line under it.
   const empty = isEmpty({
     plan: Boolean(plan), decisions: decisions.length, reports: reports.length, queued: queued.length, lanes: children.length,
-    held: Object.keys(held).length + Object.keys(mine?.unconfirmed ?? {}).length, paused: Boolean(mine?.paused), asking: own.length > 0,
+    held: Object.keys(held).length + Object.keys(mine?.unconfirmed ?? {}).length, paused: Boolean(mine?.paused ?? mine?.asleep), asking: own.length > 0,
   })
   const compact = empty || planFolded
   const strip: Finished | undefined = planFolded && plan ? finishedOf(plan, [...whole.nodes.values()], plan.at) : empty ? mine?.last : undefined
@@ -1130,6 +1131,19 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
             onOpenLane={() => open(mine.paused!.source.thread, true)}
           />
         )}
+        {mine?.asleep && (() => {
+          const { machine: daemon, link, label, title } = mine.asleep
+          const waking = machines.find((m) => m.machine?.id === daemon)?.state === 'waking'
+          return (
+            <div className="lead-board__inspect lead-board__paused" role="status" aria-live="polite">
+              <div className="lead-board__pausedhead"><strong>{label} is {waking ? 'waking' : 'asleep'}</strong></div>
+              <div className="lead-board__pausedmeta superego-selectable">“{title}” starts there: this project's lanes run on it.</div>
+              {!waking && <div className="lead-board__pausedactions">
+                <button type="button" className="lead-board__inlinebtn is-primary" onClick={() => act('machine.wake', { id: link })}>Wake</button>
+              </div>}
+            </div>
+          )
+        })()}
         {[...recovery].flatMap((lane) => [
           mine?.unconfirmed?.[lane] && (
             <RecoveryNote

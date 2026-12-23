@@ -2,7 +2,7 @@
 // for machines no longer reached, and dispatching pending queued starts as each machine's slots free up.
 import { randomUUID } from 'node:crypto'
 import type { DaemonApi, MachineEntry, ThreadInfo } from 'superego'
-import { laneMachine } from './remote.ts'
+import { laneMachine, resting } from './remote.ts'
 import { externalAgent } from './slots.ts'
 import { marker, retire, type Launching, type Queued, type Start } from './delivery.ts'
 
@@ -58,7 +58,7 @@ export function createQueueAdmitter<S extends QueueState>({
       const link = where ? linkOf(where) : undefined
       let reason = 'no matching lane yet'
       try {
-        if (where && link?.state !== 'connected') reason = `${where} is unreachable`
+        if (where && link?.state !== 'connected') reason = resting(link) ? `${link!.label} is asleep` : `${where} is unreachable`
         else {
           const lane = await delivery.findLaunch(leadId, request, link)
           if (lane) {
@@ -93,6 +93,7 @@ export function createQueueAdmitter<S extends QueueState>({
         const link = where ? linkOf(where) : undefined
         if (where && link?.state !== 'connected') {
           // Away for now: it waits for its machine. One no longer reached never starts.
+          if (link && resting(link)) problems[next.id] = `It waits: ${link.label} is asleep, and starts it once you wake it`
           if (link || reserved.has(where)) continue
           await post(leadThread.id, `Dropped the queued "${next.args.title ?? next.id}": its machine (${where}) is no longer reached.`,
             { mark: (s) => ({ ...s, queue: (s.queue ?? []).filter((q) => q.id !== next.id) }) })

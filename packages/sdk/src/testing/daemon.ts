@@ -771,7 +771,9 @@ async function reachFor(dataDir: string, app: AppConfig, reaches: NonNullable<Te
   // As if over ssh, which git reaches: linked through a command, but git takes their folders as they are.
   return (self: MachineInfo): MachineReach => {
     const hub = machineHub({ app, dataDir, self })
-    return { ...hub, list: () => hub.list().map((m) => m.remote ? { ...m, remote: { ...m.remote, ssh: true } } : m), git: () => ({ url: (path) => path, env: {} }) }
+    const git = () => ({ url: (path: string) => path, env: {} })
+    // Those an extension of its owns (claimed from its list), too.
+    return { ...hub, ...(hub.own ? { own: { ...hub.own, git } } : {}), list: () => hub.list().map((m) => m.remote ? { ...m, remote: { ...m.remote, ssh: true } } : m), git }
   }
 }
 

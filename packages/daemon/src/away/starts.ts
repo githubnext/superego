@@ -106,7 +106,8 @@ export function createStarts({ store, machines, queue, places, jobs, went, madeF
   stop(extension: string, machine: string): Promise<void>
   /** Start a thread of this daemon's own, as `thread.start` with a `requestId` answers. */
   startHere(params: StartParams): Promise<ThreadInfo | StartRefused>
-  projectOf(cwd: string): Promise<ThreadInfo['project']>
+  /** The project a folder is in: here, or (`machine`) on that one, as it was last known. */
+  projectOf(cwd: string, machine?: string): Promise<ThreadInfo['project']>
   /** A model's name here, for one that isn't there. */
   modelLabel(model: string): string | undefined
   extensionTitle(name: string): string
@@ -217,7 +218,7 @@ export function createStarts({ store, machines, queue, places, jobs, went, madeF
         ? { extension: place.extension, kind: place.spec.kind, starting: place.spec.starting, failed: place.spec.failed }
         : { extension: kept!.owner, kind: kept!.kind, starting: `Waking ${kept!.label}`, failed: `Couldn't start it on ${kept!.label}` }
       const from: { repo?: string; commit?: string; branch?: string | undefined } = place ? await recordFrom(id, cwd) : {}
-      const project = await projectOf(cwd)
+      const project = await projectOf(cwd, kept?.id)
       const own = from.repo ? await ownBranch(from.repo, title) : null
       store.transaction(() => {
         store.run(`INSERT INTO starts (id, request, asked, at, title, cwd, project, params, place, owned, words, repo, commit_id, branch, own_branch, phase, machine, there)

@@ -1,8 +1,8 @@
 // The threads' half, put together over the machines' (parts.ts): places, jobs and starts, where a thread went, and the
 // actions on them. What's asked of each is judged by the router: what spends or deletes, and what a project's scripts
 // said, is the user's alone.
-import { join } from 'node:path'
-import { defineAction, int, isKept, isStart, obj, opt, RpcError, str, type Exposure, type HeldMessage, type Job, type Router, type StartRefused, type ThreadId, type ThreadInfo, type ThreadPlace } from '@superegotools/protocol'
+import { join, posix } from 'node:path'
+import { defineAction, int, isKept, isStart, obj, opt, RpcError, str, type Exposure, type HeldMessage, type Job, type Project, type Router, type StartRefused, type ThreadId, type ThreadInfo, type ThreadPlace } from '@superegotools/protocol'
 import type { CopyStore } from './copies.ts'
 import { createArchives } from './archive.ts'
 import { createWent } from './ended.ts'
@@ -45,7 +45,7 @@ export function createLocal({ store, dataDir, machines, copies, owners, use, her
   const went = createWent(store)
   const queue: StartQueue = { move: machines.moveQueue, drop: (start) => machines.drop({ machine: LOCAL, thread: start }) }
   const starts = createStarts({
-    store, machines, queue, places, jobs, went, startHere: here.start, projectOf: here.projectOf, modelLabel: here.modelLabel, extensionTitle: here.extensionTitle,
+    store, machines, queue, places, jobs, went, startHere: here.start, projectOf: async (cwd, machine) => machine === undefined ? here.projectOf(cwd) : projectThere(machine, cwd), modelLabel: here.modelLabel, extensionTitle: here.extensionTitle,
     madeFor: (start) => store.all<{ id: string }>('SELECT id FROM machines WHERE thread = ?', start)[0]?.id,
     stop: (extension, machine) => owners.ask(extension, (owner, call) => owner.stop(machine, call), STOPPING), ...(times ? { times } : {}),
   })
@@ -65,6 +65,20 @@ export function createLocal({ store, dataDir, machines, copies, owners, use, her
   use.starts = starts.synthetic
   use.prompt = starts.prompt
   use.where = where
+
+  /**
+   * The project a folder on a machine is in, by what's kept here of it: its folder is there, and says nothing here. The
+   * machine's own projects, else that of a thread of its in the same folder, else the folder itself.
+   */
+  function projectThere(machine: string, cwd: string): ThreadInfo['project'] {
+    const holds = (root: string) => cwd === root || cwd.startsWith(root.endsWith('/') ? root : `${root}/`)
+    const kept = store.all<{ projects: string | null }>('SELECT projects FROM machines WHERE id = ?', machine)[0]?.projects
+    const found = ((kept ? JSON.parse(kept) : null) as Project[] | null ?? []).flatMap((project) => project.paths.filter(holds).map((root) => ({ project, root })))
+      .sort((a, b) => b.root.length - a.root.length)[0]
+    if (found) return { root: found.root, name: found.project.name, id: found.project.id, ...(found.project.icon ? { icon: found.project.icon } : {}) }
+    const beside = copies.threads(machine).filter((thread) => holds(thread.project.root)).sort((a, b) => b.project.root.length - a.project.root.length)[0]
+    return beside?.project ?? { root: cwd, name: posix.basename(cwd) || cwd }
+  }
 
   /** `thread.where`: a machine by its link's id, or its daemon's. */
   function where({ machine, thread }: ThreadPlace): ThreadPlace | null {

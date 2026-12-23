@@ -1,6 +1,7 @@
 // A thread started at a place, for real: this computer's daemon with an extension that makes machines, over a real link to
 // a daemon that is one. Who may start, answer and read it; what's left once it's given up; and where it went.
 import { execFileSync } from 'node:child_process'
+import { realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { connectSocket, defineDaemonExtension, listen, openDaemon, type DaemonApi } from '@superegotools/daemon'
@@ -164,4 +165,36 @@ it("is the user's alone to start, answer, read and forget: refused an agent, an 
   expect((await window.call<{ value: unknown }>('value.watch', { key: HELD })).value ?? {}).toEqual({})
   await expect(window.call('thread.forget', { thread: id })).rejects.toMatchObject({ kind: 'not_found' })
   await expect(window.call('thread.forget', { thread: '7' })).rejects.toMatchObject({ kind: 'invalid' })
+})
+
+it('is listed under the project its folder is in on a kept machine that sleeps, not one looked for here', async () => {
+  const b = await box(w)
+  let up = true
+  Object.assign(b.owner, { look: async () => up ? 'running' : 'stopped', start: async () => { up = true; await b.start() }, stop: async () => { up = false; await b.stop() } })
+  const h = await start(b, 'h1')
+  const window = await h.client()
+  // A folder that's there alone, of a project of its own.
+  const there = join(realpathSync(w.dir), 'there', 'shop')
+  execFileSync('mkdir', ['-p', join(there, 'src')])
+  execFileSync('git', ['init', '-q', there])
+  const kept = await h.api.machines.add({ label: 'Builds', target: 'box', kind: VM })
+  await until(() => h.api.machines.list().find((m) => m.id === kept.id)?.state === 'connected')
+  const project = await window.call<{ id: string }>('relay.call', { machine: kept.id, method: 'project.create', params: { path: there, name: 'The shop' } })
+  await h.api.machines.sleep(kept.id)
+  await until(() => !up)
+  execFileSync('mv', [join(w.dir, 'there'), join(w.dir, 'elsewhere')])
+  let release!: () => void
+  const held = new Promise<void>((resolve) => { release = resolve })
+  const wake = b.owner.start
+  b.owner.start = async (...args) => { await held; return wake(...args) }
+  const made = await window.call<ThreadInfo>('thread.start', { cwd: join(there, 'src'), place: kept.id, prompt: 'Open it' })
+  expect(made.project).toEqual({ root: there, name: 'The shop', id: project.id })
+  // One in no project of its is its own folder's.
+  const other = await window.call<ThreadInfo>('thread.start', { cwd: '/srv/tools', place: kept.id, prompt: 'Look' })
+  expect(other.project).toEqual({ root: '/srv/tools', name: 'tools' })
+  execFileSync('mv', [join(w.dir, 'elsewhere'), join(w.dir, 'there')])
+  release()
+  await until(async () => await h.where(window, made.id), 'it to be there')
+  const at = (await h.where(window, made.id))!
+  expect((await window.call<ThreadInfo[]>('relay.call', { machine: kept.id, method: 'thread.list', params: {} })).find((t) => t.id === at.thread)?.project).toMatchObject({ id: project.id })
 })
