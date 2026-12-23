@@ -19,9 +19,9 @@ import type { Places } from './places.ts'
 /** How long a start waits for the extension that offers its place, before it says it isn't on. */
 const ABSENT = 60_000
 /** Between asks for a thread whose answer never came, the last repeated. */
-const ASK_AGAIN = [5_000, 30_000, 120_000]
+export const ASK_AGAIN = [5_000, 30_000, 120_000]
 /** How long a machine is given to answer each thing it's asked: past it, nobody knows what came of it. */
-const ANSWERING = 3 * 60_000
+export const ANSWERING = 3 * 60_000
 /** How long nobody may know whether a thread started before that's the user's to say what to do about. */
 const UNKNOWN = 10 * 60_000
 /** How long one that became a thread is remembered by what it was asked for under, and for windows that weren't there. */
@@ -102,6 +102,13 @@ const REFUSED = new Set(['invalid_params', 'unknown_method', 'unknown_action', '
 /** Whether a folder has something to start from: not a repository with no commit yet. */
 export async function canStart(cwd: string): Promise<boolean> {
   return !await checkoutOf(cwd) || git(cwd, ['rev-parse', '--verify', '-q', 'HEAD^{commit}']).then(() => true, () => false)
+}
+
+/** What a machine answers, in its time: past `ms` nobody knows what came of it, and one that hangs doesn't hold its machine for ever. */
+export async function answered<T>(work: Promise<T>, what: string, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_done, fail) => { timer = setTimeout(() => fail(new RpcError('undecided', `It didn't answer ${what} in ${Math.round(ms / 1000)}s`)), ms) })
+  try { return await Promise.race([work, late]) } finally { clearTimeout(timer) }
 }
 
 export type Starts = ReturnType<typeof createStarts>
@@ -415,15 +422,10 @@ export function createStarts({ store, machines, queue, places, jobs, went, madeF
     showLeft(id)
   }
 
-  /** The same machine, each thing it's asked given its time: one that hangs doesn't hold the machine for ever. */
-  const limited = (at: AtMachine): Pick<AtMachine, 'up' | 'call' | 'models'> => {
-    const inTime = async <T>(work: Promise<T>, what: string): Promise<T> => {
-      let timer: ReturnType<typeof setTimeout> | undefined
-      const late = new Promise<never>((_done, fail) => { timer = setTimeout(() => fail(new RpcError('undecided', `It didn't answer ${what} in ${Math.round(answering / 1000)}s`)), answering) })
-      try { return await Promise.race([work, late]) } finally { clearTimeout(timer) }
-    }
-    return { up: () => at.up(), call: (method, params) => inTime(at.call(method, params), method), models: () => inTime(at.models(), 'which models it has') }
-  }
+  /** The same machine, each thing it's asked given its time. */
+  const limited = (at: AtMachine): Pick<AtMachine, 'up' | 'call' | 'models'> => ({
+    up: () => at.up(), call: (method, params) => answered(at.call(method, params), method, answering), models: () => answered(at.models(), 'which models it has', answering),
+  })
 
   /** One go at the last mile: on its machine, with it to itself. Whether the thread's there. */
   const lastMile = (id: string, run: JobRun) => {

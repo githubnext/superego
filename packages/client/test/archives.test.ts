@@ -471,3 +471,30 @@ it('is let go of by an owner that never answers: kept working at once, or failed
   await answer(h, 'again')
   await over(h, id)
 })
+
+it("doesn't hold the machine for a thread that hangs as it's started over or handed off, and follows it once it's done", async () => {
+  for (const method of ['thread.replace', 'thread.handoff'] as const) {
+    let hold: Promise<void> | undefined
+    const v = await vm([defineDaemonExtension({ name: 'hold', setup(s) { s.beforeSend(async () => { await hold }) } })])
+    const h = await home(w, v.b.owner, SHORT, { answering: 150, askAgain: [50] })
+    const id = await linked(h, v.b, 'start.1')
+    const thread = await talk(h, id, 'Fix the seeds')
+    h.away.store.transaction(() => h.away.machines.change(id, { thread }))
+    let release!: () => void
+    hold = new Promise((resolve) => { release = resolve })
+    await expect(h.call(id, method, { thread, ...(method === 'thread.replace' ? { prompt: 'Afresh' } : {}) })).rejects.toMatchObject({ kind: 'undecided' })
+    // The machine's free for what else is to be done with it.
+    let free = false
+    await Promise.race([h.away.machines.exclusive(id, async () => { free = true }), new Promise((resolve) => setTimeout(resolve, 1_000))])
+    expect(free, method).toBe(true)
+    release()
+    await until(() => h.away.machines.get(id)!.thread !== thread, 'it to follow')
+    expect(h.away.store.all('SELECT * FROM successions')).toEqual([])
+    const threads = await h.call<ThreadInfo[]>(id, 'thread.list')
+    // Asked for more than once, made once.
+    expect(threads.filter((t) => t.id !== thread)).toMatchObject([{ id: h.away.machines.get(id)!.thread }])
+    await h.close()
+    await v.b.stop()
+    execFileSync('rm', ['-rf', v.there, join(w.dir, 'home'), join(w.dir, 'box')])
+  }
+}, 30_000)

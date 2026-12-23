@@ -54,7 +54,7 @@ export function createLocal({ store, dataDir, machines, copies, owners, use, her
   })
 
   const archives = createArchives({ store, machines, copies, jobs, owners, extensionTitle: here.extensionTitle, starting: starts.asked, ...(times ? { times } : {}) })
-  const successors = createSuccessors({ store, machines, archive: archives.begin })
+  const successors = createSuccessors({ store, machines, archive: archives.begin, ...(times ? { times } : {}) })
 
   use.stays = (machine) => starts.using(machine) ? 'Its thread is being started' : archives.using(machine) ? 'It is being put away' : undefined
   use.archive = archives.begin
@@ -119,6 +119,6 @@ export function createLocal({ store, dataDir, machines, copies, owners, use, her
     },
     /** What was under way as this daemon last stopped goes on: once its extensions are set up, and its own threads there. */
     resume() { starts.resume(); archives.resume(); jobs.resume() },
-    async end() { ended = true; starts.end(); archives.end(); await jobs.end() },
+    async end() { ended = true; starts.end(); archives.end(); successors.end(); await jobs.end() },
   }
 }

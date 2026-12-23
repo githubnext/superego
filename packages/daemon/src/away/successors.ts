@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto'
 import { consentRefused, RpcError, type Caller, type ThreadId } from '@superegotools/protocol'
 import type { AtMachine, Machines, Owned, Store } from './parts.ts'
+import { ANSWERING, answered, ASK_AGAIN } from './starts.ts'
 
 /** `params`: as it was asked for, with its `requestId`; `caller`: who it was for. */
 const SCHEMA = `CREATE TABLE IF NOT EXISTS successions (
@@ -25,15 +26,31 @@ const FOLLOWED = new Set(['thread.replace', 'thread.handoff'])
 /** Nobody knows what came of it: it's asked again. */
 const UNKNOWN = new Set(['undecided', 'disconnected', 'timeout', 'closed', 'restarting', 'unowned'])
 
-export function createSuccessors({ store, machines, archive }: {
+export function createSuccessors({ store, machines, archive, times = {} }: {
   store: Store
   machines: Pick<Machines, 'get' | 'entry' | 'exclusive' | 'change'>
   /** Archive the thread a machine belongs to, with it: called with the machine to itself. */
   archive(machine: Owned): void
+  times?: { answering?: number; askAgain?: number[] }
 }) {
   store.run(SCHEMA)
+  const { answering = ANSWERING, askAgain = ASK_AGAIN } = times
+  let ended = false
+  /** Those that didn't answer in time, and how often: the machine's up, so nothing else has them asked again. */
+  const again = new Map<string, { tries: number; timer: ReturnType<typeof setTimeout> }>()
+  const later = (machine: string) => {
+    const { tries, timer: before } = again.get(machine) ?? { tries: 0, timer: undefined }
+    clearTimeout(before)
+    const timer = setTimeout(() => { if (!ended) linked(machine) }, askAgain[Math.min(tries, askAgain.length - 1)])
+    timer.unref?.()
+    again.set(machine, { tries: tries + 1, timer })
+  }
   const rowOf = (machine: string) => store.all<Row>('SELECT * FROM successions WHERE machine = ?', machine)[0]
-  const done = (machine: string) => store.run('DELETE FROM successions WHERE machine = ?', machine)
+  const done = (machine: string) => {
+    store.run('DELETE FROM successions WHERE machine = ?', machine)
+    clearTimeout(again.get(machine)?.timer)
+    again.delete(machine)
+  }
 
   /** Ask for what's written down, and follow to the thread it made. */
   async function ask(row: Row, at: AtMachine): Promise<unknown> {
@@ -41,9 +58,11 @@ export function createSuccessors({ store, machines, archive }: {
     const caller = JSON.parse(row.caller) as Caller
     let answer: { created?: { id: ThreadId }; thread?: ThreadId }
     try {
-      answer = await (row.exposure ? at.call('action.run', { id: row.method, params, exposure: row.exposure }, caller) : at.call(row.method, params, caller)) as typeof answer
+      answer = await answered(row.exposure ? at.call('action.run', { id: row.method, params, exposure: row.exposure }, caller) : at.call(row.method, params, caller), row.method, answering) as typeof answer
     } catch (error) {
       if (!(error instanceof RpcError && UNKNOWN.has(error.kind))) done(row.machine)
+      // It may be done yet, a model still writing it, say: asked again, it's the same one.
+      else if (!ended) later(row.machine)
       throw error
     }
     const next = row.method === 'thread.replace' ? answer.created?.id : answer.thread
@@ -52,6 +71,15 @@ export function createSuccessors({ store, machines, archive }: {
       done(row.machine)
     })
     return answer
+  }
+
+  /** As a machine is linked to, or one took too long: what nobody knows the end of is asked again. */
+  function linked(machine: string) {
+    if (!rowOf(machine)) return
+    void machines.exclusive(machine, async (at) => {
+      const row = rowOf(machine)
+      if (row && machines.entry(machine)?.state === 'connected') await ask(row, at)
+    }).catch((error: unknown) => { if (!ended) console.error(`Machine ${machine}: following its thread:`, error) })
   }
 
   return {
@@ -86,15 +114,9 @@ export function createSuccessors({ store, machines, archive }: {
         return ask(row, at)
       })
     },
-    /** As a machine is linked to: what nobody knows the end of is asked again. */
-    linked(machine: string) {
-      if (!rowOf(machine)) return
-      void machines.exclusive(machine, async (at) => {
-        const row = rowOf(machine)
-        if (row && machines.entry(machine)?.state === 'connected') await ask(row, at)
-      }).catch((error: unknown) => console.error(`Machine ${machine}: following its thread:`, error))
-    },
+    linked,
     /** Its machine is gone: there's nothing to follow. */
     sweep() { for (const { machine } of store.all<Row>('SELECT * FROM successions')) if (!machines.get(machine)) done(machine) },
+    end() { ended = true; for (const { timer } of again.values()) clearTimeout(timer) },
   }
 }
