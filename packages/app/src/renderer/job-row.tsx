@@ -13,6 +13,8 @@ import { choiceDigit } from './keys.ts'
 import { nounOf } from './machine-state.ts'
 import { Markdown } from './Markdown.tsx'
 import { ModelPicker } from './model-picker.tsx'
+import { copyText } from './copy-text.ts'
+import { continueThread } from './thread-actions.tsx'
 import { useRegistry } from './registry.tsx'
 import { giveBack } from './returned.ts'
 import { QuestionView } from './waiting.tsx'
@@ -98,15 +100,16 @@ export function JobRow({ machine, thread, keys }: { machine: MachineEntry; threa
 }
 
 /** A job as it is now, wherever it's said: its thread's end, or its machine's row (a kept one's deletion). */
-export function JobView({ job, keys }: { job: Job; keys: boolean }) {
+export function JobView({ job, keys, inline = false }: { job: Job; keys: boolean; /** What may be done while it runs is said with it: where there's no thread's menu for it. */ inline?: boolean }) {
   // Asked over the window (JobDialogs): not twice.
   if (dialogOf(job)) return null
   if (job.state === 'asking') return <JobAsk key={job.token} job={job} keys={keys} />
-  return job.state === 'failed' ? <JobFailed key={job.token} job={job} /> : <JobRunning job={job} />
+  return job.state === 'failed' ? <JobFailed key={job.token} job={job} /> : <JobRunning job={job} inline={inline} />
 }
 
-function JobRunning({ job }: { job: Job }) {
+function JobRunning({ job, inline }: { job: Job; inline: boolean }) {
   const [log, setLog] = useState(false)
+  const { pick, answering, failure } = useJobAnswer(job)
   return (
     <Row mark={<Glyph shape="working" quiet />} title={job.title}>
       <div className="job-row__line">
@@ -115,6 +118,10 @@ function JobRunning({ job }: { job: Job }) {
         {job.log && <button type="button" className="job-row__log-button" aria-expanded={log} onClick={() => setLog(!log)}>{log ? 'Hide log' : 'Show log'}</button>}
       </div>
       {log && <JobLog job={job} />}
+      {inline && job.choices && job.choices.length > 0 && (
+        <div className="job-row__actions">{job.choices.map((choice) => <Button key={choice.id} disabled={answering !== undefined} onClick={() => pick(choice)}>{choice.label}</Button>)}</div>
+      )}
+      {failure && <div className="job-row__problem superego-selectable" role="alert">{failure}</div>}
     </Row>
   )
 }
@@ -289,12 +296,17 @@ function HeldBubble({ machine, thread, message }: { machine: MachineEntry; threa
   const dispatch = useRegistry().router.dispatch
   const [problem, setProblem] = useState<string>()
   const [busy, setBusy] = useState(false)
+  // Its thread kept here alone, there's no composer to take it back to: it goes in the new thread that goes on from it,
+  // or, with nothing to go on from, only its words are to be had.
+  const ended = thread.copy?.ended
+  const copy = () => copyText(message.text).then(() => setProblem(undefined), (error: unknown) => { console.error('Copying a held message failed', error); setProblem(errorWords(error)) })
   const takeBack = async () => {
     setBusy(true)
     setProblem(undefined)
     try {
       const back = await dispatch('thread.withdraw', { thread: thread.id, submission: message.id } satisfies Record<string, Json>, { machine: machine.id, source: 'transcript' }) as Result<'thread.withdraw'>
-      if (back?.returned) giveBack(machine.id, thread.id, [back.returned])
+      if (back?.returned && ended) await continueThread(dispatch, thread, { text: message.text, files: back.returned.attachments })
+      else if (back?.returned) giveBack(machine.id, thread.id, [back.returned])
       else setProblem(back?.status === 'placed' ? 'It went in already.' : 'It isn’t waiting any more.')
     } catch (error) {
       console.error('Taking a held message back failed', error)
@@ -316,7 +328,7 @@ function HeldBubble({ machine, thread, message }: { machine: MachineEntry; threa
       {(said || !message.prompt || problem) && (
         <div className="held-message__foot">
           {said && <span className={message.failed ? 'held-message__failed superego-selectable' : ''}>{said}</span>}
-          {!message.prompt && !message.sending && <button type="button" className="job-row__log-button held-message__back" disabled={busy} onClick={() => void takeBack()}>Take back</button>}
+          {!message.prompt && !message.sending && <button type="button" className="job-row__log-button held-message__back" disabled={busy} onClick={() => void (ended && !ended.next ? copy() : takeBack())}>{ended && !ended.next ? 'Copy' : 'Take back'}</button>}
           {problem && <span className="held-message__failed superego-selectable" role="alert">{problem}</span>}
         </div>
       )}

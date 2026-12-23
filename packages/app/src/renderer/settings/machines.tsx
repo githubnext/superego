@@ -210,7 +210,7 @@ function MachineRow({ m, web, onOpen }: { m: MachineEntry; web: boolean; onOpen(
         {/* Revoked after it ran here: a reload clears what its code may have left going. */}
         <RevokedUiNotice machine={m.id} />
         {error && <div className="setting__error">{error}</div>}
-        {job && <JobView job={job} keys={false} />}
+        {job && <JobView job={job} keys={false} inline />}
         {deleting && (
           <ConfirmDialog title={`Delete ${m.label}?`} description="Its branches are brought here and its conversations kept." confirmLabel="Delete" tone="danger"
             onConfirm={async () => { await dispatch('machine.delete', { id: m.id, thread: m.thread ?? null }, { machine: 'local', source: 'settings' }) }} onClose={() => setDeleting(false)} />

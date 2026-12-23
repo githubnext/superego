@@ -176,7 +176,7 @@ it('finds a thread whose machine went, reads it here, and goes on from it in a n
   const here = home({
     archived: [gone], texts: ['Two bugs'],
     methods: {
-      'thread.where': () => ({ machine: 'local', thread: KEPT }), 'thread.forget': () => null,
+      'thread.where': () => ({ machine: 'local', thread: KEPT }), 'thread.forget': () => null, 'thread.withdraw': () => ({ status: 'withdrawn', returned: { content: 'And the README', attachments: [] } }),
       'thread.handoffDraft': () => ({ cwd: '/dev/farm', title: 'x', prompt: 'Where we were: …', source: { thread: KEPT, title: 'x', runtime: 'Superego' }, omitted: { attachments: 0, images: 0, truncated: false } }),
     },
   })
@@ -187,6 +187,13 @@ it('finds a thread whose machine went, reads it here, and goes on from it in a n
   expect($('.titlebar__archived')?.textContent).toBe('Archived')
   expect($('.titlebar__actions, .thread__unarchive')).toBeNull()
   expect(box().placeholder).toBe('Archived: read only')
+  // A message it never took goes with it: there's no composer here to take it back to.
+  here.setValue('held', { [at('local', KEPT)]: [held('m9', 'And the README', { failed: 'The VM is gone' })] } as never)
+  await ui.until(() => Boolean($('.held-message__back')), 'what it never took')
+  await ui.window!.click('Take back')
+  await ui.until(() => ($('.thread-draft textarea') as HTMLTextAreaElement | null)?.value === 'Where we were: …\n\nAnd the README', 'a draft with it')
+  await ui.select({ thread: KEPT })
+  for (const key of Object.keys(localStorage)) if (key.includes('draft.new.')) localStorage.removeItem(key)
   await ui.window!.click('Continue in new thread')
   await ui.until(() => ($('.thread-draft textarea') as HTMLTextAreaElement | null)?.value === 'Where we were: …', 'a draft of what was said')
   expect($('.thread-draft__title')?.textContent).toBe('Fix the offline earnings')

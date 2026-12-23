@@ -1,10 +1,14 @@
 // Pinning a thread, archiving it and bringing it back, and copying its ref, as buttons: in the title bar and the composer
 // of an archived thread. (A phone's thread sheet has them as rows: thread-sheet.tsx.)
 import { useEffect, useState } from 'react'
-import type { HandoffDraftResult, ThreadInfo } from '@superegotools/protocol'
+import type { Attachment, HandoffDraftResult, ThreadInfo } from '@superegotools/protocol'
 import { ArchiveIcon, ArrowCounterClockwiseIcon, AtIcon, Button, CheckIcon, IconButton, PushPinIcon } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import type { Dispatch } from './actions.tsx'
+import { afterTyped } from './composer-items.ts'
+import { draftId, type ThreadDraft } from './history.ts'
+import { readLocalState, setLocalState } from './local-state.ts'
+import { setDraftFiles } from './prompt-state.ts'
 import { useRegistry } from './registry.tsx'
 import { sayFailure } from './sidebar/state.ts'
 import { useProjects } from './state.tsx'
@@ -48,16 +52,23 @@ export function UnarchiveButton({ machine, thread, className = '' }: { machine: 
 
 /**
  * Goes on from a thread whose machine went with it, in a new one on this computer: a draft that starts from its branch
- * (`ended.next`), with what was said in the box, to change before it's sent.
+ * (`ended.next`), with what was said in the box, to change before it's sent; and `more`, a message it never took.
  */
-export async function continueThread(dispatch: Dispatch, thread: ThreadInfo) {
+export async function continueThread(dispatch: Dispatch, thread: ThreadInfo, more?: { text: string; files: Attachment[] }) {
   const next = thread.copy?.ended?.next
   if (!next) throw new Error(`There's nothing to go on from in ${thread.title}`)
   const built = await dispatch('thread.handoffDraft', { thread: thread.id }, { machine: 'local', source: 'continue' }) as HandoffDraftResult
-  await dispatch('thread.draft', {
+  const draft = {
     ...next, machine: 'local', title: thread.title, heading: thread.title, prompt: built.prompt,
     handoff: { machine: 'local', thread: thread.id, title: thread.title, runtime: built.source.runtime, omitted: built.omitted },
-  }, { source: 'continue' })
+  }
+  if (more) {
+    const key = draftId(draft as ThreadDraft)
+    const box = `draft.new.${key}`
+    setLocalState(box, afterTyped(readLocalState(box, '', { shared: true }) || built.prompt, [more.text]), '', { shared: true })
+    setDraftFiles(key, (was) => [...was, ...more.files])
+  }
+  await dispatch('thread.draft', draft, { source: 'continue' })
 }
 
 export function ContinueButton({ thread, className = '' }: { thread: ThreadInfo; className?: string }) {
