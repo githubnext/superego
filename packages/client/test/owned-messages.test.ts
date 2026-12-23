@@ -303,3 +303,101 @@ it('holds what was written to a start for the thread it becomes here, its refuse
   await until(async () => await said() === 2, 'both there')
   expect(await heldIn(window)).toEqual({})
 })
+
+it('gives back what is taken, files and all, until it is said to be safe', async () => {
+  const b = await box(w)
+  let h = await home(w, b.owner)
+  const id = await linked(h, b)
+  const thread = await talk(h, id, 'one')
+  await asleep(h, id)
+  b.owner.start = async () => { throw new Error('no capacity') }
+  const attachments = [{ name: 'a.txt', mimeType: 'text/plain', data: Buffer.from('seeds').toString('base64') }]
+  await h.call(id, 'thread.send', { thread, text: 'two', requestId: 'two', attachments })
+  await send(h, id, thread, 'three')
+  await until(() => h.entry(id).sleep?.problem)
+  const given = { status: 'withdrawn', returned: { content: 'two', attachments } }
+  const take = (more: object = {}) => h.call(id, 'thread.withdraw', { thread, submission: 'two', ...more })
+  expect(await take()).toEqual(given)
+  // Out of what's held, and there all the same: asked again, after a restart too.
+  expect(held(h, id, thread)).toMatchObject([{ id: 'three' }])
+  expect(Object.values(h.away.queue.all()).flat()).toHaveLength(1)
+  await h.close()
+  h = await home(w, b.owner)
+  expect(await take()).toEqual(given)
+  // Safe with who took it: gone. Said again, it's no other message.
+  expect(await take({ done: true })).toEqual({ status: 'settled' })
+  expect(await take({ done: true })).toEqual({ status: 'settled' })
+  expect(await take()).toEqual({ status: 'settled' })
+  // One waiting isn't dropped by a word meant for one taken; one taken and sent again after all goes.
+  await h.call(id, 'thread.withdraw', { thread, submission: 'three', done: true })
+  expect(held(h, id, thread)).toHaveLength(1)
+  await h.call(id, 'thread.withdraw', { thread, submission: 'three' })
+  await send(h, id, thread, 'three')
+  await h.call(id, 'thread.withdraw', { thread, submission: 'three', done: true })
+  expect(held(h, id, thread)).toMatchObject([{ id: 'three' }])
+})
+
+it('gives back what was taken with the conversation, when its machine is gone before it is safe', async () => {
+  const b = await box(w)
+  const h = await home(w, b.owner)
+  const id = await linked(h, b)
+  const thread = await talk(h, id, 'one')
+  await asleep(h, id)
+  b.owner.start = async () => { throw new Error('no capacity') }
+  await send(h, id, thread, 'two')
+  await until(() => h.entry(id).sleep?.problem)
+  await h.call(id, 'thread.withdraw', { thread, submission: 'two' })
+  b.gone = true
+  b.owner.start = async () => {}
+  await h.away.machines.wake(id).catch(() => {})
+  const [kept] = h.away.synthetic.list({ archived: true })
+  expect(h.away.queue.held({ machine: 'local', thread: kept!.id })).toEqual([])
+  expect(await h.away.synthetic.answer('thread.withdraw', { thread: kept!.id, submission: 'two' }, {})!.answer()).toMatchObject({ status: 'withdrawn', returned: { content: 'two' } })
+})
+
+it('takes a message to a start that has become a thread as one to that thread: it wakes its machine, and is refused as it is put away', async () => {
+  const b = await box(w)
+  const h = await home(w, b.owner)
+  const id = await linked(h, b)
+  const thread = await talk(h, id, 'one')
+  h.away.local.went.to({ machine: 'local', thread: 'start.7' }, { machine: id, thread })
+  const write = (text: string) => h.away.synthetic.answer('thread.send', { thread: 'start.7', text, requestId: text }, {})!.answer()
+  h.away.store.transaction(() => h.away.machines.change(id, { reserved: 'job' }))
+  await expect(write('two')).rejects.toMatchObject({ kind: 'busy', message: 'Archiving…' })
+  h.away.store.transaction(() => h.away.machines.change(id, { reserved: null }))
+  await asleep(h, id)
+  await write('three')
+  await until(async () => h.state(id) === 'connected' && (await said(h, id, thread)).includes('three'), 'it to be woken for')
+  expect(await said(h, id, thread)).toEqual(['one', 'three'])
+})
+
+it('finds out what became of a message on its way when its machine stopped while home was down', async () => {
+  const b = await box(w)
+  let h = await home(w, b.owner)
+  const id = await linked(h, b)
+  const thread = await talk(h, id, 'one')
+  h.away.store.run('INSERT INTO held (machine, thread, id, at, params, sending) VALUES (?, ?, ?, 1, ?, 1)', id, thread, 'two', JSON.stringify({ text: 'two' }))
+  await h.close()
+  await b.stop()
+  h = await home(w, b.owner)
+  await until(() => h.state(id) === 'connected' && held(h, id, thread).length === 0, 'it to be woken and asked')
+  await until(async () => (await said(h, id, thread)).length === 2)
+  expect(b.transports()).not.toContain('STOPPED')
+})
+
+it("gives back a cancelled start's first message, the same each time, until it is said to be safe", async () => {
+  const b = await box(w)
+  const window = await daemon(b, () => new Promise(() => {}))
+  const attachments = [{ name: 'a.txt', mimeType: 'text/plain', data: Buffer.from('seeds').toString('base64') }]
+  const { id } = await window.call<ThreadInfo>('thread.start', { cwd: w.dir, place: 'vms', prompt: 'one', attachments })
+  const take = (more: object = {}) => window.call('thread.withdraw', { thread: id, submission: id, ...more })
+  await expect(take()).rejects.toMatchObject({ kind: 'too_late' })
+  await window.call('thread.archive', { thread: id })
+  expect((await heldIn(window))[`local/${id}`]).toMatchObject([{ id, prompt: true }])
+  const given = { status: 'withdrawn', returned: { content: 'one', attachments } }
+  expect(await take()).toEqual(given)
+  await until(async () => (await heldIn(window))[`local/${id}`] === undefined, 'it out of what is held')
+  expect(await take()).toEqual(given)
+  expect(await take({ done: true })).toEqual({ status: 'settled' })
+  expect(await take()).toEqual({ status: 'settled' })
+})

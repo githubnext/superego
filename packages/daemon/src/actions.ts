@@ -134,8 +134,9 @@ export function registerCoreActions(host: Host, { machine, threads, files, relay
   router.register(defineAction({
     id: 'thread.withdraw', title: 'Take back a message waiting its turn', expose: ['ui', 'cli'], ...thread,
     description: 'Take back a message waiting its turn. `status`: `withdrawn`, or what became of it first (`placed`: gone in already, it stays; `settled`: taken back or done). Withdrawn, a message of the user\'s own (none of another thread\'s or an extension\'s) comes back as `returned`, to write again: its `content` and `attachments`, as `thread.stop` gives them.',
-    params: obj({ thread: str(), submission: str() }),
-    run: ({ thread: id, submission }) => threads.withdraw(id, submission),
+    // `done` is of a message held for a thread that isn't at hand (away/), answered for there: nothing of a thread's here.
+    params: obj({ thread: str(), submission: str(), done: opt(bool()) }),
+    run: ({ thread: id, submission, done }) => done ? { status: 'settled' } : threads.withdraw(id, submission),
   }))
   router.register(defineAction({
     id: 'thread.steer', title: 'Send a waiting message now', expose: ['ui', 'cli'], ...thread,

@@ -5,14 +5,15 @@
 //
 // A row is claimed before it's sent (`sending`), and gone in the transaction that writes what became of it. One whose
 // answer never came stays claimed, and is asked about first, with the same id. One refused (`failed`) holds those
-// behind it until it's taken back.
+// behind it until it's taken back. Taking back is a read (`taken`: no longer held, nor ever sent), answered the same each time
+// it's asked, until who took it says it's safe there: an answer lost on the way loses no message, nor its files.
 import { randomUUID } from 'node:crypto'
 import { isAway, isStart, placeKey, RpcError, type Attachment, type Exposure, type HeldMessage, type ReturnedMessage, type ThreadId, type ThreadPlace } from '@superegotools/protocol'
 import type { Store } from './parts.ts'
 
 /** A message as it was asked to be sent (`thread.send`'s params but its thread and id), and as whom. */
 export type Sent = { text: string; attachments?: Attachment[]; whenBusy?: string; view?: unknown; exposure?: Exposure }
-type Row = { seq: number; machine: string; thread: string; id: string; at: number; params: string; sending: number; failed: string | null }
+type Row = { seq: number; machine: string; thread: string; id: string; at: number; params: string; sending: number; failed: string | null; taken: number | null }
 /** What became of an attempt: taken in there under `submission`; refused; or not known, or not sent, yet. */
 type Outcome = { submission: string } | { refused: unknown } | 'later'
 
@@ -20,6 +21,8 @@ type Outcome = { submission: string } | { refused: unknown } | 'later'
 const ON_ITS_WAY = 5_000
 /** How long what became of a message is remembered: for one taken back, or sent again, after it went. */
 const REMEMBERED = 7 * 24 * 60 * 60_000
+/** How long one taken back is kept for whoever took it, who never said it's safe. */
+const TAKEN = 30 * 24 * 60 * 60_000
 /** Before a machine that's up but wouldn't take a message now (its Superego restarting) is asked again. */
 const AGAIN = 1_000
 /** Errors that say nothing of the message: it's sent again once its machine can take it. */
@@ -56,11 +59,11 @@ export function createQueue({ store, onItsWay = ON_ITS_WAY }: { store: Store; on
   /** The threads being sent to, one message at a time. */
   const sending = new Set<string>()
 
-  const rowsOf = ({ machine, thread }: ThreadPlace) => store.all<Row>('SELECT * FROM held WHERE machine = ? AND thread = ? ORDER BY seq', machine, thread)
-  const head = (at: ThreadPlace) => store.all<Row>('SELECT * FROM held WHERE machine = ? AND thread = ? ORDER BY seq LIMIT 1', at.machine, at.thread)[0]
+  const rowsOf = ({ machine, thread }: ThreadPlace) => store.all<Row>('SELECT * FROM held WHERE machine = ? AND thread = ? AND taken IS NULL ORDER BY seq', machine, thread)
+  const head = (at: ThreadPlace) => store.all<Row>('SELECT * FROM held WHERE machine = ? AND thread = ? AND taken IS NULL ORDER BY seq LIMIT 1', at.machine, at.thread)[0]
   const byId = (at: ThreadPlace, id: string) => store.all<Row>('SELECT * FROM held WHERE machine = ? AND thread = ? AND id = ?', at.machine, at.thread, id)[0]
   const sentAs = (at: ThreadPlace, id: string) => store.all<{ submission: string }>('SELECT submission FROM sent WHERE machine = ? AND thread = ? AND id = ?', at.machine, at.thread, id)[0]?.submission
-  const threadsOf = (machine: string) => store.all<{ thread: string }>('SELECT DISTINCT thread FROM held WHERE machine = ?', machine).map(({ thread }) => thread)
+  const threadsOf = (machine: string) => store.all<{ thread: string }>('SELECT DISTINCT thread FROM held WHERE machine = ? AND taken IS NULL', machine).map(({ thread }) => thread)
 
   /** The thread that has a thread's place now: itself, unless it was replaced. */
   const lastOf = ({ machine, thread }: ThreadPlace): ThreadId => {
@@ -152,8 +155,11 @@ export function createQueue({ store, onItsWay = ON_ITS_WAY }: { store: Store; on
       const before = byId(at, id)
       if (before) {
         if (before.params !== JSON.stringify(message)) throw new RpcError('conflict', `Message ${id} was another one`)
+        // One taken back, sent after all: as one just written.
+        if (before.taken !== null) store.run('UPDATE held SET taken = NULL, failed = NULL, seq = (SELECT max(seq) FROM held) + 1 WHERE seq = ?', before.seq)
         // One refused, sent again as it was: tried again.
-        if (before.failed) { store.run('UPDATE held SET failed = NULL WHERE seq = ?', before.seq); changed(); void pumpThread(at) }
+        else if (before.failed) store.run('UPDATE held SET failed = NULL WHERE seq = ?', before.seq)
+        if (before.taken !== null || before.failed) { changed(); void pumpThread(at) }
         return { submission: id }
       }
       const waits = takes(at) && !head(at)
@@ -169,11 +175,16 @@ export function createQueue({ store, onItsWay = ON_ITS_WAY }: { store: Store; on
       return outcome
     },
     /**
-     * Take back a message held for a thread, waiting or refused: given back whole. One on its way is waited for a moment.
-     * `sent`: it went, and is known there by that; undefined: it isn't, nor was, one of these.
+     * Take back a message held for a thread, waiting or refused: given back whole, as often as it's asked, until `done`
+     * says it's safe with who took it. One on its way is waited for a moment. `sent`: it went, and is known there by that;
+     * undefined: it isn't, nor was, one of these (or it's done with).
      */
-    async withdraw(at: ThreadPlace, id: string): Promise<{ status: 'withdrawn'; returned: ReturnedMessage } | { sent: string } | undefined> {
+    async withdraw(at: ThreadPlace, id: string, done = false): Promise<{ status: 'withdrawn'; returned: ReturnedMessage } | { sent: string } | undefined> {
       let row = byId(at, id)
+      if (done) {
+        if (row?.taken != null) store.run('DELETE FROM held WHERE seq = ?', row.seq)
+        return undefined
+      }
       const flight = row && flights.get(row.seq)
       if (flight) {
         let timer: ReturnType<typeof setTimeout> | undefined
@@ -183,14 +194,19 @@ export function createQueue({ store, onItsWay = ON_ITS_WAY }: { store: Store; on
       if (!row) { const sent = sentAs(at, id); return sent === undefined ? undefined : { sent } }
       if (row.sending) throw new RpcError('undecided', "It's on its way: whether it arrived isn't known yet", { hint: 'It can be stopped in its thread once it has.' })
       const { text, attachments = [] } = JSON.parse(row.params) as Sent
-      store.run('DELETE FROM held WHERE seq = ?', row.seq)
-      changed()
-      void pumpThread(at)
+      if (row.taken === null) {
+        store.run('UPDATE held SET taken = ? WHERE seq = ?', Date.now(), row.seq)
+        store.run('DELETE FROM held WHERE taken < ?', Date.now() - TAKEN)
+        changed()
+        void pumpThread(at)
+      }
       return { status: 'withdrawn', returned: { content: text, attachments } }
     },
     held: (at: ThreadPlace): HeldMessage[] => rowsOf(at).map(messageOf),
     /** The threads of a machine something is held for. */
     threads: threadsOf,
+    /** Those too that only something taken back is still kept for. */
+    kept: (machine: string) => store.all<{ thread: string }>('SELECT DISTINCT thread FROM held WHERE machine = ?', machine).map(({ thread }) => thread),
     /** Whether a machine is wanted up for its messages: one that may go. `sending`: only for one whose answer never came. */
     wants(machine: string, { sending: only = false }: { sending?: boolean } = {}): boolean {
       return threadsOf(machine).some((thread) => { const row = head({ machine, thread }); return row !== undefined && !row.failed && (!only || Boolean(row.sending)) })
@@ -198,7 +214,7 @@ export function createQueue({ store, onItsWay = ON_ITS_WAY }: { store: Store; on
     /** Everything held, by thread, but what's passed straight on. */
     all(): Record<string, HeldMessage[]> {
       const by: Record<string, HeldMessage[]> = {}
-      for (const row of store.all<Row>('SELECT * FROM held ORDER BY seq')) if (!direct.has(row.seq)) (by[placeKey(row)] ??= []).push(messageOf(row))
+      for (const row of store.all<Row>('SELECT * FROM held WHERE taken IS NULL ORDER BY seq')) if (!direct.has(row.seq)) (by[placeKey(row)] ??= []).push(messageOf(row))
       return by
     },
     /**
@@ -236,7 +252,7 @@ export function createQueue({ store, onItsWay = ON_ITS_WAY }: { store: Store; on
       void pumpThread({ machine, thread: next })
     },
     giveBack(from: ThreadPlace, to: ThreadId, why: string): void {
-      store.run("UPDATE held SET machine = 'local', thread = ?, sending = 0, failed = ? WHERE machine = ? AND thread = ?", to, why, from.machine, from.thread)
+      store.run("UPDATE held SET machine = 'local', thread = ?, sending = 0, failed = CASE WHEN taken IS NULL THEN ? ELSE failed END WHERE machine = ? AND thread = ?", to, why, from.machine, from.thread)
       changed()
     },
     drop({ machine, thread }: ThreadPlace): void {

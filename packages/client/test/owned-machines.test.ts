@@ -1,11 +1,12 @@
 // Machines an extension owns, as this computer's daemon has them (packages/daemon/src/away), over real links to real
 // daemons that start and stop: linked to only once their owner says they run, put to sleep and woken one thing at a
 // time, copied, claimed from machines.json, kept, deleted, gone; and taken up again wherever home stopped.
-import { statSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { connectSocket, defineDaemonExtension, listen, openDaemon, type DaemonApi } from '@superegotools/daemon'
 import { PROTOCOL_VERSION, RpcError, type MachineEntry, type RpcPeer } from '@superegotools/protocol'
+import { IMAGES_LIMIT } from '../../daemon/src/away/copies.ts'
 import { machineHub } from '../src/index.ts'
 import { box, home, homeApp, linked, machinesFile, SHORT, talk, until, VM, workspace, type Workspace } from './owned-machines.ts'
 
@@ -457,4 +458,68 @@ it('is every client’s through this computer’s daemon: woken by the user, nev
   await again.call('machine.wake', { id: line.id })
   expect(await second.state(again)).toBe('connected')
   expect(b.transports()).not.toContain('STOPPED')
+})
+
+it('says it may cost while nobody can stop it, and stops it once somebody can', async () => {
+  const b = await box(w)
+  let h = await home(w, b.owner)
+  const id = await linked(h, b)
+  const stop = b.owner.stop
+  // Its extension goes before it has stopped it.
+  b.owner.stop = async () => { h.release!(); return new Promise(() => {}) }
+  await h.away.sleep('vms', id)
+  await until(() => h.entry(id).sleep?.problem, 'it to say so')
+  expect(h.entry(id)).toMatchObject({ state: 'asleep', sleep: { pausing: true, problem: "Still running, and may cost: vms isn't on" } })
+  await h.close()
+  h = await home(w)
+  expect(h.entry(id).sleep?.problem).toBe("Still running, and may cost: vms isn't on")
+  b.owner.stop = stop
+  h.away.own('vms', b.owner, [])
+  await until(() => !h.entry(id).sleep?.pausing, 'it stopped')
+  expect(h.entry(id).sleep?.problem).toBeUndefined()
+  expect(b.running).toBe(false)
+})
+
+it('leaves no watch behind there as a sleep is given up', async () => {
+  const b = await box(w)
+  const h = await home(w, b.owner)
+  const id = await linked(h, b)
+  for (let i = 0; i < 3; i++) {
+    const off = h.relay.watch(() => { if (h.state(id) === 'asleep') void h.away.machines.wake(id).catch(() => {}) })
+    await expect(h.away.sleep('vms', id)).rejects.toMatchObject({ kind: 'busy' })
+    off()
+    await until(() => h.state(id) === 'connected')
+  }
+  const heard: string[] = []
+  const off = h.away.machines.onEvent((_machine, method, params) => { if (method === 'threads.changed') heard.push((params as { sub: string }).sub) })
+  await h.call(id, 'thread.start', { title: 'x' })
+  await until(() => h.away.copies.threads(id).length === 1, 'it to be heard of')
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  off()
+  expect(heard).toEqual([])
+})
+
+it('answers what machines there were, asked as the daemon ends', async () => {
+  const b = await box(w)
+  const h = await home(w, b.owner)
+  const id = await linked(h, b)
+  await h.close()
+  expect(h.relay.entries().find((m) => m.id === id)).toMatchObject({ label: 'Box', owner: 'vms' })
+  await expect(h.away.sleep('vms', id)).rejects.toMatchObject({ kind: 'closed' })
+})
+
+it('keeps the newest images within its budget', async () => {
+  const b = await box(w)
+  const h = await home(w, b.owner)
+  const id = await linked(h, b)
+  const png = readFileSync(join(import.meta.dirname, '../../../app/resources/icon.png')).toString('base64')
+  const image = (name: string) => ({ attachments: [{ name, mimeType: 'image/png', data: png }] })
+  const thread = await talk(h, id, 'first', image('a.png'))
+  await until(() => h.away.store.all('SELECT entry FROM images').length === 1, 'its image')
+  const [{ entry, size }] = h.away.store.all<{ entry: number; size: number }>('SELECT entry, length(data) AS size FROM images') as [{ entry: number; size: number }]
+  // The budget taken up by it.
+  h.away.store.run('UPDATE images SET data = zeroblob(?)', IMAGES_LIMIT - Math.floor(size / 2))
+  await h.call(id, 'thread.send', { thread, text: 'second', ...image('b.png') })
+  await until(() => h.away.store.all<{ entry: number }>('SELECT entry FROM images').some((row) => row.entry > entry), 'the newer one')
+  expect(h.away.store.all('SELECT entry FROM images')).toHaveLength(1)
 })

@@ -54,14 +54,15 @@ export function createAway({ dataDir, reach, times, here = NOWHERE, clients = NO
   const machines = createMachines({ carry, store, copies, queue, reach: reach?.own, owners, use, ...(times ? { times } : {}) })
   const local = createLocal({ store, dataDir, machines, copies, owners, use, here })
   /** Take back a message, wherever its thread is. */
-  const withdraw = async ({ machine, thread }: ThreadPlace, submission: string): Promise<unknown> => {
-    if (machine !== LOCAL) return machines.withdraw({ machine, thread }, submission)
-    const taken = await queue.withdraw({ machine, thread }, submission)
+  const withdraw = async ({ machine, thread }: ThreadPlace, submission: string, done: boolean): Promise<unknown> => {
+    if (machine !== LOCAL) return machines.withdraw({ machine, thread }, submission, done)
+    const taken = await queue.withdraw({ machine, thread }, submission, done)
     if (taken && 'status' in taken) return taken
+    if (done) return { status: 'settled' }
     if (!taken && isAway(thread)) throw new RpcError('not_found', `No message ${submission} in this thread`)
     return here.dispatch('thread.withdraw', { thread, submission: taken?.sent ?? submission })
   }
-  const synthetic = createSynthetic({ kept, starts: () => use.starts, queue, where: (at) => use.where?.(at) ?? null, withdraw })
+  const synthetic = createSynthetic({ kept, starts: () => use.starts, queue, where: (at) => use.where?.(at) ?? null, withdraw, write: machines.deliver })
   queue.open({
     ready: (machine) => machine === LOCAL || machines.ready(machine),
     send: (at, id, message) => {

@@ -57,6 +57,8 @@ export function createCopies(store: Store) {
   const listeners = new Set<() => void>()
   /** Those kept for good changed: told once the transaction it's in is over. */
   const keptChanged = () => queueMicrotask(() => { for (const listener of listeners) listener() })
+  /** Watches of thread lists let go of, until their machines have heard so. */
+  const retired = new Set<string>()
   const plain = ({ copy: _copy, ...info }: ThreadInfo) => info
 
   /** Bring one thread's copy up to date, all of it. */
@@ -96,7 +98,10 @@ export function createCopies(store: Store) {
     await images(machine, thread, entries, ask)
   }
 
-  /** The images of `entries` as thumbnails, the newest first, while the thread's fit. One that can't be had is said, and left out. */
+  /**
+   * The images of `entries` as thumbnails, the newest first: a newer one takes the place of the thread's oldest once they
+   * don't all fit. One that can't be had is said, and left out.
+   */
   async function images(machine: string, thread: string, entries: Entry[], ask: Ask) {
     let held = store.all<{ bytes: number | null }>('SELECT sum(length(data)) AS bytes FROM images WHERE machine = ? AND thread = ?', machine, thread)[0]?.bytes ?? 0
     for (const entry of [...entries].reverse()) {
@@ -104,10 +109,16 @@ export function createCopies(store: Store) {
         for (const [block, part] of (Array.isArray(said.content) ? said.content as Partial<ImageStub & { data: string }>[] : []).entries()) {
           if (part?.type !== 'image' || part.data !== undefined) continue
           if (store.all('SELECT 1 FROM images WHERE machine = ? AND thread = ? AND entry = ? AND message = ? AND block = ?', machine, thread, entry.id, message, block).length) continue
-          if (held >= IMAGES_LIMIT) return
+          const older = () => store.all<{ rowid: number; bytes: number }>('SELECT rowid, length(data) AS bytes FROM images WHERE machine = ? AND thread = ? AND entry < ? ORDER BY entry LIMIT 1', machine, thread, entry.id)[0]
+          if (held >= IMAGES_LIMIT && !older()) return
           try {
             const image = await ask('image.read', { thread, image: { entry: entry.id, message, block }, thumbnail: true }) as { data: string; mimeType: string; width?: number; height?: number }
             const data = Buffer.from(image.data, 'base64')
+            if (data.length > IMAGES_LIMIT) continue
+            for (let oldest = older(); held + data.length > IMAGES_LIMIT && oldest; oldest = older()) {
+              store.run('DELETE FROM images WHERE rowid = ?', oldest.rowid)
+              held -= oldest.bytes
+            }
             if (held + data.length > IMAGES_LIMIT) return
             // The thread cleared or forgotten meanwhile: its image has no entry any more.
             if (!store.all('SELECT 1 FROM entries WHERE machine = ? AND thread = ? AND id = ?', machine, thread, entry.id).length) continue
@@ -176,6 +187,11 @@ export function createCopies(store: Store) {
   function follow(machine: string, ask: Ask, { changed, failed }: { changed(): void; failed(error: unknown): void }) {
     let stopped = false
     const lists = new Map<string, ThreadInfo[]>()
+    /** Let a watch there go: what it still tells until then is nobody's. One whose link went is gone with it. */
+    const letGo = (sub: string) => {
+      retired.add(sub)
+      ask('unwatch', { sub }).catch(() => {}).finally(() => retired.delete(sub)) // (The link went, and the watch with it.)
+    }
     /** Told before the watch it's of has answered: by its sub. */
     const early = new Map<string, ThreadInfo[]>()
     const queue = new Map<ThreadId, ThreadInfo>()
@@ -205,7 +221,7 @@ export function createCopies(store: Store) {
     void (async () => {
       for (const list of WATCHED) {
         const { sub, value } = await ask('threads.watch', list) as { sub: string; value: ThreadInfo[] }
-        if (stopped) return
+        if (stopped) return letGo(sub)
         lists.set(sub, early.get(sub) ?? value)
         look(lists.get(sub)!)
       }
@@ -216,6 +232,7 @@ export function createCopies(store: Store) {
       heard(method: string, params: unknown): boolean {
         if (method !== 'threads.changed') return false
         const { sub, value } = params as { sub: string; value: ThreadInfo[] }
+        if (retired.has(sub)) return true
         if (!lists.has(sub)) { if (lists.size < WATCHED.length) early.set(sub, value); return false }
         lists.set(sub, value)
         look(value)
@@ -226,6 +243,7 @@ export function createCopies(store: Store) {
       info: (thread: ThreadId) => [...lists.values()].flat().find((info) => info.id === thread),
       /** Stop, and mark `behind` the copies of threads that went on since they were made (`why`, if it's to be said). */
       stop(why?: string) {
+        if (!stopped) for (const sub of lists.keys()) letGo(sub)
         stopped = true
         if (why) store.transaction(() => { for (const info of [...lists.values()].flat()) if (!current(machine, info)) markBehind(machine, info, why) })
       },

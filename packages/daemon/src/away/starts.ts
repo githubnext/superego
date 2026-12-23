@@ -124,7 +124,8 @@ export function createStarts({ store, machines, queue, places, jobs, went, madeF
 
   const rowOf = (id: string) => store.all<Row>('SELECT * FROM starts WHERE id = ?', id)[0]
   const there = (id: string) => { const row = rowOf(id); if (!row) throw new RpcError('not_found', `No thread ${id}`); return row }
-  const paramsOf = (row: Row) => JSON.parse(row.params) as StartParams
+  /** `taken`: its message was taken back, and isn't known to be safe with who took it yet. */
+  const paramsOf = (row: Row) => JSON.parse(row.params) as StartParams & { taken?: true }
   const wordsOf = (row: Row) => JSON.parse(row.words) as Words
   const noun = (row: Row) => wordsOf(row).kind.noun
 
@@ -570,11 +571,17 @@ export function createStarts({ store, machines, queue, places, jobs, went, madeF
         // Its thread's title too, unless that's asked for already.
         'thread.rename': () => { making(thread); store.run('UPDATE starts SET title = ? WHERE id = ?', String(params.title), thread); changed(); return null },
         'thread.archive': () => { if (there(thread).phase === 'cancelled') forget(thread); else cancel(thread); return { notes: {} } },
-        // Its first message, to be written again once it's cancelled: here until it's forgotten.
+        // Its first message, to be written again once it's cancelled: the same each time it's asked for, until who took it
+        // has it safely (`done`), or the start's forgotten.
         ...(params.submission === thread ? { 'thread.withdraw': () => {
           const row = there(thread)
           if (row.phase !== 'cancelled') throw new RpcError('too_late', 'It goes with the start: cancel that to have it back')
-          const { prompt = '', attachments = [] } = paramsOf(row)
+          const asked = paramsOf(row)
+          const { prompt = '', attachments = [], ...rest } = asked
+          const keep = (next: object) => { store.run('UPDATE starts SET params = ? WHERE id = ?', JSON.stringify(next), thread); changed() }
+          if (params.done === true) { if (asked.taken) keep(rest); return { status: 'settled' } }
+          if (!prompt && !attachments.length) return { status: 'settled' }
+          if (!asked.taken) keep({ ...asked, taken: true })
           return { status: 'withdrawn', returned: { content: prompt, attachments } satisfies ReturnedMessage }
         } } : {}),
         'thread.forget': () => { forget(thread); return null },
@@ -591,8 +598,8 @@ export function createStarts({ store, machines, queue, places, jobs, went, madeF
     prompt(id: ThreadId): HeldMessage | undefined {
       const row = rowOf(id)
       if (!row || row.phase === 'moved') return undefined
-      const { prompt = '', attachments = [] } = paramsOf(row)
-      if (!prompt.trim() && !attachments.length) return undefined
+      const { prompt = '', attachments = [], taken } = paramsOf(row)
+      if (taken || (!prompt.trim() && !attachments.length)) return undefined
       return {
         id, at: row.at, text: prompt, prompt: true, ...(row.phase === 'issued' ? { sending: true as const } : {}),
         ...(attachments.length ? { attachments: attachments.map(({ name, mimeType, data }) => ({ name, mimeType, bytes: Buffer.byteLength(data, 'base64') })) } : {}),

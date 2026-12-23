@@ -176,6 +176,7 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
   const lives = new Map<string, Live>()
   const listeners = new Set<(machine: string, method: string, params: unknown) => void>()
   let closed = false
+  let last: MachineEntry[] | undefined
   const { said } = owners
   const asleep = createAsleep({ copies, tell: (machine, method, params) => emit(machine, method, params) })
   /** Which operation what runs now is part of (`exclusive`). */
@@ -217,7 +218,9 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
     const live = lives.get(row.id)
     const link = live?.link?.entry()
     const facts = link?.state === 'connected' ? factsOf(link) : JSON.parse(row.facts ?? '{}') as Partial<MachineEntry>
-    const problem = row.stopping ?? row.problem
+    // Nobody to stop it, or to say it has: it can't be taken for stopped.
+    const unstoppable = row.state === 'pausing' && !owners.has(row.owner) ? `Still running, and may cost: ${said(row.owner)} isn't on` : undefined
+    const problem = unstoppable ?? row.stopping ?? row.problem
     const asked = Boolean(row.wanted) && owners.has(row.owner)
     const base = {
       ...facts, id: row.id, label: labelOf(row), owner: row.owner, kind: JSON.parse(row.kind) as MachineKind,
@@ -541,6 +544,8 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
     await unlink(live)
     write(live.id, { state: 'asleep', since: Date.now(), problem: null, stopping: null })
     turned(live)
+    // Written to meanwhile, or a message on its way that nobody knows the end of: it's woken for that, once this is over.
+    inside.exit(() => setImmediate(() => { if (!closed) void resume(live) }))
   }
 
   /** Its provider has no such machine any more: what's here of its threads is kept for good, and it's off the list. */
@@ -554,7 +559,7 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
       return { title: `The ${noun} is gone`, detail: `Deleted${detail ? ` at ${detail}` : ''}. The conversation is as of ${at ? new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'when it was last here'}; its branches weren't brought here.` }
     }
     store.transaction(() => {
-      const threads = queue.threads(live.id)
+      const threads = queue.kept(live.id)
       for (const thread of threads) {
         const at = Date.now()
         copies.stub(live.id, { id: thread, title: row.label, cwd: '', createdAt: at, activeAt: at, project: { root: '', name: '' }, status: { state: 'idle' } }, 'It was gone before it was ever copied here')
@@ -797,7 +802,7 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
       }
       return admit(row, thread, requestId, { ...message, ...(exposure ? { exposure } : {}) })
     }
-    if (what === 'thread.withdraw' && !agent) return withdraw({ machine: id, thread: String(params.thread) }, String(params.submission))
+    if (what === 'thread.withdraw' && !agent) return withdraw({ machine: id, thread: String(params.thread) }, String(params.submission), params.done === true)
     if (row.state === 'up') return undefined
     return (async () => {
       const answer = asleep.answer(id, row, what, params)
@@ -808,6 +813,8 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
 
   /** The user's message to a thread there: it wakes the machine, or finds its link, when that's what it waits for. */
   async function admit(row: Row, thread: string, requestId: string | undefined, message: Sent) {
+    if (row.state === 'deleting') throw goneError(row)
+    if (row.reserved) throw archiving()
     // To a thread that is there, as far as is known here: one never copied is its machine's to say.
     if (row.state !== 'up' && !copies.info(row.id, thread)) throw new RpcError('not_found', `No thread ${thread}`)
     if (copies.info(row.id, thread)?.archived && row.state !== 'up') throw new RpcError('archived', 'It is archived: unarchive it first')
@@ -816,10 +823,15 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
     return answer
   }
 
+  /** The user's message to a thread there, by where it is: what was a start's, sent to it still. */
+  const deliver = async ({ machine, thread }: ThreadPlace, requestId: string | undefined, message: Sent) => admit(need(machine), thread, requestId, message)
+
   /** Take back a message to a thread there: from the queue here, or, gone there, out of its own. */
-  async function withdraw({ machine, thread }: ThreadPlace, submission: string): Promise<unknown> {
-    const taken = await queue.withdraw({ machine, thread }, submission)
+  async function withdraw({ machine, thread }: ThreadPlace, submission: string, done = false): Promise<unknown> {
+    const taken = await queue.withdraw({ machine, thread }, submission, done)
     if (taken && 'status' in taken) return taken
+    // Said of one taken back here: nothing to take back there. Nor is one by an id only this queue gives.
+    if (done || (!taken && !/^\d+$/.test(submission))) return { status: 'settled' }
     const row = need(machine)
     // Nothing waits its turn in a thread of a machine that sleeps.
     if (row.state !== 'up') return { status: 'settled' }
@@ -914,11 +926,12 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
 
   return {
     ...machines,
-    wake, sleep, refresh, call, take, withdraw, ready, send, channel,
+    wake, sleep, refresh, call, take, withdraw, ready, send, channel, deliver,
     /** Link to those that are up. */
     begin() { for (const row of rows()) if (row.state === 'up') open(liveOf(row.id)) },
     has: (id: string) => rowOf(id) !== undefined,
-    entries: () => rows().map(entryOf),
+    /** As the daemon ends, what there was: an extension asking then isn't told its machines are gone. */
+    entries: () => last ?? rows().map(entryOf),
     offers(id: string, feature: string) {
       const live = lives.get(id)
       const row = rowOf(id)
@@ -1001,6 +1014,7 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
       })
     },
     async close() {
+      last = rows().map(entryOf)
       closed = true
       owners.close()
       for (const live of lives.values()) {

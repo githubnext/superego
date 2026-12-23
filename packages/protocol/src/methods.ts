@@ -929,8 +929,11 @@ export type Methods = {
    * `withdrawn`, or what became of it first: `placed` (gone in already, it stays), `settled` (taken back, or done).
    * Withdrawn, the user's own message (no `by` or `from`) comes back to write again (`returned`), as a stop gives it.
    * A daemon without `withdraw-returned` answers null.
+   *
+   * (`away`) One held (HELD, by its id) is out of it from then, and never sent; asked for again, it's answered the same,
+   * files too, until `done: true` says it's safe with who took it: say so once it's kept. It says nothing of any other.
    */
-  'thread.withdraw': { params: { thread: ThreadId; submission: string }; result: { status: 'withdrawn' | 'placed' | 'settled'; returned?: ReturnedMessage } | null }
+  'thread.withdraw': { params: { thread: ThreadId; submission: string; done?: boolean }; result: { status: 'withdrawn' | 'placed' | 'settled'; returned?: ReturnedMessage } | null }
   /**
    * Branch a thread at an entry of its transcript (`thread-fork`): a new thread with its conversation up to `at` (with
    * it), or up to just `before` it. The new thread's id.

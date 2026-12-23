@@ -304,8 +304,11 @@ it('is given up: listed as not started with its message until forgotten, and all
   await until(() => store.all('SELECT * FROM discards').length === 0)
   expect(w.threads).toEqual([])
   const answer = (method: string, params = {}) => after.starts.synthetic.answer(id, method, { thread: id, ...params }, {})
-  expect(await answer('thread.withdraw', { submission: id })).toEqual({ status: 'withdrawn', returned: { content: ask().prompt, attachments: [{ name: 'a.txt', mimeType: 'text/plain', data: 'aGk=' }] } })
   expect(after.starts.prompt(id)?.text).toBe(ask().prompt)
+  expect(await answer('thread.withdraw', { submission: id })).toEqual({ status: 'withdrawn', returned: { content: ask().prompt, attachments: [{ name: 'a.txt', mimeType: 'text/plain', data: 'aGk=' }] } })
+  // Taken back: out of what's held, and answered the same until it's safe with who took it.
+  expect(after.starts.prompt(id)).toBeUndefined()
+  expect(await answer('thread.withdraw', { submission: id })).toMatchObject({ status: 'withdrawn' })
   await answer('thread.forget')
   expect(after.info(id)).toBeUndefined()
   expect(w.calls).toContain(`drop ${id}`)

@@ -6,6 +6,7 @@
 import { chmodSync } from 'node:fs'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
+import { RpcError } from '@superegotools/protocol'
 import type { Store } from './parts.ts'
 
 /**
@@ -16,7 +17,8 @@ import type { Store } from './parts.ts'
  * `copies`: a thread as last copied, `info` its ThreadInfo, `view` what of its transcript view isn't entries; `pull` the
  * number of the copying that wrote it, `seen` the entry the user saw it up to here, which its machine isn't told yet. Kept for good (`keptId`), its `machine` is '' and it says how it `ended`.
  * `moved`: the machines gone, by their link's id, to the daemon's that names what's kept of them.
- * `held`: messages waiting, in the order of `seq`, as they'd be sent (`params`). `sent`: what those that went are known by
+ * `held`: messages waiting, in the order of `seq`, as they'd be sent (`params`); `taken`, when one was taken back:
+ * kept until whoever took it has it safely. `sent`: what those that went are known by
  * where they went, for a while. `followed`: the thread that took a thread's place (`/clear`, a handoff), for what's held for it.
  */
 const SCHEMA = `
@@ -37,14 +39,14 @@ CREATE TABLE IF NOT EXISTS images (
 CREATE TABLE IF NOT EXISTS moved (machine TEXT PRIMARY KEY, daemon TEXT NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS held (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, machine TEXT NOT NULL, thread TEXT NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL,
-  params TEXT NOT NULL, sending INTEGER NOT NULL DEFAULT 0, failed TEXT, UNIQUE (machine, thread, id)
+  params TEXT NOT NULL, sending INTEGER NOT NULL DEFAULT 0, failed TEXT, taken INTEGER, UNIQUE (machine, thread, id)
 ) STRICT;
 CREATE TABLE IF NOT EXISTS sent (machine TEXT NOT NULL, thread TEXT NOT NULL, id TEXT NOT NULL, submission TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (machine, thread, id)) STRICT;
 CREATE TABLE IF NOT EXISTS followed (machine TEXT NOT NULL, thread TEXT NOT NULL, by_thread TEXT NOT NULL, PRIMARY KEY (machine, thread)) STRICT;
 `
 /** Columns a table got after it was first made: added to one made before. */
 const ADDED: [table: string, column: string, type: string][] = [
-  ['machines', 'claiming', 'INTEGER NOT NULL DEFAULT 0'], ['machines', 'resting', 'INTEGER NOT NULL DEFAULT 0'], ['copies', 'seen', 'INTEGER'],
+  ['machines', 'claiming', 'INTEGER NOT NULL DEFAULT 0'], ['machines', 'resting', 'INTEGER NOT NULL DEFAULT 0'], ['copies', 'seen', 'INTEGER'], ['held', 'taken', 'INTEGER'],
 ]
 
 export function openStore(dataDir: string): Store & { close(): void } {
@@ -60,7 +62,10 @@ export function openStore(dataDir: string): Store & { close(): void } {
     if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get(table, column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
   }
   const statements = new Map<string, ReturnType<DatabaseSync['prepare']>>()
+  let closed = false
   const prepared = (sql: string) => {
+    // Asked by what outlived the daemon's teardown (an extension's timer, a connection still going).
+    if (closed) throw new RpcError('closed', 'The daemon is stopping')
     let statement = statements.get(sql)
     if (!statement) statements.set(sql, statement = db.prepare(sql))
     return statement
@@ -87,6 +92,6 @@ export function openStore(dataDir: string): Store & { close(): void } {
     },
     run(sql, ...values) { prepared(sql).run(...values) },
     all: <Row extends object>(sql: string, ...values: (string | number | null | Uint8Array)[]) => prepared(sql).all(...values) as Row[],
-    close: () => db.close(),
+    close() { closed = true; db.close() },
   }
 }

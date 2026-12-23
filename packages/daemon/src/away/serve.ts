@@ -6,7 +6,7 @@ import { isKept, isStart, PROJECTS, RpcError, type Caller, type ImageRef, type J
 import type { CopyStore } from './copies.ts'
 import { draftOfKept } from './ended.ts'
 import type { Synthetic } from './parts.ts'
-import type { Queue } from './queue.ts'
+import type { Queue, Sent } from './queue.ts'
 
 type Params = Record<string, unknown>
 
@@ -110,7 +110,8 @@ export function createKept({ copies, queue }: { copies: CopyStore; queue: Queue 
         if (method === 'thread.activity') return { activity: null }
         if (method === 'thread.seen') { if (copies.see('', thread)) changed(); return null }
         if (method === 'thread.withdraw') {
-          const taken = await queue.withdraw({ machine: 'local', thread }, String(params.submission))
+          const taken = await queue.withdraw({ machine: 'local', thread }, String(params.submission), params.done === true)
+          if (!taken && params.done === true) return { status: 'settled' }
           if (!taken) throw new RpcError('not_found', `No message ${String(params.submission)} in this thread`)
           return 'sent' in taken ? { status: 'settled' } : taken
         }
@@ -122,14 +123,16 @@ export function createKept({ copies, queue }: { copies: CopyStore; queue: Queue 
 }
 
 /** Every thread only here, one as the daemon's connections ask for them (handlers.ts): `starts`, once there are any. */
-export function createSynthetic({ kept, starts, queue, where, withdraw }: {
+export function createSynthetic({ kept, starts, queue, where, withdraw, write }: {
   kept: Synthetic
   starts(): Synthetic | undefined
   queue: Queue
   /** Where a thread that isn't where it was is now, if anywhere. */
   where(at: ThreadPlace): ThreadPlace | null
   /** Take back a message to a thread of a machine's, or of this daemon's own, held or gone there already. */
-  withdraw(at: ThreadPlace, submission: string): Promise<unknown>
+  withdraw(at: ThreadPlace, submission: string, done: boolean): Promise<unknown>
+  /** The user's message to a thread of a machine's, taken as any to it is. */
+  write(at: ThreadPlace, requestId: string | undefined, message: Sent): Promise<unknown>
 }) {
   /** A message to a start: held until it's a thread, and to the thread it has become since. */
   async function send(thread: ThreadId, params: Params, exposure: 'ui' | 'cli' | 'outside' | undefined) {
@@ -143,7 +146,8 @@ export function createSynthetic({ kept, starts, queue, where, withdraw }: {
   }
   const admit = (at: ThreadPlace, params: Params, exposure: 'ui' | 'cli' | 'outside' | undefined) => {
     const { requestId, thread: _thread, ...message } = params as { requestId?: string; thread: string; text: string }
-    return queue.admit(at, requestId, { ...message, ...(exposure ? { exposure } : {}) })
+    const sent = { ...message, ...(exposure ? { exposure } : {}) } as Sent
+    return at.machine === 'local' ? queue.admit(at, requestId, sent) : write(at, requestId, sent)
   }
   return {
     list: (options: { archived: boolean }) => [...starts()?.list(options) ?? [], ...kept.list(options)],
@@ -161,7 +165,7 @@ export function createSynthetic({ kept, starts, queue, where, withdraw }: {
         const at = { machine: 'local', thread }
         const its = !agent && (id === 'thread.send' ? queue.held(at).length > 0 : id === 'thread.withdraw' && !/^\d+$/.test(String(params.submission)))
         if (!its) return undefined
-        return { id, params, answer: () => id === 'thread.send' ? admit(at, params, exposure) : withdraw(at, String(params.submission)) }
+        return { id, params, answer: () => id === 'thread.send' ? admit(at, params, exposure) : withdraw(at, String(params.submission), params.done === true) }
       }
       return {
         id, params,
@@ -171,7 +175,7 @@ export function createSynthetic({ kept, starts, queue, where, withdraw }: {
           if (id === 'thread.send' && isStart(thread)) return send(thread, params, exposure)
           if (id === 'thread.withdraw' && isStart(thread)) {
             const at = where({ machine: 'local', thread })
-            if (at || params.submission !== thread) return withdraw(at ?? { machine: 'local', thread }, String(params.submission))
+            if (at || params.submission !== thread) return withdraw(at ?? { machine: 'local', thread }, String(params.submission), params.done === true)
           }
           const answer = (isStart(thread) ? starts() : kept)?.answer(thread, id, params, caller)
           if (!answer) throw new RpcError(isStart(thread) ? 'not_found' : 'gone', isStart(thread) ? `${id} isn't for a thread that's still being started` : 'Its machine is gone')
