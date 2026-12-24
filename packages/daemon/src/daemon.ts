@@ -345,7 +345,7 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
     }).then(() => {}),
   })
   // This machine's projects kept in step with those of every machine it reaches (project-sync.ts).
-  if (options.reach) daemonLife.add(syncProjects(host.projects, relay, (problem) => console.error(`Projects: ${problem}`)))
+  if (options.reach) daemonLife.add(syncProjects(host.projects, relay, (problem) => console.error(`Projects: ${problem}`), (machine) => Boolean(away.machines.get(machine)?.reserved)))
 
   // The core's own, then the bundled ones: for the daemon's life, each giving every thread its agent parts unless the
   // thread goes without it.

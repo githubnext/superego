@@ -40,6 +40,13 @@ export type JobHandle = {
  */
 export type PlaceStart = PlaceQuery & { id: string; title: string; from?: { commit: string; branch?: string }; branch?: string }
 
+/**
+ * (API ^5.96) A place, picked, as its extension says it (`PlaceSpec.describe`): a `PlaceDescription`, or, for the models,
+ * only the names of the variables a machine there has in its environment (`env`, never a value): the core works the models
+ * out from them, those of every provider they sign in to, and the default. `about`: where the keys are from, a line under each provider in the menu.
+ */
+export type PlaceOutline = Omit<PlaceDescription, 'models'> & { models?: PlaceDescription['models'] | { env: string[]; about?: string } }
+
 /** (API ^5.96) What a place offers in a folder (`PlaceSpec.offer`): itself, or why it can't now (listed, not to be picked). */
 export type PlaceOffer = true | { unavailable: string }
 
@@ -60,7 +67,7 @@ export type PlaceSpec = {
   /** Whether it's offered for a thread in this folder: nothing, it isn't listed. Quick (given 2s): a menu waits on it. */
   offer(at: PlaceQuery): PlaceOffer | undefined | Promise<PlaceOffer | undefined>
   /** What a thread there would start from, and the models there'll be, as it's picked. Never makes or wakes anything. */
-  describe(at: PlaceQuery): PlaceDescription | Promise<PlaceDescription>
+  describe(at: PlaceQuery): PlaceOutline | Promise<PlaceOutline>
   /**
    * Make a machine ready for the thread, `start.from` checked out there on `start.branch`, and answer its id
    * (`machines.list()`) and the folder there to work in. The machine is added with `kind` and `thread: start.id`, and

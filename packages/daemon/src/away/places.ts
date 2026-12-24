@@ -1,6 +1,7 @@
 // The places extensions offer to start a thread at (`superego.place`): held while each is set up, and asked for what the
 // machine menus show.
 import { RpcError, type PlaceDescription, type PlaceInfo, type PlaceQuery } from '@superegotools/protocol'
+import { modelsWith } from '../env-models.ts'
 import type { PlaceSpec } from './extension.ts'
 
 /** How long a menu waits for a place to say whether it's offered. */
@@ -70,7 +71,13 @@ export function createPlaces({ offerTime = OFFER_TIME }: { offerTime?: number } 
     async describe({ place: id, ...at }: PlaceQuery & { place: string }): Promise<PlaceDescription> {
       const place = places.get(id)
       if (!place) throw new RpcError('not_found', `No place ${id} here`, { hint: 'The extension that offers it may be off.' })
-      return place.spec.describe(at)
+      const { models, ...said } = await place.spec.describe(at)
+      if (!models || !('env' in models)) return { ...said, ...(models ? { models } : {}) }
+      const catalog = await modelsWith(models.env)
+      // Names that sign in to no provider known here say nothing of the models there.
+      if (!catalog) return said
+      const { about } = models
+      return { ...said, models: { catalog, from: 'keys', ...(about ? { about: Object.fromEntries(catalog.models.map((m) => [m.group, about])) } : {}) } }
     },
   }
 }

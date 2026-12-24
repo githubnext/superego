@@ -28,7 +28,10 @@ export async function forgetMachine(projects: Projects, machine: string): Promis
   for (const record of await projects.records()) if (named(record, machine)) await projects.join(emptied(record, machine))
 }
 
-export function syncProjects(projects: Projects, relay: Pick<Relay, 'entries' | 'watch' | 'call' | 'offers' | 'watchValue'>, report: (problem: string) => void): () => void {
+export function syncProjects(projects: Projects, relay: Pick<Relay, 'entries' | 'watch' | 'call' | 'offers' | 'watchValue'>, report: (problem: string) => void,
+  /** Machines that take nothing now, though they're connected: one being put away. In step again once it isn't. */
+  leftOut: (machine: string) => boolean = () => false,
+): () => void {
   /** The machines whose projects are watched, by id: how to stop. */
   const watching = new Map<string, Promise<(() => void) | undefined>>()
   /** Each machine's reconcile running, and whether it's to run again after. */
@@ -59,10 +62,10 @@ export function syncProjects(projects: Projects, relay: Pick<Relay, 'entries' | 
 
   /** Reconcile with a machine: one at a time, once more if asked again meanwhile. */
   function sync(machine: string) {
-    if (closed || !watching.has(machine)) return
+    if (closed || !watching.has(machine) || leftOut(machine)) return
     if (running.has(machine)) { again.add(machine); return }
     const run = reconcile(machine).catch((error: Error) => {
-      if (!closed && watching.has(machine)) report(`Keeping projects in step with ${label(machine)} failed: ${error.message}`)
+      if (!closed && watching.has(machine) && !leftOut(machine)) report(`Keeping projects in step with ${label(machine)} failed: ${error.message}`)
     }).finally(() => {
       running.delete(machine)
       if (again.delete(machine)) sync(machine)
@@ -73,7 +76,7 @@ export function syncProjects(projects: Projects, relay: Pick<Relay, 'entries' | 
   /** Watch the projects of each connected machine that keeps them in step; stop watching those that went. */
   function follow() {
     if (closed) return
-    const connected = new Set(relay.entries().filter((m) => m.id !== 'local' && m.state === 'connected' && relay.offers(m.id, 'project-sync')).map((m) => m.id))
+    const connected = new Set(relay.entries().filter((m) => m.id !== 'local' && m.state === 'connected' && relay.offers(m.id, 'project-sync') && !leftOut(m.id)).map((m) => m.id))
     for (const [machine, stop] of watching) {
       if (connected.has(machine)) continue
       watching.delete(machine)

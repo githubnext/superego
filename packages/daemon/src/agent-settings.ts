@@ -24,7 +24,8 @@ import { wrapStreams } from './provider-streams.ts'
 import { withoutSubscriptionAuth, withoutSubscriptionEnv } from './claude-subscription.ts'
 import { writeAtomic } from './write-atomic.ts'
 import type { AuthFlowEvent, AuthFlows } from './auth-flows.ts'
-import { FIRST, RECOMMENDED, recommendedOf } from './recommended.ts'
+import { DEFAULT_THINKING, inOrder, listed } from './env-models.ts'
+import { RECOMMENDED, recommendedOf } from './recommended.ts'
 import { builtins, checkBaseUrl, customProvider, fetchModelIds, idFor, KEY_SIGN_INS, keyOf, keyShape, modelsFile, OAUTH, SIGN_IN_ROUTES, type CustomProviderConfig } from './providers.ts'
 import type { ExtensionProvider } from './extension.ts'
 
@@ -377,10 +378,7 @@ export async function createAgentSettings(settings: SettingsRegistry, dataDir: s
   const envValue = (name: string) => shellEnv[name]?.trim() || process.env[name]?.trim() || undefined
 
   /** The providers in the order a default is picked from: the preferred ones first, then the rest by name. */
-  const ordered = () => {
-    const rank = (id: string) => { const at = FIRST.indexOf(id); return at < 0 ? Infinity : at }
-    return [...models.getProviders()].sort((a, b) => rank(a.id) - rank(b.id) || a.name.localeCompare(b.name))
-  }
+  const ordered = () => inOrder(models.getProviders())
   /** Which providers can be used, refreshed after every sign-in and sign-out; option lists are built from it. */
   let authed = new Map<string, Awaited<ReturnType<Models['checkAuth']>>>()
   /** The models each signed-in provider offers with its sign-in (GitHub Copilot's, say, are the plan's). */
@@ -521,7 +519,7 @@ export async function createAgentSettings(settings: SettingsRegistry, dataDir: s
         type: () => ({ type: 'choice', options: modelOptions(KEYS.quick), nullable: true, nullLabel: 'Automatic' }),
       },
       {
-        key: KEYS.thinking, title: 'Thinking', default: 'medium',
+        key: KEYS.thinking, title: 'Thinking', default: DEFAULT_THINKING,
         description: 'How much the model reasons before answering. A level the model lacks moves to the nearest it has.',
         type: () => {
           const has = levels()
@@ -700,17 +698,7 @@ export async function createAgentSettings(settings: SettingsRegistry, dataDir: s
       }
     },
     catalog() {
-      const list: ModelCatalog['models'] = []
-      for (const provider of [...models.getProviders()].sort((a, b) => a.name.localeCompare(b.name))) {
-        const offered = usable(provider.id)
-        const best = new Set(recommendedOf(provider.id, offered).map((m) => m.id))
-        for (const model of offered) {
-          list.push({
-            value: `${provider.id}/${model.id}`, label: model.name, group: provider.name, thinking: model.reasoning ? getSupportedThinkingLevels(model) : [],
-            ...(best.has(model.id) ? { recommended: true } : {}),
-          })
-        }
-      }
+      const list = [...models.getProviders()].sort((a, b) => a.name.localeCompare(b.name)).flatMap((provider) => listed(provider, usable(provider.id)))
       const ref = chosen()
       const own = kindSet() ?? (ref ? `${ref.provider}/${ref.modelId}` : undefined)
       return {

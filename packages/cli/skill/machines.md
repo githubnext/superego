@@ -105,7 +105,7 @@ core knows nothing of clouds: it lists the place, keeps the start, shows how it 
 
 | | |
 |---|---|
-| `place({ id, label, kind, starting, failed, offer, describe, prepare, discard })` | a place in the machine menus ("New cloud VM"). `offer({ cwd, project? })`: whether it's listed for a folder; `describe`: what a thread there starts from and the models there'll be; `prepare(start, job)`: make a machine ready, and answer its id and the folder there; `discard(id)`: a start given up, delete what it made |
+| `place({ id, label, kind, starting, failed, offer, describe, prepare, discard })` | a place in the machine menus ("New cloud VM"). `offer({ cwd, project? })`: whether it's listed for a folder; `describe`: what a thread there starts from (`note`) and the models there'll be: a catalogue one like it reported (`models: { catalog, from: 'machine' }`), or only the names of its environment's variables (`models: { env: ['OPENROUTER_API_KEY'], about? }`, never values), from which the core works them out; `prepare(start, job)`: make a machine ready, and answer its id and the folder there; `discard(id)`: a start given up, delete what it made |
 | `machines.add({ …, kind, thread })` | a machine of a `kind` (`{ icon, detail?, noun }`), for one `thread` only (the start's id: it's no other thread's to pick) |
 | `machines.own({ look, start, stop, started?, archive, print, delete })` | how the machines it adds with a `kind` are run, asked by the core, one thing at a time for each, with a `{ signal }` last and a time to answer in (`MachineOwner`): how one stands at its provider (`running`, `stopped`, `gone`), start it, stop it, bring home what must outlive it as its thread is archived, delete it |
 | `machines.sleep(id)` | let one rest: its threads copied here, no link to it, then stopped. `busy` while a thread there works or waits on the user |
@@ -153,7 +153,7 @@ superego.machines.own({
 superego.place({
   id: 'orders.vm', label: 'New cloud VM', kind, starting: 'Starting a cloud VM', failed: 'Couldn’t start a cloud VM',
   offer: ({ project }) => project ? true : undefined,
-  describe: () => ({ note: 'main as it is on this computer' }),
+  describe: () => ({ note: 'main as it is on this computer', models: { env: ['OPENROUTER_API_KEY'], about: 'Key from the app environment' } }),
   async prepare(start, job) {
     const { target, home } = await vms.ready(start, job.step, job.signal)
     const made = superego.machines.list().find((m) => m.thread === start.id)

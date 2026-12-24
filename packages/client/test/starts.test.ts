@@ -19,6 +19,7 @@ beforeEach(async () => {
 })
 afterEach(async () => { await w.end(); vi.restoreAllMocks() })
 
+const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { stdio: 'ignore' })
 type Prepare = Parameters<DaemonApi['place']>[0]['prepare']
 /** Home's daemon, its extension making `b` for each start (`prepare`, before it says so). */
 async function start(b: Box, name: string, before: Prepare | undefined = undefined) {
@@ -197,4 +198,31 @@ it('is listed under the project its folder is in on a kept machine that sleeps, 
   await until(async () => await h.where(window, made.id), 'it to be there')
   const at = (await h.where(window, made.id))!
   expect((await window.call<ThreadInfo[]>('relay.call', { machine: kept.id, method: 'thread.list', params: {} })).find((t) => t.id === at.thread)?.project).toMatchObject({ id: project.id })
+})
+
+it('leaves a machine being put away out of keeping projects in step, without a word, and has it in step again once it is kept', async () => {
+  const b = await box(w)
+  b.owner.archive = async (_at, job) => { await job.ask({ id: 'files', title: 'Commit?', choices: [{ id: 'keep', label: 'Keep it', cancel: true }] }); throw new Error('unreachable') }
+  const h = await start(b, 'h1')
+  const window = await h.client()
+  const kept = await h.api.machines.add({ label: 'Builds', target: 'box', kind: VM })
+  await until(() => h.api.machines.list().find((m) => m.id === kept.id)?.state === 'connected')
+  git('remote', 'add', 'origin', 'https://example.com/farm.git')
+  const { id } = await window.call<{ id: string }>('project.create', { path: repo, name: 'Farm' })
+  const there = join(w.dir, 'copy')
+  execFileSync('git', ['clone', '-q', repo, there])
+  execFileSync('git', ['-C', there, 'remote', 'set-url', 'origin', 'https://example.com/farm.git'])
+  await window.call('relay.call', { machine: kept.id, method: 'project.create', params: { path: there, name: 'Farm' } })
+  const named = async () => (await window.call<{ id: string; name: string }[]>('relay.call', { machine: kept.id, method: 'project.list', params: {} }).catch(() => [])).map((p) => p.name)
+  await window.call('project.update', { id, name: 'Before' })
+  await until(async () => (await named()).includes('Before'), 'the two in step')
+  await window.call('machine.delete', { id: kept.id, thread: null })
+  await until(async () => (await h.jobs(window))[`${kept.id}/`]?.state === 'asking')
+  const said = vi.mocked(console.error).mock.calls
+  await window.call('project.update', { id, name: 'Meanwhile' })
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  expect(said.map((c) => String(c[0])).filter((c) => c.includes('projects'))).toEqual([])
+  const { id: job, token } = (await h.jobs(window))[`${kept.id}/`]!
+  await window.call('job.answer', { job, token, choice: 'keep' })
+  await until(async () => (await named()).includes('Meanwhile'), 'it in step again')
 })

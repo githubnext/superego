@@ -358,7 +358,7 @@ import type { ExtensionAbout } from './app.ts'
  * checkpoint replaces), and the UI's `usePaneResume`, which keeps and restores it.
  * 5.96: places and sleeping machines, for an extension that makes machines: `superego.place` (`PlaceSpec`: a place to
  * start a thread besides the machines, "New cloud VM", which the extension makes ready while the thread shows how it
- * goes), and the machines it owns (`machines.own`, `MachineOwner`: how one is started, stopped, looked at and deleted,
+ * goes; its models worked out from the names of the keys there, `PlaceOutline`), and the machines it owns (`machines.own`, `MachineOwner`: how one is started, stopped, looked at and deleted,
  * and what must come home before that; `machines.sleep` and `refresh`; `machines.add`'s `kind` and `thread`), with
  * `JobHandle` for what the user follows and answers; `secrets.move`. A `MachineEntry`'s `state` may be `asleep` or `waking`, and it says its `owner`, `kind`, `thread`
  * and `sleep`; `ThreadInfo.copy` and `movedTo`. `CloudIcon` and `MoonIcon` on 'superego/ui'. A daemon

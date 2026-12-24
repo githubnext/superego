@@ -43,7 +43,7 @@ export type ToolCallRecord = {
   result: { isError: boolean; text?: string }
 }
 export type { AuthFlowEvent } from './auth-flows.ts'
-export type { Brought, JobChoice, JobHandle, JobQuestion, MachineArchive, MachineClaim, MachineKind, MachineOwner, MachineStands, OwnerCall, PlaceDescription, PlaceOffer, PlaceQuery, PlaceSpec, PlaceStart, Slept, ThreadCopy, ThreadEnded } from './away/extension.ts'
+export type { Brought, JobChoice, JobHandle, JobQuestion, MachineArchive, MachineClaim, MachineKind, MachineOwner, MachineStands, OwnerCall, PlaceDescription, PlaceOffer, PlaceOutline, PlaceQuery, PlaceSpec, PlaceStart, Slept, ThreadCopy, ThreadEnded } from './away/extension.ts'
 
 /**
  * A daemon half: what the extension is (`ExtensionAbout`: its name, title, description, whether it's required, and the
