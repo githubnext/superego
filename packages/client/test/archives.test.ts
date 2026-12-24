@@ -348,6 +348,7 @@ it('deletes a kept machine the same way, asking about commits with nowhere to go
   await answer(h, 'again')
   await over(h, id)
   expect(h.away.copies.threads('').map((t) => t.title).sort()).toEqual(['One', 'Two'])
+  for (const { copy } of h.away.copies.threads('')) expect(copy?.ended?.detail).toBe('1 commit. The VM is deleted.')
 })
 
 it('waits for its extension, and goes on by itself once it is back', async () => {

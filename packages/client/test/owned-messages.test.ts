@@ -447,3 +447,63 @@ it('takes a message sent again for the same one, whatever the window shows besid
   await expect(h.call(id, 'thread.send', { thread, text: 'two', requestId: 'two', attachments: [{ name: 'a', mimeType: 'text/plain', data: 'aGk=' }] })).rejects.toMatchObject({ kind: 'conflict' })
   expect(held(h, id, thread)).toHaveLength(1)
 })
+
+/** What a window has of a watch there: asked again as it's told it ended, as a window does. */
+function watching<T>(h: Home, id: string, method: string, params: object) {
+  const seen: { value?: T } = {}
+  let sub = '', from = 0
+  const ask = async () => { from = h.events.length; const answer = await h.call<{ sub: string; value: T }>(id, method, params); sub = answer.sub; seen.value = answer.value }
+  const heard = setInterval(() => {
+    for (; from < h.events.length; from++) {
+      const { method: told, params: given } = h.events[from]!
+      const change = given as { sub: string; value: T }
+      if (change.sub !== sub) continue
+      if (told === 'watch.end') { void ask(); return }
+      seen.value = change.value
+    }
+  }, 1)
+  w.cleanups.push(() => clearInterval(heard))
+  return { seen, open: ask }
+}
+
+it('shows what was there as it fell asleep, not as it was before that was copied: its projects, threads and transcripts', async () => {
+  const b = await box(w)
+  const h = await home(w, b.owner)
+  const id = await linked(h, b)
+  const thread = await talk(h, id, 'one')
+  await until(() => !h.away.copies.info(id, thread)?.copy?.behind && h.away.copies.view(id, thread).entries.length > 0, 'its copy')
+  const projects = watching<{ id: string; name: string }[]>(h, id, 'value.watch', { key: 'projects' })
+  const threads = watching<ThreadInfo[]>(h, id, 'threads.watch', {})
+  const view = watching<View['value']>(h, id, 'thread.watch', { thread })
+  await Promise.all([projects.open(), threads.open(), view.open()])
+  // Since it was linked to: a project there.
+  await h.call(id, 'project.create', { name: 'Farm', path: w.dir })
+  const last = (await h.call<View>(id, 'thread.watch', { thread })).value.entries.at(-1)!.id
+  // As it settles, its copy is a step behind, as one is whose run has only just ended: brought up to date after that.
+  let settled = false
+  const off = h.relay.watch(() => {
+    if (settled || h.state(id) !== 'asleep') return
+    settled = true
+    h.away.store.run('DELETE FROM entries WHERE machine = ? AND id = ?', id, last)
+    h.away.store.run("UPDATE copies SET info = json_set(info, '$.title', 'As it was') WHERE machine = ?", id)
+  })
+  w.cleanups.push(off)
+  await asleep(h, id)
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(projects.seen.value?.map((p) => p.name)).toContain('Farm')
+  expect(threads.seen.value).toMatchObject([{ id: thread, title: 'one' }])
+  expect(settled).toBe(true)
+  expect(view.seen.value?.entries.at(-1)?.id).toBe(last)
+})
+
+it('knows of the projects there when it stops by itself', async () => {
+  const b = await box(w)
+  const h = await home(w, b.owner)
+  const id = await linked(h, b)
+  await until(() => h.away.store.all<{ projects: string | null }>('SELECT projects FROM machines')[0]!.projects !== null)
+  await h.call(id, 'project.create', { name: 'Farm', path: w.dir })
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  await b.stop()
+  await until(() => h.state(id) === 'asleep')
+  expect((await h.call<{ value: { name: string }[] }>(id, 'value.watch', { key: 'projects' })).value.map((p) => p.name)).toContain('Farm')
+})

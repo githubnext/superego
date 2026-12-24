@@ -6,7 +6,7 @@
 // and their ids are the machine's own, so a transcript goes on where it was): as its run ends, by following the machine's
 // thread lists while it's linked to, and all of them before it sleeps. Each pull is numbered as it begins, and is
 // written in one transaction unless a later one has been: an older answer never writes over a newer.
-import { isKept, keptId, RpcError, type ImageStub, type ThreadCopy, type ThreadEnded, type ThreadId, type ThreadInfo } from '@superegotools/protocol'
+import { isKept, keptId, PROJECTS, RpcError, type ImageStub, type Json, type ThreadCopy, type ThreadEnded, type ThreadId, type ThreadInfo } from '@superegotools/protocol'
 import type { Copies, Store } from './parts.ts'
 
 /** How a machine is asked, over its link. */
@@ -181,10 +181,11 @@ export function createCopies(store: Store) {
   const late = (machine: string, threads: ThreadInfo[], why: string) => store.transaction(() => { for (const info of threads) if (!current(machine, info)) markBehind(machine, info, why) })
 
   /**
-   * Follow a machine's threads while it's linked to, copying each as its run ends (`changed` as their infos do).
+   * Follow a machine's threads while it's linked to, copying each as its run ends (`changed` as their infos do), and its
+   * projects (`projects`, as they are and with each change): it may stop at any moment, and is then known by these.
    * `heard` takes the link's notifications: true for one that was this one's own.
    */
-  function follow(machine: string, ask: Ask, { changed, failed }: { changed(): void; failed(error: unknown): void }) {
+  function follow(machine: string, ask: Ask, { changed, projects, failed }: { changed(): void; projects(value: Json): void; failed(error: unknown): void }) {
     let stopped = false
     const lists = new Map<string, ThreadInfo[]>()
     /** Let a watch there go: what it still tells until then is nobody's. One whose link went is gone with it. */
@@ -194,6 +195,9 @@ export function createCopies(store: Store) {
     }
     /** Told before the watch it's of has answered: by its sub. */
     const early = new Map<string, ThreadInfo[]>()
+    /** The watch of its projects, and what was told of them before it had answered. */
+    let ofProjects: string | undefined
+    const earlyProjects = new Map<string, Json>()
     const queue = new Map<ThreadId, ThreadInfo>()
     let running = 0
     const next = () => {
@@ -225,11 +229,24 @@ export function createCopies(store: Store) {
         lists.set(sub, early.get(sub) ?? value)
         look(lists.get(sub)!)
       }
+      const { sub, value } = await ask('value.watch', { key: PROJECTS }) as { sub: string; value: Json }
+      if (stopped) return letGo(sub)
+      ofProjects = sub
+      projects(earlyProjects.has(sub) ? earlyProjects.get(sub)! : value)
+      earlyProjects.clear()
       changed()
       look((await Promise.all(LISTS.slice(4).map((list) => ask('thread.list', list) as Promise<ThreadInfo[]>))).flat())
     })().catch((error: unknown) => { if (!stopped) failed(error) })
     return {
       heard(method: string, params: unknown): boolean {
+        if (method === 'value.changed') {
+          const { sub, key, value } = params as { sub: string; key: string; value: Json }
+          if (retired.has(sub)) return true
+          if (ofProjects === undefined && key === PROJECTS) earlyProjects.set(sub, value)
+          if (sub !== ofProjects) return false
+          projects(value)
+          return true
+        }
         if (method !== 'threads.changed') return false
         const { sub, value } = params as { sub: string; value: ThreadInfo[] }
         if (retired.has(sub)) return true
@@ -243,7 +260,7 @@ export function createCopies(store: Store) {
       info: (thread: ThreadId) => [...lists.values()].flat().find((info) => info.id === thread),
       /** Stop, and mark `behind` the copies of threads that went on since they were made (`why`, if it's to be said). */
       stop(why?: string) {
-        if (!stopped) for (const sub of lists.keys()) letGo(sub)
+        if (!stopped) for (const sub of [...lists.keys(), ...ofProjects === undefined ? [] : [ofProjects]]) letGo(sub)
         stopped = true
         if (why) store.transaction(() => { for (const info of [...lists.values()].flat()) if (!current(machine, info)) markBehind(machine, info, why) })
       },

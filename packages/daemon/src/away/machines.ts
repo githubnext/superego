@@ -13,7 +13,7 @@
 //             erased, and takes the row out once that's certain
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
-import { isStart, PROJECTS, RpcError, type Caller, type Channel, type HeldMessage, type Json, type MachineEntry, type MachineKind, type ModelCatalog, type ThreadEnded, type ThreadId, type ThreadInfo, type ThreadPlace } from '@superegotools/protocol'
+import { isStart, RpcError, type Caller, type Channel, type HeldMessage, type MachineEntry, type MachineKind, type ModelCatalog, type ThreadEnded, type ThreadId, type ThreadInfo, type ThreadPlace } from '@superegotools/protocol'
 import type { MachineDraft, OwnLink, OwnReach, OwnRoute } from '../relay.ts'
 import type { Carry } from './carry.ts'
 import { allThreads, isBusy, type Ask, type CopyStore } from './copies.ts'
@@ -329,23 +329,16 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
     }
     delete live.problem
     live.follow?.stop()
-    const following = live.follow = copies.follow(live.id, ask(live), { changed, failed(error) {
+    const following = live.follow = copies.follow(live.id, ask(live), { changed, projects: (value) => { if (rowOf(live.id)) write(live.id, { projects: JSON.stringify(value) }) }, failed(error) {
       failed('threads')(error)
       // While it's linked to, tried again: without it, its copies are only brought up to date as it sleeps.
       setTimeout(() => { if (live.follow === following && !closed && stateOf(live) === 'connected') follow(live) }, times.gate[0]).unref?.()
     } })
-    void readFacts(live).catch(failed('models and projects'))
+    void readCatalog(live).catch(failed('models'))
   }
-  async function readFacts(live: Live) {
-    const [catalog, projects] = await Promise.all([
-      ask(live)('agent.models', {}),
-      (ask(live)('value.watch', { key: PROJECTS }) as Promise<{ sub: string; value: Json }>).then(({ sub, value }) => {
-        // One that can't be let go of ends with the link.
-        void ask(live)('unwatch', { sub }).catch(() => {})
-        return value
-      }),
-    ])
-    if (rowOf(live.id)) write(live.id, { catalog: JSON.stringify(catalog), projects: JSON.stringify(projects) })
+  async function readCatalog(live: Live) {
+    const catalog = await ask(live)('agent.models', {})
+    if (rowOf(live.id)) write(live.id, { catalog: JSON.stringify(catalog) })
   }
 
   /** Wait until it's linked to: rejects with why it can't be, or, past `ms`, with why it wasn't yet. */
@@ -669,9 +662,11 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
           const working = threads.filter(isBusy)
           if (working.length) throw new RpcError('busy', working.length === 1 ? `“${working[0]!.title}” is ${working[0]!.status.state === 'blocked' ? 'waiting on the user' : 'working'} there` : `${working.length} threads are working there, or waiting on the user`)
           await quiesce(live)
-          live.follow?.stop()
           await copyBefore(live, threads)
+          live.follow?.stop()
           if (rowOf(id)!.wanted || queue.wants(id)) throw new RpcError('busy', 'It was written to as it went to sleep')
+          // What was asked since it settled was answered by the copies as they were before this: asked again, of what's here now.
+          turned(live)
         } catch (error) {
           write(id, { state: 'up', wanted: 0 })
           turned(live)
@@ -693,7 +688,7 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
   /** Its threads' copies brought up to date before it stops; what isn't in time is behind, and says so. */
   async function copyBefore(live: Live, threads: ThreadInfo[]) {
     const late = Symbol()
-    const done = await Promise.race([Promise.all([copies.pullAll(live.id, threads, ask(live)), readFacts(live).catch((error: unknown) => console.error(`Copying machine ${live.id}'s models and projects:`, error))]), delay(times.copy).then(() => late)])
+    const done = await Promise.race([Promise.all([copies.pullAll(live.id, threads, ask(live)), readCatalog(live).catch((error: unknown) => console.error(`Copying machine ${live.id}'s models:`, error))]), delay(times.copy).then(() => late)])
     if (done === late) copies.late(live.id, threads, `Copying it here took longer than ${Math.round(times.copy / 1000)}s`)
   }
 

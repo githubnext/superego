@@ -4,7 +4,7 @@
 // transaction, are the copies kept for good and the machine being deleted: from there it only goes forward. Anything
 // failing before that keeps the machine and its thread as they were.
 import { randomUUID } from 'node:crypto'
-import { RpcError, type JobChoice, type MachineKind, type ThreadEnded, type ThreadId, type ThreadInfo } from '@superegotools/protocol'
+import { keptAt, RpcError, type JobChoice, type MachineKind, type ThreadEnded, type ThreadInfo } from '@superegotools/protocol'
 import { git } from '../git.ts'
 import { shortPath } from '../host.ts'
 import { isBusy, type CopyStore } from './copies.ts'
@@ -243,17 +243,19 @@ export function createArchives({ store, machines, copies, jobs, owners, starting
   async function erase(id: string, at: AtMachine) {
     await at.erase()
     const row = rowOf(id)!
+    const daemon = machines.get(row.machine)?.daemon
     over(id, () => {
       machines.change(row.machine, 'removed')
-      if (row.thread) said(row.thread, `The ${nounOf(row)} is deleted.`)
+      if (daemon) said(daemon, `The ${nounOf(row)} is deleted.`)
     })
   }
-  /** What a kept thread ended with, and that its machine is deleted, now that it is. */
-  function said(thread: ThreadId, more: string) {
-    const ended = store.all<{ ended: string | null }>("SELECT ended FROM copies WHERE machine = '' AND thread = ?", thread)[0]?.ended
-    if (!ended) return
-    const was = JSON.parse(ended) as ThreadEnded
-    store.run("UPDATE copies SET ended = ? WHERE machine = '' AND thread = ?", JSON.stringify({ ...was, detail: was.detail ? `${was.detail} ${more}` : more }), thread)
+  /** What every thread kept from a machine (its daemon's id) ended with, and that the machine is deleted, now that it is. */
+  function said(daemon: string, more: string) {
+    for (const { thread, ended } of store.all<{ thread: string; ended: string | null }>("SELECT thread, ended FROM copies WHERE machine = ''")) {
+      if (!ended || keptAt(thread)?.machine !== daemon) continue
+      const was = JSON.parse(ended) as ThreadEnded
+      store.run("UPDATE copies SET ended = ? WHERE machine = '' AND thread = ?", JSON.stringify({ ...was, detail: was.detail ? `${was.detail} ${more}` : more }), thread)
+    }
   }
 
   /** One whose owner has just come back may still be told it isn't there (its link asked before it was): asked again. */
