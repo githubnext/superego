@@ -145,7 +145,7 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
    * None at all (it isn't connected now): each as it was, out of reach.
    */
   function heardOwned(list: MachineEntry[] | undefined) {
-    const now = list?.filter((entry) => entry.owner !== undefined) ?? [...owned.values()].map((link): MachineEntry => ({ ...link.entry(), state: 'disconnected', errorKind: 'disconnected', error: "This computer's daemon is not connected" }))
+    const now = list?.filter((entry) => entry.owner !== undefined) ?? [...owned.values()].map((link): MachineEntry => ({ ...link.entry(), copied: undefined, state: 'disconnected', errorKind: 'disconnected', error: "This computer's daemon is not connected" }))
     for (const id of [...owned.keys()]) {
       if (now.some((entry) => entry.id === id)) continue
       stopWatches(id)
@@ -160,7 +160,7 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
       const before = link?.state
       if (link) link.update(entry)
       else owned.set(entry.id, new RelayedLink(() => local, entry))
-      if (answers(entry.state)) startWatches(entry.id, owned.get(entry.id)!)
+      if (answers(entry)) startWatches(entry.id, owned.get(entry.id)!)
       else stopWatches(entry.id)
       if (before !== entry.state) connection(entry.id)
     }
@@ -215,7 +215,7 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
     stopWatches(machine)
     const watches: Watches = { link, client, timers: new Set(), problems: new Map() }
     connections.set(machine, watches)
-    const current = () => connections.get(machine) === watches && linkOf(machine) === link && answers(link.state) && link.hello?.client === client
+    const current = () => connections.get(machine) === watches && linkOf(machine) === link && answers(link.entry()) && link.hello?.client === client
 
     // An opening can fail while the link stays up. Retry just that RPC, never an already opened subscription.
     function follow<T>(what: string, method: string, params: unknown, subs: Map<string, string>, receive: (value: T) => void) {
@@ -276,7 +276,7 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
     if (own === 'rejected') { rejected(machine, ((params as Notifications['value.changed']).value ?? []) as ProviderRejection[]); return }
     if (own === 'end') {
       // Answered from elsewhere from now (it fell asleep, or woke): asked again there.
-      if (owned.has(machine) && answers(link.state)) { stopWatches(machine); startWatches(machine, link) }
+      if (owned.has(machine) && answers(link.entry())) { stopWatches(machine); startWatches(machine, link) }
       return
     }
     // Another computer's sign-in: its browser redirect comes back here (sign-in-callback.ts).

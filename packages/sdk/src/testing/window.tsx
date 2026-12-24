@@ -505,7 +505,7 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
     const m = machines.find((x) => x.id === machine)
     if (!m) throw new Error(`No machine ${machine} in this test window`)
     // One that sleeps (or wakes) is answered for by this computer's daemon, as the app has it: from copies, by its `methods`.
-    if (!['connected', 'asleep', 'waking'].includes(m.entry.state)) throw Object.assign(new Error(`${m.entry.label} is not connected`), { kind: 'disconnected' })
+    if (!m.entry.copied && !['connected', 'asleep', 'waking'].includes(m.entry.state)) throw Object.assign(new Error(`${m.entry.label} is not connected`), { kind: 'disconnected' })
     if (!['value.watch', 'unwatch', 'threads.watch', 'settings.watch', 'extension.declare', 'action.list'].includes(method)) calls.push({ machine, method, params })
     return m.call(method, params)
   }

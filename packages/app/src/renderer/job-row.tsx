@@ -11,6 +11,7 @@ import { useHeldMessages, useJob, useMachineJob, useWake } from './away.tsx'
 import { call } from './client.ts'
 import { errorWords } from './each-thread.ts'
 import { choiceDigit } from './keys.ts'
+import { Retry, startCase } from './MachineAuthNotice.tsx'
 import { nounOf } from './machine-state.ts'
 import { Markdown } from './Markdown.tsx'
 import { ModelPicker } from './model-picker.tsx'
@@ -274,6 +275,12 @@ export function MachineRow({ machine, thread }: { machine: MachineEntry; thread:
   return (
     <>
       {thread.copy?.behind && <p className="job-row__behind superego-selectable">The newest messages may be missing: {thread.copy.behind}</p>}
+      {machine.copied && (
+        <Row mark={<Glyph shape="error" quiet />} title={`${startCase(name)} is offline`}>
+          {thread.copy && <div className="job-row__line"><span className="job-row__step superego-selectable" title={machine.error}>As of {new Date(thread.copy.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span></div>}
+          <div className="job-row__actions"><Retry machine={machine} /></div>
+        </Row>
+      )}
       {machine.state === 'waking' && <Row mark={<Glyph shape="working" quiet />} title={`Waking ${name}`} />}
       {machine.state === 'asleep' && problem && (machine.sleep?.pausing
         // Not known to have stopped: tried again by itself.

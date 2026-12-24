@@ -805,6 +805,11 @@ export type MachineEntry = {
   thread?: ThreadId
   /** Not up (`asleep`, `waking`): since when, and what's wrong. */
   sleep?: MachineSleep
+  /**
+   * Out of reach (`connecting`, `disconnected`), and this computer's daemon answers for its threads from its copies all the
+   * same, as while it sleeps, and holds what's written to them until it's back.
+   */
+  copied?: true
 }
 
 /** Whether a machine is offered where any thread may start or go: not one that belongs to another thread. */

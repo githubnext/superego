@@ -85,7 +85,7 @@ export function webBridge(): SuperegoBridge {
   /** This page's own daemon's entry, changed. */
   const setEntry = (next: Partial<MachineEntry>) => setEntries(entries.map((m) => m.id === 'local' ? { ...m, ...next } : m))
   /** Away, and every machine reached through it with it. */
-  const away = (state: MachineEntry['state']) => setEntries(entries.map((m) => m.state === 'disabled' ? m : { ...m, state }))
+  const away = (state: MachineEntry['state']) => setEntries(entries.map((m) => m.state === 'disabled' ? m : { ...m, state, copied: undefined }))
   let machinesSub: string | undefined
   /** How many times it connected: once more, it may have missed news. */
   let connected = 0

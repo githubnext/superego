@@ -38,6 +38,8 @@ export const TIMES = {
   gate: [5_000, 30_000, 120_000] as readonly number[],
   /** A link to one just started. */
   link: 180_000,
+  /** How long its link may be gone before its copies answer for it: a drop it's back from in a moment changes nothing. */
+  away: 5_000,
   /** The calls under way as it settles. */
   settle: 30_000,
   /** The copies of its threads. */
@@ -160,6 +162,9 @@ type Live = {
   /** Trying to stop it again; or, stopped, seeing whether it stayed so. */
   retry?: ReturnType<typeof setTimeout>
   tries: number
+  /** Out of reach long enough for its copies to answer for it; and until it has been. */
+  copied?: boolean
+  leaving?: ReturnType<typeof setTimeout>
   /** What went wrong that it's up in spite of. */
   problem?: string
 }
@@ -236,7 +241,7 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
     if (row.state === 'deleting') return { ...base, state: 'disconnected', errorKind: 'deleting', error: `The ${nounOf(row)} is being deleted` }
     if (row.state === 'up') {
       const problems = [...(facts.problems ?? []), ...(live?.problem ? [live.problem] : []), ...(row.revived > 1 ? [`Running, and may cost: it was stopped from here ${row.revived} times, and ran again soon after`] : [])]
-      return { ...base, state: link?.state ?? (reach ? 'connecting' : 'disconnected'), ...(link?.error ? { error: link.error } : {}), ...(link?.errorKind ? { errorKind: link.errorKind } : {}), ...(problems.length ? { problems } : {}) }
+      return { ...base, ...(live?.copied ? { copied: true as const } : {}), state: link?.state ?? (reach ? 'connecting' : 'disconnected'), ...(link?.error ? { error: link.error } : {}), ...(link?.errorKind ? { errorKind: link.errorKind } : {}), ...(problems.length ? { problems } : {}) }
     }
     const unowned = row.wanted && !owners.has(row.owner) ? `${said(row.owner)} isn't on, so the ${nounOf(row)} can't be woken` : undefined
     return {
@@ -313,16 +318,41 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
     if (method !== '$connection') return emit(live.id, method, params)
     const entry = params as MachineEntry
     if (entry.state === 'connected') {
+      reached(live)
       write(live.id, { facts: JSON.stringify(factsOf(entry)), daemon: entry.machine!.id })
       if (!live.op) void unrest(live)
       follow(live)
       void queue.pump(live.id)
-    } else live.follow?.stop()
-    // While it isn't up, its copies answer: a link coming or going meanwhile ends none of the watches there.
-    if (need(live.id).state === 'up') emit(live.id, method, entry)
+    } else {
+      live.follow?.stop()
+      leaving(live)
+    }
+    // While its copies answer, a link coming or going ends none of the watches there.
+    if (need(live.id).state === 'up' && !live.copied) emit(live.id, method, entry)
     else changed()
     for (const tell of [...live.waiting]) tell()
     tend(live)
+  }
+
+  /** Its link isn't there: its copies answer for it once it hasn't been for a while, if it ever was. */
+  function leaving(live: Live) {
+    live.leaving ??= setTimeout(() => {
+      delete live.leaving
+      const row = rowOf(live.id)
+      if (closed || live.copied || !row?.daemon || row.state !== 'up' || stateOf(live) === 'connected') return
+      live.copied = true
+      turned(live)
+      changed()
+    }, times.away)
+    live.leaving.unref?.()
+  }
+  /** It's answered for by its link, or as one that isn't up, from now. */
+  function reached(live: Live) {
+    clearTimeout(live.leaving)
+    delete live.leaving
+    if (!live.copied) return
+    delete live.copied
+    turned(live)
   }
 
   /** Follow what it's to be known by asleep: its threads, its models, its projects. */
@@ -491,6 +521,7 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
     const { owner, id } = need(live.id)
     clearTimeout(live.retry)
     write(id, { state: 'waking', wanted: 1, problem: null, stopping: null })
+    delete live.copied
     try {
       await owners.ask(owner, (how, call) => how.start(id, call), times.start)
       open(live)
@@ -577,6 +608,7 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
     live.follow?.stop('It stopped before its newest messages were copied here')
     await unlink(live)
     write(live.id, { state: 'asleep', since: Date.now(), problem: null, stopping: null, stopped: null })
+    delete live.copied
     turned(live)
     // Written to meanwhile, or a message on its way that nobody knows the end of: it's woken for that, once this is over.
     inside.exit(() => setImmediate(() => { if (!closed) void resume(live) }))
@@ -622,6 +654,7 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
   /** A machine off the list: nothing of it goes on here. */
   function forget(live: Live) {
     clearTimeout(live.retry)
+    clearTimeout(live.leaving)
     lives.delete(live.id)
     void unlink(live)
     changed()
@@ -841,10 +874,12 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
       return admit(row, thread, requestId, { ...message, ...(exposure ? { exposure } : {}) })
     }
     if (what === 'thread.withdraw' && !agent) return withdraw({ machine: id, thread: String(params.thread) }, String(params.submission), params.done === true)
-    if (row.state === 'up') return undefined
+    // Out of reach, an extension is told so: what it does next goes by how things are there, not by how they were.
+    const away = row.state === 'up'
+    if (away && (!lives.get(id)?.copied || caller.extension)) return undefined
     return (async () => {
       const answer = asleep.answer(id, row, what, params)
-      if (!answer) throw isAsleep(row)
+      if (!answer) throw away ? new RpcError('disconnected', `${labelOf(row)} is not connected`) : isAsleep(row)
       return answer.value
     })()
   }
@@ -1077,6 +1112,7 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
       owners.close()
       for (const live of lives.values()) {
         clearTimeout(live.retry)
+        clearTimeout(live.leaving)
         for (const tell of [...live.waiting]) tell()
         for (const { cut } of live.calls.values()) cut(new RpcError('closed', 'The daemon is stopping'))
       }

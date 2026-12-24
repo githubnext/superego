@@ -1,7 +1,8 @@
 // How near a machine is, in the two ways the window needs to know, and in no other:
 //
 // - readable: its threads can be read and written to. It's connected, or it sleeps (or wakes): this computer's daemon
-//   then answers from its copies and holds what's written (protocol's away.ts). Lists, transcripts, models, sending.
+//   then answers from its copies and holds what's written (protocol's away.ts). So is one of an extension's out of reach
+//   that the daemon answers for so (`copied`). Lists, transcripts, models, sending.
 // - live: it's there to do something now. Actions, panes, extensions' slots, a profile's UI, terminals, its settings.
 //
 // Every place that asks after a machine's `state` asks one of these. A thread can be out of reach by itself too: one
@@ -10,11 +11,14 @@
 import { isAway, isShared, type ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 
-type Stated = Pick<MachineEntry, 'state'>
+type Stated = Pick<MachineEntry, 'state' | 'copied'>
 
-/** Its threads can be read and written to: connected, asleep or waking. */
+/** Its threads can be read and written to: connected, asleep or waking, or out of reach and answered for here. */
 export const isReadable = (machine: Stated | undefined) =>
-  machine?.state === 'connected' || machine?.state === 'asleep' || machine?.state === 'waking'
+  machine?.state === 'connected' || resting(machine) || machine?.copied === true
+
+/** A thread can be started on it: it's up, or can be woken. One out of reach can't say it has. */
+export const canStart = (machine: Stated | undefined) => machine?.state === 'connected' || resting(machine)
 
 /** The thread is told by its own machine, not from a copy, and is a thread there: not a start, nor one kept here alone. */
 export const atHand = (thread: Pick<ThreadInfo, 'id' | 'copy'>) => !thread.copy && !isAway(thread.id)

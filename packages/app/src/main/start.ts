@@ -167,7 +167,7 @@ export function startApp(appConfig: AppConfig) {
     connection(machine) {
       // One that sleeps answers all the same, and says itself which watches end as it does.
       const link = machines.linkOf(machine)
-      if (!link || !answers(link.state)) subs.forgetMachine(machine)
+      if (!link || !answers(link.entry())) subs.forgetMachine(machine)
       if (machine === 'local') setTimeout(() => { owner.check(); service.poll() })
     },
     threads(machine, threads) {

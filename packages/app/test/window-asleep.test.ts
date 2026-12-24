@@ -6,7 +6,7 @@
 import { afterEach, expect, it } from 'vitest'
 import { createElement } from 'react'
 import { defineUiExtension } from '../src/renderer/extension-api.ts'
-import { atHand, isLive, isReadable, named, sharedOf } from '../src/renderer/machine-state.ts'
+import { atHand, canStart, isLive, isReadable, named, sharedOf } from '../src/renderer/machine-state.ts'
 import { mountUi, type TestWindow } from '../../sdk/src/testing.ts'
 import { $, $$, asked, box, home, inFarm, kept, vm } from './away-fakes.ts'
 
@@ -21,6 +21,30 @@ it('reads a machine at rest, and asks one that is up', () => {
   // A thread can be out of reach by itself: a copy of it, one being made, one kept here alone.
   expect([{ id: '12' }, { id: '12', copy: { at: 1 } }, { id: 'start.7' }, { id: 'kept.d.12' }].map(atHand)).toEqual([true, false, false, false])
   expect(isLive({ state: 'connected' }, { id: 'start.7' })).toBe(false)
+})
+
+it('reads one out of reach while this computer answers for it, and asks it for nothing', () => {
+  expect(isReadable({ state: 'disconnected', copied: true })).toBe(true)
+  expect(isReadable({ state: 'connecting', copied: true })).toBe(true)
+  expect(isLive({ state: 'disconnected', copied: true })).toBe(false)
+  expect([canStart({ state: 'disconnected', copied: true }), canStart({ state: 'asleep' }), canStart({ state: 'connected' }), canStart({ state: 'disconnected' })]).toEqual([false, true, true, false])
+})
+
+it('shows a thread whose machine is out of reach from the copy here, saying so, and takes what is written to it', async () => {
+  const machine = vm({ state: 'disconnected', entry: { copied: true, error: '503', sleep: undefined }, texts: ['Two bugs in the wheel'] })
+  const here = home({ methods: { 'machine.wake': () => null } })
+  ui = await mountUi({ window: true, extensions: [extension], machines: [here, machine], select: { machine: 'vm', thread: '12' } })
+  await ui.until(() => Boolean($('.transcript')?.textContent?.includes('Two bugs in the wheel')), 'its transcript')
+  expect($('.thread__connection')).toBeNull()
+  expect($('.job-row')?.textContent).toContain('The VM is offline')
+  expect($('.job-row')?.textContent).toContain('As of')
+  expect(box().disabled).toBe(false)
+  expect($('.chip-of-theirs')).toBeNull()
+  await ui.window!.click('Retry')
+  expect(asked(here.calls, 'machine.wake')).toEqual([{ id: 'vm' }])
+  // Not answered for: as any out of reach.
+  await ui.setMachine('vm', { copied: undefined })
+  await ui.until(() => Boolean($('.thread__connection')), 'it out of reach')
 })
 
 it("calls a thread's own machine what the thread is, a start's too", () => {

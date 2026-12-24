@@ -240,7 +240,7 @@ export function createRuntime(app: AppConfig, options: CliOptions) {
    * its copies answer, and what's written to it wakes it.
    */
   async function connectThrough(machine: Machine, entry: MachineEntry, as: { client: string; label: string }, how: How): Promise<{ transport: Transport; hello: Hello }> {
-    if (entry.state === 'disconnected' || entry.state === 'connecting') throw new RpcError(entry.errorKind ?? 'disconnected', entry.error ?? `${machine.label} is not connected`)
+    if (!entry.copied && (entry.state === 'disconnected' || entry.state === 'connecting')) throw new RpcError(entry.errorKind ?? 'disconnected', entry.error ?? `${machine.label} is not connected`)
     const { transport, hello } = await connect({ id: 'local', label: 'This computer' }, as, how)
     const { peer } = transport
     const through = {

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { HELD, isKept, PROTOCOL_VERSION, type HeldMessage, type ReturnedMessage, type RpcPeer, type ThreadInfo } from '@superegotools/protocol'
 import { connectSocket, defineDaemonExtension, listen, openDaemon } from '@superegotools/daemon'
 import { machineHub } from '../src/index.ts'
-import { box, home, homeApp, linked, talk, until, VM, workspace, type Box, type Home, type Workspace } from './owned-machines.ts'
+import { box, home, homeApp, linked, SHORT, talk, until, VM, workspace, type Box, type Home, type Workspace } from './owned-machines.ts'
 
 let w: Workspace
 beforeEach(async () => { w = await workspace(); for (const say of ['error', 'warn'] as const) vi.spyOn(console, say).mockImplementation(() => {}) })
@@ -459,7 +459,7 @@ function watching<T>(h: Home, id: string, method: string, params: object) {
       const change = given as { sub: string; value: T }
       if (change.sub !== sub) continue
       if (told === 'watch.end') { void ask(); return }
-      seen.value = change.value
+      if (told !== 'watch.ops') seen.value = change.value
     }
   }, 1)
   w.cleanups.push(() => clearInterval(heard))
@@ -506,4 +506,86 @@ it('knows of the projects there when it stops by itself', async () => {
   await b.stop()
   await until(() => h.state(id) === 'asleep')
   expect((await h.call<{ value: { name: string }[] }>(id, 'value.watch', { key: 'projects' })).value.map((p) => p.name)).toContain('Farm')
+})
+
+it('answers from the copies while it is out of reach, and holds what is written until it is back', async () => {
+  const b = await box(w)
+  const h = await home(w, b.owner, { ...SHORT, away: 100, gate: [150] })
+  const id = await linked(h, b)
+  const thread = await talk(h, id, 'one')
+  await until(() => h.away.copies.view(id, thread).entries.length > 0 && !h.away.copies.info(id, thread)?.copy?.behind, 'its copy')
+  const list = watching<ThreadInfo[]>(h, id, 'threads.watch', {})
+  const view = watching<View['value']>(h, id, 'thread.watch', { thread })
+  await Promise.all([list.open(), view.open()])
+  const entries = view.seen.value!.entries.length
+  expect(list.seen.value![0]!.copy).toBeUndefined()
+
+  // Its provider is down: nobody can say how it stands, and its link is gone.
+  const { look } = b.owner
+  b.owner.look = async () => { throw new Error('503') }
+  await b.stop()
+  await until(() => h.entry(id).copied, 'it to be answered for')
+  expect(h.state(id)).not.toBe('connected')
+  // A window lets its watches go as it's out of reach, and asks again once it can be read: as it is now.
+  await Promise.all([list.open(), view.open()])
+  expect(list.seen.value).toMatchObject([{ id: thread, title: 'one', copy: { at: expect.any(Number) } }])
+  expect(view.seen.value!.entries).toHaveLength(entries)
+  expect(await h.call(id, 'thread.lastAnswer', { thread })).toMatchObject({ text: expect.any(String) })
+  // What isn't a read of a thread is as to any machine out of reach; an extension is told that of all of it.
+  await expect(h.call(id, 'thread.rename', { thread, title: 'x' })).rejects.toMatchObject({ kind: 'disconnected' })
+  await expect(h.relay.call(id, 'thread.list', {}, { extension: 'vms' })).rejects.toMatchObject({ kind: 'disconnected' })
+  await expect(h.relay.call(id, 'thread.send', { thread, text: 'psst' }, { from: '7' })).rejects.toMatchObject({ kind: 'disconnected' })
+
+  // Written to: held, and gone once it's back. Nothing was started for it meanwhile.
+  await send(h, id, thread, 'two')
+  expect(held(h, id, thread)).toMatchObject([{ id: 'two' }])
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  expect(held(h, id, thread)).toHaveLength(1)
+  expect(b.asked).not.toContain('start')
+  await b.start()
+  b.owner.look = look
+  await until(() => h.state(id) === 'connected', 'it back')
+  expect(h.entry(id).copied).toBeUndefined()
+  await until(async () => (await said(h, id, thread)).length === 2, 'the message there')
+  await until(() => list.seen.value !== undefined && list.seen.value[0]!.copy === undefined, 'the list told by the machine again')
+  expect(b.transports()).not.toContain('STOPPED')
+})
+
+it('is handed over by neither a short drop nor a machine never seen', async () => {
+  const b = await box(w)
+  const h = await home(w, b.owner, { ...SHORT, away: 2_000 })
+  const id = await linked(h, b)
+  const thread = await talk(h, id, 'one')
+  const { sub } = await h.call<{ sub: string }>(id, 'threads.watch')
+  h.relay.reconnect(id)
+  await until(() => h.state(id) !== 'connected')
+  await until(() => h.state(id) === 'connected')
+  expect(h.events.filter((e) => e.method === 'watch.end' && (e.params as { sub: string }).sub === sub)).toEqual([])
+  expect(thread).toBeDefined()
+
+  const other = await box(w, 'other')
+  const next = await h.away.add('vms', { label: 'New', via: other.via, kind: VM })
+  h.away.store.run('UPDATE machines SET daemon = NULL WHERE id = ?', next.id)
+  expect(h.entry(next.id).copied).toBeUndefined()
+})
+
+it('answers from the copies where this computer started while it was out of reach', async () => {
+  const b = await box(w)
+  const first = await home(w, b.owner)
+  const id = await linked(first, b)
+  const thread = await talk(first, id, 'one')
+  await until(() => first.away.copies.view(id, thread).entries.length > 0 && !first.away.copies.info(id, thread)?.copy?.behind, 'its copy')
+  await first.close()
+  await b.stop()
+  const { look } = b.owner
+  b.owner.look = async () => { throw new Error('503') }
+  const h = await home(w, b.owner, { ...SHORT, away: 100 })
+  await until(() => h.entry(id).copied, 'it to be answered for')
+  expect(await h.call(id, 'thread.list')).toMatchObject([{ id: thread, copy: { at: expect.any(Number) } }])
+  await send(h, id, thread, 'two')
+  expect(held(h, id, thread)).toMatchObject([{ id: 'two' }])
+  await b.start()
+  b.owner.look = look
+  await until(async () => h.state(id) === 'connected' && (await said(h, id, thread)).length === 2, 'the message there')
+  expect(b.transports()).not.toContain('STOPPED')
 })

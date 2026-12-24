@@ -23,7 +23,7 @@ import { ComposerProvider, type Composer } from './composer-view.tsx'
 import { Slot } from './placement.tsx'
 import { draftId, type ThreadDraft } from './history.ts'
 import { setLocalState, useLocalState } from './local-state.ts'
-import { isLive, isReadable, nounOf, resting } from './machine-state.ts'
+import { canStart, isLive, nounOf, resting } from './machine-state.ts'
 import { folderHere, usePlace, usePlaces } from './places.ts'
 import { moveAttempts } from './attempts.ts'
 import { UnsentStarts } from './unsent.tsx'
@@ -188,7 +188,7 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
   // A lead draft whose machine has a lead now (not the one this draft started): open that instead.
   const since = made || !machine || place ? undefined : leadSince(draft, machine.machine?.id, projects[machine.id], threads[machine.id])
   const how = useStartHow({
-    machine: isReadable(machine) ? machine : undefined,
+    machine: canStart(machine) ? machine : undefined,
     cwd: draft.cwd ?? '',
     // At a place it's a thread like any, not the project's conversation: on the default profile there, as New thread's.
     how: place && draft.conversation && picks.profile === (draft.profile ?? null) ? { ...picks, profile: null } : picks,
@@ -215,7 +215,7 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
     setWaiting(undefined)
     void startRef.current(waiting)
   }, [waiting, machine?.state])
-  if (!machine || !isReadable(machine)) {
+  if (!machine || !canStart(machine)) {
     return (
       <DraftSheet><div className="app__empty thread-draft--away">
         <p>{machine ? `${machine.label} isn't connected.` : `${draft.machine} isn't one of this window's machines.`}</p>

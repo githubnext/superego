@@ -30,9 +30,9 @@ export function openAuthUrl(url: string) {
   if (safe) window.open(safe, '_blank', 'noopener,noreferrer')
 }
 
-const startCase = (words: string) => words.startsWith('the ') ? `T${words.slice(1)}` : words
+export const startCase = (words: string) => words.startsWith('the ') ? `T${words.slice(1)}` : words
 
-function Retry({ machine }: { machine: MachineEntry }) {
+export function Retry({ machine }: { machine: MachineEntry }) {
   const dispatch = useRegistry().router.dispatch
   const [failure, setFailure] = useState<string>()
   const retry = async () => {

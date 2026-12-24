@@ -11,8 +11,8 @@ export type MachineLink = Pick<Link, 'id' | 'label' | 'hello' | 'call' | 'channe
   stop(): unknown
 }
 
-/** Whether a machine in this state answers calls: linked to, or asleep (or on its way up), from its copies. */
-export const answers = (state: MachineEntry['state']) => state === 'connected' || state === 'asleep' || state === 'waking'
+/** Whether a machine's threads can be asked after: linked to, or asleep (or on its way up) or out of reach and answered for by this computer's copies. */
+export const answers = ({ state, copied }: Pick<MachineEntry, 'state' | 'copied'>) => state === 'connected' || state === 'asleep' || state === 'waking' || copied === true
 
 export class RelayedLink implements MachineLink {
   readonly id: string

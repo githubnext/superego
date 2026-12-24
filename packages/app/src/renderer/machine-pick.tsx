@@ -6,10 +6,10 @@ import type { PlaceInfo, Project } from '@superegotools/protocol'
 import { CaretDownIcon, MachineName, Menu } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { KindIcon } from './machine-mark.tsx'
-import { isReadable, sharedOf } from './machine-state.ts'
+import { canStart, sharedOf } from './machine-state.ts'
 
 /** The machines a thread can start on: those the window reaches, one that sleeps too, in the window's order; not one that belongs to another thread. */
-export const startMachines = (machines: readonly MachineEntry[]) => sharedOf(machines).filter(isReadable)
+export const startMachines = (machines: readonly MachineEntry[]) => sharedOf(machines).filter(canStart)
 
 /** A machine a draft can move to: in `cwd` there (a project's folder), unless it has none to go to; `online`, reached now. */
 export type MachineChoice = { machine: MachineEntry; online: boolean; cwd?: string }
@@ -25,7 +25,7 @@ export function draftMachines(at: string, cwd: string | undefined, machines: rea
   return sharedOf(machines).flatMap((machine): MachineChoice[] => {
     if (machine.state === 'disabled') return []
     const there = machine.id === at ? cwd : projects[machine.id]?.find((p) => p.id === project.id)?.paths[0]
-    return there ? [{ machine, online: isReadable(machine), cwd: there }] : []
+    return there ? [{ machine, online: canStart(machine), cwd: there }] : []
   })
 }
 
