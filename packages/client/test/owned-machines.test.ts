@@ -536,3 +536,48 @@ it('is one machine for a thread, however often it is added', async () => {
   expect((await add({ thread: 'start.8' })).id).not.toBe(id)
   expect((await add({ thread: undefined })).id).not.toBe((await add({ thread: undefined })).id)
 })
+
+it('is up after all when it is found running, and says it may cost when it will not stay stopped', async () => {
+  const b = await box(w)
+  let h = await home(w, b.owner, { ...SHORT, stayed: 30 })
+  const id = await linked(h, b)
+  const costs = () => h.entry(id).problems?.some((problem) => problem.startsWith('Running, and may cost')) ?? false
+  const stop = b.owner.stop
+  /** Stopped, and running again by the time that's said: somebody started it, or it doesn't stay stopped. */
+  const back: typeof stop = async (machine, call) => { await stop(machine, call); await b.start() }
+  const rest = async () => { await h.away.sleep('vms', id); expect(h.state(id)).toBe('asleep'); await until(() => h.state(id) === 'connected', 'it to be taken for up') }
+  b.owner.stop = back
+  await rest()
+  expect(await h.call(id, 'thread.list')).toEqual([])
+  expect(costs()).toBe(false)
+  // Asleep by its owner's rule again, and running again: said, by the next home too.
+  await rest()
+  expect(costs()).toBe(true)
+  await h.close()
+  h = await home(w, b.owner, { ...SHORT, stayed: 30 })
+  await until(() => h.state(id) === 'connected')
+  expect(costs()).toBe(true)
+  // Stopped, and found to have stayed so: it's as any.
+  b.owner.stop = stop
+  await h.away.sleep('vms', id)
+  await until(() => h.away.store.all<{ revived: number }>('SELECT revived FROM machines')[0]!.revived === 0, 'it seen to have stayed so')
+  await h.away.machines.wake(id)
+  expect(costs()).toBe(false)
+  await h.close()
+
+  // Long after it was stopped, it's somebody's doing: no sign of anything.
+  h = await home(w, b.owner)
+  await until(() => h.state(id) === 'connected')
+  for (let i = 0; i < 2; i++) {
+    await h.away.sleep('vms', id)
+    await until(() => h.state(id) === 'asleep' && !h.entry(id).sleep?.pausing)
+    await h.close()
+    await b.start()
+    h = await home(w)
+    h.away.store.run('UPDATE machines SET stopped = stopped - 7200000')
+    h.away.own('vms', b.owner, [])
+    await until(() => h.state(id) === 'connected', 'it to be taken for up')
+  }
+  expect(costs()).toBe(false)
+  expect(b.transports()).not.toContain('STOPPED')
+})

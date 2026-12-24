@@ -26,7 +26,7 @@ type State = 'up' | 'settling' | 'pausing' | 'asleep' | 'waking' | 'deleting'
 type Row = {
   id: string; owner: string; label: string; kind: string; target: string; command: string | null; via: string | null
   colour: number | null; daemon: string | null; thread: string | null; reserved: string | null
-  state: State; since: number; wanted: number; problem: string | null; stopping: string | null; claiming: number; resting: number
+  state: State; since: number; wanted: number; problem: string | null; stopping: string | null; claiming: number; resting: number; stopped: number | null; revived: number
   facts: string | null; catalog: string | null; projects: string | null
 }
 
@@ -46,6 +46,10 @@ export const TIMES = {
   closing: 2_000,
   /** Between looks at one that sleeps: it may be deleted at its provider with nobody writing to it. */
   check: 24 * 60 * 60_000,
+  /** After it was stopped from here, before it's looked at once more: whether it stayed so. */
+  stayed: 15 * 60_000,
+  /** How soon after it was stopped from here one found running didn't stay stopped, rather than being started by somebody. */
+  soon: 60 * 60_000,
   /** Before one that wouldn't stop is asked to again. */
   again: [60_000, 300_000, 900_000] as readonly number[],
 }
@@ -153,7 +157,7 @@ type Live = {
   waking?: Promise<void>
   /** The channels open there for clients here: closed as it goes to sleep, or is put away. */
   channels: Set<Channel>
-  /** Trying to stop, or delete, it again. */
+  /** Trying to stop it again; or, stopped, seeing whether it stayed so. */
   retry?: ReturnType<typeof setTimeout>
   tries: number
   /** What went wrong that it's up in spite of. */
@@ -231,7 +235,7 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
     }
     if (row.state === 'deleting') return { ...base, state: 'disconnected', errorKind: 'deleting', error: `The ${nounOf(row)} is being deleted` }
     if (row.state === 'up') {
-      const problems = [...(facts.problems ?? []), ...(live?.problem ? [live.problem] : [])]
+      const problems = [...(facts.problems ?? []), ...(live?.problem ? [live.problem] : []), ...(row.revived > 1 ? [`Running, and may cost: it was stopped from here ${row.revived} times, and ran again soon after`] : [])]
       return { ...base, state: link?.state ?? (reach ? 'connecting' : 'disconnected'), ...(link?.error ? { error: link.error } : {}), ...(link?.errorKind ? { errorKind: link.errorKind } : {}), ...(problems.length ? { problems } : {}) }
     }
     const unowned = row.wanted && !owners.has(row.owner) ? `${said(row.owner)} isn't on, so the ${nounOf(row)} can't be woken` : undefined
@@ -460,12 +464,26 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
    * say. Then it's let go of here, what's kept of it kept. One whose owner can't say is taken for there.
    */
   async function lost(live: Live): Promise<boolean> {
-    const row = need(live.id)
-    const stands = await look(row).catch((error: unknown) => { console.error(`How machine ${row.id} stands:`, error); return undefined })
-    if (stands === 'running' && row.state === 'asleep') console.warn(`Machine ${row.id} runs, though it was stopped from here`)
-    if (stands !== 'gone') return false
+    if (await standing(live) !== 'gone') return false
     await vanish(live)
     return true
+  }
+  const standing = (live: Live) => look(need(live.id)).catch((error: unknown) => { console.error(`How machine ${live.id} stands:`, error); return undefined })
+
+  /**
+   * Look at one that sleeps. Gone, it's let go of. Running, it's up after all, and linked to: its owner puts it to sleep
+   * again as it does any. One that's running again soon after each stop says it may cost.
+   */
+  async function lookIn(live: Live) {
+    const stands = await standing(live)
+    if (stands === 'gone') return vanish(live)
+    const row = need(live.id)
+    if (stands === 'stopped' && row.revived) write(row.id, { revived: 0 })
+    if (stands !== 'running') return
+    console.warn(`Machine ${row.id} runs, though it was asleep`)
+    const soon = row.stopped !== null && Date.now() - row.stopped < times.soon
+    write(row.id, { state: 'up', problem: null, stopping: null, revived: soon ? row.revived + 1 : 0 })
+    turned(live)
   }
 
   /** Start it and link to it. One that can't be is stopped again, and says why. `failed`: told so before it is. */
@@ -530,7 +548,9 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
       }
     }
     live.tries = 0
-    write(id, { state: 'asleep', stopping: null })
+    write(id, { state: 'asleep', stopping: null, stopped: Date.now() })
+    live.retry = setTimeout(() => peek(id), times.stayed)
+    live.retry.unref?.()
   }
 
   /** Stopped, so it costs nothing should it not be deleted, then deleted: until `look`, or its owner, is certain. */
@@ -556,7 +576,7 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
     if (rowOf(live.id)?.state !== 'up' || stateOf(live) === 'connected') return
     live.follow?.stop('It stopped before its newest messages were copied here')
     await unlink(live)
-    write(live.id, { state: 'asleep', since: Date.now(), problem: null, stopping: null })
+    write(live.id, { state: 'asleep', since: Date.now(), problem: null, stopping: null, stopped: null })
     turned(live)
     // Written to meanwhile, or a message on its way that nobody knows the end of: it's woken for that, once this is over.
     inside.exit(() => setImmediate(() => { if (!closed) void resume(live) }))
@@ -946,9 +966,12 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
   function check(extension?: string) {
     for (const { id, owner, state, wanted } of rows()) {
       if (state !== 'asleep' || wanted || !owners.has(owner) || (extension !== undefined && owner !== extension)) continue
-      alone(id, async () => { const row = need(id); if (row.state === 'asleep' && !row.wanted) await lost(liveOf(id)) })
-        .catch((error: unknown) => { if (kindOf(error) !== UNOWNED && kindOf(error) !== 'gone') console.error(`Looking at machine ${id}:`, error) })
+      peek(id)
     }
+  }
+  function peek(id: string) {
+    alone(id, async () => { const row = need(id); if (row.state === 'asleep' && !row.wanted) await lookIn(liveOf(id)) })
+      .catch((error: unknown) => { if (!closed && kindOf(error) !== UNOWNED && kindOf(error) !== 'gone' && kindOf(error) !== 'not_found') console.error(`Looking at machine ${id}:`, error) })
   }
   const checking = setInterval(() => check(), times.check)
   checking.unref()
