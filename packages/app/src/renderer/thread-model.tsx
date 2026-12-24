@@ -8,6 +8,7 @@ import type { MachineEntry } from '../shared/bridge.ts'
 import { has, machine as client } from './client.ts'
 import { ModelPicker, withFavourites } from './model-picker.tsx'
 import { useRegistry } from './registry.tsx'
+import { pickedAs } from './start-back.ts'
 import { findCatalogModel } from './start-how.tsx'
 
 export type ThreadModelView = {
@@ -79,7 +80,7 @@ export function threadModelView(thread: ThreadInfo, catalog: ModelCatalog | unde
 
 /**
  * A start's: what it was asked for with, not to be changed any more. The default is its machine's to say once it's up;
- * this computer's catalog names what's picked, where it has it.
+ * what's picked goes by the name it was picked by, else (another device's) as this computer has it, else its id.
  */
 function StartModel({ thread, catalog }: { thread: ThreadInfo; catalog: ModelCatalog | undefined }) {
   const { model, thinking } = thread.chosen ?? {}
@@ -87,7 +88,7 @@ function StartModel({ thread, catalog }: { thread: ThreadInfo; catalog: ModelCat
     <button type="button" className="superego-button superego-button--ghost dock__action start-chip" aria-label={label} disabled><span className="start-chip__text">{shown}</span></button>
   )
   return <>
-    {chip('Model', model ? findCatalogModel(catalog, model)?.entry.label ?? model.slice(model.indexOf('/') + 1) : 'Default model')}
+    {chip('Model', model ? pickedAs(thread.id, model) ?? findCatalogModel(catalog, model)?.entry.label ?? model.slice(model.indexOf('/') + 1) : 'Default model')}
     {thinking && chip('Thinking', `${thinking} thinking`)}
   </>
 }

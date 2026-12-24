@@ -32,7 +32,7 @@ import { afterTyped } from './composer-items.ts'
 import { isOnce, startOnce } from './start-once.ts'
 import { startParams } from './NewThread.tsx'
 import { NO_PROFILE, profileOf } from './profile-pick.tsx'
-import { StartChips, StartSummary, useStartHow, type StartHow } from './start-how.tsx'
+import { pickedModel, StartChips, StartSummary, useStartHow, type StartHow } from './start-how.tsx'
 import { useRegistry } from './registry.tsx'
 import { NoModel } from './Setup.tsx'
 import { shortPath } from './short-path.ts'
@@ -290,7 +290,7 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
       const on = at ? machines.find((m) => m.id === 'local')! : machine
       const params = { ...how.params, ...startParams(start, { prompt }), ...(draft.conversation && !place ? { conversation: true } : {}), ...(at ? { place: at } : {}) }
       const key = draftKey(draft)
-      const starting = startOnce(dispatch, { key: startKey(draft), box: key, on, params, files, made: { draft, how: picks }, source: 'draft', gone: () => drawn.current !== key })
+      const starting = startOnce(dispatch, { key: startKey(draft), box: key, on, params, files, made: { draft, how: picks, ...pickedModel(how) }, source: 'draft', gone: () => drawn.current !== key })
       const once = isOnce(on, params)
       if (once) { setSending({ text: prompt, files }); setText(''); setFiles([]) }
       const started = await starting.catch((error: unknown) => {

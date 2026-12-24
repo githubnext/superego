@@ -457,6 +457,12 @@ function Summary({ parts: all, runner, className, stacked }: { parts: (string | 
   )
 }
 
+/** The model picked, by its name in the catalogue it was picked from (`Made.model`). */
+export function pickedModel({ models, how: { model } }: StartHowState): { model?: { value: string; label: string } } {
+  const label = model && findCatalogModel(models, model)?.entry.label
+  return model && label ? { model: { value: model, label } } : {}
+}
+
 /** What the model menu of a start has besides its models: stars where a machine keeps them; at a place, what it says of its models. */
 export const modelsOf = (start: StartHowState, place: boolean) => place
   ? { ...(start.abouts ? { abouts: start.abouts } : {}), ...(start.unknown ? { note: 'Known once it’s up' } : {}) }

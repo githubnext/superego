@@ -33,7 +33,7 @@ import { useAllProjects, useAllThreads, useMachines, useSelection, type NewThrea
 import { choiceDigit, choiceKeys, keyLabel } from './keys.ts'
 import { ComposerBox, useAttachmentReads } from './composer-box.tsx'
 import { ModelPicker } from './model-picker.tsx'
-import { modelsOf, NO_PICKS, StartSummary, useStartHow, type StartHow } from './start-how.tsx'
+import { pickedModel, modelsOf, NO_PICKS, StartSummary, useStartHow, type StartHow } from './start-how.tsx'
 import { FolderField, recentFolders, type FolderFieldHandle } from './folder-field.tsx'
 import { NoModel } from './Setup.tsx'
 import { useNarrow } from './media.ts'
@@ -418,7 +418,7 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
         ...startParams({ ...(folder ? { cwd: folder } : {}), ...title, options: fieldOptions }, { prompt: text }),
         ...(at ? { place: at } : {}),
       }
-      const made = { draft: { machine: place ? 'local' : machine.id, ...(folder ? { cwd: folder } : {}), ...title, ...(place ? { place: place.id } : {}) }, how: picks }
+      const made = { draft: { machine: place ? 'local' : machine.id, ...(folder ? { cwd: folder } : {}), ...title, ...(place ? { place: place.id } : {}) }, how: picks, ...pickedModel(how) }
       const starting = startOnce(dispatch, { key: NEW, box: NEW, on, params, files, made, source: 'new thread', gone: () => !drawn.current })
       const once = isOnce(on, params)
       if (once) { setSending({ text: prompt.current?.value ?? draft, files }); setDraft(''); setFiles([]) }

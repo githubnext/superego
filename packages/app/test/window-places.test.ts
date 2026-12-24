@@ -111,6 +111,41 @@ it('says the start’s own model while it’s being made, not this computer’s 
   await ui.until(() => chips()[0] === 'z-ai/glm-5', 'by its id')
 })
 
+it('names the start’s model as the place it was picked at does, though this computer hasn’t got it', async () => {
+  const ROUTED = '~anthropic/claude-haiku-latest'
+  const catalog = { ...MODELS, models: [{ value: ROUTED, label: 'Claude Haiku (latest)', group: 'OpenRouter', thinking: [] }] }
+  for (const from of ['a draft', 'New thread']) {
+    const starting = inFarm(START, 'Fix the wheel', { status: { state: 'working' }, chosen: { model: ROUTED } })
+    const here = await drafting({ start: () => starting, methods: { 'place.describe': () => ({ note: 'main', models: { catalog, from: 'keys' } }) } })
+    if (from === 'a draft') await pick('New cloud VM')
+    else {
+      await ui!.key('mod+n')
+      await ui!.until(() => Boolean($('.new-thread__machines')), 'New thread')
+      await ui!.window!.click('New cloud VM · Cubicle')
+    }
+    const within = from === 'a draft' ? '.thread-draft' : '.new-thread'
+    await ui!.until(() => $(`${within} [aria-label="Model"]`)?.textContent !== 'Loading…', 'its models')
+    $(`${within} [aria-label="Model"]`)!.click()
+    await ui!.until(() => $$('.model-picker__popover [role="option"]').some((el) => el.textContent?.includes('Claude Haiku (latest)')), 'the model listed')
+    $$('.model-picker__popover [role="option"]').find((el) => el.textContent?.includes('Claude Haiku (latest)'))!.click()
+    await ui!.settle()
+    await ui!.type(`${within} textarea`, 'Fix the wheel')
+    await ui!.key('mod+enter')
+    if (from === 'a draft') $('.thread-draft .composer__send')?.click()
+    await ui!.until(() => asked(here.calls, 'thread.start').length === 1, `started from ${from}`)
+    expect(asked(here.calls, 'thread.start')[0].model).toBe(ROUTED)
+    here.setThreads([starting])
+    here.setValue('jobs', { [at('local', START)]: job() } as never)
+    await ui!.until(() => $('.dock [aria-label="Model"]')?.textContent === 'Claude Haiku (latest)', `named, from ${from}`)
+    // Another picked since, as the start asked: not that one's name.
+    here.setThreads([{ ...starting, chosen: { model: 'openrouter/z-ai/glm-5' } }])
+    await ui!.until(() => $('.dock [aria-label="Model"]')?.textContent === 'z-ai/glm-5', 'the other')
+    await ui!.unmount()
+    localStorage.clear()
+  }
+  ui = undefined
+})
+
 it('hands a start over to the thread it becomes, with what’s typed to it, and no gap', async () => {
   const start = inFarm(START, 'Fix the wheel', { status: { state: 'working' } })
   const here = home({ threads: [start], values: { [JOBS]: { [at('local', START)]: job() } } })
