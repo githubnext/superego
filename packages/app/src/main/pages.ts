@@ -1019,6 +1019,8 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
      */
     serve(machine: string, peer: RpcPeer) {
       const sessions = new Map<string, Session>()
+      /** The sessions whose page is still opening, or being attached to; one given up meanwhile isn't in it any more. */
+      const attaching = new Set<string>()
       /** What the session hears, its addresses the machine's own. */
       const out = <T>(value: T): T => addresses ? toMachine(value, addresses.ports(machine)) : value
       const notify = (event: PageEvent) => peer.notify('page.event', out(event))
@@ -1084,6 +1086,7 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
           if (session.page.control.kind === 'agent' && session.page.control.session === session) end(session.page, PAGE_EVENTS.detached, { reason: 'The daemon went.' })
         }
         sessions.clear()
+        attaching.clear()
         // Unused one-shot upload grants belonged to an in-flight step of that daemon connection: never carried across a restart.
         for (const key of uploads.keys()) if (key.startsWith(`${machine}\n`)) uploads.delete(key)
       })
@@ -1108,32 +1111,38 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
             return { page: !entry ? 'none' : entry.shown() ? 'shown' : entry.placed() ? 'drawn' : 'kept' } satisfies PageFound
           }
           case 'attach': {
-            const entry = pageOf(drive.thread, drive.pane) ?? (drive.open ? await openUnseen(drive.thread, drive.pane, drive.open) : undefined)
-            if (!entry) throw new RpcError('no_page', 'The Browser pane isn\'t open in a window here.', { hint: 'Open the thread in the app to show its page, or open a page (browser_navigate).' })
-            if (entry.control.kind === 'user') throw takenOver()
-            const url = entry.contents.getURL()
-            if (url && !drivable(entry, here(entry))) throw notLocal(here(entry), entry)
-            // Another session (the agent's from before its daemon restarted) gives way.
-            end(entry, PAGE_EVENTS.detached, { reason: 'Another session took the page.' })
-            hold(entry.contents)
-            const session: Session = { id: drive.session, page: entry, notify, worlds: new Set(), objects: new Set(), contexts: new Map(), requests: new Map() }
-            const offMessage = listen(entry, session)
-            entry.control = { kind: 'agent', session, unseen: false, unrevealed: false, offMessage }
-            sessions.set(session.id, session)
-            // Drawn for the agent where no window draws it, before anything's asked of it.
-            sight(entry)
+            attaching.add(drive.session)
+            const wanted = () => { if (!attaching.has(drive.session)) throw new RpcError('detached', 'It was let go of while it opened.') }
             try {
-              await attachFrames(entry)
-            } catch (error) {
-              sessions.delete(session.id)
-              if (entry.control.kind === 'agent' && entry.control.session === session) letGo(entry)
-              throw error
-            }
-            telling(entry)
-            // A dialog already open: the session hears of it at once.
-            const open = dialogInfo(entry)
-            if (open) notify({ session: session.id, method: PAGE_EVENTS.dialog, params: { dialog: open } as Json })
-            return { url, title: entry.contents.getTitle(), ...(entry.control.kind === 'agent' && entry.control.unseen ? { unseen: true } : {}) } satisfies PageInfo
+              const entry = pageOf(drive.thread, drive.pane) ?? (drive.open ? await openUnseen(drive.thread, drive.pane, drive.open) : undefined)
+              wanted()
+              if (!entry) throw new RpcError('no_page', 'The Browser pane isn\'t open in a window here.', { hint: 'Open the thread in the app to show its page, or open a page (browser_navigate).' })
+              if (entry.control.kind === 'user') throw takenOver()
+              const url = entry.contents.getURL()
+              if (url && !drivable(entry, here(entry))) throw notLocal(here(entry), entry)
+              // Another session (the agent's from before its daemon restarted) gives way.
+              end(entry, PAGE_EVENTS.detached, { reason: 'Another session took the page.' })
+              hold(entry.contents)
+              const session: Session = { id: drive.session, page: entry, notify, worlds: new Set(), objects: new Set(), contexts: new Map(), requests: new Map() }
+              const offMessage = listen(entry, session)
+              entry.control = { kind: 'agent', session, unseen: false, unrevealed: false, offMessage }
+              sessions.set(session.id, session)
+              // Drawn for the agent where no window draws it, before anything's asked of it.
+              sight(entry)
+              try {
+                await attachFrames(entry)
+                wanted()
+              } catch (error) {
+                sessions.delete(session.id)
+                if (entry.control.kind === 'agent' && entry.control.session === session) letGo(entry)
+                throw error
+              }
+              telling(entry)
+              // A dialog already open: the session hears of it at once.
+              const open = dialogInfo(entry)
+              if (open) notify({ session: session.id, method: PAGE_EVENTS.dialog, params: { dialog: open } as Json })
+              return { url, title: entry.contents.getTitle(), ...(entry.control.kind === 'agent' && entry.control.unseen ? { unseen: true } : {}) } satisfies PageInfo
+            } finally { attaching.delete(drive.session) }
           }
           case 'send': {
             const session = requireSession(drive.session)
@@ -1149,6 +1158,7 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
             return [...entry.targets.values()].map((t) => ({ frame: t.frame, parent: t.parent, url: said(entry, t.url), allowed: targetOk(entry, t) }) satisfies PageFrame)
           }
           case 'detach': {
+            attaching.delete(drive.session)
             const session = sessions.get(drive.session)
             sessions.delete(drive.session)
             if (session && session.page.control.kind === 'agent' && session.page.control.session === session) {

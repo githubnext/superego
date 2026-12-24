@@ -20,8 +20,6 @@ import type { Clients } from './clients.ts'
 export const DRIVE_TIMEOUT = 20_000
 /** How long an app has to say whether it has a pane's page (`find`): past it, it's taken not to. */
 export const FIND_TIMEOUT = 3_000
-/** The event that ends a session. */
-export const DETACHED = PAGE_EVENTS.detached
 /** How much each `PageFound` counts for, choosing an app: the one showing the page first. */
 export const FOUND_RANK: Record<PageFound['page'], number> = { shown: 3, drawn: 2, kept: 1, none: 0 }
 
@@ -162,13 +160,16 @@ export class Pages {
       const id = randomUUID()
       const session: Session = { id, client: host.info.id, unseen: false, listeners: new Map(), abort: new AbortController() }
       this.#sessions.set(id, session)
+      const attaching = host.call<PageInfo>('page.drive', { op: 'attach', session: id, thread, pane, open } satisfies PageDrive)
       try {
-        const page = await within(host.call<PageInfo>('page.drive', { op: 'attach', session: id, thread, pane, open } satisfies PageDrive))
+        const page = await within(attaching)
         session.unseen = page.unseen === true
         return this.#session(session, host, page, thread)
       } catch (error) {
         this.#sessions.delete(id)
         const rpc = error instanceof RpcError ? error : new RpcError('error', error instanceof Error ? error.message : String(error))
+        // Given up on, and attached to after all: let go of, or the app would say the agent has it.
+        if (rpc.kind === 'timeout') attaching.then(() => host.call('page.drive', { op: 'detach', session: id } satisfies PageDrive)).catch((late: unknown) => console.error(`${host.info.label}, attaching late:`, late))
         // Another app may have it: only "not here" is worth asking the next.
         if (rpc.kind !== 'no_page') throw rpc
         refused ??= rpc

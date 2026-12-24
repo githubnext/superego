@@ -47,7 +47,11 @@ function setup() {
   })
   // The app with no window: a pane's page opened for the agent, in none.
   const opened: { url: string; page: ReturnType<typeof fakePage>; unseen: boolean[]; handle?: PageHandle }[] = []
+  let held: Promise<void> | undefined
+  /** Pages take until what this returns is called to open. */
+  const hold = () => { let go!: () => void; held = new Promise((resolve) => { go = resolve }); return go }
   pages.opener(async (pane: WebViewPane, url) => {
+    await held
     const page = fakePage(url)
     const record: (typeof opened)[number] = { url, page, unseen: [] }
     record.handle = pages.add({
@@ -62,7 +66,7 @@ function setup() {
   daemon.on('page.event', (event: PageEvent) => { heard.push(event) })
   const drive = (params: PageDrive) => daemon.call('page.drive', params)
   const kindOf = (work: Promise<unknown>) => work.then(() => 'passed', (e: RpcError) => e.kind)
-  return { pages, opened, shown, heard, daemon, drive, kindOf }
+  return { pages, opened, shown, heard, daemon, app, drive, kindOf, hold }
 }
 
 it("drives a page for a thread on another machine, where no window shows it, in that machine's own addresses", async () => {
@@ -168,4 +172,22 @@ it("never lets another machine's thread reach this computer, however its address
     expect(await reachesHere('box', url, back), url).toBe(true)
   }
   expect(await reachesHere('box', 'superego-artifact://box/t1/page.html', back)).toBe(false)
+})
+
+it('lets go of a page still opening as its machine goes, or gives it up', async () => {
+  for (const how of ['link', 'detach'] as const) {
+    const { pages, opened, drive, daemon, app, hold } = setup()
+    const go = hold()
+    const attached = drive({ op: 'attach', session: 's1', thread: 't1', pane: 'p1', open: {} }).then(() => 'attached', (error: RpcError) => error.kind)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    if (how === 'link') app.close()
+    else await drive({ op: 'detach', session: 's1' })
+    go()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    if (how === 'detach') expect(await attached).toBe('detached')
+    expect(opened, how).toHaveLength(1)
+    // Nobody uses it: it isn't said to be the agent's.
+    expect(pages.unseen(), how).toEqual([])
+    daemon.close()
+  }
 })

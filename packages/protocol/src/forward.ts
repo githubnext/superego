@@ -72,7 +72,8 @@ export function pipeForward(channel: Channel, socket: ForwardSocket) {
     socket.once('drain', done)
     socket.once('close', done)
   }))
-  channel.ended.then(() => socket.end(), (error: Error) => {
+  channel.ended.then(() => socket.end(), () => {}) // Aborted: below, whether its other side had ended already or not.
+  channel.closed.catch((error: Error) => {
     failed = true
     socket.destroy(error)
   })

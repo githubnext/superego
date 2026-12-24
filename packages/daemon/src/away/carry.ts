@@ -2,14 +2,19 @@
 // each a `relay` channel here piped to one of the kind asked for there; and the other way, the pages that machine's
 // extensions drive. This daemon offers it `pages` as an app would, and passes each `page.drive` on to an app of its own
 // that shows pages, saying which machine's it is; what a page does goes back to the machine whose session it is.
-import { RpcError, type Channel, type ClientInfo, type PageDrive, type PageEvent, type PageFound, type PageSite, type RpcPeer } from '@superegotools/protocol'
-import { DETACHED, FIND_TIMEOUT, FOUND_RANK } from '../pages.ts'
+import { PAGE_EVENTS, RpcError, type Channel, type ClientInfo, type PageDrive, type PageEvent, type PageFound, type PageSite, type RpcPeer } from '@superegotools/protocol'
+import { FIND_TIMEOUT, FOUND_RANK } from '../pages.ts'
+
+const DETACHED = PAGE_EVENTS.detached
+/** What ends a session, as the app tells it. */
+const ENDS = new Set<string>([DETACHED, PAGE_EVENTS.takenOver])
 
 /** Join two channels, each end's data handed on at the other's pace: read here is only what was written there. */
 export function pipe(a: Channel, b: Channel) {
   for (const [from, to] of [[a, b], [b, a]] as const) {
     from.onData((bytes) => to.write(bytes))
-    from.ended.then(() => to.end(), (error: Error) => to.abort(error.message))
+    from.ended.then(() => to.end(), () => {}) // Aborted: below, its half ended already or not.
+    from.closed.catch((error: Error) => to.abort(error.message))
   }
 }
 
@@ -24,6 +29,7 @@ export function createCarry(clients: Offering) {
   const sessions = new Map<string, { client: string; peer: RpcPeer; drop(): void }>()
   // One that knows nothing of `machine` would take a page of another machine's for this one's.
   const apps = (feature = 'pages') => clients.offering(feature).filter(({ info }) => !info.from && info.features?.includes('page-machines'))
+  const left = () => new RpcError('detached', 'The machine that asked is gone.')
   const none = () => new RpcError('no_page', 'No Superego app is open to show the page.', { hint: 'Open the app, then try again.' })
 
   /** The apps to try for a pane's page, the one showing it first. */
@@ -49,8 +55,16 @@ export function createCarry(clients: Offering) {
       case 'attach': {
         let refused: unknown
         for (const { app } of await ranked(machine, asked.thread, asked.pane)) {
-          sessions.set(asked.session, { client: app.info.id, peer, drop: () => { app.call('page.drive', { op: 'detach', session: asked.session, machine }).catch((error: unknown) => console.error('Letting go of a page:', error)) } })
-          try { return await to(app) } catch (error) {
+          // Its machine went while the apps were asked: nobody's to attach for.
+          if (peer.closed) throw left()
+          const session = { client: app.info.id, peer, drop: () => { app.call('page.drive', { op: 'detach', session: asked.session, machine }).catch((error: unknown) => console.error('Letting go of a page:', error)) } }
+          sessions.set(asked.session, session)
+          try {
+            const page = await to(app)
+            // Or while the app opened it: what was let go of then wasn't its yet.
+            if (peer.closed) { session.drop(); throw left() }
+            return page
+          } catch (error) {
             sessions.delete(asked.session)
             if (!(error instanceof RpcError && error.kind === 'no_page')) throw error
             refused ??= error
@@ -101,7 +115,8 @@ export function createCarry(clients: Offering) {
       const session = sessions.get(event?.session)
       if (!session || session.client !== client) return false
       session.peer.notify('page.event', event)
-      if (event.method === DETACHED) sessions.delete(event.session)
+      // Over there from then: it's let go of by nobody else.
+      if (ENDS.has(event.method)) sessions.delete(event.session)
       return true
     },
     /** An app went: the pages it had are gone with it. */

@@ -13,11 +13,14 @@ beforeEach(async () => { w = await workspace(); for (const say of ['error', 'war
 afterEach(async () => { await w.end(); vi.restoreAllMocks() })
 
 let api!: DaemonApi
+let sunk = ''
 /** On the box: a shell that shouts what it's told, and a pane that can be read. */
 const tools = defineDaemonExtension({
   name: 'tools', version: '1.0.0', api: '^5.93', panes: { board: { about: 'a board', read: 'its cards' } },
   setup(superego) {
     api = superego
+    // Says all it has at once, and goes on listening.
+    superego.channel('tools.sink', (channel) => { channel.onData((bytes) => { sunk += Buffer.from(bytes).toString() }); channel.end() })
     superego.channel('tools.shell', (channel, { deny }: { deny?: boolean }) => {
       if (deny) throw new Error('No shell here')
       channel.onData((bytes) => channel.write(Buffer.from(Buffer.from(bytes).toString().toUpperCase())))
@@ -53,6 +56,19 @@ it('streams both ways to a machine it owns, whole and at the pace it is read, un
   await h.api.machines.sleep(h.id)
   expect(await ended).toBe('It is going to sleep')
   await expect(open(peer, h.id, 'tools.shell')).rejects.toMatchObject({ kind: 'asleep' })
+})
+
+it('closes a stream the machine ended its half of, once nothing may be written there', async () => {
+  const b = await box(w, 'box', [tools])
+  const h = await home(w, b.owner)
+  const id = await linked(h, b)
+  sunk = ''
+  const there = await h.relay.channel(id, 'tools.sink', {})
+  await there.ended
+  await there.write(Buffer.from('seeds'))
+  await until(() => sunk === 'seeds')
+  h.away.store.transaction(() => h.away.machines.change(id, { reserved: 'job' }))
+  await until(() => there.write(Buffer.from('')).then(() => there.write(Buffer.from('.'))).then(() => false, () => true), 'it closed', 1_000)
 })
 
 it("loads a page of its localhost", async () => {

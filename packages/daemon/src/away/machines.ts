@@ -780,7 +780,8 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
     if (now?.state !== 'up' || now.reserved) { opened.abort('It is going to sleep'); throw now?.reserved ? archiving() : isAsleep(now ?? row) }
     live.channels.add(opened)
     const over = () => { live.channels.delete(opened) }
-    opened.ended.then(over, over)
+    // Both ways: one the machine has said its last on may still be written to.
+    opened.closed.then(over, over)
     return opened
   }
   function hangUp(live: Live, why: string) { for (const open of [...live.channels]) open.abort(why) }

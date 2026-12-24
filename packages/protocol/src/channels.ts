@@ -32,6 +32,11 @@ export interface Channel {
   readonly kind: string
   /** Settles when the other side has ended its half (resolves) or either side aborted (rejects). */
   readonly ended: Promise<void>
+  /**
+   * Settles when nothing passes either way any more: both sides have ended their halves (resolves), or either aborted
+   * (rejects), the other's half ended already or not.
+   */
+  readonly closed: Promise<void>
   /** Queue `bytes`; resolves once all of it is handed to the transport, so a writer that awaits keeps pace. */
   write(bytes: Uint8Array): Promise<void>
   /** No more data from this side, after what is queued. */
@@ -62,8 +67,10 @@ class PeerChannel implements Channel {
   #waiting: Uint8Array[] = []
   #removeSource: () => void
   #settle!: { resolve(): void; reject(error: Error): void }
+  #close!: { resolve(): void; reject(error: Error): void }
   /** Settles when the other side has ended its half (resolves) or either side aborted (rejects). */
   readonly ended: Promise<void>
+  readonly closed: Promise<void>
 
   constructor(channels: Channels, id: string, kind: string, credit: number, window: number) {
     this.#channels = channels
@@ -74,6 +81,8 @@ class PeerChannel implements Channel {
     this.#window = window
     this.ended = new Promise((resolve, reject) => { this.#settle = { resolve, reject } })
     this.ended.catch(() => {})
+    this.closed = new Promise((resolve, reject) => { this.#close = { resolve, reject } })
+    this.closed.catch(() => {}) // Who it matters to listens.
     this.#removeSource = channels.peer.addSource({ next: () => this.#next() })
   }
 
@@ -157,12 +166,14 @@ class PeerChannel implements Channel {
     this.#aborted = error
     for (const item of this.#queue.splice(0)) item.failed?.(error)
     this.#settle.reject(error)
+    this.#close.reject(error)
     this.#removeSource()
     this.#channels.forget(this.id)
   }
 
   #done() {
     if (this.#endSent && this.#endReceived) {
+      this.#close.resolve()
       this.#removeSource()
       this.#channels.forget(this.id)
     }
