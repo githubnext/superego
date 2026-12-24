@@ -234,6 +234,8 @@ it('is kept under a name, with a colour, and removed only as the asker saw it', 
   await expect(h.away.machines.keep(id, 'Builds')).rejects.toMatchObject({ kind: 'busy' })
   await expect(h.call(id, 'thread.rename', { thread, title: 'x' })).rejects.toMatchObject({ kind: 'busy', message: 'Archiving…' })
   expect(await h.call(id, 'thread.list')).toHaveLength(1)
+  // What a window shows is told all the same: its machine is to know it once the archive is given up.
+  expect(await h.call(id, 'client.view', { window: 'w', thread, focused: true })).toBeNull()
   h.away.store.transaction(() => h.away.machines.change(id, { reserved: null }))
   const removed: (string | undefined)[] = []
   h.away.use.archive = (machine) => { removed.push(machine.thread) }

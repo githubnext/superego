@@ -1037,8 +1037,9 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
   }
 }
 
-/** What reads only: still answered while a machine is being archived. */
+/** What changes nothing there: still answered while a machine is being archived. What a window shows (`client.view`) is told as it changes, once. */
 const READS = new Set([
+  'client.view',
   'action.list', 'action.log', 'agent.models', 'artifact.read', 'extension.inspect', 'file.find', 'file.locate', 'file.read', 'file.stat', 'file.watch', 'image.read',
   'pane.resume', 'profile.module', 'profile.ui', 'settings.watch', 'thread.activity', 'thread.archived', 'thread.history', 'thread.lastAnswer', 'thread.list', 'thread.read',
   'thread.watch', 'threads.watch', 'unwatch', 'value.watch',
