@@ -69,10 +69,20 @@ it('sends each message once, in order, wherever it is killed', async () => {
     texts.push(...mine)
     await idle()
     const wake = () => peer.call('machine.wake', { id: machine })
+    // Asked right after a restart, it may have a message on its way still, or not be linked to yet: then it says so, and
+    // is asked again, as its owner would. It sleeps in the end: none keeps it up for good.
+    const asleep = async () => {
+      let why = ''
+      await until(() => peer.call('vms.sleep', {}).then(() => true, (error: { kind?: string; message: string }) => {
+        if (error.kind !== 'busy' && error.kind !== 'disconnected') throw error
+        why = error.message
+        return false
+      }), 'it to sleep', 20_000).catch((error: Error) => { throw (error as { kind?: string }).kind ? error : new Error(`${error.message}: ${why}`) })
+    }
     const steps = [
       () => send(mine[0]!), idle,
       async () => { const slept = peer.call('vms.sleep', {}).catch(() => { /* It stays up for what's written to it. */ }); await send(mine[1]!); await slept }, wake, idle,
-      () => peer.call('vms.sleep', {}),
+      asleep,
       async () => { await Promise.all([send(mine[2]!), send(mine[3]!)]) }, idle,
       () => send(mine[4]!), idle,
     ]
