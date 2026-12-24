@@ -332,22 +332,29 @@ function HeldBubble({ machine, thread, message, behind }: { machine: MachineEntr
   }
   const said = message.failed ? `Not sent: ${message.failed}` : message.sending ? 'On its way' : behind ? 'Waiting' : undefined
   return (
-    <div className="held-message" data-held={message.id} data-state={message.failed ? 'failed' : message.sending ? 'sending' : behind ? 'behind' : 'waiting'}>
+    <Bubble id={message.id} state={message.failed ? 'failed' : message.sending ? 'sending' : behind ? 'behind' : 'waiting'} text={message.text} files={message.attachments ?? []}>
+      {(said || !message.prompt || problem) && <>
+        {said && <span className={message.failed ? 'held-message__failed superego-selectable' : ''}>{said}</span>}
+        {!message.prompt && !message.sending && <button type="button" className="job-row__log-button held-message__back" disabled={busy} onClick={() => void takeBack()}>Take back</button>}
+        {problem && <span className="held-message__failed superego-selectable" role="alert">{problem}</span>}
+      </>}
+    </Bubble>
+  )
+}
+
+/** A message that isn't in the thread, as the bubble it'll be; under it, what of it and what may be done. */
+export function Bubble({ id, state, text, files, children }: { id: string; state: 'failed' | 'sending' | 'behind' | 'waiting'; text: string; files: readonly { name: string }[]; children: ReactNode }) {
+  return (
+    <div className="held-message" data-held={id} data-state={state}>
       <div className="msg msg--user">
-        {message.text && <Markdown text={message.text} breaks />}
-        {message.attachments && message.attachments.length > 0 && (
+        {text && <Markdown text={text} breaks />}
+        {files.length > 0 && (
           <div className="msg__files">
-            {message.attachments.map((file, i) => <span key={`${file.name}-${i}`} className="attachment"><span className="attachment__icon"><FileIcon size={14} aria-hidden /></span><span className="attachment__name">{file.name}</span></span>)}
+            {files.map((file, i) => <span key={`${file.name}-${i}`} className="attachment"><span className="attachment__icon"><FileIcon size={14} aria-hidden /></span><span className="attachment__name">{file.name}</span></span>)}
           </div>
         )}
       </div>
-      {(said || !message.prompt || problem) && (
-        <div className="held-message__foot">
-          {said && <span className={message.failed ? 'held-message__failed superego-selectable' : ''}>{said}</span>}
-          {!message.prompt && !message.sending && <button type="button" className="job-row__log-button held-message__back" disabled={busy} onClick={() => void takeBack()}>Take back</button>}
-          {problem && <span className="held-message__failed superego-selectable" role="alert">{problem}</span>}
-        </div>
-      )}
+      {children && <div className="held-message__foot">{children}</div>}
     </div>
   )
 }

@@ -1,6 +1,7 @@
 // A thread's transcript and composer, as the thread's column draws them (a "thread" pane, read-only: no composer):
 // scrolled back a page at a time, kept at its end as things come in, and its links followed beside it; shown at a call
 // or a question when asked (reveal.ts).
+import { UnsentMessages } from './unsent.tsx'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { EntryRecord, InboxState, LiveState } from '@earendil-works/pi-durable'
 import type { ThreadInfo } from '@superegotools/protocol'
@@ -307,6 +308,7 @@ export const ThreadBody = memo(function ThreadBody({ machine, thread, readOnly =
             </RevealCall.Provider>
             {/* What waits on the user (a question, a form, a permission): the last thing in it, where it was asked. */}
             <HeldMessages machine={machine} thread={thread} />
+            <UnsentMessages machine={machine} thread={thread} />
             <JobRow machine={machine} thread={thread} keys={!readOnly} />
             <MachineRow machine={machine} thread={thread} />
             {thread.copy?.ended && <EndedRow ended={thread.copy.ended} />}

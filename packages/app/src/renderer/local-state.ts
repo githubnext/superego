@@ -148,6 +148,24 @@ function write<T>(key: string, value: T, initial: T) {
   }
 }
 
+/** An entry of its own for every window (records.ts): whether the storage has it. One it can't take leaves what was there. */
+export function keepLocal(key: string, value: unknown): boolean {
+  try { localStorage.setItem(PREFIX + key, JSON.stringify(value)); return true } catch { return false /* Full, or unavailable: the caller's to say. */ }
+}
+export function dropLocal(key: string) { try { localStorage.removeItem(PREFIX + key) } catch { /* unavailable: there's none */ } }
+/** Every entry whose key starts with `prefix`. */
+export function localEntries<T>(prefix: string): T[] {
+  const found: T[] = []
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)
+      const value = key?.startsWith(PREFIX + prefix) ? read<T | null>(key, null) : null
+      if (value !== null) found.push(value)
+    }
+  } catch { /* unavailable: there are none */ }
+  return found
+}
+
 /** Kept for this window alone (the default), or `shared` by every window of the app. */
 export type LocalStateOptions = { shared?: boolean }
 

@@ -1,52 +1,51 @@
-// Asking for a thread, once: where the machine takes it (`start-once`) with an id kept until it's known the thread was
-// made (message-ids.ts), so the same one asked for again is the thread the first time made. Asked again as it was the
-// first time, by the same way: a machine that slept then and is up now isn't asked itself for what this computer may be
-// starting there already.
-import type { Attachment, Json, StartRefused, ThreadInfo } from '@superegotools/protocol'
+// Asking for a thread, once: where the machine takes it (`start-once`) as an attempt of its own (attempts.ts), so one
+// nobody answered is asked for again just as it was, of the machine it was asked of: one that slept then and is up now
+// isn't asked itself for what this computer may be starting there already.
+import { isStart, type Attachment, type Json, type StartRefused, type ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import type { Dispatch } from './actions.tsx'
+import { ask, begin, type Attempt } from './attempts.ts'
 import { has } from './client.ts'
-import { begin, cameBack, settle, unanswered, unresolved } from './message-ids.ts'
 import { giveBack } from './returned.ts'
 import { sayFailure } from './sidebar/state.ts'
+import { startedFrom, type Made } from './start-back.ts'
 
-/** How it was first asked for: on which machine, with what (its files apart), and what the asker needs to show it as it was. */
-type Ask = { on: string; params: Record<string, Json>; form?: Json }
+/** A thread there is now: and on which machine. */
+export type Started = { machine: string; thread: string }
+type Answer = ThreadInfo | StartRefused
 
-/**
- * Start a thread on `on`, with `params`. `key`, what's asking (its draft); `to`, where the user said, whatever way there
- * is now. `refused`: it's there, but its first message was refused, and why. Answers which machine it was asked of.
- */
-export async function startOnce(dispatch: Dispatch, { key, to, on, params, form, source }: {
-  key: string; to: string; on: MachineEntry; params: Record<string, Json>; form?: Json; source: string
-}): Promise<{ thread: ThreadInfo; refused?: string; on: string }> {
-  const said = (answer: ThreadInfo | StartRefused, on: string) => 'refused' in answer ? { ...answer, on } : { thread: answer, on }
-  if (params.place === undefined && !has(on, 'start-once')) return said(await dispatch('thread.start', params, { machine: on.id, source }) as ThreadInfo, on.id)
-  const { attachments = [], ...rest } = params
-  const { place: _place, ...what } = params
-  const { id, ask, repeated } = begin<Ask>(key, [to, what], { ask: { on: on.id, params: rest, ...(form !== undefined ? { form } : {}) }, draft: { text: '', files: [] }, again: 'any' })
-  try {
-    const answer = await dispatch('thread.start', { ...ask.params, ...((attachments as unknown[]).length ? { attachments } : {}), requestId: id }, { machine: ask.on, source })
-    settle(id)
-    return said(answer as ThreadInfo | StartRefused, ask.on)
-  } catch (error) {
-    // Asleep by now, it can't say whether it started the first time: it's asked once it's up.
-    if (repeated && (error as { kind?: string }).kind === 'asleep') {
-      cameBack(id)
-      dispatch('machine.wake', { id: ask.on }, { machine: 'local', source }).catch((why: unknown) => sayFailure('Threads', 'Couldn’t wake the machine it may have started on', why))
-      throw new Error('It may have started before its machine fell asleep. It’s being woken: try again once it’s up', { cause: error })
-    }
-    if (unanswered(error)) cameBack(id)
-    else settle(id)
-    throw error
+/** Whether it's an attempt, on record from the moment it's asked for. */
+export const isOnce = (on: MachineEntry, params: Record<string, Json>) => params.place !== undefined || has(on, 'start-once')
+
+/** It's there: what it was made of remembered, for a start given up; without its first message, that's said, and in its box. */
+function there(answer: Answer, machine: string, made: Made, prompt: string, files: Attachment[]): Started {
+  const thread = 'refused' in answer ? answer.thread : answer
+  if (isStart(thread.id)) startedFrom(thread.id, made)
+  if ('refused' in answer) {
+    giveBack(machine, thread.id, [{ content: prompt, attachments: files }])
+    sayFailure('Threads', `${thread.title} started, but its first message wasn’t sent`, new Error(answer.refused))
   }
+  return { machine, thread: thread.id }
 }
 
-/** What was asked for from `key` and never answered, as its asker showed it. */
-export const unresolvedForm = (key: string) => unresolved<Ask>(key)?.ask.form
+/**
+ * Start a thread on `on` with `params` and `files`, asked for from `key` (its box's files at `box`); `made`, the draft it's
+ * of. Nothing when nobody knows whether it did: it's listed there. Rejects when it surely didn't.
+ */
+export async function startOnce(dispatch: Dispatch, { key, box, on, params, files, made, source, gone }: {
+  key: string; box: string; on: MachineEntry; params: Record<string, Json>; files: Attachment[]; made: Made; source: string; gone(): boolean
+}): Promise<Started | undefined> {
+  const prompt = String(params.prompt ?? '')
+  if (!isOnce(on, params)) return there(await dispatch('thread.start', { ...params, ...(files.length ? { attachments: files } : {}) }, { machine: on.id, source }) as Answer, on.id, made, prompt, files)
+  const id = begin(key, { machine: on.id, method: 'thread.start', params }, files, { box, note: made as unknown as Json })
+  const asked = await ask<Answer>(dispatch, id, source, { gone })
+  return asked && there(asked.answer, on.id, made, prompt, files)
+}
 
-/** The thread's there without its first message: said, and the message in its box, to send again. */
-export function firstRefused({ machine, thread }: { machine: string; thread: ThreadInfo }, { prompt, attachments }: { prompt: string; attachments: Attachment[] }, why: string) {
-  giveBack(machine, thread.id, [{ content: prompt, attachments }])
-  sayFailure('Threads', `${thread.title} started, but its first message wasn’t sent`, new Error(why))
+/** Ask again for one nobody answered, as it was. */
+export async function startAgain(dispatch: Dispatch, { id, call, files, note }: Attempt, machine: MachineEntry | undefined, source: string): Promise<Started | undefined> {
+  // Asleep by now, it can't say whether it started the first time.
+  if (machine?.state === 'asleep') await dispatch('machine.wake', { id: machine.id }, { machine: 'local', source })
+  const asked = await ask<Answer>(dispatch, id, source, { again: true })
+  return asked && there(asked.answer, call.machine, note as unknown as Made, String(call.params.prompt ?? ''), files)
 }

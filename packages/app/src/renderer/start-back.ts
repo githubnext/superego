@@ -10,7 +10,7 @@ import { takeAllBackInto } from './taking.ts'
 const shared = { shared: true }
 const madeOf = (start: string) => `start.draft.${start}`
 
-type Made = { draft: ThreadDraft; how?: { profile: string | null; model: string | null; thinking: string | null } }
+export type Made = { draft: ThreadDraft; how?: { profile: string | null; model: string | null; thinking: string | null } }
 /** Remember what a start was made of, as it's asked for: the draft to go back to if it's given up, and what was picked in it. */
 export const startedFrom = (start: string, made: Made) => setLocalState<Made | null>(madeOf(start), made, null, shared)
 const made = (start: string) => readLocalState<Made | null>(madeOf(start), null, shared)

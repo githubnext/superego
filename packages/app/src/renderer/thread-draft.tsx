@@ -15,7 +15,7 @@
 // draft stays on this computer, `place` with it, its line what the place says a thread there starts from; its start is a
 // thread of this computer's at once, which becomes the real one.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { isStart, type Attachment, type Project, type ThreadInfo } from '@superegotools/protocol'
+import { type Attachment, type Project, type ThreadInfo } from '@superegotools/protocol'
 import { Button } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { ComposerBox, useAttachmentReads, SendButton } from './composer-box.tsx'
@@ -25,10 +25,11 @@ import { draftId, type ThreadDraft } from './history.ts'
 import { setLocalState, useLocalState } from './local-state.ts'
 import { isLive, isReadable, nounOf, resting } from './machine-state.ts'
 import { folderHere, usePlace, usePlaces } from './places.ts'
-import { boxSent } from './taking.ts'
+import { moveAttempts } from './attempts.ts'
+import { UnsentStarts } from './unsent.tsx'
 import { setDraftFiles, unkeptNote, useDraftFiles } from './prompt-state.ts'
-import { startedFrom } from './start-back.ts'
-import { firstRefused, startOnce } from './start-once.ts'
+import { afterTyped } from './composer-items.ts'
+import { isOnce, startOnce } from './start-once.ts'
 import { startParams } from './NewThread.tsx'
 import { NO_PROFILE, profileOf } from './profile-pick.tsx'
 import { StartChips, StartSummary, useStartHow, type StartHow } from './start-how.tsx'
@@ -54,6 +55,8 @@ const LISTED_WITHIN = 8000
  * (`draft.files.…`) are kept under it. Which draft it is (`draftId`), not what's picked in it since.
  */
 const draftKey = (draft: ThreadDraft) => draftId(draft)
+/** What it's started from (attempts.ts). */
+const startKey = (draft: ThreadDraft) => `start.${draftKey(draft)}`
 
 /**
  * `draft` on another machine (`to`): in its folder there, else none (a folder of one machine isn't another's); without
@@ -128,6 +131,10 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<Failure>()
   const input = useRef<HTMLTextAreaElement>(null)
+  /** What's on its way, shown in the box until it's known what became of it: on record, no longer the draft's. */
+  const [sending, setSending] = useState<{ text: string; files: Attachment[] }>()
+  const drawn = useRef<string | undefined>(undefined)
+  useEffect(() => { drawn.current = draftKey(draft); return () => { drawn.current = undefined } }, [draftKey(draft)])
   // The thread started, shown in the draft's place once the window lists it; not listed a while on, said so here.
   const [made, setMade] = useState<Selection>()
   const [unlisted, setUnlisted] = useState(false)
@@ -145,6 +152,7 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
   const move = (to: Parameters<typeof movedDraft>[1]) => {
     const next = movedDraft(draft, to)
     carry(draft, next, { text: input.current?.value ?? text, files, picks })
+    moveAttempts(startKey(draft), startKey(next))
     moved(next)
   }
   /** Wake a machine that sleeps, as it's picked or written to; why it couldn't be, said as the draft's failure. */
@@ -276,17 +284,21 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
       // A project's conversation at a place is a thread like any, called what it's about; what extensions here were to do is not for there.
       const { options: _options, title, ...bare } = unpicked
       const start = place ? { ...bare, ...(title && !draft.conversation ? { title } : {}) } : unpicked
-      const { thread: created, refused, on } = await startOnce(dispatch, {
-        key: `start.${draftKey(draft)}`, to: '', on: at ? machines.find((m) => m.id === 'local')! : machine, source: 'draft',
-        params: { ...how.params, ...startParams(start, { prompt, attachments: files }), ...(draft.conversation && !place ? { conversation: true } : {}), ...(at ? { place: at } : {}) },
-      })
-      boxSent(draftKey(draft), dispatch)
-      if (isStart(created.id)) startedFrom(created.id, { draft, how: picks })
-      if (refused !== undefined) firstRefused({ machine: on, thread: created }, { prompt, attachments: files }, refused)
-      setText('')
-      setFiles([])
+      const on = at ? machines.find((m) => m.id === 'local')! : machine
+      const params = { ...how.params, ...startParams(start, { prompt }), ...(draft.conversation && !place ? { conversation: true } : {}), ...(at ? { place: at } : {}) }
+      const key = draftKey(draft)
+      const starting = startOnce(dispatch, { key: startKey(draft), box: key, on, params, files, made: { draft, how: picks }, source: 'draft', gone: () => drawn.current !== key })
+      const once = isOnce(on, params)
+      if (once) { setSending({ text: prompt, files }); setText(''); setFiles([]) }
+      const started = await starting.catch((error: unknown) => {
+        if (once) { setText((typed) => afterTyped(prompt, [typed])); setFiles((was) => [...files, ...was]) }
+        throw error
+      }).finally(() => setSending(undefined))
+      // Nobody knows: it's listed here, to ask again.
+      if (!started) { how.refresh(); return setBusy(false) }
+      if (!once) { setText(''); setFiles([]) }
       setPicks(draftHow(draft))
-      setMade({ machine: on, thread: created.id })
+      setMade(started)
     } catch (failure) {
       console.error(`Starting ${draftTitle(draft)} on ${machine.label} failed`, failure)
       // A suggestion picked comes back in the box, to send again (allowed) or change.
@@ -338,7 +350,7 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
           )}
         </section>
       )}
-      <ComposerBox reads={reads} className="thread-draft__composer new-thread__composer" where={{ machine, cwd: draft.cwd ?? '' }} text={text} setText={setText} files={files} setFiles={setFiles}
+      <ComposerBox reads={reads} className="thread-draft__composer new-thread__composer" where={{ machine, cwd: draft.cwd ?? '' }} text={sending?.text ?? text} setText={setText} files={sending?.files ?? files} setFiles={setFiles}
         inputRef={input} aria-label="Message" autoFocus placeholder={placeholder} disabled={busy}
         action={<SendButton disabled={busy || reads.pending || !sendable || how.blocked} onClick={() => void send()} />}
         footer={{ start: <>{where(machine)}<StartChips machine={machine} start={how} disabled={busy} profile={!draft.conversation} place={Boolean(place)} /></> }}
@@ -355,6 +367,8 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
           <Slot name="draft.below" props={{ machine, draft: starting }} />
         </ComposerProvider>
       </div>
+      <UnsentStarts from={startKey(draft)} going={!sending} onStarted={(started) => { setBusy(true); setMade(started) }}
+        onBack={(words, back) => { setText((typed) => afterTyped(words, [typed])); setFiles((was) => [...back.files, ...was]) }} />
       {made && (unlisted
         ? <div className="thread-draft__unlisted" role="status">
             <p className="superego-selectable">Started, but not listed yet: {made.thread}</p>

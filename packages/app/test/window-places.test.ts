@@ -43,7 +43,7 @@ const pick = async (name: string) => {
 it('lists a place under the machines, and starts there from this computer, once', async () => {
   let lost = true
   const here = await drafting({
-    start: () => { if (lost) { lost = false; throw new Error('The answer was lost') } return inFarm(START, 'Fix the wheel', { status: { state: 'working' } }) },
+    start: () => { if (lost) { lost = false; throw Object.assign(new Error('The answer was lost'), { kind: 'undecided' }) } return inFarm(START, 'Fix the wheel', { status: { state: 'working' } }) },
   })
   expect(asked(here.calls, 'place.list')[0]).toEqual({ cwd: '/dev/farm', project: 'farm' })
   chip()!.click()
@@ -64,9 +64,9 @@ it('lists a place under the machines, and starts there from this computer, once'
 
   await ui!.type('.thread-draft textarea', 'Fix the wheel')
   $('.thread-draft .composer__send')!.click()
-  await ui!.until(() => Boolean($('.thread-draft__error')?.textContent?.includes('The answer was lost')), 'it failed')
-  expect(draftBox().value).toBe('Fix the wheel')
-  $('.thread-draft .composer__send')!.click()
+  await ui!.until(() => $('.unsent-start')?.textContent?.includes('May have started: The answer was lost.') === true, 'nobody knows')
+  expect(draftBox().value).toBe('')
+  await ui!.window!.click('Try again')
   await ui!.until(() => asked(here.calls, 'thread.start').length === 2, 'asked again')
   const [first, second] = asked(here.calls, 'thread.start')
   // The same start both times: a thread like any, not the project's conversation, nor called what the project is.

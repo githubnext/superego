@@ -13,7 +13,7 @@
 // A project not yet on every connected machine has + beside its machine: Clone it onto another (CloneProject.tsx;
 // + <its name> where there's one), the dialog then on that machine, in the clone.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { isStart, type Attachment, type Json, type PlaceInfo, type ThreadInfo } from '@superegotools/protocol'
+import { type Attachment, type Json, type PlaceInfo, type ThreadInfo } from '@superegotools/protocol'
 import { styleScope, useRegistry, type Registry } from './registry.tsx'
 import { Contained } from './contained.tsx'
 import { autoFocusOnOpen, Button, CaretRightIcon, Dialog, FolderSimpleIcon, MachineName, Menu, PlusIcon, SegmentedControl, Select } from '@superegotools/ui'
@@ -23,11 +23,12 @@ import { has, machine as client } from './client.ts'
 import { atHand, resting } from './machine-state.ts'
 import { PLACE, PlaceName, startMachines } from './machine-pick.tsx'
 import { folderHere, usePlace, usePlaces } from './places.ts'
-import { startedFrom } from './start-back.ts'
-import { firstRefused, startOnce, unresolvedForm } from './start-once.ts'
+import { afterTyped } from './composer-items.ts'
+import { isOnce, startOnce } from './start-once.ts'
+import { UnsentStarts } from './unsent.tsx'
 import { filesKept, unkeptNote, useDraftFiles } from './prompt-state.ts'
 import { NO_PROFILE, ProfileSelect } from './profile-pick.tsx'
-import { readLocalState, useLocalState } from './local-state.ts'
+import { useLocalState } from './local-state.ts'
 import { useAllProjects, useAllThreads, useMachines, useSelection, type NewThreadStart } from './state.tsx'
 import { choiceDigit, choiceKeys, keyLabel } from './keys.ts'
 import { ComposerBox, useAttachmentReads } from './composer-box.tsx'
@@ -115,8 +116,6 @@ type Failure = { kind?: string; message: string }
 
 /** What its draft is kept by. */
 const NEW = 'newThread'
-/** The dialog as it was when a start was asked for: to open so again if nobody ever answered. */
-type Form = { text: string; machine: string; place?: string; project: string | null; cwd?: string; title?: string; picks: StartHow; options: Record<string, Json> }
 
 /**
  * The projects as a row of pills, one picked, and Any folder… after them (`null`): a radio group, arrow keys moving
@@ -225,13 +224,7 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
   const [last, setLast] = useLocalState<Last>('newThread', {}, { shared: true })
   // It starts like the thread shown: asked for nothing in particular (⌘N, the title bar's button), or for its project
   // (the sidebar's + on its project). Asked for another, it starts there; with no thread shown, as last time.
-  // First, one asked for and never answered: as it was, its words still in the box, so asked for again it's the same one.
-  const [before] = useState(() => {
-    const form = asked.machine || asked.cwd ? undefined : unresolvedForm(NEW) as Form | undefined
-    return form && form.text === readLocalState('newThread.draft', '', { shared: true }) ? form : undefined
-  })
   const [start] = useState((): NewThreadStart => {
-    if (before) return { machine: before.machine, ...(before.cwd ? { cwd: before.cwd } : {}), ...(before.title ? { title: before.title } : {}), options: before.options }
     if (!selection || !shown) return asked
     // On a machine of its own, or not a thread of a machine's: only its project is another's to start in, on a machine that has it.
     if (!machines.some((m) => m.id === selection.machine) || !atHand(shown)) {
@@ -247,7 +240,7 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
   // The project picked (null: any folder). Until one is, the one it started in (any folder where its folder is none's),
   // else the last one picked, else the first listed: worked out again as the projects are heard.
   const choices = useProjectChoices(projects, machines)
-  const [projectPicked, setProjectPicked] = useState<string | null | undefined>(before?.project)
+  const [projectPicked, setProjectPicked] = useState<string | null>()
   /** What's typed over the projects and over the machines, narrowing each. */
   const projectFilter = useTypeFilter()
   const machineFilter = useTypeFilter()
@@ -294,7 +287,7 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
   const here = folderHere({ machine: machine?.id ?? 'local', cwd: cwd.trim() || undefined }, everywhere)
   const { places, error: placesFailed } = usePlaces(here)
   /** The place picked: until one is, or a machine, the last one a thread was started at, where nothing was asked for. */
-  const [placePicked, setPlacePicked] = useState<string | null | undefined>(before && (before.place ?? null))
+  const [placePicked, setPlacePicked] = useState<string | null>()
   const placeId = placePicked === undefined ? (!start.machine ? last.place : undefined) : placePicked ?? undefined
   const place = usePlace(places.some((p) => p.id === placeId && !p.unavailable) ? placeId : undefined, here, places)
   const [draft, setDraft] = useLocalState('newThread.draft', '', { shared: true })
@@ -302,8 +295,12 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
   // Kept as the prompt is, however it's closed.
   const [files, setFiles] = useDraftFiles(NEW)
   const [error, setError] = useState<Failure>()
+  /** What's on its way, shown in the box until it's known what became of it: on record (attempts.ts), no longer the draft's. */
+  const [sending, setSending] = useState<{ text: string; files: Attachment[] }>()
+  const drawn = useRef(false)
+  useEffect(() => { drawn.current = true; return () => { drawn.current = false } }, [])
   /** The profile, model and thinking picked (start-how.tsx). */
-  const [picks, setPicks] = useState<StartHow>(before?.picks ?? NO_PICKS)
+  const [picks, setPicks] = useState<StartHow>(NO_PICKS)
   const [busy, setBusy] = useState(false)
   const narrow = useNarrow()
   /** What extensions' fields are set to, by extension. */
@@ -398,6 +395,11 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
     if (!next) setCwd(undefined)
   }
 
+  /** A thread that's there now: in the window, this dialog closed (unless it was already, and another may be open). */
+  const show = (started: { machine: string; thread: string }) => {
+    if (drawn.current) onClose()
+    select(started)
+  }
   const create = async ({ allow = false } = {}) => {
     if (reads.blocked() || !machine || busy || how.blocked) return
     // What the box holds now: a keypress straight after typing can come before the typing's render.
@@ -410,22 +412,25 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
       const at = place?.id ?? (resting(machine) ? machine.id : undefined)
       const folder = place && here ? here.cwd : cwd.trim()
       const title = start.title && machine.id === start.machine ? { title: start.title } : {}
-      const form: Form = { text: prompt.current?.value ?? draft, machine: machine.id, project: project?.id ?? null, ...(place ? { place: place.id } : {}), ...(cwd.trim() ? { cwd: cwd.trim() } : {}), ...title, picks, options: fieldOptions }
-      const { thread: created, refused, on } = await startOnce(dispatch, {
-        key: NEW, to: place ? `${PLACE}${place.id}` : machine.id, on: at ? machines.find((m) => m.id === 'local')! : machine, form, source: 'new thread',
-        params: {
-          ...how.params,
-          ...startParams({ ...(folder ? { cwd: folder } : {}), ...title, options: fieldOptions }, { prompt: text, attachments: files }),
-          ...(at ? { place: at } : {}),
-        },
-      })
-      if (isStart(created.id)) startedFrom(created.id, { draft: { machine: place ? 'local' : machine.id, ...(folder ? { cwd: folder } : {}), ...title, ...(place ? { place: place.id } : {}) }, how: picks })
-      if (refused !== undefined) firstRefused({ machine: on, thread: created }, { prompt: text, attachments: files }, refused)
+      const on = at ? machines.find((m) => m.id === 'local')! : machine
+      const params = {
+        ...how.params,
+        ...startParams({ ...(folder ? { cwd: folder } : {}), ...title, options: fieldOptions }, { prompt: text }),
+        ...(at ? { place: at } : {}),
+      }
+      const made = { draft: { machine: place ? 'local' : machine.id, ...(folder ? { cwd: folder } : {}), ...title, ...(place ? { place: place.id } : {}) }, how: picks }
+      const starting = startOnce(dispatch, { key: NEW, box: NEW, on, params, files, made, source: 'new thread', gone: () => !drawn.current })
+      const once = isOnce(on, params)
+      if (once) { setSending({ text: prompt.current?.value ?? draft, files }); setDraft(''); setFiles([]) }
+      const started = await starting.catch((error: unknown) => {
+        if (once) { setDraft((typed) => afterTyped(text, [typed])); setFiles((was) => [...files, ...was]) }
+        throw error
+      }).finally(() => setSending(undefined))
+      // Nobody knows: it's listed here, to ask again.
+      if (!started) { how.refresh(); return setBusy(false) }
       setLast({ machine: machine.id, project: project?.id ?? null, ...(place ? { place: place.id } : {}) })
-      setDraft('')
-      setFiles([])
-      onClose()
-      select({ machine: on, thread: created.id })
+      if (!once) { setDraft(''); setFiles([]) }
+      show(started)
     } catch (e) {
       setError(unkeptNote(NEW) ? { message: `${(e as Failure).message}${unkeptNote(NEW)}` } : e as Failure)
       how.refresh()
@@ -500,7 +505,7 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
 
           <div className="new-thread__field" data-field="prompt">
             <span className="new-thread__label" onClick={() => focus('prompt')}>Prompt<kbd>{keyLabel(choiceKeys(KEYS.prompt))}</kbd></span>
-            <ComposerBox reads={reads} className="new-thread__composer" where={{ machine, cwd: cwd.trim() }} text={draft} setText={setDraft} files={files} setFiles={setFiles}
+            <ComposerBox reads={reads} className="new-thread__composer" where={{ machine, cwd: cwd.trim() }} text={sending?.text ?? draft} setText={setDraft} files={sending?.files ?? files} setFiles={setFiles}
               inputRef={prompt} aria-label="Prompt" autoFocus={first === 'prompt'} placeholder="What should it work on? (optional)" disabled={busy}
               onError={(message) => setError({ message })}
               onKeyDown={(event) => {
@@ -562,6 +567,8 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
               : <p>{how.unavailable.message}{how.unavailable.hint ? ` ${how.unavailable.hint}` : ''}</p>}
           </div>
         )}
+        <UnsentStarts from={NEW} going={!sending} onStarted={show}
+          onBack={(words, back) => { setDraft((typed) => afterTyped(words, [typed])); setFiles((was) => [...back.files, ...was]) }} />
         {error && (
           <div className="new-thread__error" role="alert">
             {error.kind === 'no_model' && machine ? <NoModel machine={machine} before={onClose} />

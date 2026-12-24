@@ -1,13 +1,12 @@
 // @vitest-environment happy-dom
-// What the user wrote, whatever becomes of its answer (renderer/message-ids.ts, taking.ts, start-once.ts): two messages
-// on their way at once each their own; a start asked for again as it was first asked for, whatever its machine does
-// meanwhile; New thread's files and place over a reload; a conversation's first message waiting for its machine; and
-// messages taken back from this computer acknowledged only once the window has them.
+// What the user wrote, whatever becomes of its answer (renderer/attempts.ts, unsent.tsx, taking.ts, start-once.ts): one
+// nobody answered is listed where it was sent from, by itself, to send again as it was, take back or dismiss, over a
+// reload too, a thread asked for as a message; one refused is in the box again, as ever; a conversation's first message
+// waits for its machine; and messages taken back from this computer are acknowledged only once the window has them.
 import { afterEach, expect, it, vi } from 'vitest'
 import type { PlaceInfo } from '@superegotools/protocol'
 import { mountUi, type MountOptions, type TestWindow } from '../../sdk/src/testing.ts'
-import { FILES_KEPT } from '../src/renderer/message-ids.ts'
-import { setDraftFiles } from '../src/renderer/prompt-state.ts'
+import { draftFiles, FILES_KEPT, setDraftFiles } from '../src/renderer/prompt-state.ts'
 import { $, $$, asked, at, box, held, home, inFarm, job, kept, vm, VM } from './away-fakes.ts'
 
 let ui: TestWindow | undefined
@@ -32,52 +31,87 @@ async function reload(options: MountOptions) {
 }
 const write = async (words: string) => { await ui!.type('.dock .composer textarea', words); await ui!.key('enter') }
 
-it('keeps each of two messages on their way: one arriving leaves the other to be put back after a reload, as itself', async () => {
-  const answers = [later<unknown>(), later<unknown>()]
-  const here = home({ threads: [inFarm('1', 'One')], methods: { 'thread.send': () => answers.shift()?.promise ?? { submission: 's' } } })
-  const [first] = answers
+/** The link went under a call: nobody knows whether it was done. */
+const lost = (words = 'The link dropped') => Object.assign(new Error(words), { kind: 'undecided' })
+const unsent = () => $$('.held-message, .unsent-start').map((el) => (el.querySelector('.msg--user, .unsent-start__words') as HTMLElement).textContent)
+const press = async (row: number, words: string) => {
+  const button = [...$$('.held-message, .unsent-start')[row]!.querySelectorAll('button')].find((b) => b.textContent === words)!
+  button.click()
+  await ui!.settle()
+}
+const openNew = async () => { await ui!.key('mod+n'); await ui!.until(() => Boolean($('.new-thread__machines')), 'New thread') }
+
+it('keeps two messages nobody answered apart over a reload, each sent again as itself, and no third', async () => {
+  let up = false
+  const here = home({ threads: [inFarm('1', 'One')], methods: { 'thread.send': () => up ? { submission: 's' } : new Promise(() => {}) } })
   ui = await mountUi({ window: true, machines: [here], select: { thread: '1' } })
   await ui.until(() => Boolean(box()), 'the composer')
   await write('First')
   await write('Second')
   await ui.until(() => asked(here.calls, 'thread.send').length === 2, 'both on their way')
-  first!.done({ submission: 's1' })
-  await ui.settle()
-  const second = asked(here.calls, 'thread.send')[1]
+  expect(unsent()).toEqual([])
+  const sent = asked(here.calls, 'thread.send')
   await reload({ window: true, machines: [here], select: { thread: '1' } })
-  await ui.until(() => box()?.value === 'Second', 'the one nobody answered for')
-  await ui.key('enter')
-  await ui.until(() => asked(here.calls, 'thread.send').length === 3, 'sent again')
-  expect(asked(here.calls, 'thread.send')[2]).toEqual(second)
+  await ui.until(() => unsent().length === 2, 'both, unanswered')
+  expect([unsent(), box().value]).toEqual([['First', 'Second'], ''])
+  up = true
+  await press(0, 'Send again')
+  await ui.until(() => unsent().length === 1, 'the first answered')
+  await press(0, 'Send again')
+  await ui.until(() => unsent().length === 0, 'the second too')
+  expect(asked(here.calls, 'thread.send').slice(2)).toEqual(sent)
 })
 
-it('sends the same words twice as two messages', async () => {
-  const here = home({ threads: [inFarm('1', 'One')], methods: { 'thread.send': () => new Promise(() => {}) } })
+it('leaves the box alone for one nobody answered: written on in, taken back to change, or dismissed', async () => {
+  const answers: unknown[] = [lost(), {}, lost(), {}, {}]
+  const here = home({ threads: [inFarm('1', 'One')], methods: { 'thread.send': () => { const answer = answers.shift(); if (answer instanceof Error) throw answer; return answer } } })
   ui = await mountUi({ window: true, machines: [here], select: { thread: '1' } })
   await ui.until(() => Boolean(box()), 'the composer')
   await write('continue')
-  await write('continue')
-  await ui.until(() => asked(here.calls, 'thread.send').length === 2, 'both')
-  const [one, two] = asked(here.calls, 'thread.send')
-  expect(two.requestId).not.toBe(one.requestId)
-})
-
-it('says it was sent once it’s changed: the same words written afresh later are another message', async () => {
-  let fails = true
-  const here = home({ threads: [inFarm('1', 'One')], methods: { 'thread.send': () => { if (fails) { fails = false; throw new Error('The link dropped') } return { submission: 's' } } } })
-  ui = await mountUi({ window: true, machines: [here], select: { thread: '1' } })
-  await ui.until(() => Boolean(box()), 'the composer')
-  await write('continue')
-  await ui.until(() => box().value === 'continue', 'back')
+  await ui.until(() => unsent().length === 1, 'listed')
+  expect([box().value, $('.composer__error')]).toEqual(['', null])
+  expect($('.held-message__failed')?.textContent).toBe('May not have arrived: The link dropped.')
   await write('stop')
-  await ui.settle()
-  await write('continue')
-  await ui.until(() => asked(here.calls, 'thread.send').length === 3, 'all three')
+  await ui.until(() => asked(here.calls, 'thread.send').length === 2, 'another')
+  expect(unsent()).toEqual(['continue'])
+  await press(0, 'Dismiss')
+  expect(unsent()).toEqual([])
+  await write('go')
+  await ui.until(() => unsent().length === 1, 'another')
+  await press(0, 'Take back')
+  await ui.until(() => box().value === 'go', 'in the box')
+  expect(unsent()).toEqual([])
+  box().focus()
+  await ui.key('enter')
+  await write('go')
+  await ui.until(() => asked(here.calls, 'thread.send').length === 5, 'sent, and the same words again')
   const ids = asked(here.calls, 'thread.send').map((p) => p.requestId)
-  expect(new Set(ids).size).toBe(3)
+  expect(new Set(ids).size).toBe(5)
 })
 
-it('brings a message that fails after its start became a thread back to that thread', async () => {
+it('puts a refused message back in the box, as ever; with another thread shown by then, it’s listed in its own', async () => {
+  const answer = later<unknown>()
+  const refused = () => Object.assign(new Error('No model is signed in'), { kind: 'no_model' })
+  let first = true
+  const here = home({ threads: [inFarm('1', 'One'), inFarm('2', 'Two')], methods: { 'thread.send': () => { if (first) { first = false; throw refused() } return answer.promise } } })
+  ui = await mountUi({ window: true, machines: [here], select: { thread: '1' } })
+  await ui.until(() => Boolean(box()), 'the composer')
+  await write('Fix it')
+  await ui.until(() => Boolean($('.composer__error')), 'why')
+  expect([box().value, unsent()]).toEqual(['Fix it', []])
+  await ui.key('enter')
+  await ui.until(() => asked(here.calls, 'thread.send').length === 2, 'on its way')
+  await ui.select({ thread: '2' })
+  await ui.type('.dock .composer textarea', 'Mine')
+  answer.fail(refused())
+  await ui.settle()
+  expect([box().value, unsent(), $('.composer__error')]).toEqual(['Mine', [], null])
+  await ui.select({ thread: '1' })
+  await ui.until(() => unsent().length === 1, 'in its own thread')
+  expect($('.held-message__failed')?.textContent).toBe('Not sent: No model is signed in.')
+})
+
+it('lists a message lost after its start became a thread in that thread, sent again there', async () => {
   const answer = later<unknown>()
   const start = inFarm('start.7', 'Fix it', { status: { state: 'working' } })
   const here = home({ threads: [start], values: { jobs: { [at('local', 'start.7')]: job() } }, methods: { 'thread.send': () => answer.promise } })
@@ -89,59 +123,101 @@ it('brings a message that fails after its start became a thread back to that thr
   here.setThreads([{ ...start, movedTo: { machine: 'vm', thread: '12' } }])
   machine.setThreads([inFarm('12', 'Fix it')])
   await ui.settle()
-  answer.fail(new Error('The link dropped'))
-  await ui.until(() => box()?.value === 'And the README', 'in the thread’s own composer')
-  box().focus()
-  await ui.key('enter')
+  answer.fail(lost())
+  await ui.until(() => unsent().length === 1, 'in the thread it became')
+  await press(0, 'Send again')
   await ui.until(() => asked(machine.calls, 'thread.send').length === 1, 'sent there')
-  expect(asked(machine.calls, 'thread.send')[0].requestId).toBe(asked(here.calls, 'thread.send')[0].requestId)
+  expect(asked(machine.calls, 'thread.send')[0]).toMatchObject({ thread: '12', requestId: asked(here.calls, 'thread.send')[0].requestId })
 })
 
 it('asks again for a start as it was first asked for, though its machine is up by then', async () => {
-  let lost = true
-  const here = home({ methods: { 'machine.wake': () => null, 'thread.start': () => { if (lost) { lost = false; throw new Error('The answer was lost') } return inFarm('start.7', 'Fix it', { status: { state: 'working' } }) } } })
+  let once = true
+  const here = home({ methods: { 'machine.wake': () => null, 'thread.start': () => { if (once) { once = false; throw lost() } return inFarm('start.7', 'Fix it', { status: { state: 'working' } }) } } })
   const machine = kept({ threads: [], methods: { 'thread.start': () => inFarm('99', 'Fix it') } })
   ui = await mountUi({ window: true, machines: [here, machine] })
   await ui.until(() => Boolean($('[data-project="farm"]')), 'the project')
-  await ui.key('mod+n')
-  await ui.until(() => Boolean($('.new-thread__machines')), 'New thread')
+  await openNew()
   await ui.window!.click('hetzner')
   await ui.type('.new-thread textarea', 'Fix the wheel')
   await ui.key('mod+enter')
-  await ui.until(() => Boolean($('.new-thread__error')), 'lost')
+  await ui.until(() => unsent().length === 1, 'nobody answered')
+  expect([text('.new-thread textarea'), $('.new-thread__error')]).toEqual(['', null])
   await ui.setMachine('kept', { state: 'connected', sleep: undefined } as never)
   await ui.settle()
-  await ui.key('mod+enter')
+  await press(0, 'Try again')
   await ui.until(() => asked(here.calls, 'thread.start').length === 2, 'asked again')
   const [first, second] = asked(here.calls, 'thread.start')
   expect(first.place).toBe('kept')
   expect(second).toEqual(first)
   expect(asked(machine.calls, 'thread.start')).toEqual([])
+  await ui.until(() => !$('.new-thread'), 'shown, New thread closed')
 })
 
-it('keeps New thread’s files and where it was to go over a reload, and asks for the same start', async () => {
-  const here = home({ methods: { 'place.list': () => [place], 'place.describe': () => ({ note: 'main' }), 'thread.start': () => { throw new Error('The answer was lost') } } })
+it('asks again for a cloud start after a reload as it was, though the places can’t be listed', async () => {
+  let places = true
+  const here = home({ methods: { 'place.list': () => { if (places) return [place]; throw new Error('No places') }, 'place.describe': () => ({ note: 'main' }), 'thread.start': () => { throw lost() } } })
   const options = { window: true, machines: [here] }
   ui = await mountUi(options)
   await ui.until(() => Boolean($('[data-project="farm"]')), 'the project')
-  await ui.key('mod+n')
-  await ui.until(() => Boolean($('.new-thread__machines')), 'New thread')
+  await openNew()
   await ui.window!.click('New cloud VM · Cubicle')
   await ui.type('.new-thread textarea', 'Fix the wheel')
   setDraftFiles('newThread', [file])
   await ui.settle()
-  expect($('.new-thread .attachment__name')?.textContent).toBe('wheel.png')
   await ui.key('mod+enter')
-  await ui.until(() => Boolean($('.new-thread__error')), 'lost')
+  await ui.until(() => unsent().length === 1, 'nobody answered')
+  places = false
   await reload(options)
   await ui.key('mod+n')
-  await ui.until(() => text('.new-thread textarea') === 'Fix the wheel' && $('.new-thread .attachment__name')?.textContent === 'wheel.png', 'as it was')
-  await ui.until(() => $('.new-thread__path')?.textContent === 'main', 'where it was to go')
-  await ui.key('mod+enter')
+  await ui.until(() => unsent().length === 1, 'listed still')
+  expect([unsent(), text('.new-thread textarea'), draftFiles('newThread')]).toEqual([['Fix the wheel'], '', []])
+  await press(0, 'Try again')
   await ui.until(() => asked(here.calls, 'thread.start').length === 2, 'asked again')
   const [first, second] = asked(here.calls, 'thread.start')
   expect(first).toMatchObject({ place: 'cloud', attachments: [file] })
   expect(second).toEqual(first)
+})
+
+it('keeps New thread’s files over a reload before it’s asked for', async () => {
+  const options = { window: true, machines: [home()] }
+  ui = await mountUi(options)
+  await ui.until(() => Boolean($('[data-project="farm"]')), 'the project')
+  await ui.key('mod+n')
+  await ui.until(() => Boolean($('.new-thread')), 'New thread')
+  await ui.type('.new-thread textarea', 'Fix the wheel')
+  setDraftFiles('newThread', [file])
+  await reload(options)
+  await ui.key('mod+n')
+  await ui.until(() => text('.new-thread textarea') === 'Fix the wheel' && $('.new-thread .attachment__name')?.textContent === 'wheel.png', 'as it was')
+})
+
+it('starts another while one is on its way, neither touching the other’s record nor its words', async () => {
+  const answers = [later<unknown>(), later<unknown>()]
+  const given = [...answers]
+  const here = home({ methods: { 'place.list': () => [place], 'thread.start': () => given.shift()!.promise } })
+  ui = await mountUi({ window: true, machines: [here] })
+  await ui.until(() => Boolean($('[data-project="farm"]')), 'the project')
+  await openNew()
+  await ui.type('.new-thread textarea', 'One')
+  await ui.key('mod+enter')
+  await ui.until(() => asked(here.calls, 'thread.start').length === 1, 'the first')
+  // On its way, it's in the box as it was; closed and opened again, it's listed, and the box is another's.
+  expect([text('.new-thread textarea'), unsent()]).toEqual(['One', []])
+  await ui.key('escape')
+  await ui.until(() => !$('.new-thread'), 'closed')
+  await openNew()
+  expect([text('.new-thread textarea'), unsent(), $('.unsent-start')?.textContent?.includes('Starting…')]).toEqual(['', ['One'], true])
+  await ui.type('.new-thread textarea', 'Two')
+  await ui.key('mod+enter')
+  await ui.until(() => asked(here.calls, 'thread.start').length === 2, 'the second')
+  answers[1]!.fail(lost())
+  await ui.until(() => $$('.unsent-start').length === 2 && $$('.unsent-start')[1]!.textContent!.includes('Try again'), 'the second unknown')
+  await ui.type('.new-thread textarea', 'Three')
+  answers[0]!.fail(lost())
+  await ui.until(() => $$('.unsent-start button').filter((b) => b.textContent === 'Try again').length === 2, 'both')
+  expect([unsent(), text('.new-thread textarea')]).toEqual([['One', 'Two'], 'Three'])
+  const [one, two] = asked(here.calls, 'thread.start')
+  expect(one.requestId).not.toBe(two.requestId)
 })
 
 it('starts a project’s conversation once its machine is up, once; and says why when it can’t be woken', async () => {

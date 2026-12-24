@@ -2475,6 +2475,10 @@ a.pane-header__url:hover { color: var(--superego-link); }
 /* A waiting one's Take back shows as it's pointed at or focused, its room kept; under a finger, and refused, always. */
 .held-message[data-state='waiting'] .held-message__back { opacity: 0; }
 .held-message:is(:hover, :focus-within) .held-message__back, :root[data-finger] .held-message__back { opacity: 1; }
+/* A thread asked for that nobody answered for, where it was asked for. */
+.unsent-start { display: grid; gap: var(--superego-space-1); margin-top: var(--superego-space-3); font-size: var(--superego-text-sm); }
+.unsent-start__words { margin: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.unsent-start .held-message__foot { justify-content: flex-start; padding-inline: 0; }
 .job-row { display: flex; align-items: flex-start; gap: 10px; margin: var(--superego-space-4) 0; font-size: var(--superego-text-ui); line-height: 20px; }
 .transcript + :is(.job-row, .job-ask) { margin-top: var(--superego-space-6); }
 .job-row__mark { flex: none; display: inline-grid; place-items: center; width: 13px; height: 20px; color: var(--superego-muted); }

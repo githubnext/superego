@@ -39,6 +39,8 @@ ipcMain.handle = (channel, run) => handle(channel, channel === 'superego:machine
   : channel !== 'superego:call' ? run : async (event, id, method, params = {}) => {
     const real = (m = method, p = params) => run(event, 'local', m, p)
     if (method === 'unwatch' && subs.delete(params.sub)) return answer(null)
+    // The link went under it: nobody knows whether it was done.
+    if (S.lose && ['thread.send', 'thread.start'].includes(method === 'action.run' ? params.id : method)) return { ok: false, error: { kind: 'undecided', message: 'The connection was lost' } }
     if (method === 'agent.models') return answer(id === 'local' || id === 'workbox' ? MODELS : { ...MODELS, models: group('OpenRouter') })
     if (id === 'local') {
       if (method === 'suggestions.opening') return answer({ prompts: [] })
@@ -215,6 +217,27 @@ await openApp({ name: 'cloud', timeout: 460_000 }, async (t) => {
   await ready(`Boolean(document.querySelector('.held-message__failed'))`, 'refused')
   await end()
   await both('held')
+
+  // ── Nobody answered ─────────────────────────────────────────────────────────────────────────────────────────────
+  on('connected')
+  S.lose = true
+  await ready(`!document.querySelector('.held-message')`, 'nothing held')
+  for (const words of ['Can it refuse a clock set back?', 'And say so in the README.']) { await t.type('.dock .composer textarea', words, { enter: true }); await until(`[...document.querySelectorAll('.held-message')].some((m) => m.textContent.includes(${JSON.stringify(words)}))`, words) }
+  await blur()
+  await end()
+  await both('unanswered')
+  t.key('n')
+  await until(`Boolean(document.querySelector('.new-thread__machines'))`, 'New thread')
+  await t.type('.new-thread textarea', PROMPT)
+  await run(`document.querySelector('.new-thread textarea').focus(); 1`)
+  t.key('Enter', [])
+  await until(`Boolean(document.querySelector('.unsent-start'))`, 'the start nobody answered for')
+  await blur()
+  await both('unanswered-start')
+  S.lose = false
+  await t.click('.unsent-start button', 'Dismiss')
+  await shut('.new-thread')
+  for (let i = 0; i < 2; i++) await t.click('.held-message button', 'Dismiss')
 
   // ── Archiving ───────────────────────────────────────────────────────────────────────────────────────────────────
   const archive = (job) => { on('connected'); S.jobs = { [at('vm', '12')]: { id: 'j', token: String(++count), what: 'archive', kind: VM, since: Date.now(), ...job } } }

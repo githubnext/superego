@@ -1,7 +1,10 @@
 import { useSyncExternalStore } from 'react'
 import type { Attachment } from '@superegotools/protocol'
 import { readLocalState, setLocalState } from './local-state.ts'
-import { fits } from './message-ids.ts'
+
+/** The most characters of files kept in the window's storage with one message: it holds some 5 million in all, for everything. */
+export const FILES_KEPT = 1_500_000
+export const fits = (files: readonly Attachment[]) => files.reduce((sum, file) => sum + file.data.length, 0) <= FILES_KEPT
 
 // The files attached to a message not sent yet, by what it's for: kept while the window's open, whatever it shows, and
 // in its storage too where they're small enough (`fits`), so a reload keeps them as it keeps the words.
