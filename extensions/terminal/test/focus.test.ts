@@ -5,7 +5,7 @@
 import { afterEach, beforeAll, expect, it } from 'vitest'
 import type { Pane } from '@superegotools/protocol'
 import { keyLabel } from '@superegotools/app/ui'
-import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superegotools/sdk/testing'
+import { daemonMachine, fakeMachine, mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superegotools/sdk/testing'
 import { terminalExtension } from '../src/daemon.ts'
 import terminal from '../src/ui.tsx'
 
@@ -91,4 +91,48 @@ it('gives the textarea the keyboard as the focused terminal is drawn, a paste th
   column.querySelector<HTMLButtonElement>('.panes__close')!.focus()
   await ui.until(() => !indicator() && !column.textContent!.includes(release), 'a header control has the keyboard')
   expect(column.textContent).not.toContain(note)
+})
+
+it('comes back by itself as a machine that was being put away takes work again', async () => {
+  daemon = await testDaemon({ model: 'echo', extensions: [terminalExtension({ shell: () => ({ file: '/bin/bash', args: ['--norc', '--noprofile'] }) })] })
+  const thread = await daemon.thread(undefined, { title: 'Terminal', cwd: daemon.dataDir })
+  await daemon.dispatch<Pane>('pane.open', { thread: thread.id, kind: 'terminal' })
+  // A machine an extension owns, its archive this computer's to say.
+  const vm = daemonMachine(daemon, 'vm')
+  Object.assign(vm.entry, { owner: 'vms', kind: { icon: 'cloud', noun: 'VM' }, thread: thread.id })
+  const home = fakeMachine({ features: ['places', 'away'], values: { jobs: {}, held: {} } as never })
+  ui = await mountUi({ window: true, extensions: [terminal], machines: [home, vm] })
+  // As that computer has it: what's open there is hung up on, and nothing more is let through meanwhile.
+  let archiving = false
+  let tries = 0
+  const open: (() => void)[] = []
+  const channel = window.superego.channel!
+  window.superego.channel = async (...at) => {
+    tries++
+    if (archiving) throw new Error('Archiving…')
+    const real = await channel(...at)
+    return { ...real, onClose: (listener) => { open.push(() => listener('Archiving…')); real.onClose(listener) } }
+  }
+  const job = (state: string) => ({ [`vm/${thread.id}`]: { id: 'j', token: state, what: 'archive', state, title: 'Commit 2 files before archiving?', since: 1, choices: [] } })
+  const screen = () => document.querySelector<HTMLElement & { text?: () => string }>('.terminal-pane__screen')
+  const problem = () => document.querySelector('.terminal-pane__problem')?.textContent
+  await ui.select({ machine: 'vm', thread: thread.id })
+  await ui.until(() => Boolean(screen()?.text?.()), 'the terminal drawn')
+
+  archiving = true
+  home.setValue!('jobs', job('asking') as never)
+  for (const hangUp of open.splice(0)) hangUp()
+  // Nothing to press: it can't be reached till that's over.
+  await ui.until(() => problem() === 'Archiving…', 'hung up on')
+  home.setValue!('jobs', job('running') as never)
+  await ui.settle()
+  expect([problem(), tries]).toEqual(['Archiving…', 1])
+
+  archiving = false
+  home.setValue!('jobs', {} as never)
+  await ui.until(() => tries === 2 && !problem() && Boolean(screen()?.text?.()), 'back by itself')
+  // Closed for another reason, it's the user's to press.
+  for (const hangUp of open.splice(0)) hangUp()
+  await ui.until(() => problem() === 'Archiving…Reconnect', 'Reconnect')
+  expect(tries).toBe(2)
 })

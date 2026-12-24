@@ -220,12 +220,15 @@ await openApp({ name: 'cloud-real', timeout: 470_000 }, async (t) => {
   steer('fail', 'the disk is full')
   steer('hold')
   await says('Not archived')
+  await t.check(`document.querySelector('.terminal-pane__problem')?.textContent === 'Archiving…'`, 'its terminal hung up on meanwhile')
   await end()
   await both('archive-failed')
   steer('fail')
   // Written to, it goes on; then asleep, and archived from there.
   await write('One more thing')
   await until(`!${row} && !document.querySelector('.held-message') && [...document.querySelectorAll('.transcript .msg')].filter((m) => m.textContent.includes('One more thing')).length === 1`, 'kept working, and sent', 60_000)
+  // Its terminal, hung up on as the archive began, is back by itself.
+  await until(`Boolean(document.querySelector('.terminal-pane__screen canvas')) && !document.querySelector('.terminal-pane__problem') && [...document.querySelectorAll('.terminal-pane__screen')].some((s) => s.text?.().length > 0)`, 'its terminal back', 30_000)
   await until(`window.superego.call('${vm}', 'thread.list', {}).then((l) => ['done', 'idle', 'error'].includes(l[0]?.status.state))`, 'that answered', 60_000)
   await run(`document.querySelector('.thread__archive').click(); 1`)
   // Asked about files again, if that changed any.

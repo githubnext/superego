@@ -5,7 +5,8 @@
 // on the desktop is a later step (Reforge tasks 33–35: https://reforge.build/githubnext/superego/tasks/33, /34, /35).
 // Its header's @ (and `@terminal:` in the composer) puts it in a message: the agent's told which, and reads it.
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { call, channel as openChannel, CheckIcon, CopyIcon, copyText, defineAction, defineUiExtension, has, keyLabel, PaneAction, PaneButton, PaneHeader, PaneNote, StatusGlyph, usePaneMention, useTabNote, useValue, XIcon, type BridgeChannel, type PaneProps } from '@superegotools/app/ui'
+import { call, channel as openChannel, CheckIcon, CopyIcon, copyText, defineAction, defineUiExtension, has, keyLabel, PaneAction, PaneButton, PaneHeader, PaneNote, StatusGlyph, useMachines, usePaneMention, useTabNote, useValue, XIcon, type BridgeChannel, type PaneProps } from '@superegotools/app/ui'
+import { JOBS } from '@superegotools/protocol'
 import { autoFocusOnOpen, mediaQuery, TerminalIcon } from '@superegotools/ui'
 import './styles.css'
 import { isReenterKey, isReleaseKey, REENTER_KEYS } from './keys.ts'
@@ -98,6 +99,16 @@ function windowTakes(event: KeyboardEvent) {
   return event.ctrlKey && event.shiftKey && !['KeyC', 'KeyV'].includes(event.code)
 }
 
+/**
+ * Whether the machine is being put away (an archive, a deletion), as this computer's daemon says: it hangs up on every
+ * channel there, and lets none through until that's over or given up.
+ */
+function usePutAway(machine: PaneProps['machine']): boolean {
+  const home = useMachines().find((m) => m.id === 'local')
+  const jobs = useValue<Record<string, { what: string }>>(machine.owner ? home : undefined, JOBS) ?? {}
+  return Object.entries(jobs).some(([at, { what }]) => at.startsWith(`${machine.id}/`) && what !== 'start')
+}
+
 /** A shell on the thread's machine, in its folder: attached while the pane is shown, running whether or not it is. */
 function TerminalPane({ machine, thread, pane }: PaneProps) {
   const host = useRef<HTMLDivElement>(null)
@@ -112,6 +123,13 @@ function TerminalPane({ machine, thread, pane }: PaneProps) {
   const touchHandle = useRef<TouchSelectionHandle | null>(null)
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const connected = machine.state === 'connected'
+  const putAway = usePutAway(machine)
+  // Taking work again, it's attached to anew, as after a wake.
+  const wasPutAway = useRef(putAway)
+  useEffect(() => {
+    if (wasPutAway.current && !putAway) setAttempt((n) => n + 1)
+    wasPutAway.current = putAway
+  }, [putAway])
   const status = (useValue<TerminalStatuses>(machine, STATUS, { scope: thread.id }) ?? {})[pane.id]
   usePaneMention({ kind: MENTION, id: pane.id })
   useTabNote(status ? <StatusGlyph status={status} /> : null, status ? JSON.stringify(status) : '')
@@ -335,7 +353,7 @@ function TerminalPane({ machine, thread, pane }: PaneProps) {
       {problem && connected && (
         <div className="terminal-pane__problem">
           <span>{problem}</span>
-          <PaneButton onClick={() => setAttempt((n) => n + 1)}>Reconnect</PaneButton>
+          {!putAway && <PaneButton onClick={() => setAttempt((n) => n + 1)}>Reconnect</PaneButton>}
         </div>
       )}
     </div>
