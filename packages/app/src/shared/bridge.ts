@@ -70,7 +70,7 @@ export type SuperegoBridge = {
   webView?(options: { url: string; partition: WebViewPartition; pane?: WebViewPane; machine?: MachineId }): BridgeWebView
   /**
    * Open a channel of `kind` on a machine's daemon: a byte stream both ways (a terminal's). Absent from a bridge
-   * that can't; in a browser, only to the daemon that served the page.
+   * that can't; in a browser, another machine's goes through the daemon that served the page.
    */
   channel?(machine: MachineId, kind: string, params: unknown): Promise<BridgeChannel>
   /**

@@ -26,6 +26,10 @@ export const isLive = (machine: Stated | undefined, thread?: Pick<ThreadInfo, 'i
 /** At rest, or on its way up. */
 export const resting = (machine: Stated | undefined) => machine?.state === 'asleep' || machine?.state === 'waking'
 
+/** It can be asked to do something, its machine woken for it first (`awake`, away.tsx): up, or a thread there that's shown from its copy meanwhile. */
+export const isWakeable = (machine: Stated | undefined, thread: Pick<ThreadInfo, 'id' | 'copy'>) =>
+  isLive(machine, thread) || (resting(machine) && !isAway(thread.id))
+
 /** The machines any thread may start on or go to: not one that belongs to a thread. */
 export const sharedOf = <M extends Pick<MachineEntry, 'thread'>>(machines: readonly M[]) => machines.filter(isShared)
 

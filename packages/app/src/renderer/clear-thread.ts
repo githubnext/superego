@@ -5,6 +5,7 @@ import { arr, obj, opt, str, unknown, type ThreadInfo } from '@superegotools/pro
 import type { MachineEntry } from '../shared/bridge.ts'
 import { APP } from '../shared/app-settings.ts'
 import { defineWindowAction, type WindowContext } from './actions.tsx'
+import { awake } from './away.tsx'
 import { has } from './client.ts'
 import { startFrom } from './NewThread.tsx'
 import { pinAt, PINS, pinsOf, unpin } from './pins.ts'
@@ -49,6 +50,7 @@ export async function clearThread(registry: Registry, c: WindowContext, at: { ma
   const { machine: _machine, ...start } = startLike(registry, machine, thread)
   // Archiving may already have removed the original pin by the time the daemon answers.
   const index = pinsOf(c.appSetting(PINS)).findIndex(pin => pin.machine === at.machine && pin.thread === at.thread)
+  await awake(c.dispatch, machine, 'clear')
   const { created, archiveError } = await c.dispatch('thread.replace', {
     thread: at.thread,
     ...start, ...first.prompt ? { prompt: first.prompt } : {}, ...first.attachments?.length ? { attachments: first.attachments } : {},

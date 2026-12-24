@@ -6,7 +6,8 @@
 - Lead runs lanes on a cloud machine you keep, as on any other you reach; asleep, it asks you to wake it, and where a project's lanes are set to run there its board has Wake.
 - Extensions: `secrets.move` (API 5.96) puts a secret of an extension's under another of its keys, so the user isn't asked for it again.
 - A message whose answer was lost (the link dropped, the app closed as it was sent) comes back to the composer and, sent again unchanged, is never delivered twice; files attached to a message, or in New thread, survive a reload, as its words do; two messages sent one right after the other each keep their own.
-- The window is ready for machines that sleep and places to start a thread: threads there stay listed and readable, writing wakes the machine, and a start, an archive or a deletion says how it goes at the thread's end. Nothing offers one yet.
+- In a browser, a terminal beside a thread on another machine works too, through the machine serving the page.
+- The window is ready for machines that sleep and places to start a thread: threads there stay listed and readable, writing wakes the machine (so do `/clear`, `/compact` and handing one off), and a start, an archive or a deletion says how it goes at the thread's end. Nothing offers one yet.
 - `superego do thread.start`, `thread.replace` and `thread.handoff` take a `requestId`: asked again with the same one (a lost connection, a restart), you get the thread made the first time, its first message sent once.
 - Extensions: API 5.96 lets one offer a place to start a thread and own the machines it makes there (`superego.place`, `superego.machines.own`): the thread is there at once and moves to the machine once it's ready, and archiving it brings its branches and conversation to this computer before the machine is deleted.
 - `superego project path add <dir> -m <machine>` adds this computer's project on another machine again, instead of refusing with "project.records can't be run from cli".

@@ -35,7 +35,7 @@
 // right-click, or `project.focus`) narrows this window's sidebar to it: its row and its pinned threads, a "Focused on"
 // bar above them; × on the bar, Esc in the sidebar, or the action again, out of it.
 // The spacing is the sidebar's custom properties (styles.css).
-import { isLive, sharedOf } from '../machine-state.ts'
+import { isLive, isWakeable, sharedOf } from '../machine-state.ts'
 import { useDoing, useJob } from '../away.tsx'
 import { isCancelled, type Doing } from '../away-threads.ts'
 import { MachineDot, MachineMark, OwnMark } from '../machine-mark.tsx'
@@ -867,7 +867,7 @@ function ThreadMenuItems({ at, failed }: { at: At; failed(doing: string): (error
   const dispatch = useRegistry().router.dispatch
   const archiveKeys = useShortcut('thread.archive', at.machine)
   const archive = () => void dispatch('thread.archive', { thread: at.thread.id }, { machine: at.machine, source: 'sidebar' }).catch(failed(`Archiving ${at.thread.title}`))
-  const canHandoff = Boolean(machine && isLive(machine, at.thread) && !at.thread.hidden && !at.thread.owner && has(machine, 'thread-handoff-draft'))
+  const canHandoff = Boolean(machine && isWakeable(machine, at.thread) && !at.thread.hidden && !at.thread.owner && has(machine, 'thread-handoff-draft'))
   const handoff = () => void dispatch('thread.handoffSibling', { machine: at.machine, thread: at.thread.id }, { source: 'sidebar' }).catch(failed(`Handing off ${at.thread.title}`))
   return (
     <>

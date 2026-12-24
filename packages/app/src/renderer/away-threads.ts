@@ -64,6 +64,6 @@ export function doingOf(machine: Pick<MachineEntry, 'state' | 'thread'> | undefi
   return undefined
 }
 
-/** A start the user gave up: listed still, for a window to take its messages back, with nothing being done about it. */
+/** A start the user gave up: listed still, for a window to take its messages back, or for what's left of its machine to be deleted (`delete`). */
 export const isCancelled = (thread: ThreadInfo, job: Job | undefined) =>
-  isStart(thread.id) && !thread.movedTo && !job && thread.status.state === 'idle'
+  isStart(thread.id) && !thread.movedTo && (job ? job.what === 'delete' : thread.status.state === 'idle')

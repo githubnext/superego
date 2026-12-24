@@ -151,3 +151,36 @@ it('keeps web RPC and exposes only the iPhone handler’s versioned operations',
     await expect(bridge.ios?.capabilities()).rejects.toThrow('Rejected')
   } finally { vi.useRealTimers(); vi.unstubAllGlobals() }
 })
+
+it('opens a channel to another machine through the daemon serving the page, where it carries them', async () => {
+  vi.resetModules()
+  vi.stubGlobal('location', { hash: '', hostname: 'box', host: 'box:1', protocol: 'http:', pathname: '/', search: '' })
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} })
+  const opened: any[] = []
+  let features = ['away']
+  vi.stubGlobal('WebSocket', class extends FakeSocket {
+    override send(line: string) {
+      const request = JSON.parse(line) as { id: number; method: string; params: any }
+      if (request.method === 'hello') return this.receive({ jsonrpc: '2.0', id: request.id, result: { version: PROTOCOL_VERSION, machine: { id: 'm1', hostname: 'box' }, features, extensions: [], methods: [] } })
+      if (request.method === 'machines.watch') return this.receive({ jsonrpc: '2.0', id: request.id, result: { sub: 'w1', value: [{ id: 'local', label: 'box', state: 'connected' }, { id: 'vm', label: 'vm', state: 'connected' }] } })
+      if (request.method !== 'ch.open') return super.send(line)
+      opened.push(request.params)
+      this.receive({ jsonrpc: '2.0', id: request.id, result: { window: 1024 } })
+    }
+  })
+  const { webBridge } = await import('../src/renderer/web-bridge.ts')
+  const bridge = webBridge()
+  await vi.waitFor(async () => expect((await bridge.machines()).map((m) => m.id)).toEqual(['local', 'vm']))
+  await bridge.channel!('vm', 'terminal.attach', { pane: 'p1' })
+  await bridge.channel!('local', 'terminal.attach', { pane: 'p2' })
+  expect(opened.map(({ kind, params }) => ({ kind, params }))).toEqual([
+    { kind: 'relay', params: { machine: 'vm', kind: 'terminal.attach', params: { pane: 'p1' } } }, { kind: 'terminal.attach', params: { pane: 'p2' } },
+  ])
+  // One that can't yet says so; one that isn't there isn't asked for.
+  await expect(bridge.channel!('gone', 'terminal.attach', {})).rejects.toMatchObject({ kind: 'not_found' })
+  FakeSocket.last.receive({ jsonrpc: '2.0', method: 'features.changed', params: { features: features = [], extensions: [] } })
+  await vi.waitFor(async () => expect((await bridge.machines())[0]?.features).toEqual([]))
+  await expect(bridge.channel!('vm', 'terminal.attach', {})).rejects.toMatchObject({ kind: 'unsupported' })
+  expect(opened).toHaveLength(2)
+  vi.unstubAllGlobals()
+})

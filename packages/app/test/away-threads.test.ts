@@ -42,6 +42,11 @@ it("says what's being done about a thread in a word", () => {
   expect(isCancelled(inFarm('start.7', 'Fix it'), undefined)).toBe(true)
   expect(isCancelled(inFarm('start.7', 'Fix it'), job())).toBe(false)
   expect(isCancelled(thread, undefined)).toBe(false)
+  // What was made for it couldn't be deleted yet: given up all the same, whatever that says of it.
+  const left = inFarm('start.7', 'Fix it', { status: { state: 'error', msg: "The VM isn't deleted yet" } })
+  expect(isCancelled(left, job({ what: 'delete', state: 'failed' }))).toBe(true)
+  expect(isCancelled(inFarm('start.7', 'Fix it', { status: { state: 'working' } }), job({ what: 'delete' }))).toBe(true)
+  expect(isCancelled({ ...left, movedTo: { machine: 'vm', thread: '12' } }, job({ what: 'delete', state: 'failed' }))).toBe(false)
 })
 
 it("lists a VM's threads under the project, never as where it runs or its conversation", () => {

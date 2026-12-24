@@ -6,6 +6,7 @@ import { HELD, JOBS, placeKey, type HeldMessage, type Job, type Json, type Threa
 import type { MachineEntry } from '../shared/bridge.ts'
 import { doingOf, isCancelled, type Doing } from './away-threads.ts'
 import type { Dispatch } from './actions.tsx'
+import { resting } from './machine-state.ts'
 import { has, untilValue, useValue } from './client.ts'
 import { errorWords } from './each-thread.ts'
 import type { ThreadDraft } from './history.ts'
@@ -59,6 +60,14 @@ export async function keepWorking(dispatch: Dispatch, { key, job }: { key: strin
   if (now) throw new Error(now.detail ? `${now.title}: ${now.detail}` : now.title)
 }
 
+/**
+ * What the user asks of a thread that only its machine can do (start it over, compact it, hand it off): one at rest is
+ * woken first, as by writing there. Resolves once it's up; rejects with why it can't be.
+ */
+export async function awake(dispatch: Dispatch, machine: Pick<MachineEntry, 'id' | 'state'> | undefined, source: string) {
+  if (machine && resting(machine)) await dispatch('machine.wake', { id: machine.id }, { machine: 'local', source })
+}
+
 const NONE_HELD: HeldMessage[] = []
 /** What's held here for a thread, oldest first. */
 export const useHeldMessages = (machine: string, thread: string): readonly HeldMessage[] =>
@@ -80,7 +89,8 @@ export function useWake(machine: Pick<MachineEntry, 'id'>) {
 
 /**
  * A start the user gave up, shown: the draft it was made of again, in its place, with its messages in the box
- * (start-back.ts). What couldn't be brought back is said, and the start stays to try again.
+ * (start-back.ts). What couldn't be brought back is said, and the start stays to try again; as it does while what was
+ * made for it can't be deleted.
  */
 export function useStartsGivenUp(open: (draft: ThreadDraft) => void) {
   const dispatch = useRegistry().router.dispatch
@@ -95,8 +105,11 @@ export function useStartsGivenUp(open: (draft: ThreadDraft) => void) {
   useEffect(() => {
     if (!up || !thread || !key) return
     const draft = draftOf(thread)
-    takeStartBack(thread, held?.[key] ?? [], dispatch)
+    const messages = held?.[key] ?? []
+    // Listed still for what was made for it, its messages taken back already: it says what's left, in its place.
+    const only = jobs?.[key] !== undefined && !messages.length
+    takeStartBack(thread, messages, dispatch)
       .catch((error: unknown) => sayFailure('Threads', `Couldn’t take back all of ${thread.title}`, error))
-      .finally(() => open(draft))
+      .finally(() => { if (!only) open(draft) })
   }, [up, key])
 }

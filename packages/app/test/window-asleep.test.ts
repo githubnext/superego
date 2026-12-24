@@ -93,3 +93,49 @@ it("offers a thread's own machine to no other thread; a kept one everywhere, a m
   await ui.until(() => $$('.machine-row').length > 0, 'the machines')
   expect($$('.machine-row').map((el) => el.dataset.machine)).toEqual(['local', 'kept'])
 })
+
+it('wakes the machine for what a thread there is asked to do, then does it: started over, compacted, handed off', async () => {
+  const order: string[] = []
+  const machine = vm({ methods: {
+    'thread.replace': () => { order.push('replace'); return { created: inFarm('13', 'New thread', {}, '/home/me/farm') } },
+    'thread.compact': () => { order.push('compact'); return null },
+    'thread.handoffDraft': () => { order.push('handoff'); return { cwd: '/home/me/farm', title: 'Fix it (handoff)', prompt: 'Go on', source: { thread: '12', title: 'Fix it', runtime: 'Superego' }, omitted: { attachments: 0, images: 0, truncated: false } } },
+  } })
+  let refuse = false
+  const here = home({ methods: { 'machine.wake': async () => {
+    if (refuse) throw new Error('Cubicle says no')
+    order.push('wake')
+    return null
+  } } })
+  ui = await mountUi({ window: true, machines: [here, machine], select: { machine: 'vm', thread: '12' } })
+  await ui.until(() => Boolean(box()), 'the composer')
+  await ui.type('.dock .composer textarea', '/compact')
+  await ui.key('escape')
+  await ui.dispatch('thread.handoffSibling', { machine: 'vm', thread: '12' })
+  await ui.until(() => ($('.thread-draft textarea') as HTMLTextAreaElement | null)?.value === 'Go on', 'the handoff')
+  expect(order.splice(0)).toEqual(['wake', 'handoff'])
+
+  await ui.select({ machine: 'vm', thread: '12' })
+  await ui.until(() => Boolean(box()), 'the composer again')
+  await ui.type('.dock .composer textarea', '/compact keep the tests')
+  await ui.key('enter')
+  await ui.until(() => order.length === 2, 'compacted')
+  expect(order.splice(0)).toEqual(['wake', 'compact'])
+
+  refuse = true
+  await ui.type('.dock .composer textarea', '/clear try again')
+  await ui.key('enter')
+  await ui.until(() => Boolean($('.composer__error')?.textContent?.includes('Cubicle says no')), 'why not')
+  expect([box().value, order]).toEqual(['/clear try again', []])
+  refuse = false
+  await ui.key('enter')
+  await ui.until(() => order.length === 2, 'started over')
+  expect(order).toEqual(['wake', 'replace'])
+  expect(asked(machine.calls, 'thread.replace')[0]).toMatchObject({ thread: '12', prompt: 'try again' })
+})
+
+it('offers to hand off a thread asleep, as one that is up', async () => {
+  ui = await mountUi({ window: true, machines: [home(), vm()], select: { machine: 'vm', thread: '12' } })
+  await ui.until(() => Boolean(box()), 'the thread')
+  expect(ui.registry.router.offered('thread.handoffSibling')).toBe(true)
+})

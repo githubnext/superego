@@ -3,8 +3,9 @@
 // Nothing the window hears is made up, as cloud.mjs's is. One thread from New cloud VM to archived, one that can't be
 // started, one whose model isn't there, one kept; each step waited for in the window, then shot, light and dark. Then
 // what was reached for: a stopped machine, never.
-import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { BrowserWindow } from 'electron'
 import { openApp, threadRow } from './harness.mjs'
 import { threads } from './showcase/threads.mjs'
 
@@ -13,7 +14,7 @@ const farm = process.env.SUPEREGO_SHOWCASE_PROJECT
 const steer = (name, text) => text === undefined ? rmSync(join(home, 'cloud', name), { force: true }) : writeFileSync(join(home, 'cloud', name), text)
 const PROMPT = threads[0].prompt
 
-await openApp({ name: 'cloud-real', timeout: 460_000 }, async (t) => {
+await openApp({ name: 'cloud-real', timeout: 470_000 }, async (t) => {
   const { run, until } = t
   await t.resize(1100, 760)
   await t.lights()
@@ -37,6 +38,8 @@ await openApp({ name: 'cloud-real', timeout: 460_000 }, async (t) => {
     await t.mouse('.thread-draft [aria-label="Machine"]')
     await until(`document.querySelector('.machine-menu')?.textContent.includes('New cloud VM')`, 'New cloud VM')
     if (shoot) await both('menu')
+    // Opened by a press, it takes no click until it has come up.
+    await t.settled()
     await run(`[...document.querySelectorAll('.machine-menu .superego-menu__item')].find((i) => i.textContent.startsWith('New cloud VM')).setAttribute('data-shot', ''); 1`)
     await t.mouse('[data-shot]')
     await until(`document.querySelector('.thread-draft__where')?.textContent === 'main as it is on this computer'`, 'what it starts from')
@@ -96,6 +99,82 @@ await openApp({ name: 'cloud-real', timeout: 460_000 }, async (t) => {
   await until(`!${row} && !document.querySelector('.held-message') && [...document.querySelectorAll('.transcript .msg')].filter((m) => m.textContent.includes('Can it refuse a clock set back?')).length === 1`, 'sent once it was up, once', 60_000)
   await until(`window.superego.call('${vm}', 'thread.list', {}).then((l) => ['done', 'idle', 'error'].includes(l[0]?.status.state))`, 'that answered', 60_000)
 
+  // ── Kept open, here and in a browser, through sleep, wake and this computer's daemon restarting ─────────────────
+  const title = (await list(vm))[0].title
+  await t.call('settings.set', { key: 'web.port', value: 20000 + Math.floor(Math.random() * 20000) })
+  await t.call('settings.set', { key: 'web.access', value: 'local' })
+  const { link } = await until(`window.superego.call('local', 'web.pair', {}).catch(() => undefined)`, 'a pairing link')
+  const web = new BrowserWindow({ show: false, width: 1100, height: 760, webPreferences: { sandbox: true, contextIsolation: true, partition: 'cloud-real', backgroundThrottling: false } })
+  const browser = t.on(() => web.webContents, 'browser')
+  await web.loadURL(link)
+  await browser.until(`Boolean(${threadRow(title)})`, 'the thread listed', 30_000)
+  await browser.run(`${threadRow(title)}.click()`)
+  const both2 = [['the app', t], ['the browser', browser]]
+  const MESSAGES = `document.querySelectorAll('.transcript .msg')`
+  // From here each page counts its messages at every change: a transcript let go of, or drawn again from nothing, is seen.
+  for (const [who, page] of both2) {
+    await page.until(`${MESSAGES}.length >= 5`, `the transcript in ${who}`)
+    await page.run(`window.fewest = ${MESSAGES}.length; new MutationObserver(() => { window.fewest = Math.min(window.fewest, ${MESSAGES}.length) }).observe(document.body, { childList: true, subtree: true }); 1`)
+  }
+  const held = async (when) => {
+    for (const [who, page] of both2) await page.check(async () => (await page.run(`window.fewest`)) >= 5, `the transcript stayed in ${who} ${when}`)
+  }
+  /** Written in one of them: there once in each, with its answer. */
+  const said = async (page, words, when) => {
+    await page.until(`document.querySelector('.dock .composer textarea')?.disabled === false`, `the composer ${when}`, 30_000)
+    await page.type('.dock .composer textarea', words)
+    await page.run(`document.querySelector('.dock .composer textarea').focus(); 1`)
+    page.key('Enter', [])
+    const its = `[...${MESSAGES}].filter((m) => m.textContent.includes(${JSON.stringify(words)}))`
+    for (const [who, to] of both2) {
+      await to.until(`${its}.length === 1 && !document.querySelector('.held-message') && ${its}[0].compareDocumentPosition([...${MESSAGES}].at(-1)) & Node.DOCUMENT_POSITION_FOLLOWING`, `“${words}” and its answer in ${who}, ${when}`, 60_000)
+    }
+    await until(`window.superego.call('${vm}', 'thread.list', {}).then((l) => ['done', 'idle', 'error'].includes(l[0]?.status.state))`, 'answered', 60_000)
+    for (const [who, to] of both2) await to.check(`${its}.length === 1`, `“${words}” once in ${who}, ${when}`)
+    await held(when)
+  }
+  const stands = async (state) => { for (const [who, page] of both2) await page.until(`window.superego.machines().then((l) => l.find((m) => m.id === '${vm}')?.state === '${state}')`, `${state} in ${who}`, 30_000) }
+  /** This computer's daemon, stopped and started again, both windows back on it. */
+  const restart = async () => {
+    const { pid, build } = JSON.parse(readFileSync(join(home, 'daemon.owner'), 'utf8'))
+    await t.call('daemon.restart', { build, interrupt: true })
+    await until(() => { try { return JSON.parse(readFileSync(join(home, 'daemon.owner'), 'utf8')).pid !== pid } catch { return false } }, 'another daemon', 60_000)
+    for (const [who, page] of both2) await page.until(`window.superego.machines().then((l) => l[0].state === 'connected')`, `${who} on it`, 60_000)
+  }
+  const vmRuns = () => existsSync(join(home, 'vms', JSON.parse(readFileSync(join(home, 'cloud', 'names.json'), 'utf8'))[vm].name, 'running'))
+
+  // A terminal there, in the browser: through this computer's daemon.
+  await t.call('pane.open', { thread: thread.id, kind: 'terminal' }, vm)
+  const screen = `[...document.querySelectorAll('.terminal-pane__screen')].map((s) => s.text?.() ?? '').join('')`
+  await browser.until(`Boolean(document.querySelector('.terminal-pane__screen canvas')) && ${screen}.length > 0`, 'its terminal in the browser', 30_000)
+  const typed = (words) => browser.run(`(() => {
+    const to = document.querySelector('.terminal-pane__screen')
+    for (const key of [...${JSON.stringify(words)}, 'Enter']) to.dispatchEvent(new KeyboardEvent('keydown', { key, code: key === 'Enter' ? key : /[a-z]/i.test(key) ? 'Key' + key.toUpperCase() : '', bubbles: true, cancelable: true }))
+  })()`)
+  await typed('echo "VM-$((40+2))"')
+  await browser.until(`${screen}.includes('VM-42')`, 'what it printed')
+  await browser.shot('browser-terminal')
+
+  await sleep()
+  await stands('asleep')
+  await held('asleep')
+  await browser.shot('browser-asleep')
+  await said(browser, 'Name the wheels', 'woken from the browser')
+  await browser.until(`Boolean(document.querySelector('.terminal-pane__screen canvas')) && ${screen}.length > 0`, 'its terminal back', 30_000)
+  await sleep()
+  await stands('asleep')
+  await restart()
+  await stands('asleep')
+  await t.check(() => !vmRuns(), 'the VM left asleep by the restart')
+  await held('over a restart, asleep')
+  await said(t, 'Count the laps', 'woken after a restart')
+  await restart()
+  await stands('connected')
+  await held('over a restart, up')
+  await said(browser, 'Weigh the seeds', 'after a restart, up')
+  await browser.shot('browser-after')
+  web.destroy()
+
   // ── One that can't be started, then run here; one whose model isn't there, then cancelled ───────────────────────
   steer('fail', 'Cubicle has no room for this size right now.')
   await startOne('Tidy the sprite sheet')
@@ -125,7 +204,6 @@ await openApp({ name: 'cloud-real', timeout: 460_000 }, async (t) => {
   await t.type('.thread-draft textarea', '')
 
   // ── Archiving ───────────────────────────────────────────────────────────────────────────────────────────────────
-  const title = (await list(vm))[0].title
   const back = async () => { await run(`${threadRow(title)}.click()`); await until(`document.querySelectorAll('.transcript .msg').length >= 2 && Boolean(document.querySelector('.dock .composer textarea'))`, 'the thread') }
   await back()
   await run(`document.querySelector('.thread__archive').click(); 1`)
@@ -168,6 +246,15 @@ await openApp({ name: 'cloud-real', timeout: 460_000 }, async (t) => {
   await until(`window.superego.machines().then((l) => l.some((m) => m.owner === 'vms' && m.state === 'connected' && !m.thread?.startsWith('start.')))`, 'another VM', 90_000)
   const second = (await machines()).find((m) => m.owner === 'vms').id
   await until(`window.superego.call('${second}', 'thread.list', {}).then((l) => ['done', 'idle', 'error'].includes(l[0]?.status.state))`, 'answered', 60_000)
+  // Started over while it sleeps: woken for it, and the VM is the new thread's.
+  await t.call('action.run', { id: 'vms.sleep', params: { machine: second } })
+  await until(`document.querySelector('.titlebar__crumb')?.textContent.includes('asleep')`, 'asleep')
+  const was = (await threadOn(second)).thread
+  await write('/clear Paint the cages')
+  await says('Waking the VM')
+  await until(`window.superego.machines().then((l) => { const m = l.find((m) => m.id === '${second}'); return m.state === 'connected' && m.thread !== '${was}' })`, 'started over, the VM with it', 60_000)
+  await until(`document.querySelector('.thread__title')?.textContent === 'Paint the cages' && [...document.querySelectorAll('.transcript .msg')].some((m) => m.textContent.includes('Paint the cages'))`, 'the new thread', 30_000)
+  await until(`window.superego.call('${second}', 'thread.list', {}).then((l) => ['done', 'idle', 'error'].includes(l[0]?.status.state))`, 'that answered', 60_000)
   const name2 = (await list(second))[0].title
   await until(`Boolean(${threadRow(name2)})`, 'it listed')
   await run(`${threadRow(name2)}.setAttribute('data-shot', '')`)

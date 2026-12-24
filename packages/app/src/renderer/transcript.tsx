@@ -23,7 +23,8 @@ import { ImageFrame } from './images.tsx'
 import { Lightbox } from './lightbox.tsx'
 import { RevealCall } from './reveal.ts'
 import { has } from './client.ts'
-import { atHand, isLive } from './machine-state.ts'
+import { awake } from './away.tsx'
+import { atHand, isLive, isWakeable } from './machine-state.ts'
 import { copyText } from './copy-text.ts'
 import { writeInComposer } from './composer-items.ts'
 import { composerOf, isReached, navStop, reach, stopKey } from './message-nav.ts'
@@ -234,7 +235,10 @@ function Stuck({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo 
       setError((e as Error).message)
     } finally { setDoing(undefined) }
   }
-  const dispatch = (id: string, params: Record<string, unknown> = {}) => registry.router.dispatch(id, { thread: thread.id, ...params }, { machine: machine.id, source: 'transcript' })
+  const dispatch = async (id: string, params: Record<string, unknown> = {}) => {
+    await awake(registry.router.dispatch, machine, 'transcript')
+    return registry.router.dispatch(id, { thread: thread.id, ...params }, { machine: machine.id, source: 'transcript' })
+  }
   const agentHandoff = Boolean(thread.agent) && !thread.hidden && !thread.owner && has(machine, 'thread-handoff-draft')
   return (
     <div className="transcript__waiting transcript__stuck">
@@ -338,7 +342,7 @@ function YourMessage({ className, entry, text, children }: { className: string; 
   const [problem, setProblem] = useState<string>()
   const words = text.trim()
   const forkable = isLive(machine, thread) && has(machine, 'thread-fork') && !thread.agent && !thread.hidden
-  const handoffable = isLive(machine, thread) && has(machine, 'thread-handoff-draft') && !forkable && !thread.hidden && !thread.owner
+  const handoffable = isWakeable(machine, thread) && has(machine, 'thread-handoff-draft') && !forkable && !thread.hidden && !thread.owner
   const reusable = !thread.archived
   const run = async (what: string, act: () => Promise<unknown>) => {
     setProblem(undefined)

@@ -3,7 +3,7 @@
 // here too: calls for them go through it (`relay.call`) and their news comes back from it (`relay.event`). What the
 // desktop keeps in its main process is kept in this browser (the app's own settings), or by that daemon for the device this
 // browser is paired as (the other machines' UI it lets run: web-ui-allow.ts).
-import { Channels, PROTOCOL_VERSION, RpcError, RpcPeer, versionOf, type Channel, type Hello, type Notifications } from '@superegotools/protocol'
+import { Channels, offers, PROTOCOL_VERSION, RELAY, RpcError, RpcPeer, versionOf, type Channel, type Hello, type Notifications } from '@superegotools/protocol'
 import type { SettingsStore } from '@superegotools/settings'
 import { carriesFiles, uploadAttachments } from '@superegotools/client/uploads'
 import type { BridgeChannel, MachineEntry, SuperegoBridge, SuperegoEvent } from '../shared/bridge.ts'
@@ -249,11 +249,15 @@ export function webBridge(): SuperegoBridge {
       return send('relay.call', { machine, method, params })
     },
     machines: async () => entries,
-    // Only to this page's own daemon: a channel isn't relayed to the machines it reaches.
+    // Another machine's through this page's own daemon, where that carries them (`away`).
     async channel(machine, kind, params) {
-      if (machine !== 'local') throw new RpcError('unsupported', 'In a browser, this works only on the machine that serves the page')
       await starting
-      return bridgeChannel(await Channels.of(peer ?? await ready).open(kind, params))
+      const channels = Channels.of(peer ?? await ready)
+      if (machine === 'local') return bridgeChannel(await channels.open(kind, params))
+      if (!entries.some((m) => m.id === machine)) throw new RpcError('not_found', `No machine ${machine} here`)
+      const own = entries.find((m) => m.id === 'local')
+      if (!own || !offers(own, 'away')) throw new RpcError('unsupported', `Update Superego on ${own?.label ?? location.hostname} to use this on its other machines`)
+      return bridgeChannel(await channels.open(RELAY, { machine, kind, params }))
     },
     // Another machine's, through this daemon: `<thread>@<machine>` (see the daemon's web.ts).
     artifactUrl: (machine, thread, path) =>

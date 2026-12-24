@@ -5,7 +5,8 @@ import { useEffect, useState } from 'react'
 import { bool, createRouter, int, isStart, placeKey, lit, obj, offers, opt, str, type Router, union, type ActionDef, type ActionInfo, type ActionLogEntry, type AppConfig, type SettingsSnapshot, type Exposure, type Json, type JsonSchema, type Static } from '@superegotools/protocol'
 import { Dialog } from '@superegotools/ui'
 import type { HandoffDraftResult, ReturnedMessage, ThreadInfo } from '@superegotools/protocol'
-import { isLive } from './machine-state.ts'
+import { awake } from './away.tsx'
+import { isLive, isWakeable } from './machine-state.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { APP, PANE_KEEP_THREAD, PANE_LAYOUT, type PaneLayout } from '../shared/app-settings.ts'
 import type { NewProjectStart, NewThreadStart, ProjectAt, Selection, ThreadDraft } from './state.tsx'
@@ -490,12 +491,13 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
       if (!c.selection) return false
       const info = c.threadOf(c.selection)
       const machine = c.machines.find((m) => m.id === c.selection!.machine)
-      return Boolean(info && isLive(machine, info) && !info.hidden && !info.owner && offers(machine, 'thread-handoff-draft'))
+      return Boolean(info && isWakeable(machine, info) && !info.hidden && !info.owner && offers(machine, 'thread-handoff-draft'))
     },
     run: async ({ machine, thread, at }, c) => {
       const targetMachine = machine ?? c.selection?.machine ?? 'local'
       const targetThread = thread ?? c.selection?.thread
       if (!targetThread) throw new Error('No thread to hand off')
+      await awake(c.dispatch, c.machines.find((m) => m.id === targetMachine), 'handoff')
       const built = await c.dispatch(
         'thread.handoffDraft',
         { thread: targetThread, ...(at !== undefined ? { at } : {}) },

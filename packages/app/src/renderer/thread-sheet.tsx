@@ -13,7 +13,7 @@ import type { MachineEntry } from '../shared/bridge.ts'
 import { has } from './client.ts'
 import { useJob } from './away.tsx'
 import { MachineWhere } from './machine-mark.tsx'
-import { isLive } from './machine-state.ts'
+import { isLive, isWakeable } from './machine-state.ts'
 import { continueThread } from './thread-actions.tsx'
 import { sayFailure } from './sidebar/state.ts'
 import type { ViewProps } from './extension-api.ts'
@@ -152,7 +152,7 @@ export function ThreadSheet({ machine, thread, open, onOpenChange, handle, conta
                   <div className="thread-sheet__group" role="group" aria-label="Actions">
                     {!thread.hidden && <>
                       <SheetItem id="copy-ref" icon={AtIcon} onClick={() => run('thread.copyRef', ref, {})}>Copy ref</SheetItem>
-                      {!thread.owner && up && has(machine, 'thread-handoff-draft') && (
+                      {!thread.owner && isWakeable(machine, thread) && has(machine, 'thread-handoff-draft') && (
                         <SheetItem id="handoff" icon={ArrowElbowDownRightIcon} onClick={() => run('thread.handoffSibling', ref, {})}>
                           Hand off to new thread…
                         </SheetItem>

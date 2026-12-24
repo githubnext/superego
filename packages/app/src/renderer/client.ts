@@ -413,8 +413,8 @@ export const call = <R = unknown,>(machineId: MachineId, method: string, params:
 
 /**
  * Open a channel of `kind` (an extension's `<name>.<kind>`) on a machine's daemon: a byte stream both ways, such as a
- * terminal's (see BridgeChannel). Refused where the bridge has none, and in a browser for any machine but the one
- * serving the page.
+ * terminal's (see BridgeChannel). Refused where the bridge has none, and in a browser for another machine than the one
+ * serving the page if that one is too old to carry it.
  */
 export function channel(machineId: MachineId, kind: string, params: unknown = {}): Promise<BridgeChannel> {
   if (!window.superego.channel) return Promise.reject(new Error('This window can\'t open channels'))

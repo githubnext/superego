@@ -3,7 +3,7 @@
 // at work, with the step it's at, for how long and what it prints; asking, its choices to pick from; failed, with what
 // to do about it; or its machine on its way up, or not; and how it ended, when its machine went with it.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { isShared, placeKey, type HeldMessage, type Job, type JobChoice, type Result, type ThreadEnded, type ThreadInfo } from '@superegotools/protocol'
+import { placeKey, type HeldMessage, type Job, type JobChoice, type Result, type ThreadEnded, type ThreadInfo } from '@superegotools/protocol'
 import { Button, CheckIcon, FileIcon, Glyph } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { useAskedHere } from './asked-here.ts'
@@ -267,16 +267,14 @@ function JobLog({ job }: { job: Job }) {
 /** A thread's machine on its way up for it, or one that couldn't be woken, or stopped; and a copy that may miss the newest. */
 export function MachineRow({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }) {
   const job = useJob(machine.id, thread.id)
-  const held = useHeldMessages(machine.id, thread.id)
   const { wake, failure } = useWake(machine)
   const name = nounOf(machine)
-  const own = !isShared(machine) || held.length > 0
   const problem = machine.sleep?.problem ?? failure
   if (job || machine.state === 'connected') return null
   return (
     <>
       {thread.copy?.behind && <p className="job-row__behind superego-selectable">The newest messages may be missing: {thread.copy.behind}</p>}
-      {machine.state === 'waking' && own && <Row mark={<Glyph shape="working" quiet />} title={`Waking ${name}`} />}
+      {machine.state === 'waking' && <Row mark={<Glyph shape="working" quiet />} title={`Waking ${name}`} />}
       {machine.state === 'asleep' && problem && (machine.sleep?.pausing
         // Not known to have stopped: tried again by itself.
         ? <Row mark={<Glyph shape="error" />} title={`Couldn’t put ${name} to sleep`} tone="failed"><div className="job-row__line"><span className="job-row__step superego-selectable">{problem}</span></div></Row>

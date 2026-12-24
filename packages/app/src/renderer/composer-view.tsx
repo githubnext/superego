@@ -5,7 +5,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { InboxState } from '@earendil-works/pi-durable'
 import { MESSAGE_ENTRY, type MessageOrigin, type Result, type ThreadInfo } from '@superegotools/protocol'
 import { autoFocusOnOpen, ArrowDownIcon, ArrowElbowRightIcon, Button, ContextMenu, IconButton, ListIcon, Menu, useUnderFinger, XIcon } from '@superegotools/ui'
-import { keepWorking, useMachineJob } from './away.tsx'
+import { awake, keepWorking, useJob, useMachineJob } from './away.tsx'
+import { isCancelled } from './away-threads.ts'
 import { isLive, isReadable } from './machine-state.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { extensionCommands, useRegistry } from './registry.tsx'
@@ -235,7 +236,10 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
   const found = useMachineJob(machine.id)
   const putAway = machine.owner ? found : undefined
   const archiving = putAway && putAway.job.state !== 'failed' ? putAway.job : undefined
-  const disabled = !isReadable(machine) || archived || Boolean(archiving)
+  // A start given up, listed for what's left of it: there's no thread to write to.
+  const startJob = useJob(machine.id, thread.id)
+  const givenUp = isCancelled(thread, startJob)
+  const disabled = !isReadable(machine) || archived || Boolean(archiving) || givenUp
   // Kept here alone, its machine gone: it can't be brought back, but its work can be gone on with.
   const ended = thread.copy?.ended
   // Opened, it takes the keyboard while the thread is its focused column (not from a dialog open over it); a pane
@@ -423,6 +427,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
     setText('')
     setError(undefined)
     try {
+      await awake(dispatch, machine, 'composer')
       await dispatch('thread.compact', { thread: thread.id, ...instructions ? { instructions } : {} }, { machine: machine.id, source: 'composer' })
     } catch (error) {
       console.error('Compacting the thread failed', error)
@@ -504,7 +509,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
       {...(paneTarget && withView && !claim ? { target: { selection: paneTarget, onRemove: () => dismissTarget(where, thread.panes) } } : {})}
       open={!claim} disabled={disabled} inputRef={input} onKeyDown={onKeyDown} onSubmit={(typed) => void send('steer', typed)}
       onError={(message) => setError({ message })}
-      placeholder={archived ? 'Archived: read only' : archiving ? `${archiving.state === 'running' ? archiving.title : archiving.what === 'archive' ? 'Archiving' : 'Deleting'}…` : machine.state === 'needs-login' ? 'Sign in to reply' : disabled ? `${machine.label} is ${machine.state}` : claim ? claim.placeholder : busy ? 'Steer the agent…' : suggested ? (finger ? suggested : `${suggested}  ${keyLabel('enter')}`) : 'Reply…'}
+      placeholder={archived ? 'Archived: read only' : givenUp ? 'Not started' : archiving ? `${archiving.state === 'running' ? archiving.title : archiving.what === 'archive' ? 'Archiving' : 'Deleting'}…` : machine.state === 'needs-login' ? 'Sign in to reply' : disabled ? `${machine.label} is ${machine.state}` : claim ? claim.placeholder : busy ? 'Steer the agent…' : suggested ? (finger ? suggested : `${suggested}  ${keyLabel('enter')}`) : 'Reply…'}
       error={(composerError || modelError) && (
         composerError && modelError
           ? <span className="composer__errors"><span>{composerError}</span><span>{modelError}</span></span>
