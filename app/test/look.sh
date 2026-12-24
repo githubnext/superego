@@ -1,6 +1,6 @@
 #!/bin/bash
 # The window's layout in the states the design covers, screenshotted:
-# `test/look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|big-images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|titlebar-drag|pins|folds|states|cards|dialogs|machines|lead|lead-looks|lead-close|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|antigravity-agent|setup|extensions|phone-look|header|hotkeys|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|cloud|join|canvas|canvas-lines|canvas-big|work-folds|storage|settings-choices|unsaved|mentions|fast-mode|tuning|lead-settings|tiles|snooze|bundle|quiet-failed|unread-pill|skeleton|thread-sheet|folders|pane-target|pane-reveal|pane-kit|pane-resume]` (look, unless given), each a script of
+# `test/look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|big-images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|titlebar-drag|pins|folds|states|cards|dialogs|machines|lead|lead-looks|lead-close|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|antigravity-agent|setup|extensions|phone-look|header|hotkeys|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|cloud|cloud-real|join|canvas|canvas-lines|canvas-big|work-folds|storage|settings-choices|unsaved|mentions|fast-mode|tuning|lead-settings|tiles|snooze|bundle|quiet-failed|unread-pill|skeleton|thread-sheet|folders|pane-target|pane-reveal|pane-kit|pane-resume]` (look, unless given), each a script of
 # that name here:
 # - `pane-target`: lines selected in an editor and in Changes as the composer's chip ("why this?"), its card, the
 #   message sent with it (the chip under it, what the agent was given printed), a selection whose pane closed (Changes'
@@ -194,6 +194,9 @@
 #   in New thread; a start at work, its log, failed, and asking for a model; a thread asleep, waking with a message held,
 #   refused one; archiving, asked over the window, failed, done; Keep this VM; a phone and its drawer; light and dark
 #   (cloud.mjs).
+# - `cloud-real`: the same for real, the VMs apart (daemons of their own here, reached over a stand-in ssh): started, asleep,
+#   woken by writing, archived, one kept; checked that each message arrives once and no stopped machine is reached for
+#   (cloud-real.mjs, showcase/cloud-setup.mjs).
 set -e
 cd "$(dirname "$0")/.."
 # A heavy check: it waits for a slot (../scripts/check.ts), is stopped after 8 minutes (SUPEREGO_SHOWCASE_TIMEOUT, in
@@ -325,6 +328,11 @@ fi
 if [ "$2" = canvas-lines ]; then
   node test/showcase/canvas-lines-setup.mjs "$SUPEREGO_HOME/canvas-lines-turns.jsonl"
   export SUPEREGO_MODEL="replay:$SUPEREGO_HOME/canvas-lines-turns.jsonl"
+fi
+# `cloud-real`: its machines, their stand-in ssh first on PATH, and the extension that makes them.
+if [ "$2" = cloud-real ]; then
+  node test/showcase/cloud-setup.mjs "$SUPEREGO_HOME"
+  export PATH="$SUPEREGO_HOME/bin:$PATH"
 fi
 # `schedules`: its scene's turns.
 if [ "$2" = schedules ]; then
