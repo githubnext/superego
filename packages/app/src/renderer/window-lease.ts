@@ -7,6 +7,7 @@
 // nothing then); again as the machine reconnects. A machine that doesn't take it (older) isn't told.
 import { newId } from './new-id.ts'
 import { isKept, isStart, type WindowView } from '@superegotools/protocol'
+import type { MachineEntry } from '../shared/bridge.ts'
 
 /** How long changes are gathered before they're told: a thread switch is one unmount and one mount. */
 const SETTLE = 200
@@ -65,6 +66,17 @@ export function viewTo(machine: string, send: ((view: WindowView) => Promise<unk
   if (send) senders.set(machine, send)
   else senders.delete(machine)
   if (send) viewChanged()
+}
+
+/**
+ * The machines as they stand now, each time that's heard (not as it's drawn: a drop and a return in one go is drawn as
+ * nothing): one that went knows nothing of this window any more, and is told afresh once it's back.
+ */
+export function viewHeard(machines: readonly Pick<MachineEntry, 'id' | 'state'>[]) {
+  for (const { id: machine, state } of machines) {
+    if (state !== 'connected') told.delete(machine)
+    else if (!timer && senders.has(machine) && !told.has(machine)) viewChanged()
+  }
 }
 
 /** The thread shown beside its panes in this window, on `machine` (none: no longer). One that runs nowhere (a start, one kept here) has no agent to ask about them. */

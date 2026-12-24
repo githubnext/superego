@@ -220,6 +220,89 @@ it('starts another while one is on its way, neither touching the other’s recor
   expect(one.requestId).not.toBe(two.requestId)
 })
 
+// "yes", sent again on purpose after an answer was lost, is another message, wherever it's written: nothing is ever taken
+// for the one before it by its words.
+const ids = (calls: Parameters<typeof asked>[0], what: string) => asked(calls, what).map((p) => p.requestId as string)
+const losing = () => { let first = true; return () => { if (first) { first = false; throw lost() } } }
+
+it('sends the same words again on purpose as another message, the first unanswered, dismissed or taken back and cleared', async () => {
+  const answers: unknown[] = [lost(), {}, lost(), {}, lost(), {}, lost(), {}]
+  const here = home({ threads: [inFarm('1', 'One')], methods: { 'thread.send': () => { const answer = answers.shift(); if (answer instanceof Error) throw answer; return answer } } })
+  ui = await mountUi({ window: true, machines: [here], select: { thread: '1' } })
+  await ui.until(() => Boolean(box()), 'the composer')
+  const twice = async (between: () => Promise<unknown>) => {
+    await write('yes')
+    await ui!.until(() => unsent().length === 1, 'unanswered')
+    await between()
+    await write('yes')
+    await ui!.settle()
+    if (unsent().length) await press(0, 'Dismiss')
+  }
+  await twice(async () => {})
+  await twice(() => press(0, 'Dismiss'))
+  await twice(async () => { await press(0, 'Take back'); await ui!.type('.dock .composer textarea', '') })
+  // Sent as it came back, too: Send again is for the same one.
+  await twice(() => press(0, 'Take back'))
+  expect(ids(here.calls, 'thread.send')).toHaveLength(8)
+  expect(new Set(ids(here.calls, 'thread.send')).size).toBe(8)
+})
+
+it('starts another thread for the same words asked for again on purpose, from New thread and from a draft', async () => {
+  const lose = losing()
+  const loseDraft = losing()
+  let from = lose
+  let made = 0
+  const here = home({ values: { projects: [] }, methods: { 'thread.start': () => { from(); return inFarm(String(++made), 'yes') } } })
+  ui = await mountUi({ window: true, machines: [here] })
+  const newOne = async () => {
+    await ui!.key('mod+n')
+    await ui!.until(() => Boolean($('.new-thread textarea')), 'New thread')
+    await ui!.type('.new-thread textarea', 'yes')
+    await ui!.key('mod+enter')
+  }
+  await newOne()
+  await ui.until(() => unsent().length === 1, 'unanswered')
+  await ui.key('escape')
+  await ui.until(() => !$('.new-thread'), 'closed')
+  await newOne()
+  await ui.until(() => made === 1, 'another')
+  expect(new Set(ids(here.calls, 'thread.start')).size).toBe(2)
+
+  from = loseDraft
+  await ui.dispatch('thread.draft', { machine: 'local', cwd: '/dev/farm' })
+  await ui.until(() => Boolean($('.thread-draft textarea')), 'a draft')
+  await ui.type('.thread-draft textarea', 'yes')
+  await ui.key('enter')
+  await ui.until(() => unsent().length === 1, 'unanswered there')
+  await ui.type('.thread-draft textarea', 'yes')
+  await ui.key('enter')
+  await ui.until(() => made === 2, 'another there')
+  expect(new Set(ids(here.calls, 'thread.start')).size).toBe(4)
+})
+
+it('sends the same words from another window as another message, the first listed there too, until it’s settled in either', async () => {
+  const lose = losing()
+  const here = home({ threads: [inFarm('1', 'One')], methods: { 'thread.send': () => { lose(); return {} } } })
+  const options = { window: true, machines: [here], select: { thread: '1' } }
+  ui = await mountUi(options)
+  await ui.until(() => Boolean(box()), 'the composer')
+  await write('yes')
+  await ui.until(() => unsent().length === 1, 'unanswered')
+  // Another window, on the same storage.
+  await reload(options)
+  await ui.until(() => unsent().length === 1, 'listed there')
+  expect(box().value).toBe('')
+  await write('yes')
+  await ui.until(() => asked(here.calls, 'thread.send').length === 2, 'sent')
+  expect(new Set(ids(here.calls, 'thread.send')).size).toBe(2)
+  expect(unsent()).toEqual(['yes'])
+  // Settled in the first one: gone here as it's heard.
+  const key = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!).find((k) => k.includes('attempt.'))!
+  localStorage.removeItem(key)
+  window.dispatchEvent(new StorageEvent('storage', { key }))
+  await ui.until(() => unsent().length === 0, 'gone here')
+})
+
 it('starts a project’s conversation once its machine is up, once; and says why when it can’t be woken', async () => {
   let refuse = false
   const here = home({ values: { projects: [] }, methods: { 'machine.wake': () => { if (refuse) throw new Error('Cubicle says no'); return null } } })

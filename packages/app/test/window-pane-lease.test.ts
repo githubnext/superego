@@ -98,3 +98,23 @@ it('says what it shows by its own id, at once as it loses the user and as it goe
     document.hasFocus = hasFocus
   }
 })
+
+it('says again what it shows as a machine comes back, its thread shown all along, however briefly it was gone', async () => {
+  const { machine, base } = machineWith(() => true)
+  ui = await mountUi({ window: true, extensions: [board], machines: [machine], select: { thread: 't1' } })
+  const views = () => base.calls.filter((c) => c.method === 'client.view').map((c) => c.params as { thread?: string; drawn?: string[] })
+  await ui.until(() => views().some((v) => v.thread === 't1'), 'told')
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  let told = views().length
+  await ui.setMachine('local', { state: 'connecting' })
+  await ui.settle()
+  await ui.setMachine('local', { state: 'connected' })
+  await ui.until(() => views().length > told, 'told again')
+  expect(views().at(-1)).toMatchObject({ thread: 't1', drawn: ['b1'] })
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  told = views().length
+  // Both heard before the window draws again: what's there now may never have heard.
+  await Promise.all([ui.setMachine('local', { state: 'connecting' }), ui.setMachine('local', { state: 'connected' })])
+  await ui.until(() => views().length > told, 'told after a blink')
+  expect(views().at(-1)).toMatchObject({ thread: 't1', drawn: ['b1'] })
+})

@@ -39,7 +39,8 @@ import { InspectLayer, toggleInspect, useInspecting } from './inspect.tsx'
 import { HotkeyHints } from './hotkey-hints.tsx'
 import { ActionLog, runsBare } from './actions.tsx'
 import { answerPaneAct } from './pane-acts.tsx'
-import { viewTo } from './window-lease.ts'
+import type { MachineEntry } from '../shared/bridge.ts'
+import { viewHeard, viewTo } from './window-lease.ts'
 import { performed } from './perform.ts'
 import { NewThreadDialog } from './NewThread.tsx'
 import { draftTitle, ThreadDraftView } from './thread-draft.tsx'
@@ -81,6 +82,7 @@ export function Shell() {
   useEffect(() => {
     for (const m of machines) viewTo(m.id, isLive(m) && has(m, 'client-view') ? (view) => call(m.id, 'client.view', view) : undefined)
   }, [viewing])
+  useEffect(() => window.superego.onEvent((event) => { if (event.method === '$machines') viewHeard(event.params as MachineEntry[]) }), [])
   const { selection, machine, thread } = useSelection()
   // A project's conversation is titled with the project's name, as the title bar wide does.
   const allProjects = useAllProjects()
