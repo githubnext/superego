@@ -168,7 +168,11 @@ export function createArchives({ store, machines, copies, jobs, owners, starting
 
   /** What a last look stopped, put back: the machine is used again. */
   async function putBack(row: Row, at: AtMachine) {
-    await owners.ask(row.owner, (owner, call) => owner.start(row.machine, call), STARTING)
+    await owners.ask(row.owner, (owner, call) => owner.start(row.machine, call), STARTING).catch(async (error: unknown) => {
+      // Not there to be put back: `run` finds it off the list, its threads kept.
+      if (kindOf(error) !== 'unowned' && await at.lost()) throw new RpcError('gone', `The ${nounOf(row)} is gone`)
+      throw error
+    })
     at.unbar()
     await at.up()
     await at.call('machine.quiesce', { off: true })

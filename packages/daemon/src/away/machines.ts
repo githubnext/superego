@@ -44,6 +44,8 @@ export const TIMES = {
   copy: 60_000,
   /** What's under way with it, as the daemon stops. */
   closing: 2_000,
+  /** Between looks at one that sleeps: it may be deleted at its provider with nobody writing to it. */
+  check: 24 * 60 * 60_000,
   /** Before one that wouldn't stop is asked to again. */
   again: [60_000, 300_000, 900_000] as readonly number[],
 }
@@ -402,6 +404,7 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
       throw new RpcError('behind', `The conversation${behind.length === 1 ? '' : 's'} couldn't be copied here: ${behind.map(({ thread, why }) => `“${title(thread)}” (${why})`).join(', ')}`)
     },
     unlink: () => unlink(live),
+    lost: () => lost(live),
     async bar() { live.barred = true; await unlink(live) },
     unbar() { delete live.barred },
     async settle() {
@@ -452,6 +455,19 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
     }
   }
 
+  /**
+   * After its owner failed at something, or now and then: whether there's no such machine any more, as `look` alone can
+   * say. Then it's let go of here, what's kept of it kept. One whose owner can't say is taken for there.
+   */
+  async function lost(live: Live): Promise<boolean> {
+    const row = need(live.id)
+    const stands = await look(row).catch((error: unknown) => { console.error(`How machine ${row.id} stands:`, error); return undefined })
+    if (stands === 'running' && row.state === 'asleep') console.warn(`Machine ${row.id} runs, though it was stopped from here`)
+    if (stands !== 'gone') return false
+    await vanish(live)
+    return true
+  }
+
   /** Start it and link to it. One that can't be is stopped again, and says why. `failed`: told so before it is. */
   async function start(live: Live, failed: (error: unknown) => void = () => {}): Promise<void> {
     const { owner, id } = need(live.id)
@@ -477,6 +493,8 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
       if (kindOf(error) === UNOWNED) { await unlink(live); throw error }
       if (kindOf(error) === 'gone') { await vanish(live); throw error }
       console.error(`Machine ${id} couldn't be woken:`, error)
+      const row = need(id)
+      if (await lost(live)) throw goneError(row)
       write(id, { wanted: 0, problem: `The ${nounOf(need(id))} couldn't be woken: ${reason(error)}` })
       failed(error)
       await rest(live)
@@ -704,6 +722,7 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
       const failed = await owners.ask(row.owner, (how, call) => how.start(id, call), times.start).then(() => undefined, (error: unknown) => ({ error }))
       if (need(id).wanted) return
       if (failed && kindOf(failed.error) === UNOWNED) throw failed.error
+      if (failed && await lost(live)) throw goneError(row)
       await stop(live)
       if (failed) throw failed.error
     })
@@ -920,8 +939,19 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
   }
   owners.onChange((extension) => {
     for (const row of rows()) if (row.owner === extension && owners.has(extension)) void resume(liveOf(row.id))
+    check(extension)
     changed()
   })
+  /** Look at those that sleep (an extension's, or all), asking their provider alone. */
+  function check(extension?: string) {
+    for (const { id, owner, state, wanted } of rows()) {
+      if (state !== 'asleep' || wanted || !owners.has(owner) || (extension !== undefined && owner !== extension)) continue
+      alone(id, async () => { const row = need(id); if (row.state === 'asleep' && !row.wanted) await lost(liveOf(id)) })
+        .catch((error: unknown) => { if (kindOf(error) !== UNOWNED && kindOf(error) !== 'gone') console.error(`Looking at machine ${id}:`, error) })
+    }
+  }
+  const checking = setInterval(() => check(), times.check)
+  checking.unref()
 
   return {
     ...machines,
@@ -1018,6 +1048,7 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
       })
     },
     async close() {
+      clearInterval(checking)
       last = rows().map(entryOf)
       closed = true
       owners.close()

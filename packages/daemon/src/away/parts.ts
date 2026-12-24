@@ -56,6 +56,11 @@ export type AtMachine = {
   copyAll(threads: ThreadInfo[]): Promise<void>
   /** Let its link go, and resolve once it's closed. Left up, it's linked to again once this work is done. */
   unlink(): Promise<void>
+  /**
+   * After its owner failed at something: whether there's no such machine any more, asked of `MachineOwner.look`. True, it's
+   * off the list by then, its threads kept and what was held for them given back.
+   */
+  lost(): Promise<boolean>
   /** Let its link go, and have none made, through `up` neither, until `unbar`, or this daemon starts again. */
   bar(): Promise<void>
   unbar(): void

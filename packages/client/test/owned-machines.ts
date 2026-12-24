@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { connectSocket, defineDaemonExtension, listen, openDaemon, type Daemon, type DaemonApi, type DaemonExtension } from '@superegotools/daemon'
 import { defineApp, PROTOCOL_VERSION, type MachineEntry, type Notifications, type ThreadInfo } from '@superegotools/protocol'
 import { createAway } from '../../daemon/src/away/index.ts'
+import type { TIMES } from '../../daemon/src/away/machines.ts'
 import { createRelay } from '../../daemon/src/relay.ts'
 import { machineHub, MachineStore } from '../src/index.ts'
 
@@ -99,7 +100,7 @@ export async function box({ dir, cleanups }: Workspace, name = 'box', extensions
 export type Box = Awaited<ReturnType<typeof box>>
 
 /** Short waits, for the tries again. */
-export const SHORT = { gate: [30, 60], look: 500, link: 5_000, settle: 300, copy: 5_000, again: [40, 80], start: 5_000, stop: 5_000, delete: 5_000 }
+export const SHORT: Partial<typeof TIMES> = { gate: [30, 60], look: 500, link: 5_000, settle: 300, copy: 5_000, again: [40, 80], start: 5_000, stop: 5_000, delete: 5_000 }
 
 /** What this computer's daemon has of owned machines, over real links: `owner` is extension `vms`'s, unless it isn't set up. */
 export async function home({ dir, cleanups }: Workspace, owner?: Owner, times = SHORT, limits: Parameters<typeof createAway>[0]['limits'] = {}) {

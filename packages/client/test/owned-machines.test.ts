@@ -342,12 +342,11 @@ it('gone at its provider, leaves its conversations here', async () => {
   const daemon = b.daemon.machine.id
   await h.away.sleep('vms', id)
   await until(() => !h.entry(id).sleep?.pausing)
-  b.gone = true
   b.owner.start = async () => { throw new RpcError('gone', '404') }
   // Not known to be gone by a start that fails: only by its owner's look.
   await expect(h.away.machines.wake(id)).rejects.toThrow('404')
   expect(h.entry(id)).toBeDefined()
-  b.owner.start = async () => {}
+  b.gone = true
   await expect(h.away.machines.wake(id)).rejects.toMatchObject({ kind: 'gone' })
   expect(h.entry(id)).toBeUndefined()
   const kept = h.away.copies.keptOf(id, thread)!
