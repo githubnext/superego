@@ -79,6 +79,9 @@ await openApp({ name: 'cloud-real', timeout: 470_000 }, async (t) => {
   await until(`document.querySelector('.titlebar__crumb')?.textContent.includes('Hamster Farm')`, 'its project, this computer’s')
   const left = await list()
   await t.check(() => !left.some((x) => x.id.startsWith('start.') && !x.movedTo), 'no start left behind')
+  // A thread like any there: on the default profile, not the project's conversation's; what its extension knows of the VM, said.
+  await t.check(() => thread.profile?.name !== 'lead', `not Lead: ${JSON.stringify(thread.profile)}`)
+  await until(`document.querySelector('.vms-setup')?.textContent === '.agents/setup exited 1'`, 'the line of the extension that owns it')
   await end()
   await both('thread')
 
@@ -236,8 +239,16 @@ await openApp({ name: 'cloud-real', timeout: 470_000 }, async (t) => {
   await until(`${row}?.textContent.includes('is on this computer') && ${row}?.textContent.includes('The VM is deleted')`, 'how it ended')
   await end()
   await both('archived')
+  // The start it once was isn't back in the list, nor in a window opened since.
+  const starts = `[...document.querySelectorAll('.app__sidebar .psb-other__title')].filter((el) => el.textContent === ${JSON.stringify(title)}).length`
+  await t.check(`${starts} === 0`, 'its start listed again')
+  await run(`location.reload()`).catch(() => {})
+  await until(`Boolean(document.querySelector('.psb [data-project="${project.id}"]')) && ${row}?.textContent.includes('is on this computer')`, 'the window again', 30_000)
+  await t.settled()
+  await t.check(`${starts} === 0`, 'its start listed after a reload')
   await t.click('button', 'Continue in new thread')
   await until(`document.querySelector('.thread-draft textarea')?.value.length > 0`, 'a draft that goes on from it')
+  await until(`document.querySelector('.thread-draft__where')?.textContent.includes('· from ')`, 'the branch it starts from')
   await both('continued')
   await t.type('.thread-draft textarea', '')
 

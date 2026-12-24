@@ -24,12 +24,12 @@ let ui: TestWindow
 afterEach(async () => { await ui?.unmount(); resetProfileUi() })
 
 /** A machine with two installed extensions whose UI waits, its thread shown; what the app was told to allow or decline. */
-async function setup() {
+async function setup(entry: object = {}) {
   // Fetched only once the test listens as the app would (below).
   let open!: () => void
   const gate = new Promise<void>((resolve) => { open = resolve })
   const machine = fakeMachine({
-    id: 'box', label: 'Box', extensions: ['board', 'clock'],
+    id: 'box', label: 'Box', entry, extensions: ['board', 'clock'],
     threads: [testThread({ id: 't1', title: 'on the box', profile: null, panes: [{ id: 'p1', kind: 'board' }] })],
     values: { [INSTALLED_UIS]: [board, clock] as Json },
     methods: {
@@ -101,6 +101,13 @@ it("asks to allow a remote installed extension's UI where it's missed, and runs 
   await ui.until(() => row!.querySelector('.machine-row__ui-summary')?.textContent === 'UI from 2 extensions runs here', 'both allowed')
   expect(allowed.map((a) => a.profile.name)).toEqual(['board', 'clock'])
   expect($$('.profile-ui-notice')).toEqual([])
+})
+
+it('says whose UI it is by what the machine is, where it’s a thread’s own', async () => {
+  await setup({ owner: 'cloud-machines', kind: { icon: 'cloud', noun: 'VM' }, thread: 't1' })
+  await ui.until(() => Boolean($('.profile-ui-notice')?.textContent?.includes('clock')), 'the notice')
+  expect($('.profile-ui-notice')?.firstElementChild?.textContent).toMatch(/^The VM’s extensions board and clock have UI code/)
+  expect($('.missing-pane__ui span')?.textContent).toBe('The VM’s extension board')
 })
 
 it('allows every UI waiting from the one notice, or puts them all off', async () => {

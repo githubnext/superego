@@ -164,6 +164,10 @@ superego.place({
 })
 ```
 
+A thread on a machine you own sees your UI half too, from this computer, though the machine hasn't got the extension: a
+quiet line in `composer.above`, say, for a setup that failed (its `machine.id` is what `machines.add` answered, to find
+what you know of it by). It isn't drawn while the machine sleeps, as no extension's is.
+
 ## Testing
 
 `testDaemon({ reaches: [{ label, daemon }] })` links a test daemon to others, as the Mac's reaches workbox: before it

@@ -162,6 +162,25 @@ describe('optional and required extensions', () => {
     expect(toolView(registry, 'find_order', { machine: 'box', thread: thread(true) })).toBeUndefined()
   })
 
+  it('draws an installed extension’s UI from this computer in the threads of the machines it owns, too', () => {
+    const Line = () => null
+    const vms = (name: string) => defineUiExtension({ name, setup(superego) { superego.slot('composer.above', Line) } })
+    const registry = createRegistry(app, [], () => {})
+    const ref = (name: string) => ({ scope: 'user' as const, name, dir: `/home/me/.superego/user-extensions/${name}`, extension: true as const })
+    registry.installProfile('local', ref('vms'), [vms('vms')], { installed: true })
+    registry.installProfile('local', ref('other'), [vms('other')], { installed: true })
+    const on = (machine: string) => seenIn(registry.slots['composer.above'], { machine, thread: thread(false) }).map((s) => s.owner.extension)
+    expect([on('vm'), on('local')]).toEqual([[], ['vms', 'other']])
+    const { version } = registry
+    registry.setMachineOwners({ vm: 'vms' })
+    expect([on('vm'), on('box')]).toEqual([['vms'], []])
+    expect(registry.version).toBeGreaterThan(version)
+    // Its machines the same: nothing's drawn again.
+    const now = registry.version
+    registry.setMachineOwners({ vm: 'vms' })
+    expect(registry.version).toBe(now)
+  })
+
   it('draws an extension installed on several machines once in a thread: its own machine\'s', () => {
     const Chip = () => null
     const chips = (component = Chip, Tool = Order) => defineUiExtension({

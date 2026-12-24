@@ -27,9 +27,10 @@ export type Arrival = { start: ThreadPlace; to: ThreadPlace }
 /**
  * The lists as shown. A start that became a thread (`movedTo`) stays until that one is listed, so nothing's ever missing
  * in between; then it's `arriving`, for the window to hand over what it has of it (what's typed to it, its pin), and
- * once that's done (`handed`, by its `placeKey`) it's left out, `moved` saying where it is.
+ * once that's done (`handed`, by its `placeKey`) it's left out for good, `moved` saying where it is, though that one's
+ * archived since. One already gone over as this window first heard of it (not in `waited`) is left out from the start.
  */
-export function asShown(threads: Lists, jobs: Readonly<Record<string, Job>>, handed: ReadonlySet<string> = new Set()): { threads: Lists; moved: ReadonlyMap<string, ThreadPlace>; arriving: Arrival[] } {
+export function asShown(threads: Lists, jobs: Readonly<Record<string, Job>>, handed: ReadonlySet<string> = new Set(), waited: ReadonlySet<string> = new Set()): { threads: Lists; moved: ReadonlyMap<string, ThreadPlace>; arriving: Arrival[] } {
   const moved = new Map<string, ThreadPlace>()
   const arriving: Arrival[] = []
   const next: Lists = {}
@@ -39,9 +40,10 @@ export function asShown(threads: Lists, jobs: Readonly<Record<string, Job>>, han
     const kept = list.flatMap((thread) => {
       const to = thread.movedTo
       const key = placeKey({ machine, thread: thread.id })
-      if (to && threads[to.machine]?.some((t) => t.id === to.thread)) {
-        if (handed.has(key)) { moved.set(key, to); return [] }
-        arriving.push({ start: { machine, thread: thread.id }, to })
+      if (to) {
+        const there = threads[to.machine]?.some((t) => t.id === to.thread)
+        if (handed.has(key) || (!there && !waited.has(key))) { moved.set(key, to); return [] }
+        if (there) arriving.push({ start: { machine, thread: thread.id }, to })
       }
       return [withJob(thread, jobs[key])]
     })

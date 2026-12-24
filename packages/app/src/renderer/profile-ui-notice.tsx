@@ -6,7 +6,7 @@
 // See profile-ui.ts.
 import { Fragment, useState, type ReactNode } from 'react'
 import { Button, FileTextIcon } from '@superegotools/ui'
-import { isLive } from './machine-state.ts'
+import { isLive, nounOf } from './machine-state.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import type { PaneProps, UiApi } from './extension-api.ts'
 import type { ThreadInfo } from '@superegotools/protocol'
@@ -35,6 +35,8 @@ const sayUi = (dispatch: Dispatch, id: 'profile.allowUi' | 'profile.declineUi', 
   return dispatch(id, { machine, profile, hash, files }, { machine: APP, source: 'profile-ui' })
 }
 
+/** Whose machine it is, to start a sentence with: a thread's own by what it is (its name is the thread's title). */
+const nameOf = (machine: MachineEntry) => { const noun = nounOf(machine); return noun === machine.label ? noun : `${noun[0]!.toUpperCase()}${noun.slice(1)}` }
 /** Whose a UI is, as a sentence names it: a machine's profile, or an extension installed there. */
 const whose = (label: string, pending: PendingUi) => <>{label}’s {pending.profile.extension ? 'extension' : 'profile'} <b>{pending.profile.name}</b></>
 
@@ -81,7 +83,7 @@ function ProfileUiNotice({ machine, thread }: { machine: MachineEntry; thread: T
   const one = pending.length === 1
   return (
     <div className="profile-ui-notice" role="status">
-      <div>{waiting(machine.label, pending)} {one ? 'has' : 'have'} UI code. Allow {one ? 'it' : 'them'} to run in this window? {one ? 'It' : 'They'} would have the window’s full access, to every machine.</div>
+      <div>{waiting(nameOf(machine), pending)} {one ? 'has' : 'have'} UI code. Allow {one ? 'it' : 'them'} to run in this window? {one ? 'It' : 'They'} would have the window’s full access, to every machine.</div>
       {open && (
         <ul className="profile-ui-notice__files">
           {files.map((file) => (
@@ -172,7 +174,7 @@ export function MissingPane({ machine, thread, kind }: { machine: MachineEntry; 
       {!!pending.length && <div>No pane of kind “{kind}” here yet. It may come from UI waiting to be allowed:</div>}
       {pending.map((p) => (
         <div key={p.profile.dir} className="missing-pane__ui">
-          <span>{whose(machine.label, p)}</span>
+          <span>{whose(nameOf(machine), p)}</span>
           <Button variant="primary" onClick={() => allow(p)}>Allow</Button>
         </div>
       ))}
@@ -210,7 +212,7 @@ function ProfileUiMarker({ machine, thread }: { machine: MachineEntry; thread: T
   if (!declined.length || thread.archived) return null
   const names = declined.map((p) => `${p.profile.extension ? 'extension' : 'profile'} ${p.profile.name}`).join(', ')
   return (
-    <button type="button" className="header__chip profile-ui-marker" title={`${machine.label}’s ${names} ${declined.length === 1 ? 'has' : 'have'} UI code, not allowed to run here`}
+    <button type="button" className="header__chip profile-ui-marker" title={`${nameOf(machine)}’s ${names} ${declined.length === 1 ? 'has' : 'have'} UI code, not allowed to run here`}
       onClick={() => { for (const p of declined) reopenUi(p, true) }}>
       UI not allowed
     </button>

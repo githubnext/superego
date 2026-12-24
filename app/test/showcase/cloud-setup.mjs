@@ -84,7 +84,7 @@ export default defineDaemonExtension({
         await git(from!, 'fetch', '-q', repo, branch + ':refs/heads/' + branch)
         const commits = [...new Set((await git(repo, 'for-each-ref', '--format=%(objectname)', 'refs/heads')).split('\\n'))]
         const count = (await git(repo, 'rev-list', '--count', 'main..' + branch))
-        return { print: (await print(name)).print, checkouts: [{ checkout: from!, commits }], ended: { title: branch + ' is on this computer', detail: count + ' commit' + (count === '1' ? '' : 's') + '.', next: { cwd: from! } } }
+        return { print: (await print(name)).print, checkouts: [{ checkout: from!, commits }], ended: { title: branch + ' is on this computer', detail: count + ' commit' + (count === '1' ? '' : 's') + '.', next: { cwd: from!, options: { worktrees: { base: branch! } } } } }
       },
     })
     superego.place({
@@ -114,6 +114,16 @@ export default defineDaemonExtension({
       async discard(id) { const name = 'vm-' + id.slice(6, 14); if (existsSync(dir(name))) { await kill(name); rmSync(dir(name), { recursive: true, force: true }) } },
     })
     superego.action(defineAction({ id: 'vms.sleep', title: 'Let a VM sleep', expose: ['ui'], params: obj({ machine: str() }), run: async ({ machine }) => { if (!entry(machine)) throw new Error('No such VM'); return superego.machines.sleep(machine) } }))
+  },
+})
+`)
+// Its UI half, here alone (no VM has the extension): what it knows of a VM, over the composer of the VM's own thread.
+write('user-extensions/vms/ui.tsx', `import { defineUiExtension } from 'superego/ui'
+export default defineUiExtension({
+  name: 'vms', api: '^5.96',
+  setup(superego) {
+    superego.slot('composer.above', ({ machine, thread }) => machine.owner === 'vms' && machine.thread === thread.id
+      ? <p className="vms-setup" style={{ margin: '0 0 var(--superego-space-2)', color: 'var(--superego-muted)', fontSize: 'var(--superego-text-sm)' }}>.agents/setup exited 1</p> : null)
   },
 })
 `)

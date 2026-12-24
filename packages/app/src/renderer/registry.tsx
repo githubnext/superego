@@ -35,6 +35,8 @@ import type { Ask } from './extension-api.ts'
  */
 export type Owner = {
   extension: string; optional: boolean; profile?: string; data?: true; speaks?(machine: string): boolean
+  /** An app's UI half on this computer: whether `machine` is one its daemon half here owns (`MachineEntry.owner`), whose threads it draws for too. */
+  owns?(machine: string): boolean
   /**
    * An installed extension's UI, by its scope (`profileScope`, of its folder on its machine): the app's, and optional
    * as a bundled one's, but taken down with it, and drawn for its machine's threads only (`drawsFor`). Installed on
@@ -123,6 +125,9 @@ export type Registry = {
   machineExtensions: Record<string, ExtensionManifest[]>
   /** Take what `machine` announces now (none: it's gone). */
   setMachineExtensions(machine: string, extensions: ExtensionManifest[]): void
+  /** Each machine an extension on this computer owns, and which. */
+  machineOwners: Record<string, string>
+  setMachineOwners(owners: Record<string, string>): void
   /** Drawn by a `component`, or described by a `row`. `fold: false`: its calls show outside the fold of their run of work. */
   tools: Owned<{ name: string; component?: ComponentType<ToolCallProps>; row?: ToolRow; fold: boolean; group?: ToolGroup }>[]
   entries: Owned<{ kind: string; component: ComponentType<EntryProps> }>[]
@@ -208,7 +213,7 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
       ...(version ? { version } : {}), ...(api ? { api } : {}), ...(panes ? { panes } : {}),
     })),
     slots: { 'header.chips': [], 'thread.badge': [], 'thread.menu': [], 'sidebar.heading': [], 'composer.above': [], 'composer.footer': [], 'draft.below': [], 'thread.lead': [], 'details.section': [], 'editor.side': [], 'editor.bar': [], 'overlay': [], 'home.section': [], 'onboarding': [], 'welcome': [] },
-    views: [], dataViews: {}, machineExtensions: {}, tools: [], entries: [], links: [], codeBlocks: [], panes: [], problems: {}, profileProblems: {}, work: [], settings: [], newThreadFields: [], router: createWindowRouter(), appSettings: [], themes: [], completions: [], sentWith: [], mentions: [], commands: [], sidebarFilters: [], destinations: [], asks: [], paneSuggestions: [], listeners: [],
+    views: [], dataViews: {}, machineExtensions: {}, machineOwners: {}, tools: [], entries: [], links: [], codeBlocks: [], panes: [], problems: {}, profileProblems: {}, work: [], settings: [], newThreadFields: [], router: createWindowRouter(), appSettings: [], themes: [], completions: [], sentWith: [], mentions: [], commands: [], sidebarFilters: [], destinations: [], asks: [], paneSuggestions: [], listeners: [],
     window: {
       focused: typeof document === 'undefined' || document.hasFocus(),
       visible: typeof document === 'undefined' || document.visibilityState !== 'hidden',
@@ -236,6 +241,12 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
     setMachineExtensions(machine, extensions) {
       if (JSON.stringify(registry.machineExtensions[machine] ?? []) === JSON.stringify(extensions)) return
       registry.machineExtensions = { ...registry.machineExtensions, [machine]: extensions }
+      registry.version++
+      for (const listener of listeners) listener()
+    },
+    setMachineOwners(owners) {
+      if (JSON.stringify(registry.machineOwners) === JSON.stringify(owners)) return
+      registry.machineOwners = owners
       registry.version++
       for (const listener of listeners) listener()
     },
@@ -349,6 +360,7 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
       extension: extension.name, optional: (!scope || installed) && extension.name !== 'core' && !extension.required,
       ...(profile ? { profile } : {}), ...(installed && scope ? { installed: scope } : {}),
     }
+    if (!profile && (!home || home === 'local')) owner.owns = (machine) => registry.machineOwners[machine] === extension.name
     // An app's UI half draws for a machine's threads only where it speaks with that machine's half (a profile's comes
     // from the machine itself; the core is the app).
     // Asked for every tool call a transcript draws, so worked out once for each list a machine announces.
@@ -764,10 +776,11 @@ export const drawnIn = <T,>(list: Owned<T>[], where: On | undefined) =>
 /**
  * Whether an app's extension draws for a thread on `machine` (unknown here: as far as the machine says): not when the
  * thread goes without it, nor when the machine runs it at a major its UI half doesn't speak, nor an installed one's
- * for another machine's threads (that machine's own draws there).
+ * for another machine's threads (that machine's own draws there). One whose daemon half here owns the machine draws there,
+ * though the machine hasn't got it.
  */
 export const drawsFor = (owner: Owner, { machine, thread }: { machine: string; thread?: ThreadInfo | undefined }) =>
-  !(owner.installed && !scopeIsOn(owner.installed, machine)) && !(owner.optional && thread?.without?.includes(owner.extension)) && owner.speaks?.(machine) !== false
+  Boolean(owner.owns?.(machine)) || !(owner.installed && !scopeIsOn(owner.installed, machine)) && !(owner.optional && thread?.without?.includes(owner.extension)) && owner.speaks?.(machine) !== false
 
 /**
  * The mention sources the composer has on `machine`, in `thread` (none: a thread yet to start): its profile's and its

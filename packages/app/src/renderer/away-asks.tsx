@@ -69,8 +69,16 @@ export const askGiveUp = (thread: string) => new Promise<boolean>((resolve) => {
 function GiveUp() {
   const asked = givingUp.use()
   const job = useJob('local', asked?.thread ?? '')
-  const title = useAllThreads().local?.find((t) => t.id === asked?.thread)?.title
-  if (!asked) return null
+  const start = useAllThreads().local?.find((t) => t.id === asked?.thread)
+  const title = start?.title
+  // It has started meanwhile, or is about to for sure: there's nothing to give up.
+  const over = asked !== null && (!start || start.movedTo !== undefined || (job?.what === 'start' && !job.choices?.some((choice) => choice.cancel)))
+  useEffect(() => {
+    if (!over || !asked) return
+    asked.answered(false)
+    if (givingUp.get() === asked) givingUp.set(null)
+  }, [over, asked])
+  if (!asked || over) return null
   const done = (yes: boolean) => { asked.answered(yes); if (givingUp.get() === asked) givingUp.set(null) }
   return (
     <ConfirmDialog title={`Stop starting ${title ?? 'it'}?`} description="Your message goes back to the composer." confirmLabel="Stop" cancelLabel={`Keep ${job?.what === 'start' ? 'starting' : 'it'}`} tone="danger"

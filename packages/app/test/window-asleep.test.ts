@@ -139,3 +139,16 @@ it('offers to hand off a thread asleep, as one that is up', async () => {
   await ui.until(() => Boolean(box()), 'the thread')
   expect(ui.registry.router.offered('thread.handoffSibling')).toBe(true)
 })
+
+it('draws an extension’s UI in the thread of a machine it owns, though the machine hasn’t got it', async () => {
+  const line = (name: string) => defineUiExtension({
+    name, version: '1.0.0', api: '^5.96',
+    setup(superego) { superego.slot('composer.above', ({ machine }) => createElement('p', { className: `line-of-${name}` }, `${machine.kind?.noun}: .agents/setup exited 1`)) },
+  })
+  ui = await mountUi({ window: true, machines: [home(), vm({ state: 'connected' })], select: { machine: 'vm', thread: '12' } })
+  // Installed on this computer, as the app has them.
+  for (const name of ['cloud-machines', 'another']) ui.registry.installProfile('local', { scope: 'user', name, dir: `/x/${name}`, extension: true }, [line(name)], { installed: true })
+  await ui.until(() => Boolean($('.line-of-cloud-machines')), 'its owner’s line')
+  expect($('.line-of-cloud-machines')?.textContent).toBe('VM: .agents/setup exited 1')
+  expect($('.line-of-another')).toBeNull()
+})

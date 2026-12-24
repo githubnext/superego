@@ -1,13 +1,14 @@
 // In-thread model and thinking controls in the composer footer: switch model or effort within the thread's current
 // agent kind (Superego, Claude Agent, Antigravity) without changing agent kind, machine defaults, or the draft.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { nearestThinking, type ModelCatalog, type ThreadInfo } from '@superegotools/protocol'
+import { isStart, nearestThinking, type ModelCatalog, type ThreadInfo } from '@superegotools/protocol'
 import { CaretDownIcon, Menu } from '@superegotools/ui'
 import { isReadable } from './machine-state.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { has, machine as client } from './client.ts'
 import { ModelPicker, withFavourites } from './model-picker.tsx'
 import { useRegistry } from './registry.tsx'
+import { findCatalogModel } from './start-how.tsx'
 
 export type ThreadModelView = {
   /** Agent kind filter for ModelPicker: `{ only }` for external agent threads, undefined for native Superego threads. */
@@ -77,6 +78,21 @@ export function threadModelView(thread: ThreadInfo, catalog: ModelCatalog | unde
 }
 
 /**
+ * A start's: what it was asked for with, not to be changed any more. The default is its machine's to say once it's up;
+ * this computer's catalog names what's picked, where it has it.
+ */
+function StartModel({ thread, catalog }: { thread: ThreadInfo; catalog: ModelCatalog | undefined }) {
+  const { model, thinking } = thread.chosen ?? {}
+  const chip = (label: string, shown: string) => (
+    <button type="button" className="superego-button superego-button--ghost dock__action start-chip" aria-label={label} disabled><span className="start-chip__text">{shown}</span></button>
+  )
+  return <>
+    {chip('Model', model ? findCatalogModel(catalog, model)?.entry.label ?? model.slice(model.indexOf('/') + 1) : 'Default model')}
+    {thinking && chip('Thinking', `${thinking} thinking`)}
+  </>
+}
+
+/**
  * Compact model and thinking chips for an already-created thread's composer footer.
  * Hidden on older daemons without `thread-model` and on extension-owned/hidden threads.
  */
@@ -136,6 +152,7 @@ export function ThreadModelChips({ machine, thread, busy, disabled, onError, onC
   }, [refresh, machine.state])
 
   if (!supported) return null
+  if (isStart(thread.id)) return <StartModel thread={thread} catalog={catalog} />
 
   const view = threadModelView(thread, catalog)
   const locked = Boolean(disabled || busy || saving)

@@ -2,7 +2,7 @@
 // number of components show them), what the main area shows (the selected thread, or a draft), and the Settings
 // dialog; those kept in the window across reloads; and where the window has been, to go back and forward.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { JOBS, placeKey, type Job, AUTH_REJECTED, DATA_VIEWS, INSTALLED_UIS, PROFILE_CHANGED, type ProfileChange, PROFILES_ALLOWED, PROJECTS, type Json, type ProfileRef, type Project as ProjectInfo, type ThreadPlace, type ProviderRejection, type ThreadInfo } from '@superegotools/protocol'
+import { isStart, JOBS, placeKey, type Job, AUTH_REJECTED, DATA_VIEWS, INSTALLED_UIS, PROFILE_CHANGED, type ProfileChange, PROFILES_ALLOWED, PROJECTS, type Json, type ProfileRef, type Project as ProjectInfo, type ThreadPlace, type ProviderRejection, type ThreadInfo } from '@superegotools/protocol'
 import { isLive, named, isReadable } from './machine-state.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { has, machine as client, useAppSetting, useHiddenThreads, useMachineList, useSnoozedThreads, useThreads as useThreadsWatch, useValue } from './client.ts'
@@ -303,13 +303,20 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   const home = machines.find((m) => m.id === 'local')
   const jobs = useValue<Record<string, Job>>(has(home, 'away') ? home : undefined, JOBS)
   const [handed, setHanded] = useState<ReadonlySet<string>>(new Set())
-  const { threads, moved, arriving } = useMemo(() => asShown(heardThreads, jobs ?? {}, handed), [heardThreads, jobs, handed])
+  /** The starts this window has had as they were being made: each stays until what it became is listed. */
+  const waited = useRef(new Set<string>())
+  const { threads, moved, arriving } = useMemo(() => {
+    for (const { id, movedTo } of heardThreads.local ?? []) if (isStart(id) && !movedTo) waited.current.add(placeKey({ machine: 'local', thread: id }))
+    return asShown(heardThreads, jobs ?? {}, handed, waited.current)
+  }, [heardThreads, jobs, handed])
   // What the main area shows (the selected thread, or a draft), and whether Settings is open: as the window was left,
   // after a reload too.
   const [held, keep] = useLocalState<Held | null>('shown', null)
   // Destinations are transient. Keep the return place on disk, but don't mark a covered thread read or route actions to it.
   const registry = useRegistry()
   useRegistryVersion(registry)
+  // What an extension here owns, its UI draws for too.
+  useEffect(() => registry.setMachineOwners(Object.fromEntries(machines.flatMap((m) => m.owner ? [[m.id, m.owner]] : []))), [registry, machines])
   const pages = useMemo(() => registry.destinations.filter(({ owner }) => !owner.optional ||
     machines.some((m) => isLive(m) && has(m, `ext:${owner.extension}`))), [registry.version, machines])
   const [requested, request] = useState<Owned<Destination>>()

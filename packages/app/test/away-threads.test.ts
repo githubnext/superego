@@ -19,7 +19,8 @@ it("makes a job's question or failure its thread's status, over its own", () => 
 it('hands a start over once what it became is listed, and not before', () => {
   const start = inFarm('start.7', 'Fix it', { movedTo: { machine: 'vm', thread: '12' } })
   const before = { local: [start], vm: [] }
-  expect(asShown(before, {})).toEqual({ threads: before, moved: new Map(), arriving: [] })
+  const waited = new Set([at('local', 'start.7')])
+  expect(asShown(before, {}, new Set(), waited)).toEqual({ threads: before, moved: new Map(), arriving: [] })
   // Listed, there's what the window has of it to hand over first (what's typed to it); then it's gone.
   const listed = { local: [start], vm: [inFarm('12', 'Fix it')] }
   const arriving = asShown(listed, {})
@@ -27,6 +28,12 @@ it('hands a start over once what it became is listed, and not before', () => {
   const after = asShown(listed, {}, new Set([at('local', 'start.7')]))
   expect(after.threads.local).toEqual([])
   expect(after.moved.get(at('local', 'start.7'))).toEqual({ machine: 'vm', thread: '12' })
+  // Handed over, and archived since: it isn't back, though the start's still said. Nor in a window that never saw it start.
+  for (const lists of [before, { local: [start] }]) {
+    expect(asShown(lists, {}, waited, waited).threads.local).toEqual([])
+    expect(asShown(lists, {}).threads.local).toEqual([])
+    expect(asShown(lists, {}).moved.get(at('local', 'start.7'))).toEqual({ machine: 'vm', thread: '12' })
+  }
 })
 
 it("says what's being done about a thread in a word", () => {

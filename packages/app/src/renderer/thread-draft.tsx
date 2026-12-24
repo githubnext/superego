@@ -55,6 +55,8 @@ const LISTED_WITHIN = 8000
  * (`draft.files.…`) are kept under it. Which draft it is (`draftId`), not what's picked in it since.
  */
 const draftKey = (draft: ThreadDraft) => draftId(draft)
+/** The branch a worktree of its own starts from, where the draft says one (`ThreadEnded.next`). */
+const baseOf = ({ options }: ThreadDraft) => { const base = (options?.worktrees as { base?: unknown } | undefined)?.base; return typeof base === 'string' ? base : undefined }
 /** What it's started from (attempts.ts). */
 const startKey = (draft: ThreadDraft) => `start.${draftKey(draft)}`
 
@@ -188,7 +190,8 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
   const how = useStartHow({
     machine: isReadable(machine) ? machine : undefined,
     cwd: draft.cwd ?? '',
-    how: picks,
+    // At a place it's a thread like any, not the project's conversation: on the default profile there, as New thread's.
+    how: place && draft.conversation && picks.profile === (draft.profile ?? null) ? { ...picks, profile: null } : picks,
     setHow: setPicks,
     source: 'draft',
     conversation: Boolean(draft.conversation) && !place,
@@ -241,7 +244,7 @@ export function ThreadDraftView({ machine, draft }: { machine: MachineEntry | un
     : `${(own && draft.heading?.trim()) || draftTitle(draft)}${machine.id === 'local' ? '' : ` on ${machine.label}`}`
   // At a place, what it starts from, as the place says; asked, a line kept for it.
   const at = place ? place.description?.note ?? (place.error ? '' : '\u00a0')
-    : [draft.cwd && shortPath(draft.cwd), !handoff && own && draft.note?.trim()].filter(Boolean).join(' · ')
+    : [draft.cwd && shortPath(draft.cwd), baseOf(draft) && `from ${baseOf(draft)}`, !handoff && own && draft.note?.trim()].filter(Boolean).join(' · ')
   const omittedParts = handoff?.omitted ? [
     handoff.omitted.attachments > 0 && `${handoff.omitted.attachments} ${handoff.omitted.attachments === 1 ? 'attachment' : 'attachments'}`,
     handoff.omitted.images > 0 && `${handoff.omitted.images} ${handoff.omitted.images === 1 ? 'image' : 'images'}`,

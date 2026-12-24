@@ -201,6 +201,28 @@ it('asks before giving up a start that runs, however it’s asked', async () => 
   await ui.until(() => asked(here.calls, 'thread.archive').length === 1, 'given up')
 })
 
+it('takes the question back once there’s nothing to give up: it has started, or can’t be stopped any more', async () => {
+  const START = 'start.7'
+  const start = inFarm(START, 'Fix the wheel', { status: { state: 'working' } })
+  const can = job({ choices: [{ id: 'cancel', label: 'Cancel', cancel: true }] })
+  const here = home({ threads: [start], values: { jobs: { [at('local', START)]: can } }, methods: { 'thread.archive': () => ({ notes: {} }) } })
+  const machine = vm({ state: 'connected', threads: [], entry: { thread: START } })
+  ui = await mountUi({ window: true, machines: [here, machine], select: { thread: START } })
+  await ui.until(() => Boolean($('.thread__archive')), 'the start')
+  const ask = async () => { $('.thread__archive')!.click(); await ui!.until(() => Boolean($('.superego-confirm')), 'asked') }
+  await ask()
+  here.setValue('jobs', { [at('local', START)]: { ...can, choices: [] } } as never)
+  await ui.until(() => !$('.superego-confirm'), 'gone: its thread is asked for')
+  here.setValue('jobs', { [at('local', START)]: can } as never)
+  await ui.settle()
+  await ask()
+  here.setThreads([{ ...start, movedTo: { machine: 'vm', thread: '12' } }])
+  here.setValue('jobs', {} as never)
+  machine.setThreads([inFarm('12', 'Fix the wheel')])
+  await ui.until(() => !$('.superego-confirm'), 'gone: it has started')
+  expect(asked(here.calls, 'thread.archive')).toEqual([])
+})
+
 it('keeps a thread’s own machine, by a name', async () => {
   const { here } = await shown({ methods: { 'machine.keep': () => null } })
   $('[data-thread="vm/12"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }))
@@ -216,7 +238,7 @@ it('keeps a thread’s own machine, by a name', async () => {
 it('finds a thread whose machine went, reads it here, and goes on from it in a new one', async () => {
   const KEPT = 'kept.vm-daemon.12'
   const gone = inFarm(KEPT, 'Fix the offline earnings', { archived: true, copy: { at: 1, ended: {
-    title: 'fix-offline-earnings is on this computer', detail: '2 commits. The VM is deleted.', next: { cwd: '/dev/farm', options: { worktrees: { branch: 'fix-offline-earnings' } } },
+    title: 'fix-offline-earnings is on this computer', detail: '2 commits. The VM is deleted.', next: { cwd: '/dev/farm', options: { worktrees: { base: 'fix-offline-earnings' } } },
   } } })
   const here = home({
     archived: [gone], texts: ['Two bugs'],
@@ -242,6 +264,7 @@ it('finds a thread whose machine went, reads it here, and goes on from it in a n
   await ui.window!.click('Continue in new thread')
   await ui.until(() => ($('.thread-draft textarea') as HTMLTextAreaElement | null)?.value === 'Where we were: …', 'a draft of what was said')
   expect($('.thread-draft__title')?.textContent).toBe('Fix the offline earnings')
+  expect($('.thread-draft__where')?.textContent).toBe('/dev/farm · from fix-offline-earnings')
 })
 
 it('wakes and deletes a kept machine from Settings, asking first', async () => {

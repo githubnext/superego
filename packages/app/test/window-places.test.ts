@@ -70,7 +70,7 @@ it('lists a place under the machines, and starts there from this computer, once'
   await ui!.until(() => asked(here.calls, 'thread.start').length === 2, 'asked again')
   const [first, second] = asked(here.calls, 'thread.start')
   // The same start both times: a thread like any, not the project's conversation, nor called what the project is.
-  expect(first).toEqual({ cwd: '/dev/farm', place: place.id, prompt: 'Fix the wheel', profile: 'lead', requestId: expect.any(String) })
+  expect(first).toEqual({ cwd: '/dev/farm', place: place.id, prompt: 'Fix the wheel', requestId: expect.any(String) })
   expect(second).toEqual(first)
 
   here.setThreads([inFarm(START, 'Fix the wheel', { status: { state: 'working' } })])
@@ -93,6 +93,22 @@ it('says its models are known once it’s up, when it can’t say them, and whic
   await drafting({ methods: { 'place.describe': () => { throw new Error('No key') } } })
   await pick('New cloud VM')
   await ui!.until(() => Boolean($('.thread-draft__problem')?.textContent?.includes('No key')), 'why it can’t say')
+})
+
+it('says the start’s own model while it’s being made, not this computer’s default', async () => {
+  const starting = (rest: object) => inFarm(START, 'Fix the wheel', { status: { state: 'working' }, ...rest })
+  const here = home({ threads: [starting({})], values: { [JOBS]: { [at('local', START)]: job() } } })
+  ui = await mountUi({ window: true, machines: [here], select: { thread: START } })
+  const chips = () => $$('.dock .start-chip, .dock [aria-label="Model"]').map((el) => el.textContent)
+  await ui.until(() => Boolean(box()), 'the start')
+  await ui.settle()
+  expect(chips()).toEqual(['Default model'])
+  here.setThreads([starting({ chosen: { model: 'anthropic/haiku', thinking: 'high' } })])
+  await ui.until(() => chips()[0] === 'Claude Haiku 5', 'the one picked')
+  expect(chips()).toEqual(['Claude Haiku 5', 'high thinking'])
+  // One this computer hasn't got.
+  here.setThreads([starting({ chosen: { model: 'openrouter/z-ai/glm-5' } })])
+  await ui.until(() => chips()[0] === 'z-ai/glm-5', 'by its id')
 })
 
 it('hands a start over to the thread it becomes, with what’s typed to it, and no gap', async () => {
