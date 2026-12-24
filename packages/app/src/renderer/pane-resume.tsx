@@ -10,6 +10,7 @@
 //   while the machine was away goes when it's back, over the version it knew only (`base`): newer work stands.
 // - Said where it couldn't come back as it was: the content moved (near it), or what it was at is gone; a note in the
 //   pane, until dismissed or the pane's used.
+import { newId } from './new-id.ts'
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Json, PaneCheckpoint, PaneCheckpointResult } from '@superegotools/protocol'
 import { isLive } from './machine-state.ts'
@@ -51,7 +52,7 @@ type Where = { machine: string; thread: string; pane: string }
 const keyOf = ({ machine, thread, pane }: Where) => `${machine}/${thread}/${pane}`
 
 /** This page's own id, and its writes counted: the machine orders a window's writes by them. */
-const newView = () => typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `v${Math.random().toString(36).slice(2)}`
+const newView = newId
 let view = newView()
 let seq = 0
 

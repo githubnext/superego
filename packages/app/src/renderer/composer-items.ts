@@ -1,6 +1,7 @@
 // What's put in a thread's composer from elsewhere (a pane: an element picked in a Browser pane's page), to go with its
 // next message: a chip each over the box, beside the files attached there, and their files sent with the message. Kept
 // in the window by thread, as long as it's open (switching threads doesn't lose them), until they're sent or removed.
+import { newId } from './new-id.ts'
 import { useSyncExternalStore, type ReactNode } from 'react'
 import type { Attachment } from '@superegotools/protocol'
 
@@ -39,7 +40,7 @@ const changed = () => { for (const listener of listeners) listener() }
  */
 export function addToComposer(where: Where, item: ComposerItem) {
   const key = keyOf(where)
-  held.set(key, [...held.get(key) ?? [], { ...item, id: crypto.randomUUID() }])
+  held.set(key, [...held.get(key) ?? [], { ...item, id: newId() }])
   focusAsked = { key, at: Date.now() }
   changed()
 }

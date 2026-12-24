@@ -14,6 +14,8 @@ import { notice, openNotice } from './smoke/common.mjs'
 // A camera and microphone of Chromium's own, so a page asking for them is asked about (permissions.mjs) on a machine
 // with none, where it would be refused before anyone is asked. Whether it's allowed is still the app's to ask.
 app.commandLine.appendSwitch('use-fake-device-for-media-stream')
+// A name this computer isn't loopback under to a page: plain http there is no secure context, as from another computer.
+app.commandLine.appendSwitch('host-resolver-rules', 'MAP plain.test 127.0.0.1')
 
 const phase = process.env.SUPEREGO_SMOKE_PHASE ?? 'first'
 // The areas smoke.sh was asked for, with what they need (smoke/areas.mjs): all of them, unless named.

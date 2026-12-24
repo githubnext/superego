@@ -5,6 +5,7 @@
 // closed or brought forward, the window focused: coalesced over a moment), never as the user types or scrolls; at once
 // as it loses the user (blurred, hidden: a phone put away may not run again to say so), and as it goes (it shows
 // nothing then); again as the machine reconnects. A machine that doesn't take it (older) isn't told.
+import { newId } from './new-id.ts'
 import { isKept, isStart, type WindowView } from '@superegotools/protocol'
 
 /** How long changes are gathered before they're told: a thread switch is one unmount and one mount. */
@@ -20,7 +21,6 @@ let timer: ReturnType<typeof setTimeout> | undefined
 /** Gone: the page is going away, and draws nothing from now. */
 let gone = false
 
-const newId = () => typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `w${Math.random().toString(36).slice(2)}`
 let id = newId()
 /** This window's own id, as it tells the machines (`WindowView.window`) and they ask it (`PaneActRequest.window`): each page load its own. */
 export const thisWindow = () => id

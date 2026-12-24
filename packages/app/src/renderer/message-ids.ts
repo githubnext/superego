@@ -4,6 +4,7 @@
 // two windows. One that came back, or whose window went with it on its way, is in the box again: sent again unchanged,
 // it's the same one, asked for exactly as it was the first time, and a machine that took it then answers for that.
 // Anything else sent from there is another, and lets go of the ones that came back.
+import { newId } from './new-id.ts'
 import type { Attachment, ThreadPlace } from '@superegotools/protocol'
 import { readLocalState, setLocalState } from './local-state.ts'
 
@@ -44,7 +45,7 @@ const lockOf = (page: string) => `superego.page.${page}`
 const replaced = new Set<string>()
 let page = '', leave = () => {}
 function arrive() {
-  page = crypto.randomUUID()
+  page = newId()
   try {
     const before = sessionStorage.getItem('superego.page')
     if (before) replaced.add(before)
@@ -83,7 +84,7 @@ export function begin<Ask>(key: string, what: unknown, { ask, draft, again }: { 
   const of = print(JSON.stringify(what))
   const all = list(key)
   const before = all.find((a) => a.of === of && (again === 'any' || a.back)) as Attempt<Ask> | undefined
-  const attempt: Attempt<Ask> = { id: before?.id ?? crypto.randomUUID(), of, at: Date.now(), page, ask: before?.ask ?? ask }
+  const attempt: Attempt<Ask> = { id: before?.id ?? newId(), of, at: Date.now(), page, ask: before?.ask ?? ask }
   mine.set(attempt.id, { key, draft })
   const small = fits(draft.files) ? draft : { text: draft.text, files: [], lost: draft.files.map((file) => file.name) }
   save(key, [...all.filter((a) => a.id !== attempt.id && !a.back && again === 'back'), { ...attempt, draft: small }])
