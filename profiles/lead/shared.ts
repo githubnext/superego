@@ -1,9 +1,9 @@
 // What Lead is, for both halves (spread into each), and what they share: the board's value and its shapes.
-import type { Json, ThreadActivity, WorktreeChanges, WorktreeStatus } from 'superego'
+import type { AskedDecision, ThreadActivity, WorktreeChanges, WorktreeStatus } from 'superego'
 import type { Intent } from './intent.ts'
 
 export const about = {
-  name: 'lead', api: '^5.87', title: 'Lead',
+  name: 'lead', api: '^5.99', title: 'Lead',
   panes: {
     'lead-board': "the user's overview of this thread's work, drawn as a git graph: what landed on main above a Now " +
       "line, lanes at work branching off it and merging back where they're needed, the plan below; what needs the user " +
@@ -18,15 +18,14 @@ export const PANE = 'lead-board'
 /** The method: each lane's last answer in a line, and whether its work is merged (`Lane[]`). */
 export const LANES = 'lead.lanes'
 /**
- * The mentions of what the board asks, for the user to talk it over with the lead in their own words:
- * `@decision:<id>`, a decision on the board (board_ask, a gate's); `@lane-ask:<lane id>`, what a lane asks the user (a lane on
- * another machine by its key, `remoteKey`).
+ * The mention of what a lane asks the user, to talk it over with the lead: `@lane-ask:<lane id>` (a lane on another
+ * machine by its key, `remoteKey`). A decision is pointed at by its number, as anywhere (`@decision:D9`, the Decisions extension's).
  */
-export const MENTION = { decision: 'decision', laneAsk: 'lane-ask' } as const
-/** The method: what the board asks now, as mentions offer them (`Question[]`). */
+export const LANE_ASK = 'lane-ask'
+/** The method: what the lead's lanes ask the user now, as mentions offer them (`Question[]`). */
 export const QUESTIONS = 'lead.questions'
-/** A question on the board as `@` offers it: its mention's kind and id, and what it asks. */
-export type Question = { kind: (typeof MENTION)[keyof typeof MENTION]; id: string; label: string; detail?: string }
+/** A question on the board as `@` offers it: its mention's id, and what it asks. */
+export type Question = { id: string; label: string; detail?: string }
 
 /**
  * The project setting naming the machine a lead starts the project's lanes on when lane_start names none (its daemon
@@ -83,33 +82,6 @@ export type ProofCheck = { command: string; ok: boolean; at: number; last?: stri
  * report names that it never ran (`unrun`), and when it last edited a file.
  */
 export type Proof = { checks: ProofCheck[]; shots: string[]; unrun?: string[]; edited?: number }
-
-/**
- * An answer offered to a decision, with a line about it where the label needs one; `image`, what it looks like (a
- * screenshot's whole path on the lead's machine).
- */
-export type Option = { label: string; description?: string; image?: string }
-
-/**
- * A pane a decision links to (a mockup's page, a file), as show_ui's `open` block: its `kind` and that kind's
- * params. A Browser pane's page in a lane's worktree names that lane (`thread`, its params'), whose folder serves it.
- */
-export type DecisionOpen = { label: string; kind: string; params?: { [key: string]: Json } }
-
-/**
- * A decision the lead put on the board (board_ask) for the user: the question, its options, the lanes it's about (ids
- * or titles), what it's about to look at (`images`, screenshots' whole paths on the lead's machine; each option's own;
- * `open`, a pane: the mockup), the lead's tool call that asked it (`call`), and its answer once given: by the user (`on`
- * the board, or in the lead's thread: one ask, drawn in both), or by the lead closing it (board_close).
- */
-export type Decision = {
-  id: string; question: string; options: Option[]; about: string[]; at: number; call?: string
-  images?: string[]; open?: DecisionOpen
-  answer?: { text: string; at: number; by: 'user' | 'lead'; on?: AnsweredOn }
-}
-
-/** Where the user answered a decision: on the board, or in the lead's thread. */
-export type AnsweredOn = 'board' | 'thread'
 
 /**
  * An open decision as an ask of the lead's thread (`Ask.key`): at the end of the thread, beside the conversation
@@ -252,7 +224,8 @@ export type Board = {
   known: Record<string, Known>
   /** The lead's own tool call, while it's in one: the board's Now line says what it's at ("full check running"). */
   own?: LaneActivity
-  decisions: Decision[]
+  /** What the lead asked with board_ask, open or answered: the project's records (the Decisions extension's), those not cleared off this board. */
+  decisions: AskedDecision[]
   /**
    * Its lanes on other machines by key, when each was last reported (its proof read then): `lead.lanes` has it from
    * then, so the board reads that again as this changes.

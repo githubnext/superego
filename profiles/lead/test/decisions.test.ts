@@ -68,7 +68,7 @@ it('draws the plan as a graph, a decision on the lane it is about, answered by n
   await t.window!.key('2')
   expect(pane.text()).toContain('Sending “Keep the pill”')
   t.undo.due()
-  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `Decision ${sprite!.id}: Worth a sprite?\\n→ Keep the pill`)) > 0, 'the lead told')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `Decision D1: Worth a sprite?\\n→ Keep the pill`)) > 0, 'the lead told')
   expect(await said(lead.id, '→ Own sprite')).toBe(0)
   await watched.until((b) => b.decisions[0]?.answer?.text === 'Keep the pill', 'answered on the board')
   await t.window!.until(() => pane.text().includes('1 needs you'), 'one left open')
@@ -82,11 +82,11 @@ it('draws the plan as a graph, a decision on the lane it is about, answered by n
   await t.window!.type('.lead-board__reply', 'Not yet')
   await t.window!.key('enter')
   t.undo.due()
-  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `Decision ${ship!.id}: Ship the lookbook?\\n→ Not yet`)) > 0, 'the words sent')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `Decision D2: Ship the lookbook?\\n→ Not yet`)) > 0, 'the words sent')
 
   // Nothing needs you now; Answered unfolds, x dismisses.
   await t.window!.until(() => !pane.find('.lead-board__needs'), 'nothing open')
-  await expect(t.daemon!.dispatch('lead.decide', { id: lead.id, decision: sprite!.id, text: 'Own sprite' })).rejects.toThrow('already answered')
+  await expect(t.daemon!.dispatch('decisions.answer', { id: sprite!.id, text: 'Own sprite' })).rejects.toThrow('answered already')
   await pane.click('[data-key="section:answered"]')
   await t.window!.until(() => pane.text().includes('→ Keep the pill') && pane.text().includes('→ Not yet'), 'unfolded')
   await t.window!.key('j')
@@ -105,7 +105,7 @@ it('keeps the plan and decisions across a restart, and lets the lead close one',
   watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
   await watched.until((b) => b.decisions.length === 1, 'the decision after the restart')
   await t.daemon!.send(lead.id, 'Close it')
-  await watched.until((b) => b.decisions[0]?.answer?.by === 'lead', 'closed')
+  await watched.until((b) => b.decisions[0]?.answer?.by === 'agent', 'closed')
   expect(watched.value.decisions[0]!.answer!.text).toBe('Settled in chat: wipe')
 }, 30_000)
 
@@ -224,14 +224,15 @@ it('answers in words through Other…, and mentions a question in the message bo
   // Mention puts a decision in the lead's message box, which takes the keyboard; m does a lane's question.
   const box = () => $('.composer textarea') as HTMLTextAreaElement | null
   row('Ship the lookbook?')!.querySelector<HTMLElement>('.lead-board__mention')!.click()
-  await t.window!.until(() => box()?.value.includes(`@decision:${id}`) ?? false, 'the decision mentioned')
-  expect(document.activeElement).toBe(box())
+  // As its number does anywhere: a chip, sent as a reference to it.
+  await t.window!.until(() => $('.composer-item')?.textContent?.includes('D1 · Ship the lookbook?') ?? false, 'the decision pointed at')
+  await t.window!.until(() => document.activeElement === box(), 'the message box focused')
   $('.lead-board')!.focus()
   await t.window!.key('n')
   expect($('.lead-board__row.is-cursor')?.textContent).toContain('Keep v2 saves loadable?')
   await t.window!.key('m')
   await t.window!.until(() => box()?.value.includes(`@lane-ask:${save.id}`) ?? false, "the lane's question mentioned")
-  expect(box()!.value).toBe(`@decision:${id} @lane-ask:${save.id} `)
+  expect(box()!.value).toBe(`@lane-ask:${save.id} `)
   expect(document.activeElement).toBe(box())
 
   // 3, the number after the options, opens a field for an answer in words; Esc lets it go.
@@ -248,14 +249,14 @@ it('answers in words through Other…, and mentions a question in the message bo
   await t.window!.type('.lead-board__reply', 'Next week, after the review')
   await t.window!.key('enter')
   t.undo.due()
-  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `Decision ${id}: Ship the lookbook?\\n→ Next week, after the review`)) > 0, 'the lead told', 10_000)
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `Decision D1: Ship the lookbook?\\n→ Next week, after the review`)) > 0, 'the lead told', 10_000)
 
   // Sent, the lead is told what each names: the question, its options, and how to settle it.
   await t.daemon!.send(lead.id, `About @decision:${id} and @lane-ask:${save.id}: let's talk`)
-  await t.daemon!.waitFor(lead.id, async () => (await t.daemon!.transcript(lead.id)).includes('decision on your board'), 'the mentions read', 10_000)
+  await t.daemon!.waitFor(lead.id, async () => (await t.daemon!.transcript(lead.id)).includes("lane's question"), 'the mentions read', 10_000)
   const transcript = await t.daemon!.transcript(lead.id)
   expect(transcript).toContain('Ship the lookbook?')
-  expect(transcript).toContain('Options: 1. Yes; 2. No')
+  expect(transcript).toContain('options: 1. Yes; 2. No')
   expect(transcript).toContain(`lane's question`)
   expect(transcript).toContain('Keep v2 saves loadable?')
 }, 40_000)
@@ -271,11 +272,10 @@ it("reaches only its own leads' boards, and answers decisions for the user only 
     await expect(t.daemon!.dispatch(action, { id: other.id, ...params })).rejects.toMatchObject({ kind: 'not_found' })
   }
   const decision = watched.value.decisions[0]!.id
-  await expect(t.daemon!.dispatch('lead.decide', { id: other.id, decision, text: 'Yes' })).rejects.toMatchObject({ kind: 'not_found' })
-  // Not from a thread's shell: the command line can't run it.
-  const actions = await t.daemon!.call<{ id: string; expose?: string[] }[]>('action.list', {})
-  expect(actions.find((a) => a.id === 'lead.decide')?.expose).toEqual(['ui'])
-  await t.daemon!.dispatch('lead.decide', { id: lead.id, decision, text: 'Yes' })
+  // The user's to give: an agent's shell and an extension are refused it (decisions' own tests).
+  const actions = await t.daemon!.call<{ id: string; consent?: boolean }[]>('action.list', {})
+  expect(actions.find((a) => a.id === 'decisions.answer')?.consent).toBe(true)
+  await t.daemon!.dispatch('decisions.answer', { id: decision, text: 'Yes' })
   await watched.until((b) => b.decisions[0]?.answer?.text === 'Yes', 'answered')
 }, 20_000)
 

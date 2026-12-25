@@ -1,15 +1,15 @@
 // Lead's board_* tools: planning waves (board_plan), putting decisions to the user (board_ask, with checked
 // screenshots and panes), closing decisions (board_close), and clearing settled work (board_clear).
-import { randomUUID } from 'node:crypto'
 import { realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { relative, resolve, sep } from 'node:path'
 import {
-  arr, defineTool, lit, obj, opt, str, union,
-  type DaemonApi, type ThreadInfo,
+  arr, bool, defineTool, lit, obj, opt, str, union,
+  type AskedDecision, type DaemonApi, type DecisionOpen, type ThreadInfo,
 } from 'superego'
+import { isGo, named as nameOf, type BoardDecisions } from './board-decisions.ts'
 import {
-  LANE_KINDS, type Decision, type DecisionOpen, type Known, type LaneReview, type Plan, type PlanLane,
+  LANE_KINDS, type Known, type LaneReview, type Plan, type PlanLane,
 } from './shared.ts'
 import { planOf, withReviews, type PlanArgs } from './graph.ts'
 import { reviewName, UNBOUND } from './review.ts'
@@ -44,7 +44,6 @@ const inside = (folder: string, path: string) => path.startsWith(folder === sep 
 
 export type BoardToolsState = {
   plan?: Plan
-  decisions?: Decision[]
   reviews?: Record<string, LaneReview>
 }
 
@@ -54,6 +53,7 @@ export type BoardToolsDeps<S extends BoardToolsState> = {
   state: { get(leadId: string): Promise<S | undefined> }
   keep(leadId: string, edit?: (s: S) => S, known?: Record<string, Known>): Promise<S | undefined>
   clear(leadId: string): Promise<{ reports: number; decisions: number; plan: boolean }>
+  decisions: Pick<BoardDecisions, 'of'>
   boardEmpty(leadId: string): Promise<boolean>
   showBoard(leadId: string): Promise<void>
   poke(): unknown
@@ -62,7 +62,7 @@ export type BoardToolsDeps<S extends BoardToolsState> = {
 }
 
 export function createBoardTools<S extends BoardToolsState>({
-  superego, leadOf, state, keep, clear, boardEmpty, showBoard, poke, live, remoteThreads,
+  superego, leadOf, state, keep, clear, decisions: asked, boardEmpty, showBoard, poke, live, remoteThreads,
 }: BoardToolsDeps<S>) {
   /**
    * The lanes of `leadId` named in `names` (ids, keys or titles) that wait on the user's answer to their own question,
@@ -233,12 +233,13 @@ export function createBoardTools<S extends BoardToolsState>({
     defineTool({
       name: 'board_ask',
       description: 'Put a decision on the board and at the end of this thread, its options picked by number or answered ' +
-        'in words. Doesn\'t wait: the answer comes as a message, "Decision <id>: <question> → <answer>". `about`: the ' +
+        'in words. Doesn\'t wait: the answer comes as a message, "Decision D9: <question> → <answer>". `about`: the ' +
         'lanes it concerns (ids or titles); refused while one waits on its own question. `question`: Markdown, the ' +
         'question its last paragraph. `images`: screenshots before and after, or a PNG diagram; an option\'s `image`: how ' +
         'it looks; `open`: a pane opened from it, as show_ui\'s open block (kind "browser" for a mockup page, "editor" ' +
         'for a file). Paths are files on this machine, relative to your folder or whole (lane_read lists a lane\'s); a ' +
-        'browser page must be in your folder or a lane\'s. A missing file is refused.',
+        'browser page must be in your folder or a lane\'s. A missing file is refused. `weight`: direction, if the answer ' +
+        'changes where the project goes. `replaces`: a decision of the user\'s the answer would replace.',
       parameters: obj({
         question: str({ minLength: 1 }),
         options: arr(union([str({ minLength: 1 }), obj({
@@ -246,13 +247,16 @@ export function createBoardTools<S extends BoardToolsState>({
           image: opt(str({ minLength: 1, description: "This option's screenshot: a path." })),
         })]), { maxItems: OPTIONS }),
         about: opt(arr(str())),
+        weight: opt(union([lit('direction'), lit('notable')])),
+        once: opt(bool({ description: 'A go-ahead for this one occasion ("Land it now?"), not how things are from here on.' })),
+        replaces: opt(str({ minLength: 1, description: 'D9' })),
         images: opt(arr(str({ minLength: 1 }), { maxItems: DECISION_IMAGES, description: 'Screenshots of what it is about: paths.' })),
         open: opt(obj({
           label: str({ minLength: 1 }), kind: str({ minLength: 1 }),
           params: opt(obj({}, { open: true, description: "That kind's params, as pane_open takes them ({ path } for browser or editor)." })),
         })),
       }),
-      async execute({ question, options, about: concerns, images, open: opening }, api) {
+      async execute({ question, options, about: concerns, weight, once, replaces, images, open: opening }, api) {
         const leadId = leadOf(api.conversationId)
         const look = await lookOf(leadId, images ?? [], options.map((o) => typeof o === 'string' ? undefined : o.image), opening as DecisionOpen | undefined)
         // A lane asking the user itself is asked on the board already: one question, answered once.
@@ -263,33 +267,32 @@ export function createBoardTools<S extends BoardToolsState>({
             'To pass on what you know, lane_send it; ask about it once its question is answered.')
         }
         const wasEmpty = await boardEmpty(leadId)
-        const id = randomUUID().replaceAll('-', '')
-        const decision: Decision = {
-          id, question, about: concerns ?? [], at: Date.now(), call: api.callId,
+        const decision = await superego.dispatch('decisions.ask', {
+          thread: leadId, call: api.callId, question, about: concerns ?? [], ...(weight ? { weight } : {}), ...(replaces ? { replaces } : {}),
+          ...(once || isGo((await state.get(leadId))?.plan, concerns ?? []) ? { once: true } : {}),
           options: options.map((o, i) => typeof o === 'string' ? { label: o } : {
             label: o.label, ...(o.description ? { description: o.description } : {}), ...(look.options[i] ? { image: look.options[i] } : {}),
           }),
           ...(look.images.length ? { images: look.images } : {}), ...(look.open ? { open: look.open } : {}),
-        }
-        await keep(leadId, (s) => ({ ...s, decisions: [...(s.decisions ?? []), decision] }))
+        }) as AskedDecision
+        await keep(leadId)
         if (wasEmpty) await showBoard(leadId)
-        return text(`Decision ${id} is on the board, and at the end of this thread. The user's answer comes as a message. ` +
+        return text(`Decision ${nameOf(decision)} is on the board, and at the end of this thread. The user's answer comes as a message. ` +
           "Don't repeat the question in your reply or ask it again: say it's on the board.")
       },
     }),
     defineTool({
       name: 'board_close',
-      description: 'Close a decision settled elsewhere or moot: shown answered, with `note`.',
-      parameters: obj({ id: str(), note: opt(str()) }),
+      description: 'Close a decision you asked that was settled elsewhere or is moot: shown closed, with `note`.',
+      parameters: obj({ id: str({ minLength: 1, description: 'D9' }), note: opt(str()) }),
       async execute({ id, note }, api) {
         const leadId = leadOf(api.conversationId)
-        const asked = (await state.get(leadId))?.decisions?.find((d) => d.id === id)
-        if (!asked) throw new Error(`No decision ${id} on the board`)
-        if (asked.answer) return text(`Decision ${id} was already answered: ${asked.answer.text}`)
-        await keep(leadId, (s) => ({
-          ...s, decisions: (s.decisions ?? []).map((d) => d.id === id ? { ...d, answer: { text: note?.trim() || 'Settled', at: Date.now(), by: 'lead' as const } } : d),
-        }))
-        return text(`Closed decision ${id}.`)
+        const open = (await asked.of(leadId)).find((d) => d.id === id || nameOf(d).toLowerCase() === id.trim().toLowerCase())
+        if (!open) throw new Error(`No decision ${id} on the board`)
+        if (open.answer) return text(`Decision ${nameOf(open)} was already answered: ${open.answer.text}`)
+        await superego.dispatch('decisions.close', { thread: leadId, id: open.id, note: note?.trim() || 'Settled' })
+        await keep(leadId)
+        return text(`Closed decision ${nameOf(open)}.`)
       },
     }),
     defineTool({

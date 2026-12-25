@@ -162,3 +162,32 @@ export function isAncestor(cwd: string, a: string, b: string) {
     })
   })
 }
+
+/** How much of what a lane there says it decided is passed on. */
+const DECIDED = { lines: 12, chars: 400 }
+/**
+ * What a lane's report says it decided: the items under its own "Decided:" (a heading, bold, or plain), or what follows it
+ * on the line. Decisions' `decide` has a lane started from another machine write that.
+ */
+export function decidedIn(report: string): string[] {
+  const lines = report.split('\n')
+  for (const [i, line] of lines.entries()) {
+    const head = /^\s*(#+\s*|>\s*)?[*_]*decided[*_]*\s*(:?)[*_]*\s*(.*)$/i.exec(line)
+    if (!head || !(head[2] || (head[1] && !head[3]))) continue
+    const items: string[] = head[3] ? [head[3]] : []
+    if (!items.length) for (const next of lines.slice(i + 1)) {
+      const item = /^\s*(?:[-*•]|\d+[.)])\s+(.*)$/.exec(next)
+      if (item) items.push(item[1]!)
+      else if (next.trim() && /^\s/.test(next) && items.length) items[items.length - 1] += ` ${next.trim()}`
+      else if (next.trim()) break
+    }
+    return items.map((item) => item.trim()).filter((item) => item && !/^(none|nothing|n\/a)\b.{0,20}$/i.test(item))
+      .slice(0, DECIDED.lines).map((item) => item.length > DECIDED.chars ? `${item.slice(0, DECIDED.chars - 1)}…` : item)
+  }
+  return []
+}
+/** Those, for the lead to take one by one: its list and its board have nothing of them until it does. */
+export function decidedWords(report: string, lane: string): string {
+  const items = decidedIn(report)
+  return items.length ? `\n\nIt decided ${items.length === 1 ? '1 thing' : `${items.length} things`}, on its own machine's list. It found each worth the user knowing: record each now with decide, from the words here, \`about: ["${lane}"]\`. Pass over one only if it's on record already or plainly too small, and name it in your reply.\n${items.map((item, i) => `${i + 1}. ${item}`).join('\n')}` : ''
+}

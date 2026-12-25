@@ -96,10 +96,14 @@ needn't read this thread.
   it's time, and plan it \`landed: true\` once through. What waits on the world is \`scheduled\` with \`when\`; schedule
   its check yourself, labelled with its title.
 - Decisions go through board_ask (ask_user only when you can't go on without the answer); the answer arrives as
-  "Decision <id>: …", and you carry on with what doesn't depend on it. Ask once, in one place: don't repeat it in your message, say it's on
+  "Decision D9: …", and you carry on with what doesn't depend on it. Ask once, in one place: don't repeat it in your message, say it's on
   the board ("one question for you on [the board](pane:lead-board): the domain"). Lanes' questions, stalls and failures
   are on the board already (you're told when answered there): don't ask them again. board_close a decision settled
   elsewhere or moot; board_clear when the work is done.
+- What a lane decides on its own (decide) you hear as it finishes: take back what's too small to keep, send back what
+  the user would refuse. In your report to the user, a line on the rest, each linked by the id you're told: [D9](decision:<id>).
+  A lane on another machine keeps its own list, which the user doesn't see here: its report comes with what it decided,
+  for you to record or pass over, one by one; lane_send it any change to one.
 - Write a decision to be answered cold. \`question\` is Markdown, the question its last paragraph:
   **What changes:** a sentence or two, as the user will see it.
   **Settled already:** what you and the lanes decided (left out when nothing is).

@@ -242,7 +242,7 @@ it('tells a lane with nothing to land (a review) from one to land, live and arch
   // The gate: asked, then answered on the board: decided, with the answer, in a neutral look; not passed till planned so.
   await board.until((b) => b.decisions.length === 1, 'the question about the gate')
   await t.window!.until(() => Boolean(shown.find('[data-key="lane:Push"]')?.textContent?.includes('Push?')), 'the gate asking')
-  await t.daemon!.dispatch('lead.decide', { id: lead.id, decision: board.value.decisions[0]!.id, text: 'Hold' })
+  await t.daemon!.dispatch('decisions.answer', { id: board.value.decisions[0]!.id, text: 'Hold' })
   const gate = () => shown.find('[data-key="lane:Push"]')!
   await t.window!.until(() => Boolean(gate().querySelector('.lead-board__mark--decided')), 'the gate decided')
   expect(gate().textContent).toContain('You decided Hold')
@@ -250,7 +250,8 @@ it('tells a lane with nothing to land (a review) from one to land, live and arch
   expect(gate().querySelector('.lead-board__chip')).toBeNull()
   expect(gate().compareDocumentPosition(shown.find('.lead-board__now')!) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
   await t.daemon!.waitFor(lead.id, async () => (await t.daemon!.transcript(lead.id)).includes('→ Hold'), 'the lead told')
-  expect(await t.daemon!.transcript(lead.id)).not.toContain('approved')
+  // (The prompt has the word in decide's description.)
+  expect((await t.daemon!.transcript(lead.id)).replaceAll('the user said or approved', '').replaceAll('the approved mockup', '')).not.toContain('approved')
 }, 40_000)
 
 it('clears the board once the work is done: settled reports, answered decisions and the plan; not what runs, asks or waits', async () => {
@@ -268,7 +269,7 @@ it('clears the board once the work is done: settled reports, answered decisions 
   const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
   await watched.until((b) => b.decisions.length === 2 && Boolean(b.plan) && b.queued.length === 1, 'the work on the board')
   const [open, answered] = watched.value.decisions
-  await t.daemon!.dispatch('lead.decide', { id: lead.id, decision: answered!.id, text: 'Yes' })
+  await t.daemon!.dispatch('decisions.answer', { id: answered!.id, text: 'Yes' })
   await t.daemon!.waitFor(lead.id, async () => (await t.daemon!.transcript(lead.id)).includes('Noted.'), 'the lead told')
   await t.daemon!.idle(lead.id)
 
@@ -322,8 +323,8 @@ it("clears what's landed off the board: those lanes off the plan with their repo
   const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
   await watched.until((b) => b.decisions.length === 3 && Boolean(b.plan), 'the plan and decisions')
   const [tag, review, open] = watched.value.decisions
-  await t.daemon!.dispatch('lead.decide', { id: lead.id, decision: tag!.id, text: 'Yes' })
-  await t.daemon!.dispatch('lead.decide', { id: lead.id, decision: review!.id, text: 'Yes' })
+  await t.daemon!.dispatch('decisions.answer', { id: tag!.id, text: 'Yes' })
+  await t.daemon!.dispatch('decisions.answer', { id: review!.id, text: 'Yes' })
 
   const pane = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
   const button = () => [...pane.container.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Hide completed')!

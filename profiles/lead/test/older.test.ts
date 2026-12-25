@@ -1,0 +1,30 @@
+// @vitest-environment happy-dom
+// The board of a Lead on a machine whose Superego is from before decisions were a project's: its questions, answered as
+// that one takes them.
+import { afterEach, expect, it } from 'vitest'
+import { fakeMachine, mountUi, testThread, type TestWindow } from 'superego/testing'
+import { leadBoard } from '../board.tsx'
+import { BOARD, EMPTY_BOARD, PANE } from '../shared.ts'
+
+let w: TestWindow | undefined
+afterEach(async () => { await w?.unmount(); w = undefined })
+
+it('answers an older Lead’s question by its own action, on the board and in its thread, and says how one was settled', async () => {
+  const profile = { scope: 'app', name: 'lead', dir: '/lead' } as const
+  const thread = testThread({ id: '1', title: 'Lead', profile } as never)
+  const old = (id: string, answer?: object) => ({ id, question: `Which ${id}?`, options: [{ label: 'This' }, { label: 'That' }], about: [], at: Date.now() - 1_000, ...(answer ? { answer } : {}) })
+  const board = { ...EMPTY_BOARD, decisions: [old('aa11'), old('bb22'), old('cc33', { text: 'Moot', at: Date.now(), by: 'lead' })] }
+  const calls: unknown[] = []
+  const machine = fakeMachine({ threads: [thread], extensions: [{ name: 'lead', version: '1.0.0' }], values: { [BOARD]: { 1: board } as never }, methods: { 'lead.lanes': () => [], 'lead.decide': (p) => { calls.push(p); return null } } })
+  w = await mountUi({ window: true, machines: [machine], profile: { ref: profile as never, extensions: [leadBoard({ later: (send) => { send(); return () => {} } })] }, select: { thread: '1' } })
+  const pane = await w.render({ pane: { kind: PANE }, thread: '1' })
+  await w.until(() => pane.text().includes('Which aa11?'), 'the board')
+  ;[...pane.container.querySelectorAll<HTMLElement>('.lead-board__options button')].find((b) => b.textContent?.includes('That'))!.click()
+  await w.until(() => calls.length === 1, 'answered on the board')
+  expect(calls[0]).toEqual({ id: '1', decision: 'aa11', text: 'That', on: 'board' })
+  ;[...document.querySelectorAll<HTMLElement>('[data-ask*="bb22"] .ask-option')].find((b) => b.textContent?.includes('This'))!.click()
+  await w.until(() => calls.length === 2, 'answered in the thread')
+  expect(calls[1]).toEqual({ id: '1', decision: 'bb22', text: 'This', on: 'thread' })
+  await pane.click('[data-key="section:answered"]')
+  await w.until(() => pane.text().includes('→ Moot (closed in'), 'how one was settled')
+}, 20_000)

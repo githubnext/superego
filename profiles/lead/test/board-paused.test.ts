@@ -8,6 +8,7 @@ import { afterEach, expect, it } from 'vitest'
 import { connectSocket, listen, openDaemon } from '@superegotools/daemon'
 import { defineApp, PROTOCOL_VERSION, RELEASED, type Feature, type MachineEntry, type RpcPeer, type ThreadInfo } from '@superegotools/protocol'
 import agentUi from '@superegotools/agent-ui/daemon'
+import decisions from '@superegotools/decisions/daemon'
 import agentUiWindow from '@superegotools/agent-ui/ui'
 import { threadReports } from '@superegotools/thread-reports/daemon'
 import threadTools from '@superegotools/thread-tools/daemon'
@@ -56,7 +57,7 @@ it('shows the structured usage-limit pause banner on the board and clears it whe
     localServers: [],
     extensions: [
       worktrees,
-      agentUi,
+      agentUi, decisions,
       threadTools,
       threadReports({ quietMs: 50, maxMs: 100 }),
       claudeAgent({

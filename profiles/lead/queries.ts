@@ -1,11 +1,11 @@
-// The board's reads of a lead besides its board: what it asks, mentioned in the lead's message (a decision, a lane's
-// question), what waits on the user (`lead.questions`), and each lane's last answer and branch (`lead.lanes`).
+// The board's reads of a lead besides its board: what its lanes ask the user (`lead.questions`), mentioned in the lead's
+// message, and each lane's last answer and branch (`lead.lanes`).
 import { obj, str, type DaemonApi, type ThreadInfo, type WorktreeStatus } from 'superego'
-import { hasWork, LANES, MENTION, QUESTIONS, type Decision, type Lane, type Question, type Report } from './shared.ts'
+import { hasWork, LANE_ASK, LANES, QUESTIONS, type Lane, type Question, type Report } from './shared.ts'
 import { isRemoteKey, linkTo } from './remote.ts'
 import type { LaneAt } from './land.ts'
 
-export type QueriesState = { decisions?: Decision[]; reports?: Report[] }
+export type QueriesState = { reports?: Report[] }
 
 export type QueriesDeps<S extends QueriesState> = {
   superego: DaemonApi
@@ -25,17 +25,9 @@ export type QueriesDeps<S extends QueriesState> = {
 export function registerQueries<S extends QueriesState>({
   superego, state, live, laneNow, ownLead, answerOf, triedTree, remotes,
 }: QueriesDeps<S>) {
-  // What the board asks, mentioned in a lead's message (the user talking it over in their own words): the agent is
-  // told what it asks, its options and what it's about, and how to settle it.
-  const optionsLine = (options: Decision['options']) => options.map((o, i) => `${i + 1}. ${o.label}${o.description ? ` (${o.description})` : ''}`).join('; ')
-  superego.mention(MENTION.decision, async ({ id, thread }) => {
-    const asked = (await state.get(thread.id))?.decisions?.find((d) => d.id === id)
-    if (!asked) return undefined
-    return `${JSON.stringify(asked.question)}, asked with board_ask${asked.about.length ? `, about ${asked.about.map((a) => JSON.stringify(a)).join(', ')}` : ''}. ` +
-      `Options: ${optionsLine(asked.options)}. ` +
-      (asked.answer ? `Answered: ${JSON.stringify(asked.answer.text)}.` : `Open: once settled with the user, board_close it (id: ${JSON.stringify(id)}) with what was decided.`)
-  }, { noun: 'decision on your board' })
-  superego.mention(MENTION.laneAsk, async ({ id, thread }) => {
+  // What a lane asks, mentioned in a lead's message (the user talking it over in their own words): the agent is told
+  // what it asks and where it's answered. A decision pointed at is the Decisions extension's to say.
+  superego.mention(LANE_ASK, async ({ id, thread }) => {
     // A lane there's by its key, `<machine's daemon id>/<thread>` (`remoteKey`), as the board mentions it: a thread
     // id has no slash, so the last one splits it.
     const slash = id.lastIndexOf('/')
@@ -53,16 +45,14 @@ export function registerQueries<S extends QueriesState>({
   }, { noun: "lane's question" })
   superego.method(QUESTIONS, async ({ id }): Promise<Question[]> => {
     await ownLead(id)
-    const decisions = ((await state.get(id))?.decisions ?? []).filter((d) => !d.answer)
     const asks = (t: ThreadInfo) => !t.archived && t.status.state === 'blocked' && t.status.kind !== 'auth'
     const lanes = (await superego.threads.list()).filter((t) => t.parent === id && asks(t))
     const label = (t: ThreadInfo) => t.status.msg?.split('\n')[0] ?? 'Waiting on you'
     const there = (await remotes.remoteThreads(id)).flatMap(({ label: on, lanes }) => lanes.flatMap(({ key, lane }) => lane && asks(lane)
-      ? [{ kind: MENTION.laneAsk, id: key, label: label(lane), detail: `${lane.title} on ${on}` } satisfies Question]
+      ? [{ id: key, label: label(lane), detail: `${lane.title} on ${on}` } satisfies Question]
       : []))
     return [
-      ...decisions.map((d): Question => ({ kind: MENTION.decision, id: d.id, label: d.question, detail: d.options.map((o) => o.label).join(' · ') })),
-      ...lanes.map((t): Question => ({ kind: MENTION.laneAsk, id: t.id, label: label(t), detail: t.title })),
+      ...lanes.map((t): Question => ({ id: t.id, label: label(t), detail: t.title })),
       ...there,
     ]
   }, { params: obj({ id: str() }) })

@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { connectSocket, listen, openDaemon } from '@superegotools/daemon'
 import { defineApp, PROTOCOL_VERSION, type RpcPeer, type ThreadInfo } from '@superegotools/protocol'
 import agentUi from '@superegotools/agent-ui/daemon'
+import decisions from '@superegotools/decisions/daemon'
 import { threadReports } from '@superegotools/thread-reports/daemon'
 import threadTools from '@superegotools/thread-tools/daemon'
 import worktrees from '@superegotools/worktrees/daemon'
@@ -121,7 +122,7 @@ async function startHarness(repo: string, { parallel = 1 }: { parallel?: number 
       localServers: [],
       extensions: [
         worktrees,
-        agentUi,
+        agentUi, decisions,
         threadTools,
         threadReports({ quietMs: 50, maxMs: 100 }),
         claudeAgent({
@@ -227,7 +228,7 @@ describe('subscription-backed Lead coordination e2e', () => {
     expect(readFileSync(join(repo, 'greeting.txt'), 'utf8')).toBe('Hello from supervised lane!\n')
 
     // Answer the board decision and verify it is recorded on the board and relayed to the resumed parent.
-    await h.dispatch('lead.decide', { id: lead.id, decision: decision.id, text: 'Yes' })
+    await h.dispatch('decisions.answer', { id: decision.id, text: 'Yes' })
     const finalBoard = await until(
       () => h.boardOf(lead.id),
       (b) => b.decisions[0]?.answer?.text === 'Yes' && b.plan?.summary === 'Landed and archived.',
@@ -303,7 +304,7 @@ describe('subscription-backed Lead coordination e2e', () => {
     )
     expect(readFileSync(join(repo, 'agy.txt'), 'utf8')).toBe('Hello from Antigravity lane!\n')
 
-    await h.dispatch('lead.decide', { id: lead.id, decision: decision.id, text: 'Yes' })
+    await h.dispatch('decisions.answer', { id: decision.id, text: 'Yes' })
     await until(
       () => h.boardOf(lead.id),
       (b) => b.decisions[0]?.answer?.text === 'Yes' && b.plan?.summary === 'Agy lane landed.',
@@ -477,7 +478,7 @@ describe('subscription-backed Lead coordination e2e', () => {
     // Answer the board decision while paused — recorded on board, must NOT wake exhausted parent.
     const decision = withHeld.decisions[0]!
     expect(decision.question).toBe('Proceed after quota resets?')
-    await h.dispatch('lead.decide', { id: lead.id, decision: decision.id, text: 'Yes' })
+    await h.dispatch('decisions.answer', { id: decision.id, text: 'Yes' })
     const afterDecide = await h.boardOf(lead.id)
     expect(afterDecide.decisions[0]!.answer?.text).toBe('Yes')
 
@@ -580,7 +581,7 @@ describe('subscription-backed Lead coordination e2e', () => {
     })
     const decision = pausedBoard.decisions[0]!
     expect(decision.question).toBe('Continue Antigravity rollout?')
-    await h.dispatch('lead.decide', { id: lead.id, decision: decision.id, text: 'Yes' })
+    await h.dispatch('decisions.answer', { id: decision.id, text: 'Yes' })
 
     // Verify no pointless parent wake into exhausted plan.
     await new Promise((r) => setTimeout(r, 250))
@@ -683,7 +684,7 @@ describe('subscription-backed Lead coordination e2e', () => {
     await until(async () => existsSync(join(h.claudeDir, 'serial-1-running')), (ok) => ok, 'serial lane 1 running')
     const boardWhileRunning = await h.boardOf(lead.id)
     const decision = boardWhileRunning.decisions[0]!
-    await h.dispatch('lead.decide', { id: lead.id, decision: decision.id, text: 'Yes' })
+    await h.dispatch('decisions.answer', { id: decision.id, text: 'Yes' })
 
     // Wait for both Serial lane 1 and Serial lane 2 to finish and Lead to go idle.
     await until(
@@ -860,7 +861,7 @@ describe('subscription-backed Lead coordination e2e', () => {
       flag: 'proof',
     })
     const decision = pausedBoard.decisions[0]!
-    await h.dispatch('lead.decide', { id: lead.id, decision: decision.id, text: 'Yes' })
+    await h.dispatch('decisions.answer', { id: decision.id, text: 'Yes' })
     const turnsBeforeRestart = h.readSessions<{ mcpTools: string[]; turns: unknown[] }>(h.claudeDir)
       .filter((s) => s.mcpTools.includes('lane_start'))
       .reduce((n, s) => n + s.turns.length, 0)
@@ -925,7 +926,7 @@ describe('subscription-backed Lead coordination e2e', () => {
       'agy lead paused on parent quota',
     )
     expect(agyPaused.paused?.source.role).toBe('lead')
-    await h.dispatch('lead.decide', { id: agyLead.id, decision: agyPaused.decisions[0]!.id, text: 'Yes' })
+    await h.dispatch('decisions.answer', { id: agyPaused.decisions[0]!.id, text: 'Yes' })
     await h.restart()
     await until(() => h.boardOf(agyLead.id), (b) => Boolean(b.paused), 'agy paused after restart')
     await h.dispatch('lead.resume', { id: agyLead.id })
@@ -989,7 +990,7 @@ describe('subscription-backed Lead coordination e2e', () => {
     const boardBeforeDecide = await h.boardOf(lead.id)
     const approvalDecision = boardBeforeDecide.decisions[0]!
     expect(approvalDecision.question).toBe('Ship approved plan?')
-    await h.dispatch('lead.decide', { id: lead.id, decision: approvalDecision.id, text: 'Yes' })
+    await h.dispatch('decisions.answer', { id: approvalDecision.id, text: 'Yes' })
 
     // Hold the approval across multiple scheduler ticks (tickMs=50ms): queued child and held note must NOT launch.
     await new Promise((r) => setTimeout(r, 300))
@@ -1046,7 +1047,7 @@ describe('subscription-backed Lead coordination e2e', () => {
     expect(finalConc.active).toBe(0)
   }, 30_000)
 
-  it('acquires fresh activeAt inside withSlots so concurrent lead.decide with finishing parent turn, held notes, and queued child never overlaps, duplicates, or loses work at default parallel=3', async () => {
+  it('acquires fresh activeAt inside withSlots so a concurrent answer to a decision with finishing parent turn, held notes, and queued child never overlaps, duplicates, or loses work at default parallel=3', async () => {
     const repo = makeRepo()
     const h = await startHarness(repo, { parallel: undefined })
 
@@ -1074,10 +1075,10 @@ describe('subscription-backed Lead coordination e2e', () => {
     )
     const decision = readyBoard.decisions[0]!
 
-    // Release the parent turn and concurrently fire lead.decide + lead.sendBack as activeAt advances.
+    // Release the parent turn and concurrently fire decisions.answer + lead.sendBack as activeAt advances.
     writeFileSync(join(h.agyDir, 'release-race-parent'), '')
     await Promise.all([
-      h.dispatch('lead.decide', { id: lead.id, decision: decision.id, text: 'Yes' }),
+      h.dispatch('decisions.answer', { id: decision.id, text: 'Yes' }),
       h.dispatch('lead.sendBack', { id: lead.id, lane: idleLane!.id, text: 'Concurrent sendBack', flag: 'proof' }),
     ])
 

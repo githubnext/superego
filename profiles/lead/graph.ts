@@ -8,7 +8,8 @@
 // Five tracks, main's included, unless more lanes are live: a lane working, asking, stalled or failed (or with an open
 // decision on it) always has a track of its own, and the gutter grows for them. Past five, only what's queued, scheduled
 // or at rest folds into a "+N more" row on the last. An open decision whose lane isn't drawn is drawn above the graph.
-import type { Decision, Finished, Known, LaneKind, LaneReview, Plan, PlanLane, Report } from './shared.ts'
+import type { AskedDecision as Decision } from 'superego'
+import type { Finished, Known, LaneKind, LaneReview, Plan, PlanLane, Report } from './shared.ts'
 import { reviewNameOf, UNBOUND } from './review.ts'
 
 /** Columns in the gutter, main's included, unless more lanes are live (they never fold). */

@@ -9,7 +9,7 @@
 import { randomUUID } from 'node:crypto'
 import { RpcError, type DaemonApi, type MachineEntry, type ThreadInfo } from 'superego'
 import { isRemoteKey, linkTo, machineError, named, remoteKey, type Remote } from './remote.ts'
-import type { Decision, HeldNote, LeadPaused, Plan } from './shared.ts'
+import type { HeldNote, LeadPaused, Plan } from './shared.ts'
 import type { EntryLike } from './proof.ts'
 import type { LaneAt } from './land.ts'
 import { externalAgent, type SlotClaim } from './slots.ts'
@@ -45,7 +45,6 @@ export type DeliveryState = {
   held?: Record<string, HeldNote>
   sending?: Record<string, HeldNote>
   plan?: Plan
-  decisions?: Decision[]
   remote?: Record<string, Remote>
   unreachable?: Record<string, number>
   paused?: LeadPaused
@@ -71,6 +70,8 @@ export type DeliveryDeps<S extends DeliveryState> = {
     claim(leadId: string, entry: SlotClaim): void
     releaseClaim(leadId: string, thread?: string): void
   }
+  /** What the lead asked about a queued lane is about its thread now. */
+  renameAsked(leadId: string, from: string, to: string): Promise<void>
 }
 
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)
@@ -80,7 +81,7 @@ const withoutKey = <T>(record: Record<string, T> | undefined, key: string) => {
 }
 
 export function createDelivery<S extends DeliveryState>({
-  superego, state, keep, post, live, laneNow, claimLanes, remoteCall, withSlots, slots,
+  superego, state, keep, post, live, laneNow, claimLanes, remoteCall, withSlots, slots, renameAsked,
 }: DeliveryDeps<S>) {
   // A persisted attempt with no live sender may have reached the lane. Never replay it on restart.
   const activeClaims = new Set<string>()
@@ -271,8 +272,8 @@ export function createDelivery<S extends DeliveryState>({
           })),
         },
       } : {}),
-      ...(s.decisions ? { decisions: s.decisions.map((d) => ({ ...d, about: d.about.map(renamed) })) } : {}),
     })
+    await renameAsked(leadId, request.id, renamed(request.id))
     if (launch.immediate && !recovered) return keep(leadId, mark)
     const source = launch.immediate ? '' : ' from the queue'
     await post(leadId, `Started ${label ? named(lane, label) : linkTo(lane)} (id ${lane.id})${source}.`, { wake: false, quiet: true, mark })

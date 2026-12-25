@@ -13,6 +13,7 @@ import { reviewName, waitsOnReview } from './review.ts'
 import type { EntryLike } from './proof.ts'
 import type { Mirrored } from './land.ts'
 import {
+  decidedWords,
   git, landingFooter, laneMachine, machineError, mayRunOn, named, onMain, Resting, resting, type Remote,
 } from './remote.ts'
 import { externalAgent, running } from './slots.ts'
@@ -170,8 +171,8 @@ export function createRemoteLanes<S extends RemoteState>({
 
   /**
    * Start a lane on another machine: in the project's checkout there (a subfolder `cwd` as the same subfolder), for
-   * this lead (`parentAt`), always in a worktree from this machine's main mirrored there, its brief saying how its
-   * work lands. Never without a worktree: it lands by lane_land, from its branch, and without one it would start from
+   * this lead (`parentAt`), always in a worktree from this machine's main mirrored there, its brief saying what's
+   * decided in the project here and how its work lands. Never without a worktree: it lands by lane_land, from its branch, and without one it would start from
    * that machine's own main and work in its main checkout, with nothing here to land. Kept in the lead's state, so
    * it's known while the machine is away.
    */
@@ -187,7 +188,13 @@ export function createRemoteLanes<S extends RemoteState>({
     const main = await mirror(link, project, leadThread.project.root)
     const there = inside ? posix.join(main.path, ...inside.split(/[\\/]/)) : main.path
     const as = await remoteProfile(leadThread, link, there, profile)
-    const prompt = `${args.prompt.trim()}\n\n${landingFooter(main.ref, superego.machine.name)}`
+    // Its machine has none of this one's decisions: what stands goes with its brief, as it stands now.
+    const stands = await (superego.call('decisions.standing', { thread: leadThread.id }) as Promise<string>).catch((error: unknown) => {
+      superego.problem(`A lane on ${link.label} starts without what's decided in ${leadThread.project.name}: ${message(error)}`)
+      return ''
+    })
+    const decided = stands && `What's decided in this project. Follow these; don't reopen them. One that's wrong for your work: say so in your report.\n${stands}\n\n`
+    const prompt = `${args.prompt.trim()}\n\n${decided}${landingFooter(main.ref, superego.machine.name)}`
     const start = (id: string) => remoteCall<ThreadInfo>(link.id, 'thread.start', {
       prompt: `${prompt}\n\n${markerFn(id)}`, cwd: there, ...(args.title ? { title: args.title } : {}), ...as,
       parentAt: { machine: superego.machine.id, thread: leadThread.id },
@@ -492,7 +499,7 @@ export function createRemoteLanes<S extends RemoteState>({
           // Idle with nothing said: not started yet, more likely than finished.
           if (!answer && now === 'idle') continue
           // In Thread reports' words, as a lane here's report would be, naming it as a lane there.
-          const report = (await describeReport(lane, async () => answer, {}, name, '(lane_read has the rest.)')).named
+          const report = (await describeReport(lane, async () => answer, {}, name, '(lane_read has the rest.)')).named + decidedWords(answer ?? '', r.thread)
           const proof = await proofFor(r.thread, answer, link)
           // An answer read after the first check can already be the user's. Confirm before publishing it.
           if (!(await claimLanes(link, [r.thread]))?.owned?.has(r.thread)) continue

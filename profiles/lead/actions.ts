@@ -1,11 +1,12 @@
 // Lead's user-triggered actions (`lead.*`) and the per-lane `lead.landing` method: resuming a quota-paused lead,
-// releasing an unconfirmed slot, dropping held notes, quieting stalls, dismissing/clearing the board, answering
-// decisions and lane questions, landing a lane, and sending a lane back.
+// releasing an unconfirmed slot, dropping held notes, quieting stalls, dismissing/clearing the board, answering lane
+// questions, landing a lane, and sending a lane back. A decision is answered by the Decisions extension's own action.
 import {
   arr, bool, defineAction, describeReport, int, lit, obj, opt, RpcError, str, union,
   type DaemonApi, type MachineEntry, type ThreadInfo,
 } from 'superego'
-import { LANDING, type Decision, type LaneLanding, type LeadPaused, type Plan, type Report } from './shared.ts'
+import type { BoardDecisions } from './board-decisions.ts'
+import { LANDING, type LaneLanding, type LeadPaused, type Plan, type Report } from './shared.ts'
 import type { lander, landingOf } from './land.ts'
 import { linkTo, named, remoteKey, type Remote } from './remote.ts'
 import { quotaOf } from './slots.ts'
@@ -21,7 +22,6 @@ export type ActionsState = {
   queue?: Queued[]
   reports?: Report[]
   plan?: Plan
-  decisions?: Decision[]
   remote?: Record<string, Remote>
   paused?: LeadPaused
   quotaSeen?: Record<string, number>
@@ -35,6 +35,7 @@ export type ActionsDeps<S extends ActionsState> = {
   clear(leadId: string): Promise<{ reports: number; decisions: number; plan: boolean }>
   post(leadId: string, words: string, options?: { wake?: boolean; quiet?: boolean; failed?: boolean; mark?: (s: S) => S }): Promise<void>
   relay(leadId: string, words: string): Promise<void>
+  decisions: Pick<BoardDecisions, 'clear'>
   poke(): unknown
   ownLead(id: string): Promise<string>
   live(id: string, archived?: boolean): Promise<ThreadInfo | undefined>
@@ -56,7 +57,7 @@ export type ActionsDeps<S extends ActionsState> = {
 }
 
 export function registerActions<S extends ActionsState>({
-  superego, state, keep, clear, post, relay, poke, ownLead, live, linkOf, laneNow, laneName,
+  superego, state, keep, clear, post, relay, decisions, poke, ownLead, live, linkOf, laneNow, laneName,
   quietStall, claimLanes, answerOf, withSlots, delivery, land, landing,
 }: ActionsDeps<S>) {
   // The board's buttons and keys: the user's, from a window, refused to a thread (`from`) and to an extension (`by`:
@@ -182,10 +183,10 @@ export function registerActions<S extends ActionsState>({
       byUser(context, 'dismiss what the board shows')
       await ownLead(id)
       const all = lane === undefined && decision === undefined
+      if (all || decision !== undefined) await decisions.clear(id, (d) => all || d.id === decision)
       await keep(id, (s) => ({
         ...s,
         reports: (s.reports ?? []).filter((r) => !all && r.id !== lane),
-        decisions: (s.decisions ?? []).filter((d) => all ? !d.answer : d.id !== decision),
       }))
       return null
     },
@@ -204,6 +205,7 @@ export function registerActions<S extends ActionsState>({
       const threads = lanes.flatMap((l) => l.thread ? [l.thread] : [])
       const names = [...refs, ...threads, ...lanes.map((l) => l.title)]
       const namedMatch = (name: string) => names.some((n) => same(n, name))
+      await decisions.clear(id, (d) => d.about.length > 0 && d.about.every(namedMatch))
       await keep(id, (s) => {
         const plan = s.plan && {
           ...s.plan,
@@ -215,7 +217,6 @@ export function registerActions<S extends ActionsState>({
           ...s,
           ...(plan ? { plan } : {}),
           reports: (s.reports ?? []).filter((r) => !threads.includes(r.id)),
-          decisions: (s.decisions ?? []).filter((d) => !d.answer || !d.about.length || !d.about.every(namedMatch)),
         }
       })
       await relay(id, `On the board, the user cleared what's landed: ${lanes.map((l) => l.thread ? linkTo({ id: l.thread, title: l.title }) : `"${l.title}"`).join(', ')}. ` +
@@ -230,26 +231,6 @@ export function registerActions<S extends ActionsState>({
     async run({ id }, context) {
       byUser(context, 'clear the board for the user')
       await clear(await ownLead(id))
-      return null
-    },
-  }))
-
-  // The user answers a decision, on the board or in the lead's thread (`on`, the board unless said): kept
-  // as answered, and the lead told. The window's alone: no thread answers as the user.
-  superego.action(defineAction({
-    id: 'lead.decide', title: 'Answer a decision on the board', expose: ['ui'],
-    params: obj({ id: str(), decision: str(), text: str({ minLength: 1 }), on: opt(union([lit('board'), lit('thread')])) }),
-    async run({ id, decision, text: answer, on = 'board' }, context) {
-      byUser(context, "answer the board's decisions for the user")
-      await ownLead(id)
-      const asked = (await state.get(id))?.decisions?.find((d) => d.id === decision)
-      if (!asked) throw new RpcError('not_found', 'That decision is no longer on the board')
-      if (asked.answer) throw new RpcError('invalid', 'That decision is already answered')
-      const words = answer.trim()
-      await keep(id, (s) => ({
-        ...s, decisions: (s.decisions ?? []).map((d) => d.id === decision ? { ...d, answer: { text: words, at: Date.now(), by: 'user' as const, on } } : d),
-      }))
-      await relay(id, `Decision ${decision}: ${asked.question}\n→ ${words}`)
       return null
     },
   }))

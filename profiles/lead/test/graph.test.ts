@@ -4,12 +4,13 @@
 import { describe, expect, it } from 'vitest'
 import { graphOf, nodesOf, planOf, storedPlan, TRACKS, withReviews, type GraphInput, type LiveLane } from '../graph.ts'
 import { layoutOf, MAIN_X, RING, wiresOf, type Placed } from '../metro.ts'
-import type { Decision, Known, LaneReview, Plan } from '../shared.ts'
+import type { AskedDecision as Decision } from 'superego'
+import type { Known, LaneReview, Plan } from '../shared.ts'
 
 const plan = (waves: Parameters<typeof planOf>[0]['waves'], more: Partial<Parameters<typeof planOf>[0]> = {}): Plan => planOf({ waves, ...more }, 1)
 const input = (given: Partial<GraphInput>): GraphInput => ({ known: {}, live: [], reports: [], queued: [], decisions: [], ...given })
 const decision = (id: string, about: string[], answer?: string): Decision => ({
-  id, question: `${id}?`, options: [{ label: 'Yes' }, { label: 'No' }], about, at: 1, ...(answer ? { answer: { text: answer, at: 2, by: 'user' } } : {}),
+  id, state: answer ? 'decided' : 'asked', weight: 'notable', by: answer ? 'user' : 'agent', choice: `${id}?`, rev: 1, words: 1, question: `${id}?`, options: [{ label: 'Yes' }, { label: 'No' }], about, at: 1, ...(answer ? { answer: { text: answer, at: 2, by: 'user' } } : {}),
 })
 const byRef = (nodes: ReturnType<typeof nodesOf>) => Object.fromEntries(nodes.map((n) => [n.ref, n]))
 

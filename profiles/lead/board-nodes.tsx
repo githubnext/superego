@@ -7,8 +7,10 @@ import {
   ArchiveIcon, CaretDownIcon, DiffStat, factsOf, Glyph, IconButton, keyLabel, Lightbox, Markdown, Menu, TextField, Tooltip, useImageSource, useValue, XIcon,
   type AnsweredFrom, type ImageItem, type MachineEntry, type ThreadAsk, type ThreadInfo,
 } from 'superego/ui'
-import type { Worktree, WorktreeChanges } from 'superego'
-import { describe, proofFlag, type Board, type Decision, type HeldNote, type Lane, type LaneActivity, type LaneReview, type Proof } from './shared.ts'
+// The window's own: a board draws what extensions say of its lanes (`lane.below`), which the stable surface has no part for.
+import { Slot } from 'superego/unstable'
+import type { AskedDecision as Decision, Worktree, WorktreeChanges } from 'superego'
+import { describe, laneParams, proofFlag, type Board, type HeldNote, type Lane, type LaneActivity, type LaneReview, type Proof } from './shared.ts'
 import { shortOf } from './proof.ts'
 import { reviewName, reviewPane, reviewTone, reviewWords, waitsOnReview } from './review.ts'
 import { INTENT_LABEL, laneIntent, type LaneIntent, type ProcessLike } from './intent.ts'
@@ -60,6 +62,9 @@ type There = { daemon: string; label: string; colour?: number; away: boolean; si
  */
 export type Asking = { kind: 'decision'; decision: Decision } | { kind: 'question'; child: Child; ask: Waiting } | { kind: 'own'; ask: Waiting }
 
+/** Which question it is, wherever it's drawn: a row keeps its key as another takes its place there. */
+export const askIdOf = (asking: Asking) => asking.kind === 'decision' ? `decision ${asking.decision.id}` : asking.kind === 'own' ? `own ${asking.ask.id}` : `lane ${asking.child.key} ${asking.ask.id}`
+
 /** One row the cursor stops at, in the order drawn. */
 export type Item =
   | { key: string; kind: 'loose'; decision: Decision }
@@ -75,6 +80,7 @@ export const answeredWhere = (d: Decision) => d.answer?.by === 'user' && d.answe
 export const lineOf = (ask: Waiting) => ask.line || firstLine(ask.question) || 'Waiting for your answer'
 
 /** An answer picked and waiting to be sent: what it answers, in what words, when it goes. */
+/** An answer picked, before it's sent: `key`, its question's (`askIdOf`). */
 export type Pending = { key: string; text: string; option?: number; until: number; send(): Promise<unknown> }
 
 /**
@@ -401,7 +407,7 @@ export const landable = (node: Node | undefined, child: Child | undefined) =>
  * what's open, an answer pending, a lane landing) and what a row does (its actions, the board's).
  */
 type NodeView = {
-  machine: MachineEntry; labels: readonly string[]; now: number
+  machine: MachineEntry; thread: ThreadInfo; labels: readonly string[]; now: number
   board: Board | undefined; lanes: Record<string, Lane>; nodes: ReadonlyMap<string, Node>
   held: Record<string, HeldNote>; recovery: ReadonlySet<string>; flags: ReadonlyMap<string, LaneFlag[]>
   cursor: Item | undefined; opened: Record<string, boolean>; pending: Pending | undefined; failed: Record<string, string>; landing: string | undefined
@@ -442,7 +448,7 @@ function ReviewLine({ review, openPane }: { review: LaneReview; openPane: NodeVi
  * drawn as its state has it (`renderNode`): asking, working or stalled, failed, away, ready, past, or planned.
  */
 export function nodeRows({
-  machine, labels, now, board: mine, lanes, nodes, held, recovery, flags: flagsByLane,
+  machine, thread, labels, now, board: mine, lanes, nodes, held, recovery, flags: flagsByLane,
   cursor: at, opened, pending, failed, landing, col, nowBusy, beforeMerge,
   childFor, askingOf, folds, question, setCursor, toggle, open, dropNote, quietStall, stopLane, archive, dismiss, land, openPane,
 }: NodeView) {
@@ -482,7 +488,9 @@ export function nodeRows({
   /** The last answered decision about a lane, in a line under it. */
   const decided = (node: Node) => node.decided?.answer && (
     <div className="lead-board__l2 lead-board__decided">
-      <span>✓ {node.decided.answer.by === 'lead' ? 'Settled' : 'You decided'} <b>{node.decided.answer.text}</b>{answeredWhere(node.decided)} · {ago(now - node.decided.answer.at)}</span>
+      {node.decided.now
+        ? <span>✓ Now {node.decided.now.name && `${node.decided.now.name}: `}<b>{node.decided.now.choice}</b></span>
+        : <span>✓ {node.decided.answer.by === 'user' ? 'You decided' : 'Settled'} <b>{node.decided.answer.text}</b>{answeredWhere(node.decided)} · {ago(now - node.decided.answer.at)}</span>}
     </div>
   )
   /** What a planned lane still waits on, by name. */
@@ -503,8 +511,17 @@ export function nodeRows({
       }}>
       {mark && dot(row.key, row.track, mark)}
       {inner}
+      {row.type === 'node' && onLane(row.node)}
     </div>
   )
+
+  /** What extensions know of a lane (what it decided), under it. */
+  function onLane(node: Node): ReactNode {
+    const child = childFor(node)
+    const { lane, there } = node.thread ? laneParams(child?.key ?? node.thread) : {}
+    const on = there ?? machine.machine?.id
+    return lane && on ? <div className="lead-board__below"><Slot name="lane.below" props={{ machine, thread, lane: { machine: on, thread: lane, names: [node.key, node.ref, node.title, lane, ...(child ? [child.key] : [])].filter((name) => name !== undefined) } }} /></div> : null
+  }
 
   const renderAskingNode = ({ item, row, node, child, note, changes, cls, extra, review }: NodeContext, asking: Asking) => {
     const chip = asking.kind !== 'decision' ? `asks · ${ago(now - asking.ask.at)}` : node.kind === 'gate' ? 'your OK' : `asks · ${ago(now - asking.decision.at)}`

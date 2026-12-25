@@ -20,7 +20,7 @@ import {
   type Json, type MachineEntry, type ThreadActivity, type ThreadInfo, type WorktreeStatus,
 } from 'superego'
 import {
-  about, BOARD, EMPTY_BOARD, finishedWords, isEmpty, LANES_PROFILE, PANE, RECEIPT, RETIRED, SETTINGS, STALLED_AFTER, STALLED_DEFAULT, type Board, type Decision,
+  about, BOARD, EMPTY_BOARD, finishedWords, isEmpty, LANES_PROFILE, PANE, RECEIPT, RETIRED, SETTINGS, STALLED_AFTER, STALLED_DEFAULT, type Board,
   type Finished, type HeldNote, type Known, type LanesAsleep, type LaneReview, type LeadPaused, type Plan, type Proof, type PushGrant, type PushRule, type Receipt, type Report,
 } from './shared.ts'
 import { createReviewing, type SeenLane } from './reviewing.ts'
@@ -35,6 +35,7 @@ import { createRemoteLanes } from './remote-lanes.ts'
 import { createQueueAdmitter } from './queue.ts'
 import { createLaneTools } from './lane-tools.ts'
 import { createBoardTools } from './board-tools.ts'
+import { createBoardDecisions, type BoardDecisionsState } from './board-decisions.ts'
 import { registerActions } from './actions.ts'
 import { registerQueries } from './queries.ts'
 import { keyedLock } from './lock.ts'
@@ -52,7 +53,7 @@ const PROOF_ENTRIES = 400
  * next turn; `quiet`: routine (a lane started from the queue, a machine back, a lane's report the lead acts on), so it
  * folds to a line in the thread and never makes it unread; `failed`: a lane failed (`Note.failed`), never routine.
  */
-type Outgoing = { id: string; text: string; wake: boolean; quiet?: boolean; failed?: boolean }
+type Outgoing = { id: string; text: string; wake: boolean; quiet?: boolean; failed?: boolean; /** The decision it's the user's answer to: told with what stands by then. */ decision?: string }
 /**
  * `reported`: by lane, the activity (activeAt) its last report was of, so each is recorded once, dismissed or not.
  * `warned`: by lane, the last step (`lastStep`) its stall was told of, so each stall is told once, restarts too.
@@ -74,11 +75,18 @@ export type State = {
   warned?: Record<string, number>
   quiet?: Record<string, Quiet>
   plan?: Plan
-  decisions?: Decision[]
+  /** The decisions it asked that were cleared off its board: they stay the project's (board-decisions.ts). */
+  off?: string[]
+  /** What it kept of its decisions itself, before they were the project's: gone once brought along (`carry`). */
+  decisions?: BoardDecisionsState['decisions']
   remote?: Record<string, Remote>
   unreachable?: Record<string, number>
   awayTold?: string[]
   outbox?: Outgoing[]
+  /** What of the outbox is being told, as one message under `key`: sealed before it's sent, so sent again after a stop it's the same one. */
+  telling?: { key: string; ids: string[] }
+  /** Of what was put there under a key, the latest: put there once. */
+  relayed?: string[]
   /** Structured pause on an external vendor quota/rate-limit rejection; cleared only by explicit user resume (`lead.resume`). */
   paused?: LeadPaused
   /** The machine its project's lanes run on, asleep as one was to start there: on the board with Wake, until it's awake. */
@@ -314,12 +322,12 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
 
       /** Tell a lead what happened: woken to act on it, or (`wake` false) read on its next turn. */
       let failing = failTells
-      async function tell(leadId: string, words: string, wake: boolean, quiet: boolean, failed: boolean) {
+      async function tell(leadId: string, words: string, wake: boolean, quiet: boolean, failed: boolean, key: string) {
         if (failing > 0) {
           failing--
           throw new Error('Telling the lead failed (failTells)')
         }
-        const { woke, held } = await superego.threads.notice(leadId, { text: words, ...(wake ? { wake: true } : {}), ...(quiet && !failed ? { quiet: true } : {}), ...(failed ? { failed: true } : {}) })
+        const { woke, held } = await superego.threads.notice(leadId, { text: words, key, ...(wake ? { wake: true } : {}), ...(quiet && !failed ? { quiet: true } : {}), ...(failed ? { failed: true } : {}) })
         if (held) console.error(`lead: ${leadId} not woken: ${held}`)
         return woke
       }
@@ -327,10 +335,10 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
        * Record what a lead is to be told, in its outbox, with `mark` (what says it's recorded: `reported`, `warned`…) in
        * the same write: told by `flush`, at the tick's end or the next's.
        */
-      async function post(leadId: string, words: string, { wake = true, quiet = false, failed = false, mark }: { wake?: boolean; quiet?: boolean; failed?: boolean; mark?: (s: State) => State } = {}) {
+      async function post(leadId: string, words: string, { wake = true, quiet = false, failed = false, mark, key, decision }: { wake?: boolean; quiet?: boolean; failed?: boolean; key?: string; decision?: string; mark?: (s: State) => State } = {}) {
         await state.update(leadId, (s) => {
           const next = mark ? mark(s ?? {}) : s ?? {}
-          return { ...next, outbox: [...(next.outbox ?? []), { id: randomUUID(), text: words, wake, ...(quiet ? { quiet } : {}), ...(failed ? { failed } : {}) }] }
+          return { ...next, ...(key === undefined ? {} : { relayed: [...next.relayed ?? [], key].slice(-100) }), outbox: [...(next.outbox ?? []), { id: randomUUID(), text: words, wake, ...(quiet ? { quiet } : {}), ...(failed ? { failed } : {}), ...(decision ? { decision } : {}) }] }
         })
       }
       /**
@@ -348,45 +356,59 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       async function tellOutbox(leadId: string, oneSlot: boolean) {
         const current = await state.get(leadId)
         if (current?.paused) return
-        const out = current?.outbox ?? []
-        if (!out.length) return
+        const all = current?.outbox ?? []
+        if (!all.length) return
+        const sealed = current?.telling && all.some((o) => current.telling!.ids.includes(o.id)) ? current.telling : { key: randomUUID(), ids: all.map((o) => o.id) }
+        const out = all.filter((o) => sealed.ids.includes(o.id))
         const waking = out.some((o) => o.wake)
         const claimed = !oneSlot ? 'native' : waking ? await slots.claimParentSlot(leadId) : (await live(leadId) ? 'native' : 'gone')
         if (claimed === 'busy' || claimed === 'gone') return
         try {
-          const woke = await tell(leadId, out.map((o) => o.text).join('\n\n'), waking, out.every((o) => o.quiet), out.some((o) => o.failed))
+          if (sealed !== current?.telling) await state.update(leadId, (s) => ({ ...s, telling: sealed }))
+          const words = await Promise.all(out.map(async (o) => o.text + (o.decision ? await decisions.supersededBy(leadId, o.decision) : '')))
+          const woke = await tell(leadId, words.join('\n\n'), waking, out.every((o) => o.quiet), out.some((o) => o.failed), sealed.key)
           if (claimed === 'claimed' && !woke) slots.releaseClaim(leadId, leadId)
         } catch (error) {
           if (claimed === 'claimed') slots.releaseClaim(leadId, leadId)
           throw error
         }
-        const told = new Set(out.map((o) => o.id))
-        await state.update(leadId, (s) => ({ ...s, outbox: (s?.outbox ?? []).filter((o) => !told.has(o.id)) }))
+        await state.update(leadId, ({ telling: _, ...s } = {}) => ({ ...s, outbox: (s.outbox ?? []).filter((o) => !sealed.ids.includes(o.id)) }))
       }
       /**
        * The user did something on the board the lead should hear of: their words, as a message.
        * When paused on a vendor usage limit, or when an external-agent Lead's single slot is occupied,
        * hold it in the outbox instead of waking into an exhausted plan or overlapping a running lane.
        */
-      const relay = async (leadId: string, words: string) => {
+      const relay = (leadId: string, words: string, key?: string, decision?: string) => inOrder(leadId, () => relayNow(leadId, words, key, decision))
+      /** One at a time to each lead, as they come. */
+      const inOrder = keyedLock()
+      const relayNow = async (leadId: string, words: string, key?: string, decision?: string) => {
+        const keyed = key === undefined ? {} : { key }
+        const held = { wake: true, ...keyed, ...(decision === undefined ? {} : { decision }) }
+        const now = async () => words + (decision === undefined ? '' : await decisions.supersededBy(leadId, decision))
+        // Told already, or waiting to be.
+        if (key !== undefined && ((await state.get(leadId))?.relayed?.includes(key) || await superego.threads.sent(leadId, key))) return
         const leadThread = await live(leadId)
+        const s = await state.get(leadId)
+        // Behind whatever waits to be told: what the user said first is heard first.
+        if (s?.paused || s?.outbox?.length) {
+          await post(leadId, words, held)
+          if (!s.paused) void poke()
+          return
+        }
         if (!leadThread || !externalAgent(leadThread)) {
-          if ((await state.get(leadId))?.paused) {
-            await post(leadId, words, { wake: true })
-            return
-          }
-          await superego.threads.send(leadId, words, { whenBusy: 'followUp' })
+          await superego.threads.send(leadId, await now(), { whenBusy: 'followUp', ...keyed })
           return
         }
         const queued = await withSlots(leadId, async () => {
           const claimed = await slots.claimParentSlot(leadId)
           if (claimed === 'busy') {
-            await post(leadId, words, { wake: true })
+            await post(leadId, words, held)
             return true
           }
           if (claimed === 'gone') return false
           try {
-            await superego.threads.send(leadId, words, { whenBusy: 'followUp' })
+            await superego.threads.send(leadId, await now(), { whenBusy: 'followUp', ...keyed })
             return false
           } catch (error) {
             if (claimed === 'claimed') slots.releaseClaim(leadId, leadId)
@@ -457,14 +479,14 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           : [])
         return reports.length ? { remoteReports: reports } : {}
       }
-      /** What the board shows straight from a lead's state: the queue, held notes, reports, plan and decisions, when its lanes there were reported. */
-      const kept = (s: State | undefined) => ({
+      /** What the board shows straight from a lead's state (the queue, held notes, reports, plan, when its lanes there were reported) and its decisions. */
+      const kept = (s: State | undefined, decisions: Board['decisions']) => ({
         queued: queuedOf(s),
         held: s?.held ?? {},
         unconfirmed: delivery.unconfirmedOf(s),
         unavailable: delivery.unavailableOf(s),
         reports: s?.reports ?? [],
-        decisions: s?.decisions ?? [],
+        decisions,
         ...(s?.plan ? { plan: s.plan } : {}),
         ...(s?.paused ? { paused: s.paused } : {}),
         ...(s?.asleep ? { asleep: s.asleep } : {}),
@@ -488,10 +510,11 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         return withBoard(leadId, async () => {
           if (edit) await state.update(leadId, (s) => edit(s ?? {}))
           const next = await state.get(leadId)
+          const asked = await decisions.of(leadId)
           board.update(leadId, (b) => {
             const { plan: _, paused: _p, asleep: _a, last: _l, ...rest } = b ?? EMPTY_BOARD
             const merged = known && Object.fromEntries(Object.entries(known).map(([ref, k]) => [ref, { ...rest.known[ref], ...k }]))
-            return { ...rest, ...(merged ? { known: { ...rest.known, ...merged } } : {}), ...kept(next) }
+            return { ...rest, ...(merged ? { known: { ...rest.known, ...merged } } : {}), ...kept(next, asked) }
           })
           return next
         })
@@ -507,16 +530,17 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         const lanes = (await superego.threads.list()).filter((t) => t.parent === leadId && !t.archived)
         const live = lanes.filter((t) => running(t, at)).map((t) => t.id)
         const { known } = boards.get(leadId)
-        let cleared = { reports: 0, decisions: 0, plan: false }
+        const asked = await decisions.of(leadId)
+        const off = await decisions.clear(leadId, () => true)
+        let cleared = { reports: 0, decisions: off, plan: false }
         await keep(leadId, ({ plan, ...s }) => {
           // The plan as it ends, kept in a line: what the board shows under Now once it's empty.
-          const last = plan && finishedOf(plan, nodesOf({ plan, known, live: lanes.map((t) => liveLane(t, known, s, at)), reports: allReports(s), queued: queuedOf(s), decisions: s.decisions ?? [], ...(s.reviews ? { reviews: s.reviews } : {}) }), at)
+          const last = plan && finishedOf(plan, nodesOf({ plan, known, live: lanes.map((t) => liveLane(t, known, s, at)), reports: allReports(s), queued: queuedOf(s), decisions: asked, ...(s.reviews ? { reviews: s.reviews } : {}) }), at)
           const reports = (s.reports ?? []).filter((r) => live.includes(r.id))
-          const decisions = (s.decisions ?? []).filter((d) => !d.answer)
           // The reviews of lanes still here stay theirs; the rest go with the plan.
           const reviews = Object.fromEntries(Object.entries(s.reviews ?? {}).filter(([key]) => isRemoteKey(key) ? s.remote?.[key] : lanes.some((t) => t.id === key)))
-          cleared = { reports: (s.reports ?? []).length - reports.length, decisions: (s.decisions ?? []).length - decisions.length, plan: Boolean(plan) }
-          return { ...s, reports, decisions, reviews, ...(last ? { last } : {}) }
+          cleared = { reports: (s.reports ?? []).length - reports.length, decisions: off, plan: Boolean(plan) }
+          return { ...s, reports, reviews, ...(last ? { last } : {}) }
         })
         await settle(leadId)
         return cleared
@@ -557,8 +581,10 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         const s = await state.get(leadId)
         const thread = lead ?? await live(leadId)
         const here = lanes ?? (await superego.threads.list()).filter((t) => t.parent === leadId && !t.archived)
-        return isEmpty({
-          plan: Boolean(s?.plan), decisions: s?.decisions?.length ?? 0, reports: s?.reports?.length ?? 0, queued: s?.queue?.length ?? 0,
+        const asked = await decisions.of(leadId)
+        // What couldn't be read may be waiting on the user: nothing's empty then.
+        return !decisions.unread(leadId) && isEmpty({
+          plan: Boolean(s?.plan), decisions: asked.length, reports: s?.reports?.length ?? 0, queued: s?.queue?.length ?? 0,
           lanes: here.length + Object.keys(s?.remote ?? {}).length,
           held: Object.keys(s?.held ?? {}).length + Object.keys(s?.sending ?? {}).length,
           paused: Boolean(s?.paused ?? s?.asleep), asking: thread?.status.state === 'blocked',
@@ -614,6 +640,8 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           superego.problem(`Saying a board closed failed: ${message(error)}`)
         })
       }
+
+      const decisions = createBoardDecisions<State>({ superego, state, changed: (leadId) => keep(leadId), relay, ownLead: (id) => ownLead(id) })
 
       /** The lead whose tool call this is. */
       const leadOf = (conversationId: number) => {
@@ -688,6 +716,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
 
       const delivery = createDelivery<State>({
         superego, state, keep, post, live, laneNow, claimLanes, remoteCall, withSlots, slots,
+        renameAsked: (leadId, from, to) => decisions.rename(leadId, from, to),
       })
 
       const knownOf = createKnown({ superego, live, worktreeOf })
@@ -828,6 +857,8 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
 
       async function tickLeadNow(leadThread: ThreadInfo, all: ThreadInfo[]) {
         const at = Date.now()
+        // Failing, its lanes are looked after all the same: `of` says it, and tries again.
+        await decisions.carry(leadThread.id).catch((error: unknown) => console.error(`lead: bringing ${leadThread.id}'s decisions along failed:`, error))
         const lanes = all.filter((t) => t.parent === leadThread.id && !t.archived)
 
         const isPaused = await slots.checkQuotaPause(leadThread, lanes)
@@ -869,6 +900,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         // (nor a stall let be back) until the next tick.
         await withBoard(leadThread.id, async () => {
           const now = await state.get(leadThread.id)
+          const asked = await decisions.of(leadThread.id)
           // Stalls let be stay off the board; one lets go as its lane moves on, its time is up, or the lane is gone. A
           // lane there whose machine wasn't read keeps its.
           const quiet: Record<string, Quiet> = {}
@@ -884,7 +916,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
             })
           }
           const known = await knownOf(leadThread, now?.plan, all, merged, problems)
-          board.set(leadThread.id, { activity, stalled, changes, problems, known, push, ...(Object.keys(failed).length ? { failed } : {}), ...(own?.intent ? { own } : {}), ...kept(now) })
+          board.set(leadThread.id, { activity, stalled, changes, problems, known, push, ...(Object.keys(failed).length ? { failed } : {}), ...(own?.intent ? { own } : {}), ...kept(now, asked) })
         })
         await settle(leadThread.id, leadThread, lanes)
       }
@@ -963,7 +995,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         quietStall, forget, land, reviewFor,
       })
       const boardTools = createBoardTools<State>({
-        superego, leadOf, state, keep, clear, boardEmpty, showBoard, poke, live,
+        superego, leadOf, state, keep, clear, decisions, boardEmpty, showBoard, poke, live,
         remoteThreads: (id) => remotes.remoteThreads(id),
       })
       superego.agent(defineExtension({
@@ -1038,7 +1070,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       registerQueries<State>({ superego, state, live, laneNow, ownLead, answerOf, triedTree, remotes })
 
       registerActions<State>({
-        superego, state, keep, clear, post, relay, poke, ownLead, live, linkOf, laneNow, laneName,
+        superego, state, keep, clear, post, relay, decisions, poke, ownLead, live, linkOf, laneNow, laneName,
         quietStall, claimLanes, answerOf, withSlots, delivery, land, landing,
       })
 

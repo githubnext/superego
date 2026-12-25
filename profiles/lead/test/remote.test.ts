@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import type { DaemonApi, DaemonExtension, MachineEntry, ProjectSettingInfo, ThreadInfo, Worktree } from 'superego'
 import { callTool, callTools, fail, say } from 'superego/testing'
-import { laneMachine, mayRunOn } from '../remote.ts'
+import { decidedIn, laneMachine, mayRunOn } from '../remote.ts'
 import { BOARD, LANES, type Board, type Lane } from '../shared.ts'
 import { daemonId, git, interrupted, leadTest, linkedProject, ticks } from './harness.ts'
 
@@ -638,3 +638,45 @@ it('holds a lost reply while history fails but lets the user release the slot wi
   expect((await boxLanes()).map((l) => l.title).sort()).toEqual(['First', 'Second'])
   expect(await mac.call('lead.saved', { id })).toMatchObject({ queue: [] })
 }, 30_000)
+
+it('tells a lane on another machine what stands in the project here, as text in its brief: no numbers, and no record there', async () => {
+  const decided = (choice: string, weight: string) => callTool('decide', { choice, instead: 'the other', why: 'Because.', weight })
+  await t.upWithBox({ tickMs: 100 }, [
+    decided('Pull requests come from the bot', 'notable'), decided('Setup is never copied', 'direction'), say('Noted.'), say('Changing it.'),
+    callTool('lane_start', { prompt: 'Fix the dates', title: 'Dates', machine: 'box' }), say('Started.'),
+  ], [say('Fixed.')])
+  const { here } = await project()
+  const lead = await t.daemon!.thread('Decide', { cwd: here, title: 'Lead' })
+  await t.daemon!.dispatch('decisions.change', { id: 'D1', text: 'pull requests come from me' })
+  await t.daemon!.waitFor(lead, async () => (await said(lead.id, 'Changing it.')) > 0, 'told of the change')
+  await t.daemon!.idle(lead)
+  await t.daemon!.send(lead, 'Go')
+  const [lane] = await boxLanes()
+  const { entries } = await t.box!.call<{ entries: { kind: string; model?: { content: string | { text?: string }[] }[] }[] }>('thread.history', { thread: lane!.id, before: Number.MAX_SAFE_INTEGER, limit: 200 })
+  const { content } = entries.find((e) => e.kind === 'superego.message')!.model![0]!
+  const brief = typeof content === 'string' ? content : content.map((b) => b.text).join('\n')
+  expect(brief).toContain("- Setup is never copied (instead of the other)\n- Pull requests come from me [the user’s]")
+  expect(brief).not.toMatch(/\bD\d/)
+  expect(brief.indexOf('Fix the dates')).toBe(0)
+  expect(await t.box!.dispatch('decisions.list', {})).toEqual([])
+}, 30_000)
+
+it('hands the lead what a lane there says it decided, line by line, to record or pass over: from the whole report, not only its start', async () => {
+  const report = `Dates are done.\n\nMore on how.\n\nAnd more.\n\nAnd more still.\n\n**Decided:**\n- Dates are kept in UTC, instead of the user's zone.\n- Old dates aren't migrated, instead of a one-off script.\n\nAll green.`
+  await t.upWithBox({ tickMs: 100 }, [callTool('lane_start', { prompt: 'Fix the dates', title: 'Dates', machine: 'box' }), say('Started.'), say('Noted.')], [say(report)])
+  const { here } = await project()
+  const lead = await t.daemon!.thread('Go', { cwd: here, title: 'Lead' })
+  await t.daemon!.waitFor(lead, async () => (await said(lead.id, 'Noted.')) > 0, 'the report heard')
+  const [lane] = await boxLanes()
+  const list = `It decided 2 things, on its own machine's list. It found each worth the user knowing: record each now with decide, from the words here, \`about: ["${lane!.id}"]\`. Pass over one only if it's on record already or plainly too small, and name it in your reply.\n1. Dates are kept in UTC, instead of the user's zone.\n2. Old dates aren't migrated, instead of a one-off script.`
+  expect(await told(lead.id, list)).toBe(1)
+}, 30_000)
+
+it('reads what a report says was decided, however it writes it, and nothing from one that says none', () => {
+  expect(decidedIn('Done.\n\nDecided:\n- One.\n- Two.\n\nTests pass.')).toEqual(['One.', 'Two.'])
+  expect(decidedIn('Done.\n## Decided\n\n1. One\n   and more of it\n2) Two\nThen this.')).toEqual(['One and more of it', 'Two'])
+  expect(decidedIn('Done. **Decided:** One, instead of two.\n\n- Not this')).toEqual([])
+  expect(decidedIn('Decided: One, instead of two.\n\nMore.')).toEqual(['One, instead of two.'])
+  for (const none of ['Done.', 'We decided to wait:\n- a', 'Decided:', 'Decided: none.', 'Decided:\n- Nothing', '']) expect(decidedIn(none)).toEqual([])
+  expect(decidedIn(`Decided:\n${Array.from({ length: 30 }, (_, i) => `- ${i} ${'x'.repeat(900)}`).join('\n')}`).map((l) => l.length)).toEqual(Array(12).fill(400))
+})

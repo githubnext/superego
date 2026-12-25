@@ -13,6 +13,7 @@ import { daemonMachine, mountUi, testDaemon, type TestDaemon, type TestMachine, 
 // The bundled extensions Lead works with, as the app sets them up.
 import worktrees from '@superegotools/worktrees/daemon'
 import agentUi from '@superegotools/agent-ui/daemon'
+import decisions from '@superegotools/decisions/daemon'
 import agentUiWindow from '@superegotools/agent-ui/ui'
 import threadTools from '@superegotools/thread-tools/daemon'
 import threadReports, { threadReports as reporting } from '@superegotools/thread-reports/daemon'
@@ -96,7 +97,7 @@ function parentSender() {
 }
 
 /** The bundled daemon extensions Lead works with. */
-export const bundled = [worktrees, agentUi, threadTools]
+export const bundled = [worktrees, agentUi, decisions, threadTools]
 
 type DaemonOptions = NonNullable<Parameters<typeof testDaemon>[0]>
 type UiExtensions = NonNullable<NonNullable<Parameters<typeof mountUi>[0]>['extensions']>
@@ -175,7 +176,7 @@ export function leadTest() {
      * and Thread reports, which keeps its lanes the lead's): as the Mac's reaches workbox.
      */
     upWithBox: async (options: LeadOptions, model: DaemonOptions['model'], boxModel: DaemonOptions['model'], more: DaemonOptions['extensions'] = [], source = profile(options), boxExtensions: DaemonOptions['extensions'] = []) => {
-      t.box = await testDaemon({ model: boxModel, extensions: [worktrees, agentUi, threadTools, threadReports, ...boxExtensions] })
+      t.box = await testDaemon({ model: boxModel, extensions: [worktrees, agentUi, decisions, threadTools, threadReports, ...boxExtensions] })
       t.daemon = await testDaemon({ profileName: 'lead', profile: source, model, extensions: extensions(more), reaches: [{ label: 'box', daemon: t.box }] })
       return { mac: t.daemon, box: t.box }
     },

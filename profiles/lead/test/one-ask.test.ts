@@ -37,7 +37,7 @@ it("asks a decision once: on the board and at the end of the lead's thread, answ
   expect(ask()!.textContent).toContain('Context first.')
   expect(ask()!.textContent).toContain('On the board too')
   // Its kind, its title the question in plain words, the rest its face.
-  expect(ask()!.querySelector('.ask__label')?.textContent).toBe('Decision')
+  expect(ask()!.querySelector('.ask__label')?.textContent).toBe('Decision D1')
   expect(ask()!.querySelector('.ask__question')?.textContent).toBe('Worth a sprite?')
   expect($('.answering')).toBeNull()
   // Where it was asked, a line: open, on the board and below.
@@ -51,12 +51,12 @@ it("asks a decision once: on the board and at the end of the lead's thread, answ
   await watched.until((b) => b.decisions[0]?.answer?.text === 'Keep the pill', 'answered')
   expect(watched.value.decisions[0]!.answer!.on).toBe('board')
   await t.window!.until(() => !ask(), 'the ask gone')
-  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `Decision ${id}: `)) === 1, 'the lead told once')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `Decision D1: `)) === 1, 'the lead told once')
   // On ordinary threads the extension isn't the owner. Its relay still carries the human's answer,
   // below the question on a separate line, even when the agent replies to it.
   expect(lead.owner).toBeUndefined()
   await t.window!.until(() => Boolean($('.transcript > .msg--by .msg__bubble')?.textContent?.includes('→ Keep the pill')), 'the board reply visible in full')
-  await t.window!.until(() => asked()?.querySelector('.lead-ask__answer')?.textContent === 'Answered on the board: Keep the pill', 'where it was asked, answered')
+  await t.window!.until(() => asked()?.querySelector('.lead-ask__answer')?.textContent === 'Answered on the board: Keep the pill D1', 'where it was asked, answered')
   expect(asked()!.querySelector('.lead-ask__board')?.textContent).toBe('the board')
   expect(asked()!.querySelector('.ask-option.is-picked')?.textContent).toContain('Keep the pill')
 }, 30_000)
@@ -87,7 +87,7 @@ it('answers the selected decision in words without sending or losing the thread 
   await watched.until((b) => b.decisions[1]?.answer?.text === 'Release notes', 'answered in words')
   expect(watched.value.decisions[1]!.answer?.on).toBe('thread')
   expect(watched.value.decisions[0]!.answer).toBeFalsy()
-  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `Decision ${id}: Where should we announce it?\\n→ Release notes`)) === 1, 'the lead told once')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `Decision D2: Where should we announce it?\\n→ Release notes`)) === 1, 'the lead told once')
   await t.window!.until(() => !other() && box().value === 'Message for later', 'draft restored')
 }, 30_000)
 
@@ -114,12 +114,12 @@ it("answers a decision in the lead's thread: the board shows it answered there",
   ;[...ask()!.querySelectorAll<HTMLElement>('.ask-option')].find((b) => b.textContent?.includes('Hold'))!.click()
   await watched.until((b) => b.decisions[0]?.answer?.text === 'Hold', 'answered in the thread')
   expect(watched.value.decisions[0]!.answer).toMatchObject({ by: 'user', on: 'thread' })
-  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `Decision ${id}: Ship it?\\n→ Hold`)) === 1, 'the lead told')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `Decision D1: Ship it?\\n→ Hold`)) === 1, 'the lead told')
   await t.window!.until(() => $('[data-key="lane:Ship"]')?.textContent?.includes('✓ You decided Hold in the thread') ?? false, 'the board shows it decided')
   expect($('[data-key="lane:Ship"] .lead-board__options')).toBeNull()
   await t.window!.until(() => !ask(), 'the ask gone')
-  await t.window!.until(() => asked()?.querySelector('.lead-ask__answer')?.textContent === 'Answered here: Hold', 'where it was asked, answered')
-  await expect(t.daemon!.dispatch('lead.decide', { id: lead.id, decision: id, text: 'Yes' })).rejects.toThrow('already answered')
+  await t.window!.until(() => asked()?.querySelector('.lead-ask__answer')?.textContent === 'Answered here: Hold D1', 'where it was asked, answered')
+  await expect(t.daemon!.dispatch('decisions.answer', { id: id, text: 'Yes' })).rejects.toThrow('answered already')
 }, 30_000)
 
 it("answers a lane's question on the board: the lane says it was answered there, linking back", async () => {

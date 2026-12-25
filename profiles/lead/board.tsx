@@ -30,13 +30,13 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import {
   ArchiveIcon, ArrowElbowDownRightIcon, ChatTextIcon, ChatsIcon, defineUiExtension, GitMergeIcon, Glyph, has, keyLabel,
-  call, DotsThreeIcon, IconButton, insertInComposer, Markdown, mentionRef, Menu, PaneAction, PaneHeader, PaneItem, PaneNote, TextField, ThreadRef, TreeStructureIcon, useDispatch,
+  call, DotsThreeIcon, IconButton, insertInComposer, currentDecision, decisionName, addToComposer, Markdown, mentionRef, Menu, PaneAction, PaneHeader, PaneItem, PaneNote, TextField, ThreadRef, TreeStructureIcon, useDispatch,
   Lightbox, Question as AskedQuestion, useAllThreads, useMachines, useMethod, useSelection, useThreadAsks, useThreads, useValue, XIcon,
-  type AnsweredFrom, type Ask, type Block, type EntryProps, type ImageItem, type MachineEntry, type PaneProps, type SlotProps, type ThreadAsk, type ThreadInfo, type ToolCallProps, type ToolRow,
+  type AnsweredFrom, type Ask, type AskedDecision as Decision, type Block, type DecisionOption as Option, type EntryProps, type ImageItem, type MachineEntry, type PaneProps, type SlotProps, type ThreadAsk, type ThreadInfo, type ToolCallProps, type ToolRow,
 } from 'superego/ui'
 import {
-  about, BOARD, decisionAsk, failedFlag, finishedWords, isEmpty, LANES, laneParams, MENTION, PANE, proofFlag, QUESTIONS, RECEIPT, remoteKey, stalledFlag,
-  type Board, type Decision, type Finished, type HeldNote, type Lane, type Landed, type LeadPaused, type Option, type PushRule, type Question, type Receipt,
+  about, BOARD, decisionAsk, failedFlag, finishedWords, isEmpty, LANES, laneParams, LANE_ASK, PANE, proofFlag, QUESTIONS, RECEIPT, remoteKey, stalledFlag,
+  type Board, type Finished, type HeldNote, type Lane, type Landed, type LeadPaused, type PushRule, type Question, type Receipt,
 } from './shared.ts'
 import { shortOf } from './proof.ts'
 import { pushWords, whereTo } from './review.ts'
@@ -46,7 +46,7 @@ import { LandOffer } from './landing.tsx'
 import {
   ago, answeredWhere, Changed, Doing, firstLine, lineOf, listed, NodeMark,
   ProofGap, same, SendingStatus, settled, short, Shot, working,
-  type Asking, type Child, type Item, type LaneFlag, type Pending, type Waiting,
+  askIdOf, type Asking, type Child, type Item, type LaneFlag, type Pending, type Waiting,
   landable, liveState, nodeRows,
 } from './board-nodes.tsx'
 
@@ -353,10 +353,12 @@ function decisionLook(
   }
 }
 
+const drafts = new Map<string, string>()
+
 type QuestionBlockProps = {
-  item: Item; asking: Asking; aside?: ReactNode
+  asking: Asking; aside?: ReactNode
   machine: MachineEntry; threadId: string
-  expanded: boolean; replying: boolean; pending: Pending | undefined; failed: string | undefined
+  expanded: boolean; replying: boolean; draft: string; onDraft(text: string): void; pending: Pending | undefined; failed: string | undefined
   onToggleExpand(): void; onFocusCursor(): void; onShowContext(): void; onMention(): void
   onAnswer(text: string, option?: number): void; onStartReply(): void; onCloseReply(): void
   onOpenLightbox(looking: LightboxState): void; onOpenPane(opening: NonNullable<Decision['open']>): void
@@ -364,17 +366,20 @@ type QuestionBlockProps = {
 
 /** The question an item asks, its options, and what's being sent. */
 function QuestionBlock({
-  item, asking, aside, machine, threadId, expanded, replying, pending, failed,
+  asking, aside, machine, threadId, expanded, replying, draft, onDraft, pending, failed,
   onToggleExpand, onFocusCursor, onShowContext, onMention, onAnswer, onStartReply, onCloseReply,
   onOpenLightbox, onOpenPane,
 }: QuestionBlockProps) {
   const options = asking.kind === 'decision' ? asking.decision.options : asking.ask.options ?? []
   const words = asking.kind === 'decision' ? asking.decision.question : asking.ask.question.trim() ? asking.ask.question : lineOf(asking.ask)
+  const id = askIdOf(asking)
   const look = asking.kind === 'decision' ? decisionLook(asking.decision, { machine, threadId, onOpenLightbox, onOpenPane }) : undefined
   return <>
     <div className="lead-board__q">
       <Words text={words} open={expanded} toggle={onToggleExpand}>
         {aside && <span className="lead-board__aside superego-selectable">{aside}</span>}
+        {asking.kind === 'decision' && decisionName(asking.decision) && <button type="button" className="lead-board__number" title={`Point at ${decisionName(asking.decision)!} in your message`}
+          onClick={(e) => { e.stopPropagation(); onFocusCursor(); onMention() }}>{decisionName(asking.decision)}</button>}
         <button type="button" className="lead-board__inlinebtn lead-board__context" title="Show it in its thread (o)"
           onClick={(e) => { e.stopPropagation(); onFocusCursor(); onShowContext() }}>Show context</button>
         {asking.kind !== 'own' && (
@@ -383,13 +388,14 @@ function QuestionBlock({
         )}
       </Words>
     </div>
+    {asking.kind === 'decision' && asking.decision.replacing && <div className="lead-board__l2 superego-selectable">Your answer replaces {asking.decision.replacing.words}</div>}
     {look?.shots}
-    <Options options={options} picked={pending?.key === item.key ? pending.option : undefined} pick={(i) => onAnswer(options[i]!.label, i)}
+    <Options options={options} picked={pending?.key === id ? pending.option : undefined} pick={(i) => onAnswer(options[i]!.label, i)}
       other={onStartReply} {...(look ? { look: look.option } : {})} />
-    <SendingStatus itemKey={item.key} pending={pending} failed={failed} />
+    <SendingStatus itemKey={id} pending={pending} failed={failed} />
     {replying && (
       <TextField
-        autoFocus className="lead-board__reply" placeholder="Answer in words"
+        autoFocus className="lead-board__reply" placeholder="Answer in words" value={draft} onChange={(e) => onDraft(e.target.value)}
         onKeyDown={(e) => {
           const value = e.currentTarget.value.trim()
           if (e.key === 'Enter' && value) { onAnswer(value); onCloseReply() }
@@ -448,7 +454,7 @@ function BoardItem({
       <div key={item.key} data-key={item.key} className={`lead-board__row is-answered${isCursor ? ' is-cursor' : ''}`} onClick={onSelect}>
         <div className="lead-board__l1"><Glyph shape="landed" className="lead-board__answered" /><span className="lead-board__title">{d.question}</span>
           <IconButton label="Dismiss" onClick={(e) => { e.stopPropagation(); onDismissDecision(d.id) }}><XIcon /></IconButton></div>
-        <div className="lead-board__l2">→ {d.answer!.text}{d.answer!.by === 'lead' ? ` (closed in ${project})` : answeredWhere(d)} · {ago(now - d.answer!.at)}</div>
+        <div className="lead-board__l2">→ {d.now ? <>Now {d.now.name && `${d.now.name}: `}{d.now.choice}</> : d.answer!.text}{d.now ? '' : d.answer!.by !== 'user' ? ` (closed in ${project})` : answeredWhere(d)} · {ago(now - d.answer!.at)}</div>
       </div>
     )
   }
@@ -600,13 +606,21 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
   // A picked answer goes when its moment is up, or at once if the board goes away first.
   const pendingRef = useRef(pending)
   pendingRef.current = pending
+  /** What's written in answer to each question, until it's kept: a board closed and opened again has it. */
+  const [, wrote] = useState(0)
+  const draftOf = (key: string) => drafts.get(`${machine.id}/${thread.id}/${key}`) ?? ''
+  const write = (key: string, text: string) => { if (text) drafts.set(`${machine.id}/${thread.id}/${key}`, text); else drafts.delete(`${machine.id}/${thread.id}/${key}`); wrote((n) => n + 1) }
+  /** The questions on the board, as it was last drawn. */
+  const askedNow = useRef(new Set<string>())
   const flush = (p: Pending | undefined) => {
     if (!p) return
     pendingRef.current = undefined
     setPending((q) => q === p ? undefined : q)
-    p.send().then(() => setFailed(({ [p.key]: _, ...rest }) => rest), (error: Error) => {
+    p.send().then(() => { write(p.key, ''); setFailed(({ [p.key]: _, ...rest }) => rest) }, (error: Error) => {
       console.error('lead: answering failed:', error)
-      setFailed((f) => ({ ...f, [p.key]: error.message }))
+      // Its question gone from the board meanwhile: said for the whole of it.
+      if (askedNow.current.has(p.key)) setFailed((f) => ({ ...f, [p.key]: error.message }))
+      else setTrouble(error.message)
     })
   }
   const [, tick] = useState(0)
@@ -683,6 +697,7 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
     return node?.decision ? { kind: 'decision', decision: node.decision } : undefined
   }
 
+  askedNow.current = new Set(items.flatMap((item) => { const asking = askingOf(item); return asking ? [askIdOf(asking)] : [] }))
   const active = graph.rows.filter((r) => r.track > 0 && r.type === 'node' && r.node.state !== 'scheduled' && r.node.state !== 'queued')
   // Preserve the first question's shortcuts unless following Now took it out of view.
   const initial = pastFirst ? items.find((i) => i.key === active[0]?.key) : undefined
@@ -802,12 +817,15 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
     return nodeOf(item)?.thread
   }
 
+  /** Answer it in words: a field for this question, gone as another takes its place. */
+  const reply = (item: Item | undefined) => { const asking = askingOf(item); if (asking) setReplying(askIdOf(asking)) }
+
   const answer = (item: Item, text: string, option?: number) => {
     const asking = askingOf(item)
     if (!asking) return
     let send: () => Promise<unknown>
     if (asking.kind === 'decision') {
-      send = () => dispatch('lead.decide', { id: thread.id, decision: asking.decision.id, text, on: 'board' }, on)
+      send = () => answerAsked(dispatch, machine, thread, asking.decision.id, text, 'board')
     } else if (asking.kind === 'own') {
       // The lead's own question: answered here, as in its thread, its thread saying so.
       const { ask } = asking
@@ -821,8 +839,9 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
         await dispatch('lead.relay', { id: thread.id, lane: child.id, question: lineOf(ask), text, ...(child.remote ? { there: child.remote.daemon } : {}) }, on)
       }
     }
-    if (pending && pending.key !== item.key) flush(pending)
-    setPending({ key: item.key, text, option, until: Date.now() + UNDO_MS, send })
+    const id = askIdOf(asking)
+    if (pending && pending.key !== id) flush(pending)
+    setPending({ key: id, text, option, until: Date.now() + UNDO_MS, send })
     setCursor(item.key)
   }
 
@@ -845,17 +864,18 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
     return { machine: machine.id, thread: thread.id, ...(asking.decision.call ? { call: asking.decision.call } : {}) }
   }
   /**
-   * Mention a question in the lead's message box (`@decision:<id>`, `@lane-ask:<lane>`), given the keyboard: for the user
-   * to talk it over in their own words; the lead reads what it asks, and closes it once settled.
+   * Put a question in the lead's message box, given the keyboard (a decision as its chip, as its number does anywhere; a
+   * lane's as `@lane-ask:<lane>`): for the user to talk it over in their own words.
    */
   const mention = (item: Item | undefined) => {
     const asking = askingOf(item)
     // The lead's own question is its to hear answered: answer it.
     if (!asking || asking.kind === 'own') return
     // A lane there's by its key (its machine's daemon id and its id): a name may have a slash in it, or be another's too.
-    insertInComposer({ machine: machine.id, thread: thread.id }, asking.kind === 'question'
-      ? mentionRef(MENTION.laneAsk, asking.child.key)
-      : mentionRef(MENTION.decision, asking.decision.id))
+    const at = { machine: machine.id, thread: thread.id }
+    if (asking.kind === 'question') return insertInComposer(at, mentionRef(LANE_ASK, asking.child.key))
+    const name = decisionName(asking.decision)
+    addToComposer(at, { label: `${name ? `${name} · ` : ''}${asking.decision.choice ?? asking.decision.question}`, words: mentionRef('decision', asking.decision.id), icon: <Glyph shape="question" />, files: [] })
   }
   /** Show a question in its thread (on its machine), selected in the window, scrolled to it. */
   const showContext = (item: Item | undefined) => {
@@ -968,7 +988,7 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
       const option = options[Number(k) - 1]
       if (option && at) answer(at, option.label, Number(k) - 1)
       // The number after the options: Other…, an answer in words.
-      else if (at && asks(at) && Number(k) === options.length + 1) setReplying(at.key)
+      else if (at && asks(at) && Number(k) === options.length + 1) reply(at)
       e.preventDefault()
       return
     }
@@ -979,7 +999,7 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
       k: () => moveCursor(-1),
       ArrowUp: () => moveCursor(-1),
       z: () => { if (pending) setPending(undefined) },
-      r: () => { if (at && asks(at)) setReplying(at.key) },
+      r: () => reply(at),
       o: () => showContext(at),
       m: () => mention(at),
       n: () => jumpAsking(true),
@@ -1016,14 +1036,14 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
   }
   const question = (item: Item, asking: Asking, aside?: ReactNode) => (
     <QuestionBlock
-      item={item} asking={asking} aside={aside} machine={machine} threadId={thread.id}
-      expanded={Boolean(expanded[item.key])} replying={replying === item.key} pending={pending} failed={failed[item.key]}
+      asking={asking} aside={aside} machine={machine} threadId={thread.id}
+      expanded={Boolean(expanded[item.key])} replying={replying === askIdOf(asking)} draft={draftOf(askIdOf(asking))} onDraft={(text) => write(askIdOf(asking), text)} pending={pending} failed={failed[askIdOf(asking)]}
       onToggleExpand={() => { setCursor(item.key); setExpanded((x) => ({ ...x, [item.key]: !x[item.key] })) }}
       onFocusCursor={() => setCursor(item.key)}
       onShowContext={() => showContext(item)}
       onMention={() => mention(item)}
       onAnswer={(text, option) => answer(item, text, option)}
-      onStartReply={() => { setCursor(item.key); setReplying(item.key) }}
+      onStartReply={() => { setCursor(item.key); setReplying(askIdOf(asking)) }}
       onCloseReply={() => { setReplying(undefined); root.current?.focus() }}
       onOpenLightbox={setLooking}
       onOpenPane={(opening) => act('pane.open', { thread: thread.id, kind: opening.kind, ...(opening.params ? { params: opening.params } : {}) })}
@@ -1041,7 +1061,7 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
   // Every row's text in one column, clear of the outer track: history's, Now's, the lanes' and the plan's.
   const { tracks, col, gutter, beforeMerge } = layoutOf(graph.rows, graph.edges)
   const { rowOf, dot, titleOf, renderNode } = nodeRows({
-    machine, labels, now, board: mine, lanes, nodes: graph.nodes, held, recovery, flags: flagsByLane,
+    machine, thread, labels, now, board: mine, lanes, nodes: graph.nodes, held, recovery, flags: flagsByLane,
     cursor: at, opened, pending, failed, landing, col, nowBusy, beforeMerge,
     childFor, askingOf, folds, question, setCursor, toggle, open, dropNote, quietStall, stopLane, archive, dismiss, land,
     openPane: (kind, params) => act('pane.open', { thread: thread.id, kind, params }),
@@ -1298,6 +1318,8 @@ function BoardLink({ machine, thread }: { machine: MachineEntry; thread: ThreadI
 
 /** A Markdown line as plain words: an ask's title. */
 const plain = (text: string) => firstLine(text).replace(/\*\*|__|`/g, '').replace(/^#+\s*/, '').trim()
+/** Words as Markdown shows them, its marks escaped. */
+const plainMarkdown = (text: string) => text.replace(/[\\`*_[\]<>#|~]/g, (c) => `\\${c}`)
 /**
  * What a decision is about, on its ask: its screenshots side by side, then its options' (each captioned with its
  * number and label), each opening the lightbox among them all; then the link to its pane (the mockup).
@@ -1326,13 +1348,14 @@ function useLeadAsks({ machine, thread }: { machine: MachineEntry; thread: Threa
     return board.decisions.filter((d) => !d.answer).map((d): Ask => {
       // In its thread, `on` the thread; from elsewhere (the board), the board's.
       const decide = (text: string, from?: AnsweredFrom) =>
-        dispatch('lead.decide', { id: thread.id, decision: d.id, text, on: from ? 'board' : 'thread' }, { machine: machine.id })
+        answerAsked(dispatch, machine, thread, d.id, text, from ? 'board' : 'thread')
       const { context, question } = partsOf(d.question)
       return {
-        key: decisionAsk(d.id), at: d.at, kind: 'Decision', tone: 'decision', aside: true,
+        key: decisionAsk(d.id), at: d.at, kind: decisionName(d) ? `Decision ${decisionName(d)}` : 'Decision', tone: 'decision', aside: true,
         title: plain(question || d.question),
         face: [
           ...(context ? [{ type: 'markdown', text: context } satisfies Block] : []),
+          ...(d.replacing ? [{ type: 'markdown', text: `Your answer replaces ${plainMarkdown(d.replacing.words).replace(/^(D\d+):/, `[$1](decision:${d.replacing.id}):`)}` } satisfies Block] : []),
           ...lookFace(d),
           { type: 'markdown', text: `On [the board](pane:${PANE}) too: answered on either.` },
         ],
@@ -1398,9 +1421,18 @@ function useLaneFlags(machine: MachineEntry, thread: ThreadInfo, board: Board | 
   }, [board, dispatch, machine.id, thread.id, threads])
 }
 
-/** The decision a board_ask call put on the board, as kept: none once it's dismissed or cleared. */
+/** The user's answer to what a lead asked, on its machine: by Decisions, or by Lead itself where that's from before them. */
+const answerAsked = (dispatch: ReturnType<typeof useDispatch>, machine: MachineEntry, thread: ThreadInfo, id: string, text: string, on: 'board' | 'thread') => has(machine, 'ext:decisions')
+  ? dispatch('decisions.answer', { id, text, on }, { machine: machine.id }) : dispatch('lead.decide', { id: thread.id, decision: id, text, on }, { machine: machine.id })
+
+/** The decision a board_ask call put on record, as kept: on the board, or off it (dismissed, cleared) still the project's. */
 function useDecisionOf(machine: MachineEntry, thread: ThreadInfo, call: string): Decision | undefined {
-  return useValue<Board>(machine, BOARD, { scope: thread.id })?.decisions.find((d) => d.call === call)
+  const board = useValue<Board>(machine, BOARD, { scope: thread.id })?.decisions.find((d) => d.call === call)
+  const { data: scope } = useMethod<string>(machine.id, 'decisions.scope', { thread: thread.id }, { enabled: !board && machine.state === 'connected' && !thread.copy })
+  const records = useValue<Decision[]>(board || !scope ? undefined : machine, 'decisions.records', { scope: scope ?? '' })
+  const d = records?.find((o) => o.call === call && o.thread?.id === thread.id)
+  const now = d && currentDecision(records!, d)
+  return board ?? (now && now !== d ? { ...d!, now: { ...(decisionName(now) ? { name: decisionName(now)! } : {}), choice: now.answer?.text ?? now.choice } } : d)
 }
 
 /**
@@ -1422,9 +1454,13 @@ function DecisionAsked({ machine, thread, call, result }: ToolCallProps) {
       <AskedQuestion {...partsOf(question)} options={options} {...(picked >= 0 ? { picked } : {})}>
         <div className="lead-ask__answer">
           {!answer ? 'Off the board'
-            : answer.by === 'lead' ? <>Closed in {thread.project.name}: {answer.text}</>
+            : answer.by !== 'user' ? <>Closed in {thread.project.name}: {answer.text}</>
             : answer.on === 'thread' ? <>Answered here: {answer.text}</>
+            : answer.on === 'pane' ? <>Answered in Decisions: {answer.text}</>
             : <>Answered on <BoardLink machine={machine} thread={thread} />: {answer.text}</>}
+          {d?.now && <>, now {d.now.name && `${d.now.name}: `}{d.now.choice}</>}
+          {d && decisionName(d) && <> <button type="button" className="lead-board__number" title={`Point at ${decisionName(d)!} in your message`}
+            onClick={() => addToComposer({ machine: machine.id, thread: thread.id }, { label: `${decisionName(d)} · ${d.choice}`, words: mentionRef('decision', d.id), icon: <Glyph shape="question" />, files: [] })}>{decisionName(d)}</button></>}
         </div>
       </AskedQuestion>
     </section>
@@ -1484,14 +1520,12 @@ export function leadBoard(options: BoardOptions = {}) {
       superego.slot('composer.above', LandOffer, { children: true })
       superego.entry(RECEIPT, BoardReceipt)
 
-      // What the board asks, offered by @ in the lead's message box (the board's Mention puts one there): a decision, or a
-      // lane's question, which links to the lane.
-      const questions = async ({ machine, thread }: { machine: MachineEntry; thread?: ThreadInfo }, kind: Question['kind']) =>
+      // What a lane asks, offered by @ in the lead's message box (the board's Mention puts one there): it links to the lane.
+      const questions = async ({ machine, thread }: { machine: MachineEntry; thread?: ThreadInfo }) =>
         thread && has(machine, 'ext:lead')
-          ? (await call<Question[]>(machine.id, QUESTIONS, { id: thread.id })).filter((q) => q.kind === kind).map(({ id, label, detail }) => ({ id, label, ...(detail ? { detail } : {}) }))
+          ? call<Question[]>(machine.id, QUESTIONS, { id: thread.id })
           : []
-      superego.composer.mention({ kind: MENTION.decision, title: 'Decisions on the board', list: (where) => questions(where, MENTION.decision), href: false })
-      superego.composer.mention({ kind: MENTION.laneAsk, title: "Lanes' questions", list: (where) => questions(where, MENTION.laneAsk), href: (id) => `thread:${id}` })
+      superego.composer.mention({ kind: LANE_ASK, title: "Lanes' questions", list: questions, href: (id) => `thread:${id}` })
 
       const threadArg = (args: Record<string, unknown>) => typeof args.thread === 'string' ? args.thread : undefined
       const titleArg = (args: Record<string, unknown>) => typeof args.title === 'string' && args.title.trim() ? args.title.trim() : undefined
@@ -1766,6 +1800,7 @@ export function leadBoard(options: BoardOptions = {}) {
         .lead-board__qfoot { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-top: 3px; min-width: 0; }
         .lead-board__more { all: unset; flex: none; cursor: pointer; color: var(--superego-link); font-size: var(--superego-text-sm); user-select: none; }
         .lead-board__more:hover { text-decoration: underline; }
+        .lead-board__number { all: unset; cursor: pointer; font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-faint); }
         .lead-board__qfoot .lead-board__aside { min-width: 0; font-size: var(--superego-text-sm); overflow-wrap: anywhere; }
         .lead-board__context, .lead-board__mention { user-select: none; }
         .lead-board__options button.lead-board__other .lead-board__label { color: var(--superego-muted); }
@@ -1791,6 +1826,8 @@ export function leadBoard(options: BoardOptions = {}) {
         .lead-board__chev { width: 12px; color: var(--superego-faint); font-size: var(--superego-text-sm); transition: transform .15s ease; }
         .lead-board__chev.is-open { transform: rotate(90deg); }
         .lead-board__held { display: inline-flex; align-items: center; gap: 5px; font-size: var(--superego-text-sm); color: var(--superego-link); white-space: nowrap; flex: none; }
+        .lead-board__number:hover { color: var(--superego-text); }
+        .lead-board__number:focus-visible { outline: 2px solid var(--superego-accent); }
         .lead-board__inlinebtn { all: unset; flex: none; font-size: 11.5px; padding: 1px 7px; border-radius: 5px; background: var(--superego-code-chip); color: var(--superego-muted); cursor: pointer; white-space: nowrap; }
         .lead-board__inlinebtn:hover { background: var(--superego-hover); color: var(--superego-text); }
         .lead-board__inlinebtn.is-primary { background: var(--superego-accent); color: var(--superego-accent-text); font-weight: 500; padding: 3px 10px; }
