@@ -22,9 +22,10 @@ import type { Json } from './settings.ts'
 /**
  * What a client offers to do for its daemon, said in its hello. `pages`: host pages for `page.drive`; `page-capture`:
  * its `capture` too. `page-machines`: it takes a `page.drive` that says whose machine's page it is (`machine`), passed
- * on by the daemon it's connected to for a machine only that daemon links to.
+ * on by the daemon it's connected to for a machine only that daemon links to. `home`: it's the daemon whose machine this
+ * is, and takes what a process here asks it (`home.ask`: away.ts's MachineQuestion).
  */
-export const CLIENT_FEATURES = ['pages', 'page-capture', 'page-machines'] as const
+export const CLIENT_FEATURES = ['pages', 'page-capture', 'page-machines', 'home'] as const
 export type ClientFeature = (typeof CLIENT_FEATURES)[number]
 
 /**

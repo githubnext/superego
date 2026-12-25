@@ -90,6 +90,12 @@ superego do pane.open --params '{"thread":"<thread>","kind":"editor","params":{"
 
 Extensions' actions (`agent-ui.answer`, `vault.graph`) are listed too.
 
+## Asking home
+
+On a machine an extension made (a cloud VM), `superego ask-home <question> ['<json>'|-]` asks the computer it belongs to
+something its extension there answers ([what a machine asks](machines.md#what-a-machine-asks)), and prints the answer as
+JSON. That computer asleep or offline, or refusing: exit 1, saying why.
+
 ## Outside agents
 
 `superego mcp` serves a machine's actions to agents outside Superego, as an MCP server on stdio:

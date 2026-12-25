@@ -3,6 +3,7 @@
 // extensions drive. This daemon offers it `pages` as an app would, and passes each `page.drive` on to an app of its own
 // that shows pages, saying which machine's it is; what a page does goes back to the machine whose session it is.
 import { PAGE_EVENTS, RpcError, type Channel, type ClientInfo, type PageDrive, type PageEvent, type PageFound, type PageSite, type RpcPeer } from '@superegotools/protocol'
+import { HOME } from './asked.ts'
 import { FIND_TIMEOUT, FOUND_RANK } from '../pages.ts'
 
 const DETACHED = PAGE_EVENTS.detached
@@ -101,8 +102,8 @@ export function createCarry(clients: Offering) {
   const some = () => { const all = apps(); if (!all.length) throw none(); return all }
 
   return {
-    /** What this daemon says it does for the machines it owns, in its links' hello. */
-    features: ['pages', 'page-capture'],
+    /** What this daemon says it does for the machines it owns, in its links' hello: with that it answers what they ask it (asked.ts). */
+    features: ['pages', 'page-capture', HOME],
     /** Answer a machine's daemon on `peer`, this daemon's link to it. */
     serve(machine: string, peer: RpcPeer) {
       peer.handle('page.drive', (asked: PageDrive) => drive(machine, peer, asked))

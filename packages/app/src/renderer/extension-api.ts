@@ -70,6 +70,12 @@ export type BehaviourSlot =
    */
   | 'home.section'
   /**
+   * (API ^5.97) Among a project's settings, after those declared: rows of your own for what a declared setting can't say or
+   * mustn't be (one only the user may turn on, through an action of yours). Draw them as the rest are: a
+   * `<div className="setting project-setting">` of a `setting__label` and a `setting__control`.
+   */
+  | 'project.settings'
+  /**
    * On first-run setup, among what was found on the machine: a `SetupRow` for what yours offers to run models with,
    * and `use` once it's ready (`{ label, detail, model }`: your kind of agent's model, made the machine's default).
    */
@@ -107,6 +113,7 @@ export type SlotProps = {
   'editor.bar': EditorSlotProps
   'overlay': Record<string, never>
   'home.section': { machines: MachineEntry[] }
+  'project.settings': { machine: MachineEntry; project: ProjectInfo }
   'onboarding': { machine: MachineEntry; use(found: SetupFound): Promise<void> }
   'welcome': { machine: MachineEntry }
 }

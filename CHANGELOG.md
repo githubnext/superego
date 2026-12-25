@@ -3,6 +3,7 @@
 ## Unreleased
 
 - A thread whose machine sleeps lists its panes as awake: picking one wakes the machine, says so where the pane will be, and opens it once it's up.
+- Extensions: API 5.97 lets one that makes machines answer what a process on one asks of your computer (`superego ask-home` there, `asked` in `superego.machines.own`): only that machine, over the link there is, small, and never logged. `superego.secrets.set` keeps a secret an extension was given itself, and the `project.settings` slot adds rows to a project's settings.
 - Machines an extension makes (a cloud VM) may sleep: this computer's daemon alone reaches them, for the app, the browser and `superego`; asleep, their threads are read from copies here and writing in one wakes it, each message sent once. Out of reach (its provider is down), they are read and written to the same way, and what you wrote goes once it's back. Their terminals, localhost pages, driven pages and panes go through it too. `superego machines` lists them, `machines wake` wakes one and `machines rm` puts one away.
 - Lead runs lanes on a cloud machine you keep, as on any other you reach; asleep, it asks you to wake it, and where a project's lanes are set to run there its board has Wake.
 - Extensions: `secrets.move` (API 5.96) puts a secret of an extension's under another of its keys, so the user isn't asked for it again.

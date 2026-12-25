@@ -141,6 +141,7 @@ only to its own threads.
 | `settings.get(key)`, `settings.snapshot()`, `settings.onChange(fn)` | read any setting; all, with sections (a `value` section's as `data`); hear changes |
 | `settings.retire(key)` | (API ^5.81) take a setting of its own that no section declares any longer out of the settings, answering its value (undefined: none): to carry it over elsewhere (a project setting) once, leaving nothing behind |
 | `secrets.get(key)`, `secrets.onChange(key, fn)` | (API ^5.8) one of its own `secret` settings, or undefined while unset; hear it set, replaced or cleared. See [Secrets](#secrets) |
+| `secrets.set(key, value)` | (API ^5.97) keep a secret it was given itself (a key a sign-in ended with) under a key a section of its declares (`hidden`); `null` forgets it. One the user types is theirs to set |
 | `dir` | (API ^5.8) its folder, `<dataDir>/extensions/<name>`, made 0700 when first read: JSON files, a `node:sqlite` database, a cache. Kept through teardown, being switched off and its profile going (`superego extensions` lists orphaned ones). The Superego agent never reads its files, so the extension's own credentials (a refresh token) may go there |
 | `jsonFile(name, { empty, check?, trouble })` | (API ^5.21) its JSON state file, `name` in `dir`: [A state file](#a-state-file) |
 | `dataDir`, `agentsDir` | the data folder (`~/.superego`); the agents' folder (`~/.agents`, or `SUPEREGO_AGENTS`): `skills/`, `AGENTS.md` |

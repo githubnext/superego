@@ -1,9 +1,9 @@
-// Web access, actions/do, MCP server, layout inspection, and renderer profiling commands.
+// Web access, actions/do, asking home, MCP server, layout inspection, and renderer profiling commands.
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { renderUnicodeCompact } from 'uqr'
 import { appSocketPath, connectSocket, isListening } from '@superegotools/daemon/client'
-import { RpcError, type ActionInfo, type AppConfig } from '@superegotools/protocol'
+import { RpcError, type ActionInfo, type AppConfig, type Json } from '@superegotools/protocol'
 import { table, type CliRuntime } from '../runtime.ts'
 
 // ── Web access ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -112,6 +112,22 @@ export async function doCommand(rt: CliRuntime, argv: string[]) {
   if (!parsed.id) throw new RpcError('usage', `${rt.app.id} do <action> [--<param> <value>...]; list them with: ${rt.app.id} actions`)
   const result = await rt.runAction(await rt.resolveMachine(parsed.machine), parsed.id, parsed.params)
   rt.print(result ?? { ok: true }, () => { if (result !== undefined && result !== null) console.log(typeof result === 'string' ? result : JSON.stringify(result, null, 2)) })
+}
+
+/** How long an answer from the computer this machine belongs to may take: a little over what its daemon gives it. */
+const HOME_ANSWER = 25_000
+
+/** `ask-home`: this machine's daemon asked to ask the computer it belongs to (`home.ask`). Never started for it, and never another's. */
+export async function askHomeCommand(rt: CliRuntime, [name, given, ...more]: string[], machine: string | undefined) {
+  if (!name || more.length) throw new RpcError('usage', `${rt.app.id} ask-home <question> ['<json>'|-]`)
+  if (machine) throw new RpcError('usage', `${rt.app.id} ask-home asks for this machine alone`)
+  let text = given
+  if (given === '-') { text = ''; for await (const chunk of process.stdin) text += chunk }
+  let params: Json | undefined
+  // Its own words would quote what couldn't be read.
+  try { params = text ? JSON.parse(text) as Json : undefined } catch { throw new RpcError('usage', 'What goes with a question is JSON') }
+  const answer = await rt.on(await rt.resolveMachine(undefined), (call) => call('home.ask', { name, ...(params !== undefined ? { params } : {}) }), { start: false, deadline: HOME_ANSWER })
+  console.log(JSON.stringify(answer))
 }
 
 // ── MCP, layout, app profile ────────────────────────────────────────────────────────────────────────────────────────

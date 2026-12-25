@@ -218,7 +218,7 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
       name, ...(title ? { title } : {}), ...(description ? { description } : {}), ...(required ? { required } : {}),
       ...(version ? { version } : {}), ...(api ? { api } : {}), ...(panes ? { panes } : {}),
     })),
-    slots: { 'header.chips': [], 'thread.badge': [], 'thread.menu': [], 'sidebar.heading': [], 'composer.above': [], 'composer.footer': [], 'draft.below': [], 'thread.lead': [], 'details.section': [], 'editor.side': [], 'editor.bar': [], 'overlay': [], 'home.section': [], 'onboarding': [], 'welcome': [] },
+    slots: { 'header.chips': [], 'thread.badge': [], 'thread.menu': [], 'sidebar.heading': [], 'composer.above': [], 'composer.footer': [], 'draft.below': [], 'thread.lead': [], 'details.section': [], 'editor.side': [], 'editor.bar': [], 'overlay': [], 'home.section': [], 'project.settings': [], 'onboarding': [], 'welcome': [] },
     views: [], dataViews: {}, machineExtensions: {}, machineOwners: {}, tools: [], entries: [], links: [], codeBlocks: [], panes: [], problems: {}, profileProblems: {}, work: [], settings: [], newThreadFields: [], router: createWindowRouter({ paneKey: (kind) => paneKeyOf(registry.extensions, kind) }), appSettings: [], themes: [], completions: [], sentWith: [], mentions: [], commands: [], sidebarFilters: [], destinations: [], asks: [], paneSuggestions: [], listeners: [],
     window: {
       focused: typeof document === 'undefined' || document.hasFocus(),
@@ -488,8 +488,8 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
         }
       },
       slot(slot: BehaviourSlot, component: ComponentType<any>, options?: { order?: number; children?: boolean }) {
-        // A profile's UI draws in its threads' slots; the overlay, the sidebar's heading and setup's are the app's, with no thread.
-        if (profile && (slot === 'overlay' || slot === 'sidebar.heading' || slot === 'onboarding' || slot === 'welcome')) return console.warn(`Profile extension ${extension.name} can't fill the ${slot}`)
+        // A profile's UI draws in its threads' slots; the overlay, the sidebar's heading, a project's settings and setup's are the app's, with no thread.
+        if (profile && (slot === 'overlay' || slot === 'sidebar.heading' || slot === 'project.settings' || slot === 'onboarding' || slot === 'welcome')) return console.warn(`Profile extension ${extension.name} can't fill the ${slot}`)
         // Only a profile's reaches further: the app's draw in every thread already.
         if (options?.children && !profile) console.warn(`Extension ${extension.name}: \`children\` is for a profile's slots; the app's draw in every thread already`)
         const list = registry.slots[slot as BehaviourSlot] as Owned<{ component: ComponentType<never>; order: number; children?: true }>[]

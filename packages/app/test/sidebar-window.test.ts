@@ -8,6 +8,7 @@
 // machines: a conversation each, the one last opened shown, a line per machine named after it, its chip after; on one,
 // read as on one (its machine's chip where it isn't this computer); a machine offline kept, muted. Folding a project
 // to its row and word, kept, and skipped by stepping. ⌘1–⌘9 open the projects in its order.
+import { createElement } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
 import { defineAction as appAction, obj, str, FEATURES, type Project, type ProfileRef, type ThreadInfo } from '@superegotools/protocol'
@@ -80,6 +81,13 @@ const agent = defineUiExtension({
   name: 'superego-agent', version: '0.0.0', api: '^5.75',
   setup(superego) {
     superego.action(defineAction({ id: 'superego-agent.open', title: 'Open Superego', keys: 'mod+0', when: () => agentOn, run: (_params, c) => c.select({ machine: 'local', thread: 'agent' }) }))
+  },
+})
+/** A row of its own among a project's settings (`project.settings`). */
+const rows = defineUiExtension({
+  name: 'rows', version: '0.0.0', api: '^5.97',
+  setup(superego) {
+    superego.slot('project.settings', ({ machine, project }) => createElement('div', { className: 'setting project-setting rows-own' }, `${project.name} on ${machine.id}`))
   },
 })
 /** A board opened beside a project's conversation as its row opens it (`conversation`, as Lead's), and notes that aren't. */
@@ -429,7 +437,7 @@ it("says nothing of Superego's threads on its row while it has none, and no head
 })
 
 it("edits a project's name and icon, or its settings, from its row's right-click", async () => {
-  const m = await mount()
+  const m = await mount(undefined, [agent, board, rows])
   await ui!.until(() => Boolean(row('field')), 'the rows')
   const menu = async () => {
     row('field')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }))
@@ -450,6 +458,8 @@ it("edits a project's name and icon, or its settings, from its row's right-click
   await menu()
   await ui!.window!.click('Project settings…')
   await ui!.until(() => $('.superego-dialog')?.textContent?.includes('Tone') === true, 'its settings')
+  // Last, what an extension draws there itself.
+  expect($('.superego-dialog .project-settings')!.lastElementChild!.textContent).toBe('Field notes on local')
   // Its default profile first: unpicked, yours; picked, the project's.
   const profile = () => $('.superego-dialog [aria-label="Default profile"]') as HTMLSelectElement | null
   await ui!.until(() => Boolean(profile()), 'its default profile')

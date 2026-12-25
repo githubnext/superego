@@ -8,10 +8,13 @@
 // - messages written meanwhile, held here until the thread can take them (`HeldMessage`);
 // - work an extension does for a thread that the user follows and answers (`Job`): starting it somewhere, archiving it.
 //
+// And the other way, a process on such a machine asks its own daemon, which asks this one (`MachineQuestion`).
+//
 // Features (none announced until it's built): `away`, owned machines and all of the first three; `places`, places to
 // start and jobs; `start-once`, the `requestId` of `thread.start`, `thread.replace` and `thread.handoff`, and
-// `machine.quiesce`.
+// `machine.quiesce`; `home-ask`, `home.ask`.
 import type { ModelCatalog, NewThread, ThreadId } from './methods.ts'
+import type { Json } from './settings.ts'
 
 // ── Machines ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -28,6 +31,18 @@ export type MachineKind = { icon: string; detail?: string; noun: string }
  * (stopping), or as the user asks (waking).
  */
 export type MachineSleep = { since: number; pausing?: true; problem?: string }
+
+/**
+ * What a process on a machine an extension owns asks of the computer whose it is (`home.ask`, `superego ask-home`): a
+ * question by its `name` (`<extension>.<what>`: lowercase words, dots and dashes), and what goes with it, small JSON. Its
+ * daemon passes it on over that computer's link to it; there the machine's owner answers (`MachineOwner.asked`), told by
+ * the link which machine asks, whatever `params` says. The name may be logged. `params` and the answer are nobody's but
+ * the two that ask and answer: neither is ever logged or kept.
+ */
+export type MachineQuestion = { name: string; params?: Json }
+export const QUESTION_NAME = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/
+/** The most a question's name may be long, and what goes with it and its answer may weigh, in bytes of JSON. */
+export const QUESTION_LIMITS = { name: 64, params: 4 * 1024, answer: 16 * 1024 } as const
 
 // ── Threads not at hand ───────────────────────────────────────────────────────────────────────────────────────────
 

@@ -113,8 +113,8 @@ export type GitTransport = { url(path: string): string; env: Record<string, stri
 /** How long a watch of another machine's threads that failed to open waits before each try again, the last repeated. */
 const RETRY = [5_000, 30_000, 120_000]
 
-/** What only the link's own connection may say: its hello, its heartbeat, its channels, who its calls are for. */
-const UNRELAYED = new Set(['hello', 'ping', 'ch.open', 'relay.as', 'machine.quiesce'])
+/** What only the link's own connection may say: its hello, its heartbeat, its channels, who its calls are for; and what only a process there may ask. */
+const UNRELAYED = new Set(['hello', 'ping', 'ch.open', 'relay.as', 'machine.quiesce', 'home.ask'])
 /** Whether a call isn't to be passed on, bare or as `action.run`. */
 const unrelayed = (method: unknown, params: unknown): boolean =>
   typeof method !== 'string' || UNRELAYED.has(method) || method.startsWith('ch.') || (method === 'action.run' && UNRELAYED.has(String((params as { id?: unknown } | null)?.id)))

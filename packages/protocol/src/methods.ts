@@ -8,7 +8,7 @@ import type { AuthEvent, CustomProviderInput, Json, SettingsSnapshot } from './s
 import type { Status } from './status.ts'
 import type { MachineVersion } from './version.ts'
 import type { PaneActRequest } from './pane-acts.ts'
-import type { MachineKind, MachineSleep, PlaceDescription, PlaceInfo, PlaceQuery, ThreadCopy, ThreadPlace } from './away.ts'
+import type { MachineKind, MachineQuestion, MachineSleep, PlaceDescription, PlaceInfo, PlaceQuery, ThreadCopy, ThreadPlace } from './away.ts'
 import type { PaneCheckpoint, PaneCheckpointResult, PaneCheckpointWrite, WindowView } from './pane-resume.ts'
 
 /**
@@ -144,9 +144,9 @@ export function unsigned(text: string, from: ThreadId): string {
  * `thread.where` and `thread.forget` actions, and the JOBS value (away.ts). `away`: machines an
  * extension owns (`MachineEntry.owner`), reached through this daemon alone, which may sleep: `machine.wake`,
  * `machine.keep` and `machine.delete`, copies of their threads (`ThreadInfo.copy`), the HELD value, and `relay` channels
- * to any machine it reaches.
+ * to any machine it reaches. `home-ask`: the `home.ask` method, a process here asking the computer whose machine this is.
  */
-export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity', 'project-folder-create', 'thread-fork', 'withdraw-returned', 'project-clone', 'project-delete-folders', 'ui-problems', 'thread-replace', 'thread-snooze', 'thread-model', 'thread-handoff-draft', 'pane-layout', 'file-folders', 'pane-view', 'pane-acts', 'pane-resume', 'client-view', 'pane-claim', 'start-once', 'places', 'away'] as const
+export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity', 'project-folder-create', 'thread-fork', 'withdraw-returned', 'project-clone', 'project-delete-folders', 'ui-problems', 'thread-replace', 'thread-snooze', 'thread-model', 'thread-handoff-draft', 'pane-layout', 'file-folders', 'pane-view', 'pane-acts', 'pane-resume', 'client-view', 'pane-claim', 'start-once', 'places', 'away', 'home-ask'] as const
 export type Feature = (typeof FEATURES)[number]
 
 /** How a thread's panes are laid out beside it: `scroll`, side by side; `stack`, one tabbed column. */
@@ -1075,6 +1075,12 @@ export type Methods = {
    * it would be on the caller's own machine. The connection's own `from` stays: a caller only ever takes away.
    */
   'relay.as': { params: { caller: Caller; method: string; params?: unknown }; result: unknown }
+  /**
+   * (`home-ask`) Ask the computer whose machine this is (`MachineQuestion`), and what its owner there answers: for a
+   * process on this machine alone, over the socket. Refused (`no_home`) while none is linked to it: it sleeps, or this is
+   * nobody's machine; whatever its owner refuses with comes as `owner`, its words with it.
+   */
+  'home.ask': { params: MachineQuestion; result: Json }
   /** Drop a link and connect again, as after a login or a reinstall there. */
   'machine.reconnect': { params: { id: string }; result: null }
 

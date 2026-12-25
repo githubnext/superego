@@ -137,13 +137,13 @@ export class Clients {
 
   /**
    * The clients that offer `feature` back (`ClientInfo.features`: `pages`), the most recently active first, with a way
-   * to call each.
+   * to call each, and when it last said anything (ms).
    */
-  offering(feature: string): { info: ClientInfo; call<T>(method: string, params: unknown): Promise<T> }[] {
+  offering(feature: string): { info: ClientInfo; heard: number; call<T>(method: string, params: unknown): Promise<T> }[] {
     return [...this.#entries.values()]
       .filter(({ info }) => info.features?.includes(feature))
       .sort((a, b) => b.info.activeAt - a.info.activeAt)
-      .map(({ info, peer }) => ({ info: { ...info }, call: <T>(method: string, params: unknown) => peer.call<T>(method, params) }))
+      .map(({ info, peer }) => ({ info: { ...info }, heard: peer.lastReceived, call: <T>(method: string, params: unknown) => peer.call<T>(method, params) }))
   }
 
   /**

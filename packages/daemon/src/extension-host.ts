@@ -733,6 +733,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
           undo(settings.onSecretChange((changed) => { if (changed === key) listener() }), 'a secret listener')
         },
         async move(from, to) { return from !== to && settings.moveSecret(ownSecret(from), ownSecret(to)) },
+        set: async (key, value) => settings.setSecret(ownSecret(key), value),
       },
       agentsDir: host.agentsDir,
       loginEnv: host.loginEnv,

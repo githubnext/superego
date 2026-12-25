@@ -15,6 +15,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import { isStart, RpcError, type Caller, type Channel, type HeldMessage, type MachineEntry, type MachineKind, type ModelCatalog, type ThreadEnded, type ThreadId, type ThreadInfo, type ThreadPlace } from '@superegotools/protocol'
 import type { MachineDraft, OwnLink, OwnReach, OwnRoute } from '../relay.ts'
+import { createAsked } from './asked.ts'
 import type { Carry } from './carry.ts'
 import { allThreads, isBusy, type Ask, type CopyStore } from './copies.ts'
 import type { MachineClaim, MachineOwner, MachineStands, OwnerCall, Slept } from './extension.ts'
@@ -252,6 +253,16 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
   const factsOf = ({ machine, features, extensions, version, keepsRunning, problems }: MachineEntry): Partial<MachineEntry> =>
     JSON.parse(JSON.stringify({ machine, features, extensions, version, keepsRunning, problems })) as Partial<MachineEntry>
 
+  /** What the machines' daemons ask of this computer over their links, answered by their owners. */
+  const asked = createAsked({
+    ask: (id, question, limit) => owners.ask(need(id).owner, question, limit),
+    may(id) {
+      const row = need(id)
+      // Awake, or being woken: what its scripts do as it wakes may ask. One that settles or is put away is let go of next.
+      if (row.reserved || (row.state !== 'up' && row.state !== 'waking')) throw new RpcError('busy', 'This machine is being put to sleep or away')
+    },
+  })
+
   // ── Its link ──────────────────────────────────────────────────────────────────────────────────────────────────
 
   /** How it stands at its provider, asked now. */
@@ -277,7 +288,7 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
     // The link outlives the operation it's made in.
     const link = inside.exit(() => reach.link({
       id: row.id, label: labelOf(row), route: routeOf(row), ...(row.daemon ? { daemon: row.daemon } : {}),
-      gate: () => gate(row.id), gateRetry: times.gate, features: carry.features, serve: (peer) => carry.serve(row.id, peer),
+      gate: () => gate(row.id), gateRetry: times.gate, features: carry.features, serve: (peer) => { carry.serve(row.id, peer); asked.serve(row.id, peer) },
       onEvent: (method, params) => { if (live.token === token) heard(live, method, params) },
     }))
     live.link = link
@@ -656,6 +667,7 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
     clearTimeout(live.retry)
     clearTimeout(live.leaving)
     lives.delete(live.id)
+    asked.forget(live.id)
     void unlink(live)
     changed()
   }

@@ -1,8 +1,8 @@
 // What an extension that makes machines gives and is given (API ^5.96): a place to start a thread (`superego.place`),
 // the machines it owns (`superego.machines.own`), and the job each has the user follow and answer (`JobHandle`).
-import type { JobChoice, MachineKind, PlaceDescription, PlaceQuery, ThreadEnded, ThreadInfo } from '@superegotools/protocol'
+import type { JobChoice, Json, MachineKind, MachineQuestion, PlaceDescription, PlaceQuery, ThreadEnded, ThreadInfo } from '@superegotools/protocol'
 
-export type { JobChoice, MachineKind, PlaceDescription, PlaceQuery, ThreadCopy, ThreadEnded } from '@superegotools/protocol'
+export type { JobChoice, MachineKind, MachineQuestion, PlaceDescription, PlaceQuery, ThreadCopy, ThreadEnded } from '@superegotools/protocol'
 
 /**
  * (API ^5.96) A question of a job's: `title` asks it, `detail` and `items` (files) say what it's about, `choices` answer
@@ -104,10 +104,10 @@ export type Brought = { print: string; checkouts: { checkout: string; commits: s
 
 /**
  * (API ^5.96) How the machines an extension owns are run (`superego.machines.own`). The core decides when, one thing at a
- * time for each machine, and never calls one while another is under way. All but `archive` ask the provider, never the
+ * time for each machine, and never calls one while another is under way (`asked` alone comes at any time). All but `archive` ask the provider, never the
  * machine over its link; each may be called again after a restart, and does nothing where it's done already.
  *
- * Each has a time to answer in: 10 s for `look`, 5 minutes to start, stop or delete one (and for `started`), 10 for a
+ * Each has a time to answer in: 10 s for `look`, 15 s for `asked`, 5 minutes to start, stop or delete one (and for `started`), 10 for a
  * `print`. Past it, it counts as having thrown: its `signal` aborts (as it does at teardown), and what came of it is found
  * by `look`. Give the signal to whatever it waits on.
  */
@@ -134,6 +134,15 @@ export type MachineOwner = {
   print(machine: string, options: { last: boolean }, call: OwnerCall): Promise<string>
   /** Delete it, found by its label too. Resolves once it's certain it's gone. There's no way back from the first call. */
   delete(machine: string, call: OwnerCall): Promise<void>
+  /**
+   * (API ^5.97) A process on the machine asks something of this computer (`superego ask-home <name>` there): `question.name`,
+   * of your naming, and small JSON with it, answered with small JSON. `machine` is the one that asks, told by the link it came
+   * over: decide by what you know of it here, never by what `params` says it is. Anything there may ask (an agent's shell
+   * too), and an agent there may show what it's answered. A throw is the refusal, its words (and an `RpcError`'s `hint`) said
+   * there: put no secret in them. Neither the question's params nor the answer is logged by the core: don't either. `signal`
+   * aborts as its time is up, or the machine's link goes: undo then what the answer was made of. Left out, everything is refused.
+   */
+  asked?(machine: string, question: MachineQuestion, call: OwnerCall): Promise<Json>
 }
 
 /** (API ^5.96) What every question to a `MachineOwner` comes with, last: `signal`, aborted once nobody waits for its answer. */

@@ -17,5 +17,5 @@ it('offers a machine that belongs to a thread to no other', () => {
 })
 
 it('announces what is built', () => {
-  for (const feature of ['start-once', 'places', 'away']) expect(FEATURES).toContain(feature)
+  for (const feature of ['start-once', 'places', 'away', 'home-ask']) expect(FEATURES).toContain(feature)
 })

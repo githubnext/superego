@@ -49,6 +49,23 @@ const vault = defineDaemonExtension({
   },
 })
 
+it('keeps a secret an extension was given itself, which only it reads, until it forgets it', async () => {
+  let its!: DaemonApi
+  const keys = defineDaemonExtension({
+    name: 'keys', version: '1.0.0', api: '^5.97',
+    settings: [{ id: 'keys', title: 'Keys', settings: [{ key: 'keys.app', title: 'App key', type: { type: 'secret' }, hidden: true }] }],
+    setup(superego) { its = superego },
+  })
+  const d = await open([], [keys])
+  await its.secrets.set('keys.app', SECRET)
+  expect(await its.secrets.get('keys.app')).toBe(SECRET)
+  await expect(its.secrets.set('vault.token', SECRET)).rejects.toThrow(/reads its own secrets/)
+  await expect(its.secrets.set('keys.other', SECRET)).rejects.toMatchObject({ kind: 'unknown_setting' })
+  expect(JSON.stringify([await d.call('settings.watch'), await d.call('action.log')])).not.toContain(SECRET)
+  await its.secrets.set('keys.app', null)
+  expect(await its.secrets.get('keys.app')).toBeUndefined()
+})
+
 /** A daemon with the vault in `dir`, run as `superego` so the command line in its threads' shells says whose it is. */
 async function open(model: Turn[] = [], extensions = [vault]) {
   return daemon = await testDaemon({ dataDir: dir, model, extensions, appId: 'superego' } as Parameters<typeof testDaemon>[0])

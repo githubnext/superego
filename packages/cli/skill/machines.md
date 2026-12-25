@@ -110,6 +110,7 @@ core knows nothing of clouds: it lists the place, keeps the start, shows how it 
 | `machines.own({ look, start, stop, started?, archive, print, delete })` | how the machines it adds with a `kind` are run, asked by the core, one thing at a time for each, with a `{ signal }` last and a time to answer in (`MachineOwner`): how one stands at its provider (`running`, `stopped`, `gone`), start it, stop it, bring home what must outlive it as its thread is archived, delete it |
 | `machines.sleep(id)` | let one rest: its threads copied here, no link to it, then stopped. `busy` while a thread there works or waits on the user |
 | `machines.refresh(id)` | start a sleeping one and stop it again, linked to by nothing |
+| `machines.own({ …, asked? })` | (API ^5.97) answer what a process on one asks of this computer: [below](#what-a-machine-asks) |
 | `secrets.move(from, to)` | a secret of its own under another of its keys, declared and not set: `true` once moved, `false` when there was none |
 
 Only this computer's daemon links to an owned machine; windows, phones and the command line reach it through that
@@ -167,6 +168,34 @@ superego.place({
 A thread on a machine you own sees your UI half too, from this computer, though the machine hasn't got the extension: a
 quiet line in `composer.above`, say, for a setup that failed (its `machine.id` is what `machines.add` answered, to find
 what you know of it by). It isn't drawn while the machine sleeps, as no extension's is.
+
+### What a machine asks
+
+(API ^5.97; a machine whose daemon announces `home-ask`.) A process on a machine you own may need something only this
+computer has or decides: a short-lived credential, a yes. It asks its own daemon, which passes it on over the link this
+computer has to it, and your `asked` answers:
+
+```sh
+superego ask-home orders.stock '{"seed":"oat"}'     # on the machine; `-` reads the JSON from stdin
+```
+
+<!-- check: daemon; import type { MachineQuestion, OwnerCall } from 'superego'; declare const stockOf: (machine: string, signal: AbortSignal) => Promise<number>; declare const allowed: (machine: string) => boolean -->
+```ts
+const asked = async (machine: string, { name }: MachineQuestion, { signal }: OwnerCall) => {
+  if (name !== 'orders.stock') throw new RpcError('unknown', `Nothing here answers ${name}`)
+  if (!allowed(machine)) throw new RpcError('off', 'Stock is off for this machine', { hint: 'Turn it on in its settings on your computer.' })
+  return { left: await stockOf(machine, signal) }
+}
+```
+
+- `machine` is told by the link. Decide by what you know of it here: `params` is whatever something there chose to say, so
+  it may pick among what that machine may have, never add to it.
+- Anything there may ask, an agent's shell too, and shows what it likes of the answer. At home nobody can, for no machine:
+  `relay.call`, `machines.call` and an action can't carry it.
+- Small and few: 4 KB asked, 16 KB answered, 15 s to answer in; 30 at once, then one a second, 8 waiting at a time.
+- A throw is the refusal: its message, and an `RpcError`'s `hint`, are said there. The question's name may be logged; what
+  goes with it, the answer and the refusal's words aren't, so don't log them either.
+- This computer asleep, offline or restarting, it fails there at once, saying so. `signal` aborts as the link goes.
 
 ## Testing
 

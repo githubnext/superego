@@ -16,6 +16,7 @@ import type { threadFiles } from './files.ts'
 import type { DaemonContext, Host } from './host.ts'
 import { inProject } from './profile-writes.ts'
 import type { ProfileHost } from './profile-host.ts'
+import { askHome } from './away/asked.ts'
 import { pipe, type Carry } from './away/carry.ts'
 import type { createSynthetic } from './away/serve.ts'
 import type { Relay } from './relay.ts'
@@ -58,6 +59,7 @@ const PARAMS: Record<string, JsonSchema> = {
   'profile.module': params({ ...PROFILE_REF, from: opt(str()), path: str() }),
   'thread.history': params({ thread, before: num(), limit: opt(num()) }),
   'thread.lastAnswer': params({ thread }),
+  'home.ask': params({ name: str(), params: opt(unknown()) }),
   'thread.read': params({ thread, wait: opt(bool()) }),
   'thread.activity': params({ thread }),
   'thread.watch': params({ thread }),
@@ -179,10 +181,18 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
       subs.set(id, relay.watch((value) => notify('machines.changed', { sub: id, value })))
       return { sub: id, value: relay.entries() }
     },
+    // A process on this machine asks the computer whose machine this is: over the socket here, never for another machine,
+    // a browser, or the daemon that has it.
+    'home.ask': (question: Methods['home.ask']['params'], caller) => {
+      const info = clients.get(self)
+      const daemon = `${options.app.id}-daemon`
+      if (caller.extension || info?.via !== 'socket' || info.elsewhere || info.kind === daemon) throw new RpcError('denied', 'Only a process on this machine asks the computer it belongs to')
+      return askHome(clients, daemon, question)
+    },
     'relay.call': ({ machine: target, method, params }: Methods['relay.call']['params'], caller) => relayed.call(target, method, params, caller),
     // A daemon passing its own client's call on: for that client, never more than this connection may.
     'relay.as': ({ caller: given, method, params }: Methods['relay.as']['params']) => {
-      if (method === 'relay.as' || method === 'hello' || WEB_UI_METHODS.has(method) || method === 'ping' || method.startsWith('ch.')) throw new RpcError('invalid', `${method} isn't passed on`)
+      if (method === 'relay.as' || method === 'hello' || method === 'home.ask' || WEB_UI_METHODS.has(method) || method === 'ping' || method.startsWith('ch.')) throw new RpcError('invalid', `${method} isn't passed on`)
       const run = lookup(method)
       if (!run) throw new RpcError('unknown_method', `Unknown method ${method}`)
       const caller: Caller = { ...own(), ...(given.from && !from ? { from: given.from } : {}), ...(given.extension ? { extension: given.extension } : {}) }

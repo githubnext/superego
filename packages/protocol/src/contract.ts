@@ -363,11 +363,15 @@ import type { ExtensionAbout } from './app.ts'
  * `JobHandle` for what the user follows and answers; `secrets.move`. A `MachineEntry`'s `state` may be `asleep` or `waking`, and it says its `owner`, `kind`, `thread`
  * and `sleep`; `ThreadInfo.copy` and `movedTo`. `CloudIcon` and `MoonIcon` on 'superego/ui'. A daemon
  * that has them announces the features `places` and `away`.
+ * 5.97: a process on a machine an extension made asks something of this computer, answered by the extension:
+ * `MachineOwner.asked` (`MachineQuestion`), over the link there is, with `superego ask-home` there (a machine whose daemon
+ * announces `home-ask`). `secrets.set`, a secret an extension was given itself. The `project.settings` slot: rows of an
+ * extension's own among a project's settings.
  * Minor: something added (an extension that uses it asks for `^5.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.96.0'
+export const EXTENSION_API = '5.97.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

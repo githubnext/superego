@@ -3,11 +3,13 @@
 // one's JSON schema. A switch for a boolean, a list for an enum (or `anyOf` constants, each
 // shown by its `title` where it has one), a
 // field for a string or a number, else its JSON as text; a profile one, a list of the project's profiles there. Each is saved on its own (`project.update`), kept in step on
-// every machine that has the project; Reset unsets it, back to its project file's if it has one.
+// every machine that has the project; Reset unsets it, back to its project file's if it has one. Then rows extensions draw
+// themselves (the `project.settings` slot).
 import { useEffect, useState } from 'react'
 import { PROJECT_SETTINGS, shipsWithApp, type Json, type MachineEntry, type ProfileDefault, type ProfileInfo, type Project, type ProjectSettingInfo } from '@superegotools/protocol'
 import { Button, Dialog, Select, Switch, TextArea, TextField } from '@superegotools/ui'
 import { useValue } from './client.ts'
+import { Slot } from './placement.tsx'
 import { useApp } from './registry.tsx'
 import { useDispatch } from './Shell.tsx'
 
@@ -190,6 +192,7 @@ export function ProjectSettingsForm({ machine, project }: { machine: MachineEntr
             apply={(value) => dispatch('project.update', { id: project.id, [setting.machine ? 'here' : 'settings']: { [setting.key]: value } }, { machine: machine.id, source: 'project settings' })} />
         )
       })}
+      <Slot name="project.settings" props={{ machine, project }} />
     </div>
   )
 }

@@ -5,7 +5,7 @@ import type { HelpEntry as Entry, HelpOption as Option } from './command.ts'
 import { modelsCommand, providersCommand, secretsCommand, settingsCommand } from './commands/config.ts'
 import { bridge, daemonCommand } from './commands/daemon.ts'
 import { machinesCommand, updateHere } from './commands/machines.ts'
-import { actionsCommand, appCommand, layoutCommand, mcpCommand, webCommand } from './commands/misc.ts'
+import { actionsCommand, appCommand, askHomeCommand, layoutCommand, mcpCommand, webCommand } from './commands/misc.ts'
 import { extensionCommand, extensionsCommand, profileCommand } from './commands/profiles.ts'
 import { projectCommand } from './commands/projects.ts'
 import { openCommand, readCommand, sendCommand, snoozeCommand, startThread, threadsCommand, unreadCommand, unsnoozeCommand } from './commands/threads.ts'
@@ -285,6 +285,13 @@ export function coreGroups(id: string, name: string): { before: CoreCommand[][];
         }],
       },
       { help: [{ use: 'actions log', does: 'Its newest dispatches, from anywhere' }] },
+      {
+        name: 'ask-home',
+        help: [{
+          use: "ask-home <question> ['<json>'|-]", does: 'On a machine an extension made (a cloud VM), ask the computer it belongs to something\nits extension answers there; - reads what goes with it from stdin. Prints the answer as JSON',
+        }],
+        run: (rt, rest, values) => askHomeCommand(rt, rest, values.machine),
+      },
       { name: 'mcp', help: [{ use: 'mcp', does: "Serve a machine's actions exposed to outside agents as MCP tools, over stdio" }], run: (rt, _rest, values) => mcpCommand(rt, values.machine) },
     ],
   ]

@@ -43,7 +43,7 @@ export type ToolCallRecord = {
   result: { isError: boolean; text?: string }
 }
 export type { AuthFlowEvent } from './auth-flows.ts'
-export type { Brought, JobChoice, JobHandle, JobQuestion, MachineArchive, MachineClaim, MachineKind, MachineOwner, MachineStands, OwnerCall, PlaceDescription, PlaceOffer, PlaceOutline, PlaceQuery, PlaceSpec, PlaceStart, Slept, ThreadCopy, ThreadEnded } from './away/extension.ts'
+export type { Brought, JobChoice, JobHandle, JobQuestion, MachineArchive, MachineClaim, MachineKind, MachineOwner, MachineQuestion, MachineStands, OwnerCall, PlaceDescription, PlaceOffer, PlaceOutline, PlaceQuery, PlaceSpec, PlaceStart, Slept, ThreadCopy, ThreadEnded } from './away/extension.ts'
 
 /**
  * A daemon half: what the extension is (`ExtensionAbout`: its name, title, description, whether it's required, and the
@@ -502,8 +502,8 @@ export type DaemonApi = {
   jsonFile<T extends Json>(name: string, options: JsonFileOptions<T>): JsonFile<T>
   /**
    * This extension's secrets: the values of its `secret` settings (`settings.register({ settings: [{ key: '<name>.token',
-   * title, type: { type: 'secret' } }] })`), which only the user sets (in Settings, or `superego secrets set`) and no
-   * client reads. Kept in the OS keychain where there is one, else encrypted in the data folder.
+   * title, type: { type: 'secret' } }] })`), which the user sets (in Settings, or `superego secrets set`), or this
+   * extension with one it was given itself (`set`), and no client reads. Kept in the OS keychain where there is one, else encrypted in the data folder.
    */
   secrets: {
     /** A secret's value, by its key (`<name>.<key>`, this extension's only); undefined while it isn't set. */
@@ -515,6 +515,11 @@ export type DaemonApi = {
      * user isn't asked for it again. False when there was none at `from`.
      */
     move(from: string, to: string): Promise<boolean>
+    /**
+     * (API ^5.97) Keep a secret this extension was given itself, not typed by the user (a key a sign-in ended with), under a
+     * key a section of its declares (`hidden`, when it isn't one to type); `null` forgets it. Heard by `onChange` too.
+     */
+    set(key: string, value: string | null): Promise<void>
   }
   /** The folder agents share on this machine (`~/.agents`, or `<APPID>_AGENTS`): skills, `AGENTS.md`. */
   agentsDir: string

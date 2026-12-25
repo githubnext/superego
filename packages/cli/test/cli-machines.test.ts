@@ -74,7 +74,7 @@ describe('superego', () => {
     mkdirSync(dir, { recursive: true })
     // Its owner stops the daemon there, as a VM stopping would; the next link starts it.
     writeFileSync(join(dir, 'daemon.ts'), `
-import { defineAction, defineDaemonExtension } from 'superego'
+import { defineAction, defineDaemonExtension, RpcError } from 'superego'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 const flag = ${JSON.stringify(flag)}, pid = ${JSON.stringify(join(home, 'second', 'daemon.pid'))}
 export default defineDaemonExtension({ name: 'vms', version: '1.0.0', api: '^5.96', setup(superego) {
@@ -82,6 +82,7 @@ export default defineDaemonExtension({ name: 'vms', version: '1.0.0', api: '^5.9
     look: async () => existsSync(flag) ? 'stopped' : 'running', start: async () => { rmSync(flag, { force: true }) },
     stop: async () => { writeFileSync(flag, ''); try { process.kill(Number(readFileSync(pid, 'utf8'))) } catch {} },
     archive: async () => { throw new Error('setup exited 1') }, print: async () => '', delete: async () => {},
+    asked: async (machine, { name, params }) => { if (params?.no) throw new RpcError('off', 'Not now', { hint: 'Ask later.' }); return { machine, name, params } },
   }, { claim: [{ id: ${JSON.stringify(added.id)}, target: '', kind: { icon: 'cloud', noun: 'VM', detail: 'Acme' } }] })
   superego.action(defineAction({ id: 'vms.sleep', title: 'Sleep', runs: 'machine', expose: ['cli'], async run() { await superego.machines.sleep(${JSON.stringify(added.id)}); return null } }))
 } })
@@ -91,6 +92,13 @@ export default defineDaemonExtension({ name: 'vms', version: '1.0.0', api: '^5.9
     let row: any
     await until(async () => { row = await cloud(); return row?.owned && row.state === 'answers' }).catch(async (error: Error) => { throw new Error(`${error.message}: ${JSON.stringify(row)} ${await superego(['extensions'])}`) })
     expect(await superego(['machines'])).toMatch(/Cloud +VM at Acme \(vms\) +answers \(/)
+    // A process there asks this computer, over the link there is.
+    const there = { SUPEREGO_HOME: join(home, 'second') }
+    expect(JSON.parse(await superego(['ask-home', 'vms.key', '-'], '{"for":"seeds"}', undefined, there))).toEqual({ machine: added.id, name: 'vms.key', params: { for: 'seeds' } })
+    await expect(superego(['ask-home', 'vms.key', '{"no":1}'], undefined, undefined, there)).rejects.toThrow(/^superego: Not now\nAsk later\.\n$/)
+    await expect(superego(['ask-home', 'vms.key', '{no}'], undefined, undefined, there)).rejects.toThrow(/is JSON/)
+    await expect(superego(['ask-home', 'vms.key'])).rejects.toThrow(/isn't connected: it may be asleep or offline/)
+    await expect(superego(['ask-home', 'vms.key', '-m', 'Cloud'])).rejects.toThrow(/for this machine alone/)
     const thread = await superegoJson(['start', '-m', 'Cloud', '-p', 'over there'])
     await superegoJson(['read', thread.id, '-m', 'Cloud', '--wait'])
     await superego(['do', 'vms.sleep'])
