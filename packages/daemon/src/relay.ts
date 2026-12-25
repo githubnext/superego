@@ -99,6 +99,7 @@ export type OwnReach = {
    */
   take(id: string, back: (error?: unknown) => void): Promise<void>
   route(route: OwnRoute): string
+  /** As its link, with nothing of this computer's forwarded there: not the user's ssh agent, whatever their ssh config says. */
   git(route: OwnRoute): GitTransport | undefined
   /** The next colour of the palette, beside those of the list and `taken`. */
   colour(taken: readonly (number | undefined)[]): number

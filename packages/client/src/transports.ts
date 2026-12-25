@@ -6,7 +6,7 @@ import { connectSocket, dataDirOwner, homePath, isListening, ownerName } from '@
 import { lineSplitter, RpcError, RpcPeer } from '@superegotools/protocol'
 import type { Transport } from './link.ts'
 import { remoteCommand, type AppConfig } from '@superegotools/protocol'
-import { classifySsh, controlPath, linkArgs, tailscaleAuthUrl } from './ssh.ts'
+import { apartArgs, classifySsh, controlPath, linkArgs, tailscaleAuthUrl } from './ssh.ts'
 import type { MachineConfig } from './shared.ts'
 
 export type { Transport } from './link.ts'
@@ -37,6 +37,10 @@ export async function openLocal(socket: string, start?: () => () => boolean, dat
 /** A configured machine, by its route. With `dataDir`, ssh rides the shared master there when a login made one. */
 export const openMachine = (config: MachineConfig, app: AppConfig, dataDir?: string) =>
   config.via ? openVia(config.via) : openSsh(config.target, config.command ?? remoteCommand(app), dataDir && controlPath(dataDir, config.target))
+
+/** A machine an extension owns, by its route: nothing of this computer's is forwarded there (`apartArgs`). */
+export const openApart = ({ via, target, command }: Pick<MachineConfig, 'via' | 'target' | 'command'>, app: AppConfig) =>
+  via ? openVia(via) : openStdio('ssh', ['-T', ...apartArgs(), '--', target, command ?? remoteCommand(app)])
 
 /** The arguments of `ssh` for a link to `target` running `command`. */
 export const sshLinkArgs = (target: string, command: string, control?: string) => ['-T', ...linkArgs(control), '--', target, command]

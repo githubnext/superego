@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -228,6 +228,49 @@ describe('ssh failures reach the caller as kinds', () => {
     } finally {
       transport.close()
       await transport.closed
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('to a machine an extension owns', () => {
+  it("nothing of this computer's is forwarded, by its link or by git, whatever the user's ssh config says; to the user's own it's as they say", async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'superego-forward-'))
+    const saved = process.env.PATH
+    try {
+      // The stand-in writes down what ssh itself makes of its arguments, under a config that forwards all there is.
+      const ssh = execFileSync('sh', ['-c', 'command -v ssh'], { encoding: 'utf8' }).trim()
+      writeFileSync(join(dir, 'config'), `Host *\n  ForwardAgent yes\n  ForwardX11 yes\n  ForwardX11Trusted yes\n  GSSAPIDelegateCredentials yes\n  RemoteForward 9001 localhost:22\n  LocalForward 9002 localhost:22\n  DynamicForward 9003\n  Tunnel yes\n  ControlMaster auto\n  ControlPath ${join(dir, 'theirs')}\n`)
+      mkdirSync(join(dir, 'bin'))
+      writeFileSync(join(dir, 'bin/ssh'), `#!/bin/bash\n[[ $1 == -G && $# == 2 ]] && exit 1\nn=$(ls '${dir}' | grep -c asked)\n'${ssh}' -F '${join(dir, 'config')}' -G "$@" > '${dir}'/writing.$$ && mv '${dir}'/writing.$$ '${dir}'/asked.$n\nexit 1\n`)
+      chmodSync(join(dir, 'bin/ssh'), 0o755)
+      process.env.PATH = `${join(dir, 'bin')}:${saved}`
+      const asked = () => readdirSync(dir).filter((f) => f.startsWith('asked')).sort().map((f) => Object.fromEntries(readFileSync(join(dir, f), 'utf8').trim().split('\n').map((l) => l.split(/ (.*)/s).slice(0, 2) as [string, string])))
+      const store = new MachineStore(dir)
+      const mine = await store.add({ label: 'box', target: 'me@box' })
+      await store.close()
+      const hub = machineHub({ app: defineApp({ name: 'Hub', id: 'hubfwd' }), dataDir: dir, self: { id: 'self', hostname: 'here' } as MachineInfo })
+      try {
+        const route = { target: 'vm@gateway' }
+        const link = hub.own!.link({ id: 'v', label: 'VM', route, gate: async () => {}, onEvent: () => {} })
+        const git = (env: Record<string, string>) => { try { execFileSync('git', ['ls-remote', 'x@y:z'], { stdio: 'ignore', env: { ...process.env, ...env } }) } catch { /* It fails, as it should. */ } }
+        for (let i = 0; i < 100 && !asked().length; i++) await new Promise((resolve) => setTimeout(resolve, 20))
+        await link.stop()
+        const linked = asked().length
+        expect(linked).toBeGreaterThan(0)
+        git(hub.own!.git(route)!.env)
+        expect(asked().length).toBe(linked + 1)
+        for (const got of asked()) {
+          expect(got).toMatchObject({ forwardagent: 'no', forwardx11: 'no', tunnel: 'false', clearallforwardings: 'yes' })
+          // Nor by a connection of the user's own that's up already.
+          expect(got.controlpath ?? 'none').toBe('none')
+          expect(got.gssapidelegatecredentials ?? 'no').toBe('no')
+        }
+        git(hub.git!(mine.id)!.env)
+        expect(asked().at(-1)).toMatchObject({ forwardagent: 'yes', clearallforwardings: 'no' })
+      } finally { await hub.close() }
+    } finally {
+      process.env.PATH = saved
       rmSync(dir, { recursive: true, force: true })
     }
   })

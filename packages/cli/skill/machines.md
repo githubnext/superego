@@ -113,6 +113,9 @@ core knows nothing of clouds: it lists the place, keeps the start, shows how it 
 | `machines.own({ …, asked? })` | (API ^5.97) answer what a process on one asks of this computer: [below](#what-a-machine-asks) |
 | `secrets.move(from, to)` | a secret of its own under another of its keys, declared and not set: `true` once moved, `false` when there was none |
 
+An owned machine is reached with none of this computer's own ssh forwarded to it (its agent, ports, X11), whatever the
+user's ssh config says: give any ssh or git you run to one yourself `-a -x -o ClearAllForwardings=yes` too.
+
 Only this computer's daemon links to an owned machine; windows, phones and the command line reach it through that
 (`relay.call`, and streams by a `relay` channel, `{ machine, kind, params }`). It's in
 no `machines.json`, and `machines.update` and `remove` refuse it (`owned`). Its `MachineEntry`'s `state` may be `asleep` or
@@ -195,7 +198,8 @@ const asked = async (machine: string, { name }: MachineQuestion, { signal }: Own
 - Small and few: 4 KB asked, 16 KB answered, 15 s to answer in; 30 at once, then one a second, 8 waiting at a time.
 - A throw is the refusal: its message, and an `RpcError`'s `hint`, are said there. The question's name may be logged; what
   goes with it, the answer and the refusal's words aren't, so don't log them either.
-- This computer asleep, offline or restarting, it fails there at once, saying so. `signal` aborts as the link goes.
+- This computer asleep, offline or restarting, it fails there saying so: at once when the link is gone, within some 20 s
+  when it only seems up. `signal` aborts as the link goes.
 
 ## Testing
 

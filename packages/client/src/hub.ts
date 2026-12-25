@@ -13,8 +13,8 @@ import { Link } from './link.ts'
 import { MachineLinks } from './links.ts'
 import { MachineStore } from './machines.ts'
 import { nextColour, routeOf, type MachineConfig } from './shared.ts'
-import { controlPath, gitOverSsh } from './ssh.ts'
-import { openMachine } from './transports.ts'
+import { apartArgs, controlPath, gitOverSsh } from './ssh.ts'
+import { openApart } from './transports.ts'
 
 export function machineHub({ app, dataDir, self, store = new MachineStore(dataDir) }: { app: AppConfig; dataDir: string; self: MachineInfo; store?: MachineStore }): MachineReach {
   const listeners = new Set<(machine: string, method: string, params: unknown) => void>()
@@ -46,11 +46,10 @@ export function machineHub({ app, dataDir, self, store = new MachineStore(dataDi
   const configOf = (id: string, label: string, route: OwnRoute): MachineConfig => ({ id, label, enabled: true, ...route })
   const own: OwnReach = {
     link({ id, label, route, daemon, gate, gateRetry, onEvent, features, serve }) {
-      const config = configOf(id, label, route)
       let expected = daemon
       const link: Link = new Link({
         id, label, ...as, gate, undecided: true, ...(gateRetry ? { gateRetry } : {}), onEvent, ...(features ? { features } : {}), ...(serve ? { serve } : {}),
-        open: () => openMachine(config, app, dataDir),
+        open: () => openApart(route, app),
         verify(hello) {
           const target = route.via ? 'that command' : route.target
           checkNotSelf(hello, { id: self.id, hostname: hostname() }, target)
@@ -84,7 +83,7 @@ export function machineHub({ app, dataDir, self, store = new MachineStore(dataDi
       } finally { one.taking = false }
     },
     route: (route) => routeOf(configOf('', '', route), app),
-    git: (route) => route.via ? undefined : gitOverSsh(route.target, controlPath(dataDir, route.target)),
+    git: (route) => route.via ? undefined : gitOverSsh(route.target, undefined, apartArgs()),
     colour: (others) => nextColour([store.hereColour(), ...store.list().map((m) => m.colour), ...others]),
   }
   const entryOf = (id: string) => {

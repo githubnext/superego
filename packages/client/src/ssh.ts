@@ -47,12 +47,19 @@ export const linkArgs = (control?: string) => [
 ]
 
 /**
+ * As `linkArgs`, to a machine an extension owns: whatever the user's ssh config says, nothing of this computer's goes
+ * there with it. Not their ssh agent (which would sign in as them wherever it can, for anything that runs there), nor
+ * X11, Kerberos tickets, a port or a tunnel; and it rides no connection of theirs that's up already.
+ */
+export const apartArgs = () => ['-a', '-x', '-k', '-o', 'ClearAllForwardings=yes', '-o', 'Tunnel=no', '-o', 'ControlMaster=no', '-o', 'ControlPath=none', ...linkArgs()]
+
+/**
  * How git reaches a repository on `target` (`machines.git`), with ssh as a link runs it (riding the master at `control`
  * when there is one, no prompts), quoted for the shell that runs `GIT_SSH_COMMAND`: `target:path` (scp's way), or an
  * `ssh://` URL where scp's way can't hold the target: one that's a URL already (`ssh://host:2222`, a port) or a bare
  * IPv6 address (`::1`, `me@fe80::1`, bracketed there). git decodes a URL's path, so it's encoded.
  */
-export const gitOverSsh = (target: string, control?: string) => ({
+export const gitOverSsh = (target: string, control?: string, args = linkArgs(control)) => ({
   url: (path: string) => {
     const encoded = path.split('/').map(encodeURIComponent).join('/')
     if (target.startsWith('ssh://')) return `${target.replace(/\/+$/, '')}${encoded.startsWith('/') ? '' : '/'}${encoded}`
@@ -61,7 +68,7 @@ export const gitOverSsh = (target: string, control?: string) => ({
     const [user, host] = at < 0 ? ['', target] : [target.slice(0, at + 1), target.slice(at + 1)]
     return `ssh://${user}${host.startsWith('[') ? host : `[${host}]`}${encoded.startsWith('/') ? '' : '/'}${encoded}`
   },
-  env: { GIT_SSH_COMMAND: ['ssh', ...linkArgs(control)].map(shellQuote).join(' ') },
+  env: { GIT_SSH_COMMAND: ['ssh', ...args].map(shellQuote).join(' ') },
 })
 
 /** The master: ssh in this terminal (so it may ask), then in the background with nothing to run. Put the target after. */
