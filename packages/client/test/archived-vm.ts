@@ -9,7 +9,7 @@ import { box, type Home, type Owner, until, type Workspace } from './owned-machi
 
 export const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
 
-/** What an owner brings home of a VM's repository, as the real one does: asks about files, commits them, fetches every tip. */
+/** What an owner brings home of a VM's repository, as the real one does: asks about files, commits them, reports every tip but fetches only fix. */
 export async function vm(w: Workspace, repo: string, extensions: Parameters<typeof box>[2] = []) {
   const b = await box(w, 'box', extensions)
   const there = join(w.dir, 'vm')
@@ -62,7 +62,9 @@ export async function vm(w: Workspace, repo: string, extensions: Parameters<type
       }
       job.step('Bringing fix to this computer')
       const commits = [...new Set([...git(there, 'for-each-ref', '--format=%(objectname)', 'refs/heads', 'refs/tags').split('\n'), git(there, 'rev-parse', 'HEAD')])]
-      if (v.checkout) git(v.checkout, 'fetch', '-q', there, 'fix:refs/heads/fix')
+      // Fetch only the named refs here and in pack. Git otherwise follows tags even to
+      // objects left by an earlier case that made the same commit in the same second.
+      if (v.checkout) git(v.checkout, 'fetch', '-q', '--no-tags', there, 'fix:refs/heads/fix')
       const print = v.print()
       await v.at.archived?.()
       if (!v.checkout && await job.ask({ id: `nowhere:${print}`, title: 'These branches have nowhere to go here', items: ['fix'], dialog: true, choices: [{ id: 'cancel', label: 'Cancel', cancel: true }, { id: 'delete', label: 'Delete them' }] }) !== 'delete') throw new Error('unreachable')
@@ -76,7 +78,7 @@ export async function vm(w: Workspace, repo: string, extensions: Parameters<type
 type Pack = { print: string; files: string[]; commits: string[] }
 const HELD = 'refs/superego/asleep'
 
-/** Its owner packs it as it goes to sleep: every tip fetched here into refs of its own, its files not committed by name. */
+/** Its owner packs it as it goes to sleep: every branch fetched here into refs of its own, its files not committed by name. */
 export function packs(v: Vm, repo: string) {
   const { owner, asked } = v.b
   const awake = owner.archive
@@ -87,7 +89,7 @@ export function packs(v: Vm, repo: string) {
       signal.throwIfAborted()
       const commits = [...new Set([...git(v.there, 'for-each-ref', '--format=%(objectname)', 'refs/heads', 'refs/tags').split('\n'), git(v.there, 'rev-parse', 'HEAD')])]
       const pack: Pack = { print: v.print(), files: v.dirty().split('\n').filter(Boolean).map((line) => line.slice(3)), commits }
-      git(repo, 'fetch', '-q', v.there, `+refs/heads/*:${HELD}/*`)
+      git(repo, 'fetch', '-q', '--no-tags', v.there, `+refs/heads/*:${HELD}/*`)
       await v.at.packed?.()
       return pack
     },
