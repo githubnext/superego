@@ -132,13 +132,26 @@ it('one that dozed off by itself is woken: nobody looked at it as it did', async
   await h.away.machines.wake(id)
   // Up again: what was packed is of a sleep that's over.
   expect(h.away.store.all('SELECT packed FROM machines')).toEqual([{ packed: null }])
+  // Archive as soon as the machine dozes off, before the deferred check for work
+  // that should wake it. That check sees it waking and mustn't start it too.
+  v.b.asked.length = 0
+  let requested: Promise<unknown> | undefined
+  h.away.machines.onEvent((machine, method) => {
+    if (machine === id && method === '$away' && h.state(id) === 'asleep') requested ??= archive(h, id, thread)
+  })
+  let proceed!: () => void
+  const held = new Promise<void>((resolve) => { proceed = resolve })
+  v.at.start = () => held
   v.pause()
   await v.b.stop()
-  await asleep(h, id)
-  v.b.asked.length = 0
-  await archive(h, id, thread)
+  await until(() => requested, 'the archive request')
+  await requested
+  await until(() => since(v).includes('start'))
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  proceed()
+  expect(since(v)).toEqual(['start'])
   await over(h, id)
-  expect(since(v)).toContain('start')
+  expect(since(v).filter((a) => a === 'start')).toHaveLength(1)
 })
 
 it('loses nothing done there at any moment around the packing and the stop', async () => {

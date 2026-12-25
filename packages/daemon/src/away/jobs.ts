@@ -4,6 +4,7 @@
 // A job is run from its top, by its `Flow`, as often as it takes: again after the daemon stopped, after the user tried
 // again, and after each answer. A question ends the run it's asked in (`Suspended` is thrown through the handler), so
 // nothing is held while the user thinks, however long; the answer is kept, and the next run is given it as it asks again.
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -145,7 +146,9 @@ export function createJobs({ store, dir, publish, ending = ENDING }: {
   }
 
   /** Run it from its top, once the run before it (if any) has settled. */
-  function drive(id: string) {
+  // A run outlives whoever starts it. Use the daemon's context, not the caller's:
+  // an archive begun inside machines.exclusive needs its own turn on that machine.
+  const drive = AsyncLocalStorage.bind((id: string) => {
     const before = live.get(id)
     before?.stop.abort()
     const stop = new AbortController()
@@ -170,7 +173,7 @@ export function createJobs({ store, dir, publish, ending = ENDING }: {
         steps.delete(id)
       }
     })().catch((error: unknown) => console.error(`Job ${id}:`, error)).finally(() => { if (live.get(id) === mine) live.delete(id) })
-  }
+  })
 
   function runOf(id: string, mine: Live): JobRun {
     const over = () => closed || mine.over || mine.stop.signal.aborted || !rowOf(id)

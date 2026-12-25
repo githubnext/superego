@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Archiving a cloud VM’s thread just as the VM falls asleep no longer tries to wake it twice.
 - A menu you open right after closing, opening or switching panes keeps the keyboard.
 - An agent's `git add` or commit no longer fails now and then because Superego was reading the same checkout.
 - Archiving a thread whose cloud VM sleeps no longer wakes the VM first, where it's certain nothing on it would be lost: its branches came here as it went to sleep. It's woken as before to commit files, or when it ran since. Extensions: API 5.98 (`pack` and `slept` in `superego.machines.own`).
