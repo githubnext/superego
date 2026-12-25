@@ -1,6 +1,6 @@
 #!/bin/bash
 # The window's layout in the states the design covers, screenshotted:
-# `test/look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|big-images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|titlebar-drag|pins|folds|states|cards|dialogs|machines|lead|lead-looks|lead-close|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|antigravity-agent|setup|extensions|phone-look|header|hotkeys|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|cloud|cloud-real|join|canvas|canvas-lines|canvas-big|work-folds|storage|settings-choices|unsaved|mentions|fast-mode|tuning|lead-settings|tiles|snooze|bundle|quiet-failed|unread-pill|skeleton|thread-sheet|folders|pane-target|pane-reveal|pane-kit|pane-resume]` (look, unless given), each a script of
+# `test/look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|big-images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|titlebar-drag|pins|folds|states|cards|dialogs|machines|lead|lead-looks|lead-close|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|antigravity-agent|setup|extensions|phone-look|header|hotkeys|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|cloud|cloud-real|join|canvas|canvas-lines|canvas-big|work-folds|storage|settings-choices|unsaved|mentions|fast-mode|tuning|lead-settings|tiles|snooze|bundle|quiet-failed|unread-pill|skeleton|thread-sheet|folders|pane-target|pane-reveal|pane-kit|pane-resume|decisions]` (look, unless given), each a script of
 # that name here:
 # - `pane-target`: lines selected in an editor and in Changes as the composer's chip ("why this?"), its card, the
 #   message sent with it (the chip under it, what the agent was given printed), a selection whose pane closed (Changes'
@@ -70,6 +70,9 @@
 # - `lead-close`: a lead's board as its work ends: the plan whole once its final wave landed, folded to its line under
 #   Now, the board the lead opened closed by board_clear with a receipt in the thread, and opened again from it: Now
 #   and the last plan's line; light and dark.
+# - `decisions`: a project's decisions as the mockup has them: in a lane's thread between its tasks, in the project's
+#   conversation, on the board under the lane, in the Decisions pane (rows opened, one pointed at with Change…, changed),
+#   the count on the project, Few, a phone; light and dark. `SUPEREGO_MOCKUP=<mockup.html>` puts each beside the mockup's.
 # - `lead-settings`: Settings → Agents & Profiles with Lead's Lanes section, and a project's Project settings… with
 #   Lanes run as and Stalled after; light and dark.
 # - `picker`: Select element in the Browser pane: the page in pick mode, the element picked in its card, its chip in the composer.
@@ -211,7 +214,7 @@ if [ "$(uname)" = Linux ] && [ -z "$DISPLAY" ] && [ -z "$WAYLAND_DISPLAY" ] && [
   exec env SUPEREGO_XVFB=1 SUPEREGO_XVFB_SHOW=1 xvfb-run -a bash "$0" "$@"
 fi
 node scripts/build.ts
-OUT="$(cd "$(dirname "${1:?usage: look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|big-images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|titlebar-drag|pins|folds|states|cards|dialogs|machines|lead|lead-looks|lead-close|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|antigravity-agent|setup|extensions|phone-look|header|hotkeys|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|join|canvas|canvas-lines|canvas-big|work-folds|storage|settings-choices|unsaved|mentions|fast-mode|tuning|lead-settings|tiles|snooze|bundle|quiet-failed|unread-pill|skeleton|thread-sheet|folders|pane-target|pane-reveal|pane-kit|pane-resume]}")" && pwd)/$(basename "$1")"
+OUT="$(cd "$(dirname "${1:?usage: look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|big-images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|titlebar-drag|pins|folds|states|cards|dialogs|machines|lead|lead-looks|lead-close|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|antigravity-agent|setup|extensions|phone-look|header|hotkeys|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|join|canvas|canvas-lines|canvas-big|work-folds|storage|settings-choices|unsaved|mentions|fast-mode|tuning|lead-settings|tiles|snooze|bundle|quiet-failed|unread-pill|skeleton|thread-sheet|folders|pane-target|pane-reveal|pane-kit|pane-resume|decisions]}")" && pwd)/$(basename "$1")"
 mkdir -p "$OUT"
 unset ANTHROPIC_API_KEY ANTHROPIC_OAUTH_TOKEN OPENAI_API_KEY GEMINI_API_KEY OPENROUTER_API_KEY REPLICATE_API_TOKEN
 export SUPEREGO_HOME="$(mktemp -d)" SUPEREGO_HEADLESS=1 SUPEREGO_SHOWCASE_OUT="$OUT" SUPEREGO_REPLAY_SPEED=0 TZ=Europe/Copenhagen
@@ -286,6 +289,10 @@ if [ "$2" = lead-looks ]; then
   export SUPEREGO_MODEL="replay:$SUPEREGO_HOME/lead-looks-turns.jsonl"
 fi
 # `projects-sidebar`: the lead scene's turns, and the other projects' leads'.
+if [ "$2" = decisions ]; then
+  node test/showcase/decisions.mjs "$SUPEREGO_HOME/decisions-turns.jsonl"
+  export SUPEREGO_MODEL="replay:$SUPEREGO_HOME/decisions-turns.jsonl"
+fi
 if [ "$2" = projects-sidebar ]; then
   node test/showcase/projects-sidebar.mjs "$SUPEREGO_HOME/projects-sidebar-turns.jsonl"
   export SUPEREGO_MODEL="replay:$SUPEREGO_HOME/projects-sidebar-turns.jsonl"

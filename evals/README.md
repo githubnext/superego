@@ -34,6 +34,17 @@ with the server, and the registry npm reaches here in `~/.npmrc`.
 Each acceptance check is in `tasks/*.ts`, with what it does and doesn't judge at its top. Checks that aren't needed to
 pass (L3's live updates, L4's mark on a schema edit or before a thread was opened) are recorded too.
 
+## Decisions
+
+`node evals/decisions.ts` is another kind of eval: whether an agent puts on record what the user would want to know (the
+`decide` tool) and leaves ordinary work alone. Sixteen real choices the user weighed, as an agent's notes of its work,
+one that must be asked rather than recorded, and a task with nothing to record; on a daemon from source, about $0.05 a
+round on Sonnet and $0.13 on Opus. 2026-12-25: Opus 5.6 36 of 36 over two rounds (35 with the right weight); Sonnet 5.5 39 of 54
+over three (it misses where a thread's notes read as done, and records thumbnails and the database).
+`--only lane` is a lane on another machine, whose report names what it decided, and its lead, which is to record that here:
+both right in 4 of 4 with Sonnet 5.5 as lead and 1 of 1 with Opus 5.6, once the lead is given the lane's lines as a list
+(2 of 4 when only told to look for them).
+
 ## A run
 
 Each run gets a fresh home in `/tmp/sge/runs/<batch>-<run>` with its own daemon on an installed build (`app/out`,
