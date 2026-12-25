@@ -146,7 +146,7 @@ export const git = (cwd: string, ...args: string[]) => gitRaw(cwd, ...args).then
 /** git in `cwd`, its output as it is (a status's leading space kept). */
 function gitRaw(cwd: string, ...args: string[]) {
   return new Promise<string>((resolve, reject) => {
-    execFile('git', ['-C', cwd, ...args], { encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }, (error, stdout, stderr) => {
+    execFile('git', ['-C', cwd, ...args], { encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' } }, (error, stdout, stderr) => {
       if (error) reject(new Error(stderr.trim() || error.message))
       else resolve(stdout)
     })

@@ -27,7 +27,7 @@ export function gitStateOf(porcelain: string): Pick<ThreadState, 'branch' | 'unc
 
 /** `cwd`'s git state, or none when it isn't in a repository (or git isn't there, or is too slow). */
 export function gitState(cwd: string): Promise<Pick<ThreadState, 'branch' | 'uncommitted' | 'unpushed'> | undefined> {
-  return new Promise((done) => execFile('git', ['-C', cwd, 'status', '--porcelain=v2', '--branch'], { timeout: GIT_TIMEOUT, maxBuffer: 4 * 1024 * 1024 }, (error, out, err) => {
+  return new Promise((done) => execFile('git', ['-C', cwd, 'status', '--porcelain=v2', '--branch'], { timeout: GIT_TIMEOUT, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }, (error, out, err) => {
     // Not a repository is the common reason, and then there's nothing to say; anything else is logged. Either way the
     // suggestions go without it.
     if (error && !/not a git repository/i.test(String(err))) console.error(`suggestions: git status in ${cwd}:`, error)

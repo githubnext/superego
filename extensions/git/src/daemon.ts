@@ -3,30 +3,19 @@
 // file's patch only as the pane scrolls to it (`git diff -- <path>`, a few files at a time); the whole diff only to
 // group it by intent (`git.intents`, By intent in the pane, when the user asks). And what `@changes:<base>` names, for
 // the agent (which changes, and how to read them).
-import { execFile } from 'node:child_process'
 import { arr, bool, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
 import { defineDaemonExtension, intentGrouper, intentModel } from '@superegotools/daemon'
 import { RpcError, type IntentsAnswer } from '@superegotools/protocol'
+import { gitIn, type Git } from './run.ts'
 import {
   about, BASES, BASES_OF, DIFF, INTENTS, MAX_INTENTS_DIFF, MAX_PATCH, MENTION, PATCHES, type Base, type BaseChoice, type ChangedFile, type Changes, type FilePatch, type Patches,
 } from './shared.ts'
 
-/** How much a git command may print: past it, it fails (a patch past it is too large to show). */
-const MAX_OUTPUT = 64 * 1024 * 1024
 /** How many files' patches are read at once. */
 const AT_ONCE = 4
 
 /** A base a folder offers, with the commit it measures from. */
 type Offered = BaseChoice & { ref: string }
-type Git = (args: string[], input?: string) => Promise<string>
-
-/** git in `cwd`, its paths taken literally (a `*` in a name is a `*`), its output as text; `input` written to it. */
-function gitIn(cwd: string): Git {
-  return (args, input) => new Promise<string>((done, fail) => {
-    const child = execFile('git', ['--literal-pathspecs', '-C', cwd, ...args], { maxBuffer: MAX_OUTPUT }, (error, out) => error ? fail(error) : done(out))
-    if (input !== undefined) child.stdin!.end(input)
-  })
-}
 
 /**
  * The bases `cwd` offers, each with the commit it measures from, its default first (since the branch left the default

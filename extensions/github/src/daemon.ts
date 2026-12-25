@@ -76,7 +76,7 @@ function summaryOf(key: PrKey, entry: Entry | undefined, error: GhProblem | unde
 
 /** git in `cwd`: its output, trimmed; rejects when it fails. */
 const git = (cwd: string, args: string[]) => new Promise<string>((done, fail) =>
-  execFile('git', ['-C', cwd, ...args], { timeout: 10_000 }, (error, out) => error ? fail(error) : done(String(out).trim())))
+  execFile('git', ['-C', cwd, ...args], { timeout: 10_000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }, (error, out) => error ? fail(error) : done(String(out).trim())))
 
 export function githubExtension(options: GithubOptions = {}) {
   return defineDaemonExtension({

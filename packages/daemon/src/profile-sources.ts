@@ -56,7 +56,7 @@ const isDir = (path: string) => { try { return statSync(path).isDirectory() } ca
 function git(args: string[], cwd?: string): Promise<string> {
   return new Promise((done, fail) => {
     // Never a prompt for a password: there's no one at the daemon's terminal to answer it.
-    execFile('git', args, { cwd, timeout: GIT_TIMEOUT, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }, (error, stdout, stderr) => {
+    execFile('git', args, { cwd, timeout: GIT_TIMEOUT, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' } }, (error, stdout, stderr) => {
       if (!error) return done(stdout.trim())
       const said = stderr.trim() || error.message
       fail(new Error(error.killed ? `git ${args[0]} took over ${GIT_TIMEOUT / 1000}s` : said))

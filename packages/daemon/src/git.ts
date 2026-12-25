@@ -4,12 +4,17 @@ import { lstat, readFile, realpath } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 
 /**
+ * What Superego's own git goes by: it never takes a lock it can do without (`status` holds the index to write down what
+ * it found), so a thread's `git add` or commit doesn't fail on it. In every git started in the background
+ * (`repo-lint.test.ts` checks), and never the daemon's own environment, which agents' shells have.
+ * `diff` of a checkout's files takes it all the same: it needs an index of its own (the git extension's run.ts).
+ *
  * git in `cwd`: its output, trimmed; its own message when it fails. `env`: more of its environment (how it reaches
  * another machine); `timeout`: ms before it's stopped.
  */
 export function git(cwd: string, args: string[], { env, timeout }: { env?: Record<string, string>; timeout?: number } = {}): Promise<string> {
   return new Promise((done, fail) => execFile('git', ['-C', cwd, ...args], {
-    maxBuffer: 16 * 1024 * 1024, ...(env ? { env: { ...process.env, ...env } } : {}), ...(timeout ? { timeout } : {}),
+    maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', ...env }, ...(timeout ? { timeout } : {}),
   }, (error, out, err) => error ? fail(new Error(String(err).trim() || error.message)) : done(String(out).trim())))
 }
 

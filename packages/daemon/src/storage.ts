@@ -136,7 +136,7 @@ export async function measure(path: string): Promise<{ bytes: number; files: num
 
 /** git in `cwd`: its output, or its own message as the error. */
 function git(cwd: string, args: string[]): Promise<string> {
-  return new Promise((done, fail) => execFile('git', ['-C', cwd, ...args], { maxBuffer: 16 * 1024 * 1024 }, (error, out, err) =>
+  return new Promise((done, fail) => execFile('git', ['-C', cwd, ...args], { maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }, (error, out, err) =>
     error ? fail(new Error(String(err).trim() || error.message)) : err.trim() ? fail(new Error(err.trim())) : done(String(out).trim())))
 }
 

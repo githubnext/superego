@@ -95,6 +95,16 @@ const RAW_USER_SELECT: Record<string, number> = {
   'packages/app/src/renderer/images.css': 1,
 }
 
+it('starts no git in the background that may hold the index: a thread’s own git add or commit would fail on it', () => {
+  // Those that never look at it, by name; any other, or one given its command, says GIT_OPTIONAL_LOCKS=0 (packages/daemon/src/git.ts).
+  const without = /'(clone|config|log|ls-files|rev-parse|merge-base)'/
+  const found = tracked(...['packages/*/src', 'extensions/*/src', 'profiles', 'app/src'].flatMap((dir) => [`:(glob)${dir}/**/*.ts`, `:(glob)${dir}/**/*.tsx`]))
+    .filter((file) => !file.includes('/test/'))
+    .flatMap((file) => [...readFileSync(join(ROOT, file), 'utf8').matchAll(/\b(?:execFile|spawn)(?:Sync)?\('git',[\s\S]{0,300}/g)]
+      .filter(([call]) => !call.includes("GIT_OPTIONAL_LOCKS: '0'") && !without.test(call.split('\n')[0]!)).map(([call]) => `${file}: ${call.split('\n')[0]}`))
+  expect(found).toEqual([])
+})
+
 it('makes text selectable with superego-selectable, not a user-select of its own', () => {
   const styles = tracked(':(glob)packages/**/*.css', ':(glob)extensions/**/*.css', ':(glob)app/**/*.css').filter((path) => path !== 'packages/ui/src/styles.css')
   const found = counts(styles, (text) => [...text.matchAll(/(?<![-\w])user-select\s*:\s*(?:text|all)\b/g)].length)
