@@ -153,7 +153,9 @@ export function createCopies(store: Store) {
 
   /**
    * Bring the copies of all of a machine's `threads` up to date, and drop those of threads there no longer are; the ones
-   * that couldn't be, and why (each marked `behind`). `every`: archived ones that haven't changed are read again, too.
+   * that couldn't be, and why (each marked `behind`). `every`: archived ones that haven't changed are read again,
+   * too. For the last copy before a deletion, while the machine's up anyway: an image that couldn't be had before may be had
+   * now. Not as one goes to sleep, which it does often: an archived thread takes no more messages, so what's here is whole.
    */
   async function pullAll(machine: string, threads: ThreadInfo[], ask: Ask, { every = false }: { every?: boolean } = {}): Promise<Behind[]> {
     const behind: Behind[] = []

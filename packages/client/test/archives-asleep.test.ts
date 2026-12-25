@@ -104,6 +104,7 @@ it('is woken, and it’s all done as ever, wherever it isn’t certain it’s as
     'running behind home’s back': { asleep: (v) => { v.up = true; late(v) }, last: 'behind home’s back' },
     'a provider that doesn’t say': { asleep: (v) => { v.at.slept = () => { throw new Error('503') } } },
     'started and stopped to put its deletion off': { asleep: (_v, h, id) => h.away.refresh('vms', id) },
+    'an owner that fails at it': { asleep: (v) => { v.at.archive = () => { delete v.at.archive; throw new Error('git fetch exited 128') } } },
     'commits that aren’t here any more': { asleep: (v) => { v.at.archived = () => { delete v.at.archived; git(repo, 'branch', '-f', 'fix', 'main') } } },
     'started as the user was asked': { asleep: (v) => { v.at.archived = () => { delete v.at.archived; v.up = true; late(v); v.pause() } }, last: 'behind home’s back' },
   }

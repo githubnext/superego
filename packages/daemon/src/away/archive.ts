@@ -198,13 +198,18 @@ export function createArchives({ store, machines, copies, jobs, owners, starting
     run.step(`Checking what the ${nounOf(row)} went to sleep with`)
     await unsent(row, at)
     run.check()
-    const brought = await bring(row, was.threads, run, was.pack)
-    if (brought === 'start') return false
-    try { await checked(row, brought) } catch (error) {
-      if (!(error instanceof NotPutAway)) throw error
+    let brought: Brought | 'start'
+    try {
+      brought = await bring(row, was.threads, run, was.pack)
+      if (brought !== 'start') await checked(row, brought)
+    } catch (error) {
+      // Given up, or asking; or with nobody to go on with.
+      run.check()
+      if (kindOf(error) === 'unowned') throw error
       console.error(`The ${nounOf(row)} is woken to be put away:`, error)
       return false
     }
+    if (brought === 'start') return false
     run.check()
     if (!await at.packed()) return false
     run.check()
