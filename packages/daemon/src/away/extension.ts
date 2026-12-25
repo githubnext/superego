@@ -89,9 +89,10 @@ export type MachineStands = 'running' | 'stopped' | 'gone'
 
 /**
  * (API ^5.96) A machine to be put away with what's on it: the machine, and every thread there. `thread`: the one it
- * belongs to, archived with it (the others are its lanes); none, for a kept machine the user deletes.
+ * belongs to, archived with it (the others are its lanes); none, for a kept machine the user deletes. `pack` (API ^5.98):
+ * it sleeps, and is as `MachineOwner.pack` left it: put it away by that, without starting it.
  */
-export type MachineArchive = { machine: string; thread?: ThreadInfo; threads: ThreadInfo[] }
+export type MachineArchive = { machine: string; thread?: ThreadInfo; threads: ThreadInfo[]; pack?: Json }
 
 /**
  * (API ^5.96) What `MachineOwner.archive` brought home. `print`: `MachineOwner.print` as it was after. `checkouts`: for each
@@ -103,11 +104,18 @@ export type MachineArchive = { machine: string; thread?: ThreadInfo; threads: Th
 export type Brought = { print: string; checkouts: { checkout: string; commits: string[] }[]; ended: ThreadEnded }
 
 /**
+ * (API ^5.98) What `MachineOwner.stop` may answer, given a `pack`: that nothing there changed from when it was packed until it
+ * stopped, for certain, and `sleep`, a sign of this very stop: `MachineOwner.slept` says the same for as long as it hasn't been
+ * started since, by anyone.
+ */
+export type Stopped = { sleep: string }
+
+/**
  * (API ^5.96) How the machines an extension owns are run (`superego.machines.own`). The core decides when, one thing at a
  * time for each machine, and never calls one while another is under way (`asked` alone comes at any time). All but `archive` ask the provider, never the
  * machine over its link; each may be called again after a restart, and does nothing where it's done already.
  *
- * Each has a time to answer in: 10 s for `look`, 15 s for `asked`, 5 minutes to start, stop or delete one (and for `started`), 10 for a
+ * Each has a time to answer in: 10 s for `look` and `slept`, 15 s for `asked`, 5 minutes to start, stop or delete one (and for `started`), 10 for a
  * `print`. Past it, it counts as having thrown: its `signal` aborts (as it does at teardown), and what came of it is found
  * by `look`. Give the signal to whatever it waits on.
  */
@@ -116,16 +124,33 @@ export type MachineOwner = {
   look(machine: string, call: OwnerCall): Promise<MachineStands>
   /** Start it: resolves once it runs, its Superego too. */
   start(machine: string, call: OwnerCall): Promise<void>
-  /** Stop it, what it has kept: resolves once it's certain it stopped. Nothing here is linked to it by then. */
-  stop(machine: string, call: OwnerCall): Promise<void>
+  /**
+   * Stop it, what it has kept: resolves once it's certain it stopped. Nothing here is linked to it by then. `pack` (API ^5.98):
+   * what `pack` just answered. Answer `Stopped` only if it's certain it still holds: look once more that all's as it was
+   * packed, with nothing left running there that could change it. Nothing, and it sleeps all the same, to be started before
+   * it's put away.
+   */
+  stop(machine: string, call: OwnerCall, pack?: Json): Promise<void | Stopped>
+  /**
+   * (API ^5.98) It's going to sleep: nothing there works or can begin to, and its threads are copied here. Bring here all
+   * `archive` would, asking nothing and showing the user nothing of it (no branch of theirs), so that it can be put away
+   * later without being started; and answer what that takes, as small JSON (`MachineArchive.pack`). The core keeps it with
+   * this sleep alone. Nothing: not this one. It's given a minute and a half; a throw is logged, and it goes to sleep without.
+   * `signal` aborts too as the user writes to it: it stays up. It sleeps often: bring nothing twice. Used with `slept`.
+   */
+  pack?(at: MachineArchive, call: OwnerCall): Promise<Json | undefined>
+  /** (API ^5.98) Which sleep it's in, as `Stopped.sleep` named it; nothing, when it isn't in one or that can't be told for certain. Never starts it. */
+  slept?(machine: string, call: OwnerCall): Promise<string | undefined>
   /** It's up and linked after a `start`, before anything's sent to it: what's to be done then (`.agents/resume`). A throw is said, not a stop. */
   started?(machine: string, call: OwnerCall): Promise<void>
   /**
    * The user archives the thread it belongs to, or deletes a kept one (no `at.thread`); nothing there works, it's up, and nothing here writes to it. Bring home
    * every commit there and ask about what isn't committed. A file or ref that can't be read is a throw, which keeps the
-   * thread and the machine, saying why. Run again from its top if anything there changed since.
+   * thread and the machine, saying why. Run again from its top if anything there changed since. With `at.pack` (API ^5.98) it
+   * sleeps, and stays so: work by that alone, asking the same questions by the same ids, and answer `start` where it takes
+   * the machine itself (something's to be committed there): it's started, and this run again without. Its `print` isn't looked at.
    */
-  archive(at: MachineArchive, job: JobHandle, call: OwnerCall): Promise<Brought>
+  archive(at: MachineArchive, job: JobHandle, call: OwnerCall): Promise<Brought | 'start'>
   /**
    * A print of all there that isn't the conversations: every ref and worktree with its commit, and the contents of every
    * file not committed. `last`: stop what could still change it first (its Superego too), as it's deleted next if

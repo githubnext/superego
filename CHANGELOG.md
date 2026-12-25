@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Archiving a thread whose cloud VM sleeps no longer wakes the VM first, where it's certain nothing on it would be lost: its branches came here as it went to sleep. It's woken as before to commit files, or when it ran since. Extensions: API 5.98 (`pack` and `slept` in `superego.machines.own`).
 - A thread whose machine sleeps lists its panes as awake: picking one wakes the machine, says so where the pane will be, and opens it once it's up.
 - Nothing of your computer's ssh goes to a cloud VM with Superego's connections to it (your ssh agent, X11, ports), even where your ssh config forwards it everywhere.
 - Extensions: API 5.97 lets one that makes machines answer what a process on one asks of your computer (`superego ask-home` there, `asked` in `superego.machines.own`): only that machine, over the link there is, small, and never logged. `superego.secrets.set` keeps a secret an extension was given itself, and the `project.settings` slot adds rows to a project's settings.

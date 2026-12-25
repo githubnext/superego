@@ -367,11 +367,15 @@ import type { ExtensionAbout } from './app.ts'
  * `MachineOwner.asked` (`MachineQuestion`), over the link there is, with `superego ask-home` there (a machine whose daemon
  * announces `home-ask`). `secrets.set`, a secret an extension was given itself. The `project.settings` slot: rows of an
  * extension's own among a project's settings.
+ * 5.98: a machine an extension made is put away without being started, where it's certain nothing is lost:
+ * `MachineOwner.pack`, asked as it goes to sleep, brings here what must outlive it; `stop` is given that and may answer a
+ * sign of that sleep (`Stopped`), `slept` says which one it's in, and `archive` works by the `pack` (`MachineArchive.pack`), or
+ * answers `start`.
  * Minor: something added (an extension that uses it asks for `^5.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.97.0'
+export const EXTENSION_API = '5.98.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

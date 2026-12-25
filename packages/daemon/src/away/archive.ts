@@ -3,8 +3,9 @@
 // thread there is copied whole, and it's looked at one last time with everything there stopped. Only then, in one
 // transaction, are the copies kept for good and the machine being deleted: from there it only goes forward. Anything
 // failing before that keeps the machine and its thread as they were.
+// One that sleeps, and was packed for this as it went to sleep, is put away by that without being started (`asleep`).
 import { randomUUID } from 'node:crypto'
-import { keptAt, RpcError, type JobChoice, type MachineKind, type ThreadEnded, type ThreadInfo } from '@superegotools/protocol'
+import { keptAt, RpcError, type JobChoice, type Json, type MachineKind, type ThreadEnded, type ThreadInfo } from '@superegotools/protocol'
 import { git } from '../git.ts'
 import { shortPath } from '../host.ts'
 import { isBusy, type CopyStore } from './copies.ts'
@@ -116,12 +117,12 @@ export function createArchives({ store, machines, copies, jobs, owners, starting
   const waited = (work: Promise<unknown>) => Promise.race([work.then(() => {}, () => {}), new Promise<void>((resolve) => { setTimeout(resolve, settling).unref?.() })])
 
   /** Its owner's `archive`, run as a job's handler. */
-  async function bring(row: Row, threads: ThreadInfo[], run: JobRun): Promise<Brought> {
+  async function bring(row: Row, threads: ThreadInfo[], run: JobRun, pack?: Json): Promise<Brought | 'start'> {
     const before = handling.get(row.machine)
     if (before) await waited(before)
     run.check()
     if (handling.has(row.machine)) throw new NotPutAway(`${extensionTitle(row.owner)} hasn't stopped what it was at the last time`)
-    let handler: Promise<Brought> | undefined
+    let handler: Promise<Brought | 'start'> | undefined
     try {
       const brought = await whileOn(owners.ask(row.owner, (owner, call) => {
         const signal = AbortSignal.any([run.signal, call.signal])
@@ -132,7 +133,7 @@ export function createArchives({ store, machines, copies, jobs, owners, starting
         }
         const thread = row.thread ? threads.find((t) => t.id === row.thread) : undefined
         if (row.thread && !thread) throw new Error("Its thread isn't there any more")
-        const begun = handler = owner.archive({ machine: row.machine, ...(thread ? { thread } : {}), threads }, handle, call)
+        const begun = handler = owner.archive({ machine: row.machine, ...(thread ? { thread } : {}), threads, ...(pack !== undefined ? { pack } : {}) }, handle, call)
         handling.set(row.machine, begun)
         const ended = () => { if (handling.get(row.machine) === begun) handling.delete(row.machine) }
         void begun.then(ended, ended)
@@ -179,8 +180,42 @@ export function createArchives({ store, machines, copies, jobs, owners, starting
     store.run('UPDATE archives SET stopped = 0 WHERE id = ?', row.id)
   }
 
+  /** Messages not sent keep it, until the user takes them back. */
+  async function unsent(row: Row, at: AtMachine) {
+    const waiting = (await at.settle()).reduce((n, { messages }) => n + messages.length, 0)
+    if (waiting && !row.back) throw new NotPutAway(waiting === 1 ? "A message wasn't sent" : `${waiting} messages weren't sent`, [BACK])
+  }
+
+  /**
+   * One that sleeps, put away by what was brought here as it went to sleep, without starting it: a machine that's stopped
+   * doesn't change. The same is checked here as of one that's up; the last look is that it's in that sleep still. False:
+   * it takes the machine itself.
+   */
+  async function asleep(row: Row, at: AtMachine, run: JobRun): Promise<boolean> {
+    const was = await at.packed()
+    run.check()
+    if (!was) return false
+    run.step(`Checking what the ${nounOf(row)} went to sleep with`)
+    await unsent(row, at)
+    run.check()
+    const brought = await bring(row, was.threads, run, was.pack)
+    if (brought === 'start') return false
+    try { await checked(row, brought) } catch (error) {
+      if (!(error instanceof NotPutAway)) throw error
+      console.error(`The ${nounOf(row)} is woken to be put away:`, error)
+      return false
+    }
+    run.check()
+    if (!await at.packed()) return false
+    run.check()
+    forward(rowOf(row.id)!, brought.ended)
+    return true
+  }
+
   /** All of it, with the machine to itself, up to where it's only to be deleted. */
   async function putAway(id: string, at: AtMachine, run: JobRun) {
+    if (!rowOf(id)!.stopped && await asleep(rowOf(id)!, at, run)) return
+    run.check()
     for (let round = 1; ; round++) {
       const row = rowOf(id)!
       if (row.stopped) { run.step('Putting back what was stopped'); await putBack(row, at); run.check() }
@@ -191,11 +226,11 @@ export function createArchives({ store, machines, copies, jobs, owners, starting
       const threads = await at.threads()
       const busy = threads.filter(isBusy)
       if (busy.length) throw working(row, busy)
-      const waiting = (await at.settle()).reduce((n, { messages }) => n + messages.length, 0)
+      await unsent(row, at)
       run.check()
-      if (waiting && !row.back) throw new NotPutAway(waiting === 1 ? "A message wasn't sent" : `${waiting} messages weren't sent`, [BACK])
 
       const brought = await bring(row, threads, run)
+      if (brought === 'start') throw new NotPutAway(`${extensionTitle(row.owner)} didn't say what it brought here`)
       await checked(row, brought)
       run.check()
       run.step('Copying its conversations here')

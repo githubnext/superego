@@ -123,7 +123,7 @@ export function createStarts({ store, machines, queue, places, jobs, went, madeF
   /** The machine added for a start, whether or not its extension got to say so. */
   madeFor(start: ThreadId): string | undefined
   /** Have an extension stop a machine of its own. */
-  stop(extension: string, machine: string): Promise<void>
+  stop(extension: string, machine: string): Promise<unknown>
   /** Start a thread of this daemon's own, as `thread.start` with a `requestId` answers. */
   startHere(params: StartParams): Promise<ThreadInfo | StartRefused>
   /** The project a folder is in: here, or (`machine`) on that one, as it was last known. */

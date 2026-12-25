@@ -101,7 +101,7 @@ function home(w: World, { absent = 40, answering = 5_000, unknown = 5_000 }: { a
           if (method === 'profile.list') return w.profiles.map((name) => ({ name }))
           return w.startThread(id, params as StartParams)
         },
-        models: async () => w.catalog, lost: async () => false,
+        models: async () => w.catalog, lost: async () => false, packed: async () => undefined,
         threads: async () => [], copyAll: async () => {},
         bar: async () => {}, unbar: () => {}, settle: async () => [], erase: async () => {},
         async unlink() { w.calls.push(`unlink ${id}`) },

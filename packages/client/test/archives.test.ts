@@ -2,16 +2,15 @@
 // one, with a repository of its own: what's there is here before it's deleted, or it isn't deleted. Home stopped at each
 // step, what's there changed at each, it gone at each; and the machine following its thread to the one that replaces it.
 import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { connectSocket, defineDaemonExtension } from '@superegotools/daemon'
-import { type Caller, type Job, PROTOCOL_VERSION, type ThreadInfo } from '@superegotools/protocol'
-import { box, type Home, home, linked, SHORT, talk, until, workspace, type Workspace } from './owned-machines.ts'
+import { type Caller, PROTOCOL_VERSION, type ThreadInfo } from '@superegotools/protocol'
+import { answer, git, jobOf, over, state, vm as makeVm, type Vm } from './archived-vm.ts'
+import { type Home, home, linked, SHORT, talk, until, workspace, type Workspace } from './owned-machines.ts'
 
 let w: Workspace, repo: string
-const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
 beforeEach(async () => {
   w = await workspace()
   repo = join(w.dir, 'farm')
@@ -21,73 +20,8 @@ beforeEach(async () => {
 })
 afterEach(async () => { await w.end(); vi.restoreAllMocks() })
 
-/** What an owner brings home of a VM's repository, as the real one does: asks about files, commits them, fetches every tip. */
-async function vm(extensions: Parameters<typeof box>[2] = []) {
-  const b = await box(w, 'box', extensions)
-  const there = join(w.dir, 'vm')
-  execFileSync('git', ['clone', '-q', repo, there], { stdio: 'ignore' })
-  git(there, 'checkout', '-q', '-b', 'fix')
-  git(there, 'commit', '-q', '--allow-empty', '-m', 'the fix')
-  const v = {
-    b, there,
-    /** Called at each point, to break or change something then. */
-    at: {} as Partial<Record<'archive' | 'archived' | 'print' | 'printed' | 'start' | 'stop' | 'delete', () => unknown>>,
-    checkout: repo as string | undefined,
-    /** What it says of the other repositories there. */
-    others: [] as { checkout: string; commits: string[] }[],
-    /** The machine itself: its Superego may be stopped while it runs. */
-    up: true,
-    archives: 0,
-    dirty: () => git(there, 'status', '--porcelain'),
-    print() {
-      const files = v.dirty().split('\n').filter(Boolean).map((line) => line.slice(3))
-      return createHash('sha256').update(git(there, 'for-each-ref')).update(git(there, 'rev-parse', 'HEAD')).update(JSON.stringify(files.map((f) => [f, readFileSync(join(there, f), 'utf8')]))).digest('hex')
-    },
-  }
-  Object.assign(b.owner, {
-    async look() { b.asked.push('look'); return b.gone ? 'gone' : v.up ? 'running' : 'stopped' },
-    async start() { b.asked.push('start'); await v.at.start?.(); v.up = true; await b.start() },
-    async stop() { b.asked.push('stop'); await v.at.stop?.(); v.up = false; await b.stop() },
-    async delete() { b.asked.push('delete'); await v.at.delete?.(); await b.stop(); b.gone = true },
-    async print(_machine: string, { last }: { last: boolean }) {
-      b.asked.push(`print ${last}`)
-      if (last) await b.stop()
-      await v.at.print?.()
-      const print = v.print()
-      await v.at.printed?.()
-      return print
-    },
-    async archive(_at: unknown, job: Parameters<typeof b.owner.archive>[1]) {
-      v.archives++
-      await v.at.archive?.()
-      const files = v.dirty()
-      if (files) {
-        const items = files.split('\n').map((line) => line.slice(3))
-        const choice = await job.ask({ id: `dirty:${v.print()}`, title: `Commit ${items.length} file${items.length === 1 ? '' : 's'} before archiving?`, items, dialog: true, choices: [{ id: 'cancel', label: 'Cancel', cancel: true }, { id: 'delete', label: 'Delete them' }, { id: 'commit', label: 'Commit and archive' }] })
-        if (choice === 'commit') { git(there, 'add', '-A'); git(there, 'commit', '-q', '-m', 'the rest') }
-      }
-      job.step('Bringing fix to this computer')
-      const commits = [...new Set([...git(there, 'for-each-ref', '--format=%(objectname)', 'refs/heads', 'refs/tags').split('\n'), git(there, 'rev-parse', 'HEAD')])]
-      if (v.checkout) git(v.checkout, 'fetch', '-q', there, 'fix:refs/heads/fix')
-      const print = v.print()
-      await v.at.archived?.()
-      if (!v.checkout && await job.ask({ id: `nowhere:${print}`, title: 'These branches have nowhere to go here', items: ['fix'], dialog: true, choices: [{ id: 'cancel', label: 'Cancel', cancel: true }, { id: 'delete', label: 'Delete them' }] }) !== 'delete') throw new Error('unreachable')
-      return { print, checkouts: [...(v.checkout ? [{ checkout: v.checkout, commits }] : []), ...v.others], ended: { title: 'fix is on this computer', detail: '1 commit.', next: { cwd: repo } } }
-    },
-  } satisfies Partial<typeof b.owner>)
-  return v
-}
-type Vm = Awaited<ReturnType<typeof vm>>
+const vm = (extensions?: Parameters<typeof makeVm>[2]) => makeVm(w, repo, extensions)
 
-const jobOf = (h: Home): Job | undefined => {
-  const id = h.away.store.all<{ id: string }>('SELECT id FROM jobs')[0]?.id
-  return id ? h.away.local.jobs.get(id) : undefined
-}
-const answer = (h: Home, choice: string) => { const { id, token } = jobOf(h)!; return h.away.local.jobs.answer({ job: id, token, choice }) }
-const state = (h: Home, what: Job['state']) => until(() => jobOf(h)?.state === what, `the job to be ${what} (it's ${JSON.stringify(jobOf(h))})`)
-const over = async (h: Home, id: string, at = '') => {
-  await until(() => !jobOf(h) && !h.away.machines.has(id), `it to be over ${at}`).catch((error: Error) => { throw new Error(`${error.message}: ${JSON.stringify([jobOf(h), h.away.machines.entry(id), h.away.store.all('SELECT * FROM archives')])}`) })
-}
 /** Home, the machine linked to, and its thread. */
 async function begin(v: Vm) {
   const h = await home(w, v.b.owner)

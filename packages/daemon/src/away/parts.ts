@@ -1,7 +1,7 @@
 // How the away module is divided between those who build it: what the machines' half (`Machines`: owned machines, their
 // one link, copies, held messages) gives the threads' half (starts, archives, what's kept for good), and what that gives
 // back (`Synthetic`: the threads that are only here). Types alone; each half is written and tested against the other's.
-import type { Attachment, Caller, HeldMessage, MachineEntry, MachineKind, ModelCatalog, ThreadEnded, ThreadId, ThreadInfo, ThreadPlace } from '@superegotools/protocol'
+import type { Attachment, Caller, HeldMessage, Json, MachineEntry, MachineKind, ModelCatalog, ThreadEnded, ThreadId, ThreadInfo, ThreadPlace } from '@superegotools/protocol'
 
 /** The database both write in (`away.sqlite`): what must be true together is written in one `transaction`, synchronous. */
 export type Store = {
@@ -56,6 +56,11 @@ export type AtMachine = {
   copyAll(threads: ThreadInfo[]): Promise<void>
   /** Let its link go, and resolve once it's closed. Left up, it's linked to again once this work is done. */
   unlink(): Promise<void>
+  /**
+   * It sleeps, and all it takes to put it away is here from as it went to sleep: every thread's copy whole, and what its
+   * owner packed, of the very sleep it's in, asked of its owner now. Undefined: it isn't so, or that can't be told, so it's `up` first.
+   */
+  packed(): Promise<{ pack: Json; threads: ThreadInfo[] } | undefined>
   /**
    * After its owner failed at something: whether there's no such machine any more, asked of `MachineOwner.look`. True, it's
    * off the list by then, its threads kept and what was held for them given back.

@@ -111,6 +111,7 @@ core knows nothing of clouds: it lists the place, keeps the start, shows how it 
 | `machines.sleep(id)` | let one rest: its threads copied here, no link to it, then stopped. `busy` while a thread there works or waits on the user |
 | `machines.refresh(id)` | start a sleeping one and stop it again, linked to by nothing |
 | `machines.own({ …, asked? })` | (API ^5.97) answer what a process on one asks of this computer: [below](#what-a-machine-asks) |
+| `machines.own({ …, pack?, slept? })` | (API ^5.98) have a sleeping one put away without being started: [below](#put-away-asleep) |
 | `secrets.move(from, to)` | a secret of its own under another of its keys, declared and not set: `true` once moved, `false` when there was none |
 
 An owned machine is reached with none of this computer's own ssh forwarded to it (its agent, ports, X11), whatever the
@@ -127,6 +128,25 @@ core then checks every commit it names, by `checkouts`, is in a branch or tag of
 go here aren't named: `ask` whether they may be deleted), copies the conversations, and takes one last
 `print` with everything there stopped: not the one `archive` answered, and it starts over. `start` puts back what that
 stopped.
+
+### Put away asleep
+
+(API ^5.98.) A machine that's stopped doesn't change, so what must outlive it can be brought here as it goes to sleep, and
+its thread archived later without starting it. All three, or it's started for its archive as ever:
+
+- `pack(at, call)`: it's still up, nothing there works or can begin to, and its threads are copied here. Bring here what
+  `archive` would, where the user sees nothing of it (git refs of your own, no branch of theirs), ask nothing, and answer with small JSON of what
+  `archive` will need. It has a minute and a half; a throw is only logged, and the machine sleeps without. `call.signal`
+  aborts as the user writes to it: it stays up. A machine sleeps often: fetch nothing you have.
+- `stop(machine, call, pack)`: given what `pack` just answered. Look once more, with nothing of the user's running there that
+  could still write, then stop it, and answer `{ sleep }`, a sign of that stop, only if it's certain nothing changed in
+  between. Answer nothing otherwise, and stop it all the same.
+- `slept(machine, call)`: the sign of the sleep it's in now, which another start, by anyone, makes another. Nothing where your provider can't say for certain.
+
+`archive` then gets it as `at.pack`, the machine stopped: ask what you'd ask, by the same ids, make the branches from what's
+here, and answer as ever; or `'start'`, when it takes the machine itself (files to be committed there), and it's
+started and `archive` run again without. The core keeps a pack with that one sleep, asks `slept` before and after, and checks the
+commits and copies as for any. Clear what you kept here once the machine is deleted.
 
 `prepare` and `archive` are jobs (`JobHandle`): `step` and `log` say how it goes, `ask` waits for the user's answer
 however long, `signal` aborts when they give it up. A job is kept on disk and its handler run again from the top after a

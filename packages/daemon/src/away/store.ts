@@ -14,7 +14,8 @@ import type { Store } from './parts.ts'
  * why it couldn't be woken, `stopping`, why it couldn't be stopped; `claiming`, its line of `machines.json` isn't known
  * to be gone yet, so nothing is done with it; `resting`, its Superego was put to rest (`machine.quiesce`) and not back; `stopped`, when
  * it was last stopped from here, `revived`, how many times in a row it was found running soon after that; `facts`, who it was and what it offered
- * as it was last connected; `catalog` and `projects`, its models and projects then.
+ * as it was last connected; `catalog` and `projects`, its models and projects then; `packed`, what its owner packed
+ * as it went to sleep, of that sleep alone: gone in the write that ends it.
  * `copies`: a thread as last copied, `info` its ThreadInfo, `view` what of its transcript view isn't entries; `pull` the
  * number of the copying that wrote it, `seen` the entry the user saw it up to here, which its machine isn't told yet. Kept for good (`keptId`), its `machine` is '' and it says how it `ended`.
  * `moved`: the machines gone, by their link's id, to the daemon's that names what's kept of them.
@@ -27,7 +28,7 @@ CREATE TABLE IF NOT EXISTS machines (
   id TEXT PRIMARY KEY, owner TEXT NOT NULL, label TEXT NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL, command TEXT, via TEXT,
   colour INTEGER, daemon TEXT, thread TEXT, reserved TEXT, state TEXT NOT NULL, since INTEGER NOT NULL, wanted INTEGER NOT NULL DEFAULT 0,
   problem TEXT, stopping TEXT, claiming INTEGER NOT NULL DEFAULT 0, resting INTEGER NOT NULL DEFAULT 0,
-  stopped INTEGER, revived INTEGER NOT NULL DEFAULT 0, facts TEXT, catalog TEXT, projects TEXT
+  stopped INTEGER, revived INTEGER NOT NULL DEFAULT 0, facts TEXT, catalog TEXT, projects TEXT, packed TEXT
 ) STRICT;
 CREATE TABLE IF NOT EXISTS copies (
   machine TEXT NOT NULL, thread TEXT NOT NULL, info TEXT NOT NULL, view TEXT NOT NULL, pull INTEGER NOT NULL, at INTEGER NOT NULL,
@@ -48,7 +49,7 @@ CREATE TABLE IF NOT EXISTS followed (machine TEXT NOT NULL, thread TEXT NOT NULL
 `
 /** Columns a table got after it was first made: added to one made before. */
 const ADDED: [table: string, column: string, type: string][] = [
-  ['machines', 'claiming', 'INTEGER NOT NULL DEFAULT 0'], ['machines', 'resting', 'INTEGER NOT NULL DEFAULT 0'], ['machines', 'stopped', 'INTEGER'], ['machines', 'revived', 'INTEGER NOT NULL DEFAULT 0'],
+  ['machines', 'claiming', 'INTEGER NOT NULL DEFAULT 0'], ['machines', 'resting', 'INTEGER NOT NULL DEFAULT 0'], ['machines', 'stopped', 'INTEGER'], ['machines', 'revived', 'INTEGER NOT NULL DEFAULT 0'], ['machines', 'packed', 'TEXT'],
   ['copies', 'seen', 'INTEGER'], ['held', 'taken', 'INTEGER'],
 ]
 

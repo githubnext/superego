@@ -13,12 +13,12 @@
 //             erased, and takes the row out once that's certain
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
-import { isStart, RpcError, type Caller, type Channel, type HeldMessage, type MachineEntry, type MachineKind, type ModelCatalog, type ThreadEnded, type ThreadId, type ThreadInfo, type ThreadPlace } from '@superegotools/protocol'
+import { isStart, RpcError, type Caller, type Channel, type HeldMessage, type Json, type MachineEntry, type MachineKind, type ModelCatalog, type ThreadEnded, type ThreadId, type ThreadInfo, type ThreadPlace } from '@superegotools/protocol'
 import type { MachineDraft, OwnLink, OwnReach, OwnRoute } from '../relay.ts'
 import { createAsked } from './asked.ts'
 import type { Carry } from './carry.ts'
 import { allThreads, isBusy, type Ask, type CopyStore } from './copies.ts'
-import type { MachineClaim, MachineOwner, MachineStands, OwnerCall, Slept } from './extension.ts'
+import type { MachineClaim, MachineOwner, MachineStands, OwnerCall, Slept, Stopped } from './extension.ts'
 import type { AtMachine, Machines, Owned, Store, Synthetic } from './parts.ts'
 import type { Queue, Sent } from './queue.ts'
 import { createAsleep, meant } from './serve.ts'
@@ -28,8 +28,10 @@ type Row = {
   id: string; owner: string; label: string; kind: string; target: string; command: string | null; via: string | null
   colour: number | null; daemon: string | null; thread: string | null; reserved: string | null
   state: State; since: number; wanted: number; problem: string | null; stopping: string | null; claiming: number; resting: number; stopped: number | null; revived: number
-  facts: string | null; catalog: string | null; projects: string | null
+  facts: string | null; catalog: string | null; projects: string | null; packed: string | null
 }
+/** What a sleep was gone into with (`Row.packed`): its owner's `pack`, the sign of that sleep, and the threads there were. */
+type Packed = { pack: Json; sleep: string; threads: ThreadId[] }
 
 /** How long each thing may take, in ms, and the waits before a failed one is tried again (the last repeated). */
 export const TIMES = {
@@ -45,6 +47,8 @@ export const TIMES = {
   settle: 30_000,
   /** The copies of its threads. */
   copy: 60_000,
+  /** What its owner gets ready for putting it away, before it stops. */
+  pack: 90_000,
   /** What's under way with it, as the daemon stops. */
   closing: 2_000,
   /** Between looks at one that sleeps: it may be deleted at its provider with nobody writing to it. */
@@ -158,6 +162,8 @@ type Live = {
   /** Told as its link changes. */
   waiting: Set<() => void>
   waking?: Promise<void>
+  /** Its owner is packing: given up as it's wanted up. */
+  packing?: AbortController
   /** The channels open there for clients here: closed as it goes to sleep, or is put away. */
   channels: Set<Channel>
   /** Trying to stop it again; or, stopped, seeing whether it stayed so. */
@@ -204,6 +210,8 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
     return row
   }
   const write = (id: string, patch: Partial<Row>) => {
+    // What was packed holds for the sleep it was packed for, and no longer.
+    if (patch.state && !patch.packed) patch = { ...patch, packed: null }
     const keys = Object.keys(patch) as (keyof Row)[]
     store.run(`UPDATE machines SET ${keys.map((key) => `${key} = ?`).join(', ')} WHERE id = ?`, ...keys.map((key) => patch[key] ?? null), id)
     changed()
@@ -449,6 +457,7 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
       throw new RpcError('behind', `The conversation${behind.length === 1 ? '' : 's'} couldn't be copied here: ${behind.map(({ thread, why }) => `“${title(thread)}” (${why})`).join(', ')}`)
     },
     unlink: () => unlink(live),
+    packed: () => packed(live),
     lost: () => lost(live),
     async bar() { live.barred = true; await unlink(live) },
     unbar() { delete live.barred },
@@ -459,9 +468,11 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
     erase: () => erase(live),
   })
 
-  /** Put its Superego to rest, so nothing begins there between the look at its threads and its stop; one too old goes without. */
+  /** Put its Superego to rest, so nothing begins there between the look at its threads and its stop; one too old goes without. Whether it was. */
   async function quiesce(live: Live) {
-    if (live.link?.has('start-once')) await callAs(live, 'machine.quiesce', {})
+    if (!live.link?.has('start-once')) return false
+    await callAs(live, 'machine.quiesce', {})
+    return true
   }
   /** And back: a machine stopped as it rested may wake as it was. One that can't be told would refuse every message, so it's said, and tried again. */
   async function unrest(live: Live) {
@@ -563,20 +574,21 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
   }
 
   /** Let its link go, then have it stopped. `unlinked`: told once nothing links to it. */
-  async function rest(live: Live, unlinked: () => void = () => {}) {
+  async function rest(live: Live, unlinked: () => void = () => {}, pack?: Omit<Packed, 'sleep'>) {
     write(live.id, { state: 'pausing', since: Date.now(), stopping: null })
     await unlink(live)
     unlinked()
     live.tries = 0
-    await stop(live)
+    await stop(live, pack)
   }
 
-  /** Have its owner stop it: until it has, it says so, and is asked again by itself. */
-  async function stop(live: Live) {
+  /** Have its owner stop it: until it has, it says so, and is asked again by itself. `pack`: kept with this sleep, if its owner says that holds. */
+  async function stop(live: Live, pack?: Omit<Packed, 'sleep'>) {
     const row = need(live.id)
     const { owner, id } = row
     clearTimeout(live.retry)
-    try { await owners.ask(owner, (how, call) => how.stop(id, call), times.stop) } catch (error) {
+    let stopped: Stopped | void = undefined
+    try { stopped = await owners.ask(owner, (how, call) => pack ? how.stop(id, call, pack.pack) : how.stop(id, call), times.stop) } catch (error) {
       // Asked again once there's someone to ask.
       if (kindOf(error) === UNOWNED) return
       console.error(`Stopping machine ${id}:`, error)
@@ -590,7 +602,7 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
       }
     }
     live.tries = 0
-    write(id, { state: 'asleep', stopping: null, stopped: Date.now() })
+    write(id, { state: 'asleep', stopping: null, stopped: Date.now(), packed: pack && stopped?.sleep ? JSON.stringify({ ...pack, sleep: stopped.sleep } satisfies Packed) : null })
     live.retry = setTimeout(() => peek(id), times.stayed)
     live.retry.unref?.()
   }
@@ -699,6 +711,7 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
     if (live.waking) return live.waking
     if (row.state === 'up' && stateOf(live) === 'connected' && !live.op) return Promise.resolve()
     if (row.state !== 'up') write(id, { wanted: 1 })
+    live.packing?.abort(new RpcError('busy', 'It was written to as it went to sleep'))
     if (row.state !== 'up' && !owners.has(row.owner)) return Promise.reject(new RpcError(UNOWNED, `${said(row.owner)} isn't on, so the ${nounOf(row)} can't be woken`))
     const waking = live.waking = new Promise<void>((resolve, reject) => {
       const end = (settle: () => void) => { if (live.waking === waking) delete live.waking; settle() }
@@ -739,14 +752,17 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
         write(id, { state: 'settling', since: Date.now() })
         hangUp(live, 'It is going to sleep')
         turned(live)
+        let pack: Omit<Packed, 'sleep'> | undefined
         try {
           await settled(live)
-          const threads = await allThreads(ask(live))
+          let threads = await allThreads(ask(live))
           const working = threads.filter(isBusy)
           if (working.length) throw new RpcError('busy', working.length === 1 ? `“${working[0]!.title}” is ${working[0]!.status.state === 'blocked' ? 'waiting on the user' : 'working'} there` : `${working.length} threads are working there, or waiting on the user`)
-          await quiesce(live)
+          // Asked again once nothing there can begin: what went on until then is in what's copied.
+          if (await quiesce(live)) threads = await allThreads(ask(live))
           await copyBefore(live, threads)
           live.follow?.stop()
+          pack = await packUp(live, threads)
           if (rowOf(id)!.wanted || queue.wants(id)) throw new RpcError('busy', 'It was written to as it went to sleep')
           // What was asked since it settled was answered by the copies as they were before this: asked again, of what's here now.
           turned(live)
@@ -756,7 +772,7 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
           if (stateOf(live) === 'connected') { await unrest(live); follow(live) }
           throw error
         }
-        await rest(live, () => resolve(behind()))
+        await rest(live, () => resolve(behind()), pack)
       }).then(() => resolve({ behind: [] }), reject)
     })
   }
@@ -773,6 +789,48 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
     const late = Symbol()
     const done = await Promise.race([Promise.all([copies.pullAll(live.id, threads, ask(live)), readCatalog(live).catch((error: unknown) => console.error(`Copying machine ${live.id}'s models:`, error))]), delay(times.copy).then(() => late)])
     if (done === late) copies.late(live.id, threads, `Copying it here took longer than ${Math.round(times.copy / 1000)}s`)
+  }
+
+  /**
+   * What its owner packs for it to be put away without being started, while it's still up and at rest, every thread copied
+   * whole. It never keeps it up: one that fails, or takes too long, and it sleeps without.
+   */
+  async function packUp(live: Live, threads: ThreadInfo[]): Promise<Omit<Packed, 'sleep'> | undefined> {
+    const row = need(live.id)
+    const thread = row.thread ? threads.find((t) => t.id === row.thread) : undefined
+    if (!row.resting || row.wanted || (row.thread && !thread) || !whole(live.id, threads.map((t) => t.id))) return undefined
+    const packing = live.packing = new AbortController()
+    try {
+      const pack = await owners.ask(row.owner, (how, call) => {
+        if (!how.pack || !how.slept) return undefined
+        const given = new Promise<never>((_, reject) => { packing.signal.addEventListener('abort', () => reject(packing.signal.reason as Error), { once: true }) })
+        return Promise.race([how.pack({ machine: row.id, ...(thread ? { thread } : {}), threads }, { signal: AbortSignal.any([call.signal, packing.signal]) }), given])
+      }, times.pack)
+      return pack === undefined || pack === null ? undefined : { pack, threads: threads.map((t) => t.id) }
+    } catch (error) {
+      if (!packing.signal.aborted && kindOf(error) !== UNOWNED) console.error(`Machine ${row.id} sleeps, and will be woken to be put away: what's there couldn't be brought here as it went:`, error)
+      return undefined
+    } finally { delete live.packing }
+  }
+  /** Whether each of these threads is copied here whole, and there's no other. */
+  const whole = (id: string, threads: ThreadId[]) => {
+    const here = copies.threads(id)
+    return here.length === threads.length && here.every((t) => !t.copy?.behind && threads.includes(t.id))
+  }
+  async function packed(live: Live) {
+    const row = need(live.id)
+    if (row.state !== 'asleep' || !row.packed || queue.wants(row.id)) return undefined
+    const { pack, sleep, threads } = JSON.parse(row.packed) as Packed
+    if (!whole(row.id, threads)) return undefined
+    let now: string | undefined
+    try { now = await owners.ask(row.owner, (how, call) => how.slept?.(row.id, call), times.look) } catch (error) {
+      if (kindOf(error) === UNOWNED) throw error
+      console.error(`Whether machine ${row.id} has run since it went to sleep:`, error)
+      return undefined
+    }
+    if (now === sleep) return { pack, threads: copies.threads(row.id) }
+    console.warn(`Machine ${row.id} isn't known to be in the sleep it was packed for`)
+    return undefined
   }
 
   /** Start it and stop it again, linked to by nothing. A wake asked for meanwhile goes on from there. */
@@ -1102,7 +1160,7 @@ export function createMachines({ carry, store, copies, queue, reach, owners, use
       }
       may()
       if (!name.trim()) throw new RpcError('invalid', 'A kept machine needs a name')
-      return alone(id, async () => { may(); write(id, { thread: null, label: name.trim(), colour: reaching().colour(colours()) }) })
+      return alone(id, async () => { may(); write(id, { thread: null, label: name.trim(), colour: reaching().colour(colours()), packed: null }) })
     },
     /**
      * Remove it, as the user asks: a job of the threads' half brings home what's there, then deletes it. `thread`: the one
