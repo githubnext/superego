@@ -21,7 +21,7 @@ import { useMachines, useSelection, useSnoozedAll } from './state.tsx'
 import { has } from './client.ts'
 import { SNOOZE, unsnooze, untilWords } from './snooze.tsx'
 import { ProjectIcon } from './project-icon.tsx'
-import { focusColumn } from './focus.ts'
+import { askFocus } from './focus.ts'
 import { fieldKeys, keyLabel, shortcutOf, useClaimedKeys } from './keys.ts'
 import { MachineMark } from './machine-mark.tsx'
 import { useOpenProject, useSidebarModel } from './sidebar/Sidebar.tsx'
@@ -238,9 +238,10 @@ export function AllThreads({ archived: archivedAtFirst = false, snoozed: snoozed
         key: `${machine}/${thread.id}/${pane.id}`, kind: 'pane', title: paneTitle(registry, pane, at), detail: <span className="all-threads__where"><span className="all-threads__place">{thread.title}</span></span>,
         path: `${placeWords(place)} ${thread.title} ${paneTitle(registry, pane, at)}`, current: selection?.machine === machine && selection.thread === thread.id && thread.pane === pane.id,
         go: () => go(`Couldn’t show ${paneTitle(registry, pane, at)}`, async () => {
+          const focus = askFocus()
           await dispatch('thread.select', { machine, thread: thread.id }, { source: 'all threads' })
           await dispatch('pane.focus', { thread: thread.id, pane: pane.id }, { machine, source: 'all threads' })
-          focusColumn(pane.id)
+          focus(pane.id)
         }),
       }))
     })

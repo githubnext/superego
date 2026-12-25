@@ -3,7 +3,7 @@
 // long after the answer to opening it. A key or a click meanwhile, or another column asked for, lets it go. A column
 // holding the focus itself passes it on to what its pane marks `data-focus` once that's drawn.
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { focusColumn, passFocusOn } from '../src/renderer/focus.ts'
+import { askFocus, focusColumn, passFocusOn } from '../src/renderer/focus.ts'
 
 const frames = (n: number) => new Promise<void>((resolve) => {
   const step = (left: number) => left ? requestAnimationFrame(() => step(left - 1)) : resolve()
@@ -49,6 +49,26 @@ it('lets it go when a key is pressed meanwhile, or another column is asked for',
   draw('first')
   await settled()
   expect(document.activeElement).toBe(document.querySelector('[data-column="thread"]'))
+})
+
+it('leaves the focus where the user went while the machine was still answering', async () => {
+  const thread = document.querySelector('[data-column="thread"]')
+  const menu = document.body.appendChild(Object.assign(document.createElement('button'), { textContent: 'Changes' }))
+  // Pressed with the mouse, with a key, or by what clicks without a pointer (a screen reader).
+  for (const went of [new Event('pointerdown'), new KeyboardEvent('keydown', { key: 'Down' }), new MouseEvent('click', { detail: 0 })]) {
+    const focus = askFocus()
+    window.dispatchEvent(went)
+    menu.focus()
+    focus(undefined)
+    await frames(2)
+    expect(document.activeElement, went.type).toBe(menu)
+  }
+  // The click that ends the press it was asked with isn't going elsewhere.
+  const focus = askFocus()
+  window.dispatchEvent(new MouseEvent('click', { detail: 1 }))
+  focus(undefined)
+  await frames(2)
+  expect(document.activeElement).toBe(thread)
 })
 
 it("passes a pane's focus on to what it marks data-focus, drawn after the column took it; not once the focus has left", async () => {

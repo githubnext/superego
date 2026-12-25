@@ -128,6 +128,38 @@ export function focusPrompt() {
   promptField()?.focus()
 }
 
+/**
+ * Calls `went` once, as the user goes on to something else: a key, a press, or a click no pointer made (a screen
+ * reader's; a pointer's click ends a press already heard, or the one that asked). Returns the way to stop listening.
+ */
+function onMovedOn(went: () => void): () => void {
+  const click = (event: MouseEvent) => { if (event.detail === 0) moved() }
+  const stop = () => {
+    window.removeEventListener('keydown', moved, true)
+    window.removeEventListener('pointerdown', moved, true)
+    window.removeEventListener('click', click, true)
+  }
+  const moved = () => { stop(); went() }
+  window.addEventListener('keydown', moved, true)
+  window.addEventListener('pointerdown', moved, true)
+  window.addEventListener('click', click, true)
+  return stop
+}
+
+/**
+ * `focusColumn` for what a machine has to answer first (a pane closed, opened, brought forward): taken as the user asks,
+ * called with the column once it's answered. It does nothing if they went on to something else meanwhile (opened a
+ * menu, say), which keeps the focus however late the answer.
+ */
+export function askFocus(): (id: string | undefined) => void {
+  let moved = false
+  const stop = onMovedOn(() => { moved = true })
+  return (id) => {
+    stop()
+    if (!moved) focusColumn(id)
+  }
+}
+
 /** The focus asked for by `focusColumn` and not yet taken: let go of. */
 let pendingColumn: (() => void) | undefined
 /** How long a column asked for may take to be drawn before it's let go of (ms): far past any busy window's. */
@@ -153,8 +185,7 @@ export function focusColumn(id: string | undefined) {
     observer.disconnect()
     clearTimeout(timer)
     cancelAnimationFrame(frame)
-    window.removeEventListener('keydown', letGo, true)
-    window.removeEventListener('pointerdown', letGo, true)
+    stopListening()
   }
   // Taken once the focus is in it: one at the back of a stack is brought forward first, and can take it once it's not
   // inert any more.
@@ -164,8 +195,7 @@ export function focusColumn(id: string | undefined) {
     if (column && focusRegion(column) && column.contains(document.activeElement)) letGo()
   }
   pendingColumn = letGo
-  window.addEventListener('keydown', letGo, true)
-  window.addEventListener('pointerdown', letGo, true)
+  const stopListening = onMovedOn(letGo)
   // Tried first once what's being drawn now is, then as the page changes.
   frame = requestAnimationFrame(() => {
     attempt()

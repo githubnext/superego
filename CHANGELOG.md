@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A menu you open right after closing, opening or switching panes keeps the keyboard.
 - An agent's `git add` or commit no longer fails now and then because Superego was reading the same checkout.
 - Archiving a thread whose cloud VM sleeps no longer wakes the VM first, where it's certain nothing on it would be lost: its branches came here as it went to sleep. It's woken as before to commit files, or when it ran since. Extensions: API 5.98 (`pack` and `slept` in `superego.machines.own`).
 - Decisions: agents put the few choices you might have made differently on record, each a small row with a number (D9): where it was made, in the project's conversation, under its lane on Lead's board and in the new Decisions pane, with what's new counted on the project. Press the number to point at it in your message, or Change… to say what to do instead: the old one stays, crossed out, pointing at yours. New agents in the project are told what stands, Lead's lanes on other machines too.

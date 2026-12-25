@@ -150,7 +150,7 @@ export default async function session(t, s) {
     second.setSize(width, height)
     await w2.until(`!document.querySelector('.app.is-narrow')`, 'the overlay window wide again')
     await w2.check(`!/[?&](seed|first)=/.test(location.search)`, 'the new window kept its seed, or is first')
-    await w2.run(`${row('panes')}.click()`)
+    await openRow(w2, 'panes')
     await w2.until(titled('panes'), 'its own thread')
     await m.until(titled('elsewhere'), 'its thread, whatever the other shows')
     // Reloaded, each window comes back to its own.

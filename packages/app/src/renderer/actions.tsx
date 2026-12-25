@@ -13,7 +13,7 @@ import { APP, PANE_KEEP_THREAD, PANE_LAYOUT, type PaneLayout } from '../shared/a
 import type { NewProjectStart, NewThreadStart, ProjectAt, Selection, ThreadDraft } from './state.tsx'
 import { stepBeside, type Project, type SidebarSteps } from './projects.ts'
 import { isPinned, pinAt, PINS, pinsOf, unpin, type Pin } from './pins.ts'
-import { focusBeside, focusColumn, focusPrompt, focusThread } from './focus.ts'
+import { askFocus, focusBeside, focusPrompt, focusThread } from './focus.ts'
 import { scrollHalfPage } from './scroll.ts'
 import { startRename } from './rename.ts'
 import { threadMention } from './thread-mention.ts'
@@ -188,10 +188,11 @@ export function createWindowRouter({ paneKey }: { paneKey?: (kind: string) => st
     const put = id === 'machine.delete' ? `${String(filled.id)}/`
       : id === 'thread.archive' && typeof filled.thread === 'string' && context?.machines.find((m) => m.id === target)?.thread === filled.thread ? placeKey({ machine: target, thread: filled.thread }) : undefined
     if (put) noteAsked(put)
+    const focus = id === 'pane.open' ? askFocus() : undefined
     const ran = router.track(id, filled, `${source} → ${target}`, run, { secret: secretOf(target, id, filled) })
     if (put) void ran.then(() => {}, () => forgetAsked(put))
     // A pane opened from this window was asked for here: the focus goes into it. (The agent's open beside, unfocused.)
-    if (id === 'pane.open') void ran.then((pane) => { const opened = (pane as { id?: string } | null)?.id; if (opened) focusColumn(opened) }, () => {})
+    if (focus) void ran.then((pane) => { const opened = (pane as { id?: string } | null)?.id; if (opened) focus(opened) }, () => {})
     // A stop from this window gives the messages you'd queued back to the thread's composer here, to write again: this
     // window's, as it pressed Stop (one window, so they come back once). An older daemon answers null: they're gone.
     if (id === 'thread.stop' && typeof filled.thread === 'string') {
@@ -418,8 +419,9 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
       if (!c.selection || index < 0) return
       // Its edits not yet saved asked about first (unsaved-files.tsx).
       if (!await leaveUnsaved(unsavedInPane(c.selection.machine, c.selection.thread, panes[index]!.id))) return
+      const focus = askFocus()
       await c.dispatch('pane.close', { thread: c.selection.thread, pane: panes[index]!.id }, { machine: c.selection.machine, source: 'panes' })
-      focusColumn(panes[index - 1]?.id)
+      focus(panes[index - 1]?.id)
     },
   }),
   // A column (the thread's or a pane's) over the whole of the thread's area for a while (see maximized.ts), and back:
@@ -661,8 +663,9 @@ async function stepPane(c: WindowContext, by: number) {
   const columns = [undefined, ...thread.panes.map((p) => p.id)]
   const at = Math.max(0, columns.indexOf(focusedColumn(c, thread)))
   const next = columns[(at + by + columns.length) % columns.length]
+  const focus = askFocus()
   await c.dispatch('pane.focus', { thread: thread.id, ...(next ? { pane: next } : {}) }, { machine: c.selection.machine, source: 'keys' })
-  focusColumn(next)
+  focus(next)
 }
 
 /** The focused pane of the selected thread and where it'd go, `by` a place along: none at the end, or where the machine can't. */
