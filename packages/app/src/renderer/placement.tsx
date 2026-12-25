@@ -12,7 +12,7 @@ import { Inspected, viewInfo } from './inspect.tsx'
 import { Contained } from './contained.tsx'
 import type { BehaviourSlot, SlotProps, View, ViewProps } from './extension-api.ts'
 import { paneKind } from './lookups.ts'
-import { atHand } from './machine-state.ts'
+import { asAwake, atHand } from './machine-state.ts'
 import { parentScopeOf, scopeOf, drawnIn, useRegistry, useRegistryVersion, type On, type Owned, type Registry, type Where, styleScope } from './registry.tsx'
 
 /**
@@ -187,12 +187,25 @@ export function usePlacement(view: string, place: Place, where?: Where): [boolea
   return [placed[place].includes(view), toggle]
 }
 
+export type PaneOffer = { kind: string; title: string; icon?: View['icon'] }
+
 /** The panes a thread's menu offers: the views the layout puts in `pane` that it has a kind of, in order; each with an icon, the view's or else its kind's. */
-export function paneMenu(registry: Registry, placed: Placed, where: Where): { kind: string; title: string; icon?: View['icon'] }[] {
+export function paneMenu(registry: Registry, placed: Placed, where: Where): PaneOffer[] {
   return viewsIn(registry, placed, 'pane', where).flatMap(({ id, title, icon }) => {
     const kind = paneKind(registry, id, where)
     if (!kind) return []
     const shown = icon ?? kind.icon
     return [{ kind: id, title, ...(shown ? { icon: shown } : {}) }]
   })
+}
+
+/**
+ * The pane menu of a thread, wherever it's offered (the title bar, ⌘⇧P, the mat, a phone's sheet), and the thread as it's
+ * worked out for: its machine at rest, what it has awake (`asAwake`). Picking one wakes it (`pane.open`, actions.tsx).
+ */
+export function usePaneMenu(machine: MachineEntry | undefined, thread: ThreadInfo): { kinds: PaneOffer[]; thread: ThreadInfo } {
+  const registry = useRegistry()
+  const awake = asAwake(machine, thread)
+  const where = { machine: machine?.id ?? '', thread: awake }
+  return { kinds: paneMenu(registry, useLayout(where).placed, where), thread: awake }
 }

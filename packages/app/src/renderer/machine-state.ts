@@ -34,6 +34,16 @@ export const resting = (machine: Stated | undefined) => machine?.state === 'asle
 export const isWakeable = (machine: Stated | undefined, thread: Pick<ThreadInfo, 'id' | 'copy'>) =>
   isLive(machine, thread) || (resting(machine) && !isAway(thread.id))
 
+/**
+ * The thread as it is with its machine up, where it can be woken: for what's offered now and waits for it (the pane
+ * menu). Up already, its thread's copy is on its way out. Any other is itself.
+ */
+export const asAwake = (machine: Stated | undefined, thread: ThreadInfo): ThreadInfo => {
+  if (!thread.copy || thread.copy.ended || isAway(thread.id) || !(resting(machine) || machine?.state === 'connected')) return thread
+  const { copy: _, ...awake } = thread
+  return awake
+}
+
 /** The machines any thread may start on or go to: not one that belongs to a thread. */
 export const sharedOf = <M extends Pick<MachineEntry, 'thread'>>(machines: readonly M[]) => machines.filter(isShared)
 

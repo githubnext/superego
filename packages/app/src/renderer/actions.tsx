@@ -2,11 +2,12 @@
 // forwarded to where they run (see `dispatch`). Every dispatch from this window is logged, and the log is one action
 // away (Show action log).
 import { useEffect, useState } from 'react'
-import { bool, createRouter, int, isStart, placeKey, lit, obj, offers, opt, str, type Router, union, type ActionDef, type ActionInfo, type ActionLogEntry, type AppConfig, type SettingsSnapshot, type Exposure, type Json, type JsonSchema, type Static } from '@superegotools/protocol'
+import { bool, createRouter, int, isAway, isStart, placeKey, lit, obj, offers, opt, str, type Router, union, type ActionDef, type ActionInfo, type ActionLogEntry, type AppConfig, type SettingsSnapshot, type Exposure, type Json, type JsonSchema, type Static } from '@superegotools/protocol'
 import { Dialog } from '@superegotools/ui'
-import type { HandoffDraftResult, ReturnedMessage, ThreadInfo } from '@superegotools/protocol'
+import type { HandoffDraftResult, Pane, ReturnedMessage, ThreadInfo } from '@superegotools/protocol'
 import { awake } from './away.tsx'
-import { isLive, isWakeable } from './machine-state.ts'
+import { closeWaking, isHeld, isWaking, openWaking } from './waking-panes.ts'
+import { isLive, isWakeable, resting } from './machine-state.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { APP, PANE_KEEP_THREAD, PANE_LAYOUT, type PaneLayout } from '../shared/app-settings.ts'
 import type { NewProjectStart, NewThreadStart, ProjectAt, Selection, ThreadDraft } from './state.tsx'
@@ -115,7 +116,8 @@ export function defineWindowAction<S extends JsonSchema | undefined = undefined,
   return { expose: ['ui'], ...def, runs: 'window' } as WindowAction
 }
 
-export function createWindowRouter() {
+/** `paneKey`: the params that tell a kind's panes apart (`PaneKindAbout.key`), as far as this window knows. */
+export function createWindowRouter({ paneKey }: { paneKey?: (kind: string) => string[] | undefined } = {}) {
   const router = createRouter<WindowContext>()
   /** When each window action applies, for those that say. */
   const conditions = new Map<string, (context: WindowContext) => boolean>()
@@ -162,11 +164,31 @@ export function createWindowRouter() {
       noteLocalFocus({ machine: target, thread: filled.thread }, typeof filled.pane === 'string' ? filled.pane : undefined)
       if (offers(context?.machines.find((m) => m.id === target), 'pane-resume')) filled = { ...filled, quiet: true }
     }
+    // One of those still on their way here (waking-panes.ts): this window's alone.
+    if (typeof filled.pane === 'string' && isWaking(filled.pane)) {
+      if (id === 'pane.focus') return Promise.resolve(null)
+      if (id === 'pane.close') { closeWaking(filled.pane); return Promise.resolve(null) }
+    }
+    const run = () => window.superego.call(target, 'action.run', { id, params: filled })
+    // A pane picked where the machine rests: it's woken for it, and the pane's place says so until it's there. One that
+    // couldn't be opened, picked again, is tried again there.
+    if (id === 'pane.open' && typeof filled.thread === 'string' && typeof filled.kind === 'string') {
+      const at = { machine: target, thread: filled.thread }
+      const pane = { kind: filled.kind, ...(typeof filled.title === 'string' ? { title: filled.title } : {}), ...(filled.params === undefined ? {} : { params: filled.params as Json }), key: paneKey?.(filled.kind) }
+      const entry = context?.machines.find((m) => m.id === target)
+      if ((resting(entry) && !isAway(filled.thread)) || isHeld(at, pane)) {
+        return router.track(id, filled, `${source} → ${target}`, () => openWaking(at, pane, {
+          panes: context?.threadOf(at)?.panes ?? [],
+          wake: () => awake(dispatch, context?.machines.find((m) => m.id === target), 'panes'),
+          open: () => run() as Promise<Pane | null>,
+        }), { secret: secretOf(target, id, filled) })
+      }
+    }
     // A machine put away from here: what that asks over the window is asked in this one (asked-here.ts).
     const put = id === 'machine.delete' ? `${String(filled.id)}/`
       : id === 'thread.archive' && typeof filled.thread === 'string' && context?.machines.find((m) => m.id === target)?.thread === filled.thread ? placeKey({ machine: target, thread: filled.thread }) : undefined
     if (put) noteAsked(put)
-    const ran = router.track(id, filled, `${source} → ${target}`, () => window.superego.call(target, 'action.run', { id, params: filled }), { secret: secretOf(target, id, filled) })
+    const ran = router.track(id, filled, `${source} → ${target}`, run, { secret: secretOf(target, id, filled) })
     if (put) void ran.then(() => {}, () => forgetAsked(put))
     // A pane opened from this window was asked for here: the focus goes into it. (The agent's open beside, unfocused.)
     if (id === 'pane.open') void ran.then((pane) => { const opened = (pane as { id?: string } | null)?.id; if (opened) focusColumn(opened) }, () => {})

@@ -7,7 +7,7 @@ import { isShared, isStart, type ThreadInfo } from '@superegotools/protocol'
 import { ArchiveIcon, ArrowElbowDownRightIcon, AtIcon, ClockIcon, Glyph, IconButton, IdentificationBadgeIcon, MachineName, Menu, PencilSimpleIcon, PanePlusIcon, PushPinIcon, SquareSplitHorizontalIcon, StatusGlyph, StatusWord, SuperegoMark, Tooltip } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { useRegistry, styleScope } from './registry.tsx'
-import { paneMenu, PlacedViews, Slot, useLayout, ViewScopeProvider } from './placement.tsx'
+import { PlacedViews, Slot, usePaneMenu, ViewScopeProvider } from './placement.tsx'
 import { ViewContextPopup, withContextMenu } from './view-menu.tsx'
 import { useDoing, useJob } from './away.tsx'
 import { isLive } from './machine-state.ts'
@@ -205,8 +205,7 @@ function ViewRow({ view, machine, thread }: { view: Registry['views'][number]; m
  */
 export function PaneMenu({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }) {
   const registry = useRegistry()
-  const where = { machine: machine.id, thread }
-  const kinds = paneMenu(registry, useLayout(where).placed, where)
+  const { kinds, thread: awake } = usePaneMenu(machine, thread)
   const keys = useShortcut('pane.pick')
   if (!kinds.length) return null
   const open = (kind: string) => void registry.router.dispatch('pane.open', { thread: thread.id, kind }, { machine: machine.id, source: 'header' }).catch((error) => console.error(error))
@@ -221,7 +220,7 @@ export function PaneMenu({ machine, thread }: { machine: MachineEntry; thread: T
           const Icon = icon ?? SquareSplitHorizontalIcon
           return (
             <Menu.Item key={kind} data-view={kind} onClick={() => open(kind)}
-              contextPopup={<ViewContextPopup view={kind} place="pane" machine={machine.id} thread={thread} />}>
+              contextPopup={<ViewContextPopup view={kind} place="pane" machine={machine.id} thread={awake} />}>
               <Icon size={15} aria-hidden />{title}
             </Menu.Item>
           )

@@ -195,7 +195,7 @@
 #   refused one; archiving, asked over the window, failed, done; Keep this VM; a phone and its drawer; light and dark
 #   (cloud.mjs).
 # - `cloud-real`: the same for real, the VMs apart (daemons of their own here, reached over a stand-in ssh): started, asleep,
-#   woken by writing, archived, one started over asleep, one kept; one left open here and in a browser (its terminal too)
+#   a pane picked there (its menu, why it couldn't be woken, waking, opened), woken by writing, archived, one started over asleep, one kept; one left open here and in a browser (its terminal too)
 #   while its VM sleeps and wakes and this computer's daemon restarts; checked that the transcript stays, each message
 #   arrives once and no stopped machine is reached for
 #   (cloud-real.mjs, showcase/cloud-setup.mjs).

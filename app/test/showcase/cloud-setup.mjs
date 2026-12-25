@@ -3,7 +3,7 @@
 // while the machine runs, refuses while it's stopped, and writes down each time it's reached for (`cloud/ssh.log`). The
 // extension that makes them is an installed one, a real owner (`superego.place`, `machines.own`): it clones, asks about
 // what isn't committed, brings the branch home and prints with real git. The scene steers it by files in `cloud/`:
-// `hold` (preparing waits), `fail` (what it fails with).
+// `hold` (preparing waits), `fail` (what it, or starting a stopped one, fails with).
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -65,7 +65,7 @@ export default defineDaemonExtension({
     const nameOf = (id: string) => known()[id]!.name
     superego.machines.own({
       async look(id) { const name = known()[id]?.name; if (!name) throw new Error('Not written down yet'); return !existsSync(dir(name)) ? 'gone' : existsSync(join(dir(name), 'running')) ? 'running' : 'stopped' },
-      async start(id) { await wait(1500); writeFileSync(join(dir(nameOf(id)), 'running'), '') },
+      async start(id) { await wait(1500); if (existsSync(join(HOME, 'cloud', 'fail'))) throw new Error(readFileSync(join(HOME, 'cloud', 'fail'), 'utf8')); writeFileSync(join(dir(nameOf(id)), 'running'), '') },
       async stop(id) { await kill(nameOf(id)); rmSync(join(dir(nameOf(id)), 'running'), { force: true }) },
       async print(id, { last }) { if (last) await kill(nameOf(id)); return (await print(nameOf(id))).print },
       async delete(id) { await kill(nameOf(id)); rmSync(dir(nameOf(id)), { recursive: true, force: true }) },

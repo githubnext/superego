@@ -47,6 +47,7 @@ import { registerAway } from './away-asks.tsx'
 import { registerProfileUi } from './profile-ui-notice.tsx'
 import { registerNotifications } from './notifications.tsx'
 import { followViewport } from './viewport.ts'
+import { asAwake } from './machine-state.ts'
 
 export function mountApp(app: AppConfig, { extensions = [], root = document.getElementById('root')! }: { extensions?: UiExtension[]; root?: HTMLElement } = {}) {
   // In a browser there is no preload: the bridge is a WebSocket to the daemon that served the page.
@@ -156,7 +157,8 @@ export function windowRegistry(app: AppConfig, extensions: UiExtension[]) {
         // Changed from the settings as last heard: before they're heard, there's nothing to change it from.
         if (!watched<SettingsSnapshot>(APP, 'settings.watch', {})) throw new Error("The layout isn't loaded yet")
         const at = machine && thread ? { machine, thread } : c.selection
-        const info = at && c.threadOf(at)
+        const found = at && c.threadOf(at)
+        const info = found && asAwake(c.machines.find((m) => m.id === at.machine), found)
         if (machine && thread && !info) throw new Error(`No thread ${thread} on ${machine} here`)
         const where = at && info ? { machine: at.machine, thread: info } : undefined
         const scope = placeScope(place as Place, where) ?? (from ? placeScope(from as Place, where) : undefined)

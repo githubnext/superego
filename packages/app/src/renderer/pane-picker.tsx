@@ -2,27 +2,33 @@
 // ⏎ opens the one lit beside the thread. A pane pointed at for a moment fetches what it shows (its kind's `preload`), so
 // it opens with it.
 import { useEffect, useRef, type PointerEvent } from 'react'
-import type { ThreadInfo } from '@superegotools/protocol'
+import { isStart, type ThreadInfo } from '@superegotools/protocol'
+import type { MachineEntry } from '../shared/bridge.ts'
 import { SquareSplitHorizontalIcon } from '@superegotools/ui'
-import { isLive } from './machine-state.ts'
+import { isLive, nounOf } from './machine-state.ts'
 import { useRegistry } from './registry.tsx'
-import { paneMenu, useLayout } from './placement.tsx'
+import { usePaneMenu, type PaneOffer } from './placement.tsx'
 import { paneKind } from './lookups.ts'
+import { startCase } from './MachineAuthNotice.tsx'
 import { useMachines } from './state.tsx'
 import { Picker } from './picker.tsx'
 import { score } from './score.ts'
 
-type Kind = ReturnType<typeof paneMenu>[number]
-
 /** How long the pointer rests on a pane's row before what it shows is fetched. */
 const DWELL = 100
+
+/** Why a thread has no panes to open: nothing's there to open them. */
+const whyNone = (machine: MachineEntry | undefined, thread: ThreadInfo) =>
+  isStart(thread.id) ? 'Not started yet'
+    : thread.copy?.ended ? thread.copy.ended.title
+    : machine && machine.state !== 'connected' ? `${startCase(nounOf(machine))} is offline` : 'No panes to open here'
 
 export function PanePicker({ machine, thread, onClose }: { machine: string; thread: ThreadInfo; onClose(): void }) {
   const registry = useRegistry()
   const where = { machine, thread }
-  const kinds = paneMenu(registry, useLayout(where).placed, where)
   const entry = useMachines().find((m) => m.id === machine)
-  const open = ({ kind, title }: Kind) => {
+  const { kinds } = usePaneMenu(entry, thread)
+  const open = ({ kind, title }: PaneOffer) => {
     onClose()
     // A failure shows in the action log, as every dispatch's does.
     registry.router.dispatch('pane.open', { thread: thread.id, kind }, { machine, source: 'pane picker' }).catch((error) => console.error(`Opening ${title}`, error))
@@ -46,13 +52,13 @@ export function PanePicker({ machine, thread, onClose }: { machine: string; thre
   }
   return (
     <div style={{ display: 'contents' }} onPointerOver={pointed}>
-      <Picker<Kind> label="Open a pane" className="pane-picker" placeholder={`Open a pane for ${thread.title}`} items={kinds} onClose={onClose}
+      <Picker<PaneOffer> label="Open a pane" className="pane-picker" placeholder={`Open a pane for ${thread.title}`} items={kinds} onClose={onClose}
         filter={(all, query) => all.map((item) => ({ item, rank: score(item.title, query) })).filter((m) => m.rank > 0).sort((a, b) => b.rank - a.rank).map((m) => m.item)}
         row={({ kind, title, icon }) => {
           const Icon = icon ?? SquareSplitHorizontalIcon
           return { key: kind, glyph: <Icon size={15} aria-hidden />, title: <span data-pane-kind={kind}>{title}</span> }
         }}
-        empty={kinds.length ? 'No pane by that name' : 'No panes to open here'}
+        empty={kinds.length ? 'No pane by that name' : whyNone(entry, thread)}
         onPick={open} />
     </div>
   )

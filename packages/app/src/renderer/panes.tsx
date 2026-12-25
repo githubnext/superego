@@ -45,6 +45,7 @@ import { HeaderSlot, PANE_PRIORITY, PaneHeader, PaneItem, PaneNote } from './pan
 import { insertInComposer } from './composer-items.ts'
 import { noteEngaged } from './pane-target.ts'
 import { noteLocalFocus, useLocalFocus } from './pane-focus.ts'
+import { besideWaking, isWaking, useWaking, withWaking, type WakingPane } from './waking-panes.ts'
 import { BRING_FORWARD, focusRegion, passFocusOn } from './focus.ts'
 import { bringColumnIntoView } from './column-view.ts'
 import { scrollBehavior } from './scroll.ts'
@@ -170,7 +171,9 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
   const dispatch = registry.router.dispatch
   const threadKey = `${machine.id}/${thread.id}`
   // In the thread's order; while a move from the strip is on its way to the thread, in the order asked for.
-  const served = shownPanes(registry, { machine: machine.id, thread })
+  // Those on their way (their machine waking for them) at the end, where they'll be.
+  const waking = useWaking(machine.id, thread.id)
+  const served = besideWaking(shownPanes(registry, { machine: machine.id, thread }), waking)
   const [asked, setAsked] = useState<{ thread: string; order: string[] }>()
   const panes = arranged(served, asked?.thread === threadKey ? asked.order : undefined)
   const servedOrder = served.map((pane) => pane.id).join()
@@ -183,7 +186,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
   const where = { machine: machine.id, thread }
   const title = (pane: Pane) => paneTitle(registry, pane, where)
   // A pane of a view's kind can move to the other places the view fits, from its tab's ···.
-  const isView = (pane: Pane) => registry.views.some((v) => v.id === pane.kind && v.fits.includes('pane'))
+  const isView = (pane: Pane) => !isWaking(pane.id) && registry.views.some((v) => v.id === pane.kind && v.fits.includes('pane'))
   const swipeEdgeRef = useContext(SwipeEdgeRef)
   const narrow = useNarrow()
   const [defaultLayout] = useAppSetting<PaneLayout>(PANE_LAYOUT)
@@ -248,7 +251,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
 
   // The focused column, in this window (pane-focus.ts): a pane, or (none, or one that closed) the thread. Taken from
   // the thread as it's first shown here; then only this window's own moves it, never another device's.
-  const local = useLocalFocus(machine.id, thread)
+  const local = useLocalFocus(machine.id, withWaking(machine.id, thread))
   const focused = panes.find((p) => p.id === local)?.id
 
   // The pane in front of the stack, by thread, kept in this window (in either layout, for when it's stacked).
@@ -277,7 +280,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
   // What this window draws beside the thread, told its machine as it settles (window-lease.ts): acts in a pane go to
   // the window the user is in.
   useEffect(() => {
-    showsThread(machine.id, { thread: thread.id, drawn: ids, visible: () => ids.filter(paneShown) })
+    showsThread(machine.id, { thread: thread.id, drawn: ids.filter((id) => !isWaking(id)), visible: () => ids.filter((id) => !isWaking(id) && paneShown(id)) })
   }, [threadKey, ids.join(), front, maximized, focused])
   useEffect(() => () => showsThread(machine.id, undefined), [machine.id])
   // Esc restores it, unless something in the column took it (the prompt's, leaving it for the transcript) (an editor's search, a terminal) or it's pressed in a dialog.
@@ -954,10 +957,12 @@ function AddToMessage({ title, onAdd, problem }: { title: string; onAdd?: () => 
 export function PaneBody({ machine, thread, pane }: PaneProps) {
   const registry = useRegistry()
   const kind = paneKind(registry, pane.kind, { machine: machine.id, thread })
+  const waking = useWaking(machine.id, thread.id).find((w) => (w.open ?? w.id) === pane.id)
+  if (waking && !waking.open) return <PaneAsleep machine={machine} waking={waking} />
   if (!kind) return <MissingPane machine={machine} thread={thread} kind={pane.kind} />
   // Its machine at rest, nothing answers a pane: it waits in its place, as it was, for the machine to be up.
   // One with edits not yet saved stays drawn: they're only there.
-  if (resting(machine) && !unsavedInPane(machine.id, thread.id, pane.id).length) return <PaneAsleep machine={machine} />
+  if (resting(machine) && !unsavedInPane(machine.id, thread.id, pane.id).length) return <PaneAsleep machine={machine} waking={waking} />
   const Component = kind.component
   const scope = styleScope(kind.owner)
   // A view open as a pane is drawn for its thread: its placement hooks read and change that thread's places. A web page
@@ -974,13 +979,25 @@ export function PaneBody({ machine, thread, pane }: PaneProps) {
   )
 }
 
-/** A pane whose machine sleeps, or is on its way up: a word, and the way to wake it. */
-function PaneAsleep({ machine }: { machine: MachineEntry }) {
-  const { wake, failure } = useWake(machine)
+/**
+ * A pane whose machine sleeps, or is on its way up: a word, and the way to wake it. `waking`: picked meanwhile, the
+ * machine woken for it; or why it isn't open, to try again.
+ */
+function PaneAsleep({ machine, waking }: { machine: MachineEntry; waking?: WakingPane | undefined }) {
+  const dispatch = useRegistry().router.dispatch
+  const own = useWake(machine)
+  const failure = waking ? waking.failure : own.failure
+  const up = waking ? failure === undefined : machine.state === 'waking'
+  const again = () => {
+    if (!waking) return own.wake()
+    const { thread, kind, title, params } = waking
+    dispatch('pane.open', { thread, kind, ...(title ? { title } : {}), ...(params !== undefined ? { params } : {}) }, { machine: machine.id, source: 'wake' })
+      .catch((error: unknown) => console.error(`Opening ${kind} failed`, error))
+  }
   return (
     <div className="pane-empty pane-asleep">
-      <p>{machine.state === 'waking' ? 'Waking…' : 'Asleep'}</p>
-      {machine.state === 'asleep' && <Button onClick={wake}>Wake</Button>}
+      {(up || resting(machine)) && <p>{up || machine.state === 'waking' ? 'Waking…' : 'Asleep'}</p>}
+      {!up && (waking || machine.state === 'asleep') && <Button onClick={again}>{resting(machine) ? 'Wake' : 'Try again'}</Button>}
       {failure && <p className="setting__error superego-selectable" role="alert">{failure}</p>}
     </div>
   )

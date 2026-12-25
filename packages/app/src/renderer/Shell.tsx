@@ -35,6 +35,7 @@ import { SettingsView } from './SettingsView.tsx'
 import { Palette } from './Palette.tsx'
 import { AllThreads } from './AllThreads.tsx'
 import { PanePicker } from './pane-picker.tsx'
+import { withWaking } from './waking-panes.ts'
 import { InspectLayer, toggleInspect, useInspecting } from './inspect.tsx'
 import { HotkeyHints } from './hotkey-hints.tsx'
 import { ActionLog, runsBare } from './actions.tsx'
@@ -159,7 +160,7 @@ export function Shell() {
     // The selected one too while it's not among them (the Superego agent's, hidden; an archived one).
     threadOf: (s) => {
       const found = allThreads[s.machine]?.find((x) => x.id === s.thread) ?? (s.machine === selection?.machine && s.thread === selection.thread ? thread : undefined)
-      return found?.panes ? { ...found, panes: shownPanes(registry, { machine: s.machine, thread: found }) } : found
+      return found && withWaking(s.machine, found.panes ? { ...found, panes: shownPanes(registry, { machine: s.machine, thread: found }) } : found)
     },
     projects, steps: model.steps, appSetting: (key) => watched<SettingsSnapshot>(APP, 'settings.watch', {})?.values[key] as never,
     projectsShown: () => model.rows.map((row) => row.id),

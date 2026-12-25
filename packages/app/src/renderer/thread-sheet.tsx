@@ -18,7 +18,7 @@ import { continueThread } from './thread-actions.tsx'
 import { sayFailure } from './sidebar/state.ts'
 import type { ViewProps } from './extension-api.ts'
 import { useRegistry, type Registry, styleScope } from './registry.tsx'
-import { paneMenu, PlacedViews, Slot, useLayout, viewsIn, ViewScopeProvider } from './placement.tsx'
+import { PlacedViews, Slot, useLayout, usePaneMenu, viewsIn, ViewScopeProvider } from './placement.tsx'
 import { withMenuButton } from './view-menu.tsx'
 import { Contained } from './contained.tsx'
 import { controlOf } from './overflow.tsx'
@@ -49,7 +49,7 @@ export function ThreadSheet({ machine, thread, open, onOpenChange, handle, conta
   const registry = useRegistry()
   const where = { machine: machine.id, thread }
   const { placed } = useLayout(where)
-  const kinds = paneMenu(registry, placed, where)
+  const { kinds } = usePaneMenu(machine, thread)
   const besides = viewsIn(registry, placed, 'beside', where)
   const pinned = isPinned(useProjects().pins, { machine: machine.id, thread: thread.id })
   const renaming = useRenaming() === `${machine.id}/${thread.id}`

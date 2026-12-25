@@ -6,7 +6,7 @@
 // (profile-style.ts). Where a profile lives says how far its UI reaches: a project's profile's mention sources are its
 // project's (`Owner.project`), seen in that project's threads only. An extension the user installed on a machine (`Owner.installed`) is the app's, as a bundled one is.
 import { createContext, useContext, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
-import { contractProblem, Lifetime, mentionKindProblem, parseVersion, UNVERSIONED } from '@superegotools/protocol'
+import { contractProblem, Lifetime, mentionKindProblem, paneKindAbout, parseVersion, UNVERSIONED } from '@superegotools/protocol'
 import type { AppConfig, DataViewInfo, DeclaredSection, ExtensionAbout, ExtensionManifest, ProfileRef, SettingsSnapshot, ThreadInfo } from '@superegotools/protocol'
 import { createWindowRouter, type WindowAction, type WindowContext, type WindowRouter } from './actions.tsx'
 import { watched } from './client.ts'
@@ -101,6 +101,12 @@ export function uiProblemsOf(registry: Pick<Registry, 'problems' | 'profileProbl
 }
 /** The profile's scope `where` draws in, if its thread has a profile. */
 export const scopeOf = (where: On | undefined) => where?.thread?.profile ? profileScope(where.machine, where.thread.profile) : undefined
+
+/** The params that tell a pane kind's panes apart (`PaneKindAbout.key`), as the app's extensions describe theirs. */
+const paneKeyOf = (extensions: readonly ExtensionAbout[], kind: string): string[] | undefined => {
+  const about = extensions.map((e) => e.panes?.[kind]).find((found) => found !== undefined)
+  return about === undefined ? undefined : paneKindAbout(about).key
+}
 
 /** Everything the app's extensions registered, in the order they were listed, each with its owner. */
 export type Registry = {
@@ -213,7 +219,7 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
       ...(version ? { version } : {}), ...(api ? { api } : {}), ...(panes ? { panes } : {}),
     })),
     slots: { 'header.chips': [], 'thread.badge': [], 'thread.menu': [], 'sidebar.heading': [], 'composer.above': [], 'composer.footer': [], 'draft.below': [], 'thread.lead': [], 'details.section': [], 'editor.side': [], 'editor.bar': [], 'overlay': [], 'home.section': [], 'onboarding': [], 'welcome': [] },
-    views: [], dataViews: {}, machineExtensions: {}, machineOwners: {}, tools: [], entries: [], links: [], codeBlocks: [], panes: [], problems: {}, profileProblems: {}, work: [], settings: [], newThreadFields: [], router: createWindowRouter(), appSettings: [], themes: [], completions: [], sentWith: [], mentions: [], commands: [], sidebarFilters: [], destinations: [], asks: [], paneSuggestions: [], listeners: [],
+    views: [], dataViews: {}, machineExtensions: {}, machineOwners: {}, tools: [], entries: [], links: [], codeBlocks: [], panes: [], problems: {}, profileProblems: {}, work: [], settings: [], newThreadFields: [], router: createWindowRouter({ paneKey: (kind) => paneKeyOf(registry.extensions, kind) }), appSettings: [], themes: [], completions: [], sentWith: [], mentions: [], commands: [], sidebarFilters: [], destinations: [], asks: [], paneSuggestions: [], listeners: [],
     window: {
       focused: typeof document === 'undefined' || document.hasFocus(),
       visible: typeof document === 'undefined' || document.visibilityState !== 'hidden',

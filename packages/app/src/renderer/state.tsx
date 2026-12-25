@@ -4,6 +4,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { isStart, JOBS, placeKey, type Job, AUTH_REJECTED, DATA_VIEWS, INSTALLED_UIS, PROFILE_CHANGED, type ProfileChange, PROFILES_ALLOWED, PROJECTS, type Json, type ProfileRef, type Project as ProjectInfo, type ThreadPlace, type ProviderRejection, type ThreadInfo } from '@superegotools/protocol'
 import { isLive, named, isReadable } from './machine-state.ts'
+import { settleWaking } from './waking-panes.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { has, machine as client, useAppSetting, useHiddenThreads, useMachineList, useSnoozedThreads, useThreads as useThreadsWatch, useValue } from './client.ts'
 import { asShown } from './away-threads.ts'
@@ -486,6 +487,8 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
     }, (error: unknown) => console.error(`Asking where thread ${selection.thread} is now failed`, error))
     return () => { alive = false }
   }, [lost, knows])
+  // A pane picked asleep takes its place as its thread has it (waking-panes.ts).
+  useEffect(() => settleWaking(threads), [threads])
   // A pane's kept web page (kept-web-views.ts) goes as the pane closes or its thread is archived; on a machine whose
   // threads aren't known (yet, or while it's away), it stays.
   useEffect(() => pruneWebViews(({ machine, thread, pane }) => {

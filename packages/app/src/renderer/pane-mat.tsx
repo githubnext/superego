@@ -16,7 +16,7 @@ import { createStore } from './local-state.ts'
 import { Contained } from './contained.tsx'
 import { useShortcut } from './keys.ts'
 import { paneKind } from './lookups.ts'
-import { paneMenu, useLayout } from './placement.tsx'
+import { usePaneMenu } from './placement.tsx'
 import { drawnIn, useRegistry, useRegistryVersion, type Owned, type Registry, styleScope } from './registry.tsx'
 
 /** What the ask puts in the thread's composer, unsent. */
@@ -51,7 +51,7 @@ function MatOffers({ machine, thread }: { machine: MachineEntry; thread: ThreadI
   useRegistryVersion(registry)
   const dispatch = registry.router.dispatch
   const where = { machine: machine.id, thread }
-  const { placed } = useLayout(where)
+  const { kinds } = usePaneMenu(machine, thread)
   const keys = useShortcut('pane.pick')
   // Each suggestion as its hook says now (`SuggestionHost`), by its registration.
   const [said, setSaid] = useState<ReadonlyMap<Entry, PaneSuggestion>>(new Map())
@@ -70,7 +70,7 @@ function MatOffers({ machine, thread }: { machine: MachineEntry; thread: ThreadI
     return s && kind ? [{ key: `s${i}`, kind: s.kind, title: s.title, ...(s.params ? { params: s.params } : {}), ...(s.detail !== undefined ? { detail: s.detail } : {}), icon: s.icon ?? kind.icon }] : []
   })
   const taken = new Set(suggested.map((s) => s.kind))
-  const menu: Offer[] = paneMenu(registry, placed, where).filter((m) => !taken.has(m.kind)).map((m) => ({ key: `k:${m.kind}`, kind: m.kind, title: m.title, icon: m.icon }))
+  const menu: Offer[] = kinds.filter((m) => !taken.has(m.kind)).map((m) => ({ key: `k:${m.kind}`, kind: m.kind, title: m.title, icon: m.icon }))
   const [lead, ...others] = suggested
   const rest = [...others, ...menu]
 

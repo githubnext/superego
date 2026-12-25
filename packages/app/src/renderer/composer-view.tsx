@@ -11,6 +11,7 @@ import { isLive, isReadable } from './machine-state.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { extensionCommands, useRegistry } from './registry.tsx'
 import { sentWithIn, shownPanes } from './lookups.ts'
+import { withWaking } from './waking-panes.ts'
 import { Slot } from './placement.tsx'
 import { Answering } from './waiting.tsx'
 import { NoModel } from './Setup.tsx'
@@ -243,7 +244,8 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
   // Opened, it takes the keyboard while the thread is its focused column (not from a dialog open over it); a pane
   // focused, that pane does (panes.tsx).
   const registry = useRegistry()
-  const paneFocused = shownPanes(registry, { machine: machine.id, thread }).some((pane) => pane.id === localFocus(machine.id, thread))
+  const paned = withWaking(machine.id, thread)
+  const paneFocused = shownPanes(registry, { machine: machine.id, thread: paned }).some((pane) => pane.id === localFocus(machine.id, paned))
   useEffect(() => { if (autoFocusOnOpen(input.current) && !paneFocused) input.current?.focus() }, [thread.id])
   // Files going with the next message: picked, dropped on the composer or pasted into it.
   const target = threadTarget(machine.id, thread.id)
