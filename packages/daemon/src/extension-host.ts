@@ -40,8 +40,8 @@ export const RESERVED = new Set([
   'outside', 'onboarding',
   // A connection's own (heartbeat, channels), who is connected, and the machines this one reaches.
   'ping', 'ch', 'clients', 'client', 'machine', 'machines', 'relay',
-  // Threads not at hand (away/): places to start one, jobs, messages held.
-  'place', 'places', 'job', 'jobs', 'held',
+  // Threads not at hand (away/): places to start one, jobs, messages held; what a machine an extension owns asks of home.
+  'place', 'places', 'job', 'jobs', 'held', 'home',
   // What its data folder holds, and cleaning it up (Settings → Remote & Access → Storage).
   'storage',
   // Not a namespace: an extension of this name would have the machine's preset (`extensions.preset`) as its switch.
