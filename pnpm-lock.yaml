@@ -232,6 +232,9 @@ importers:
       '@superegotools/daemon':
         specifier: workspace:*
         version: link:../packages/daemon
+      '@superegotools/decisions':
+        specifier: workspace:*
+        version: link:../extensions/decisions
       '@superegotools/files':
         specifier: workspace:*
         version: link:../extensions/files
@@ -563,6 +566,37 @@ importers:
       '@superegotools/thread-tools':
         specifier: workspace:*
         version: link:../thread-tools
+      '@types/react':
+        specifier: ^19
+        version: 19.3.0
+      react:
+        specifier: ^19
+        version: 19.3.1
+
+  extensions/decisions:
+    dependencies:
+      '@earendil-works/pi-durable':
+        specifier: 1.11.0
+        version: 1.11.0(patch_hash=e17e597db87408f7c532c20e3ab3aedd05e630c4fdfc6f57490dbdd529508ec0)(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(react@19.3.1)(undici@7.30.2)(ws@8.23.0)(zod@4.6.7)
+      '@earendil-works/pi-schema':
+        specifier: 1.11.0
+        version: 1.11.0
+      '@superegotools/app':
+        specifier: workspace:*
+        version: link:../../packages/app
+      '@superegotools/daemon':
+        specifier: workspace:*
+        version: link:../../packages/daemon
+      '@superegotools/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
+    devDependencies:
+      '@superegotools/agent-ui':
+        specifier: workspace:*
+        version: link:../agent-ui
+      '@superegotools/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
       '@types/react':
         specifier: ^19
         version: 19.3.0
@@ -1536,6 +1570,9 @@ importers:
       '@superegotools/daemon':
         specifier: workspace:*
         version: link:../packages/daemon
+      '@superegotools/decisions':
+        specifier: workspace:*
+        version: link:../extensions/decisions
       '@superegotools/mentions':
         specifier: workspace:*
         version: link:../extensions/mentions

@@ -18,6 +18,7 @@
     "@superegotools/artifacts": "workspace:*",
     "@superegotools/browser": "workspace:*",
     "@superegotools/superego-agent": "workspace:*",
+    "@superegotools/decisions": "workspace:*",
     "@superegotools/files": "workspace:*",
     "@superegotools/focus": "workspace:*",
     "@superegotools/git": "workspace:*",

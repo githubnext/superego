@@ -14,6 +14,7 @@
     "@superegotools/antigravity-agent": "workspace:*",
     "@superegotools/claude-agent": "workspace:*",
     "@superegotools/daemon": "workspace:*",
+    "@superegotools/decisions": "workspace:*",
     "@superegotools/mentions": "workspace:*",
     "@superegotools/protocol": "workspace:*",
     "@superegotools/suggestions": "workspace:*",

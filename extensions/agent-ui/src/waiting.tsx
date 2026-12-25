@@ -1,8 +1,8 @@
 // What the agent waits on: its questions (ask_user) and forms (ask_ui), oldest first, as the thread's asks
 // (`superego.asks`): the window draws each in full at the end of the transcript, where the agent asked, and above the
 // composer a line about the one it answers. Answered, each stays there as its call's row (transcript.tsx).
-import { useDispatch, useValue, type AnsweredFrom, type Ask, type MachineEntry } from '@superegotools/app/ui'
-import type { Reply, ThreadInfo } from '@superegotools/protocol'
+import { useDispatch, useMethod, useValue, type AnsweredFrom, type Ask, type MachineEntry } from '@superegotools/app/ui'
+import { decisionName, decisionWords, replacedBy, type Decision, type Reply, type ThreadInfo } from '@superegotools/protocol'
 import { answerOf, partsOf } from './question.ts'
 import { about, ANSWER, ASK_USER, WAITING, type Waiting as Entry } from './shared.ts'
 
@@ -11,10 +11,22 @@ type Here = { machine: MachineEntry; thread: ThreadInfo }
 /** A question's Markdown as an ask's title, in a line of plain words. */
 const titleOf = (markdown: string) => markdown.replace(/\*\*|__|`/g, '').replace(/\s*\n\s*/g, ' ').trim()
 
+/** Words as Markdown shows them, its marks escaped. */
+const escaped = (text: string) => text.replace(/[\\`*_[\]<>#|~]/g, (c) => `\\${c}`)
+
 /** The thread's agent's questions and forms waiting, as asks: none where the daemon half isn't set up. */
 export function useAgentAsks({ machine, thread }: Here): Ask[] {
   const waiting = useValue<Entry[]>(machine, WAITING, { scope: thread.id }) ?? []
   const dispatch = useDispatch()
+  // One on record that would replace another says which, as that stands now.
+  const onRecord = waiting.some((w) => w.decision) && machine.state === 'connected' && !thread.copy
+  const { data: scope } = useMethod<string>(machine.id, 'decisions.scope', { thread: thread.id }, { enabled: onRecord })
+  const records = useValue<Decision[]>(onRecord && scope ? machine : undefined, 'decisions.records', { scope: scope ?? '' })
+  const replacing = (id: string | undefined): { type: 'markdown'; text: string }[] => {
+    const d = records?.find((o) => o.id === id)
+    const over = d && replacedBy(records!, d)
+    return over ? [{ type: 'markdown', text: `Your answer replaces ${escaped(decisionWords(over)).replace(`${decisionName(over)}:`, `[${decisionName(over)}](decision:${over.id}):`)}` }] : []
+  }
   // `from`: where it was answered, when not here (a lead's board), kept with the answer.
   const answer = (id: string, reply: Partial<Reply>, from?: AnsweredFrom) =>
     dispatch(ANSWER, { id, ...reply, ...(from ? { from } : {}) }, { machine: machine.id, source: about.name })
@@ -26,7 +38,7 @@ export function useAgentAsks({ machine, thread }: Here): Ask[] {
       const { options } = entry
       return {
         key: entry.id, at: entry.at, kind: 'Question', tone: 'ask',
-        title: titleOf(ask), face: context ? [{ type: 'markdown', text: context }] : [], options,
+        title: titleOf(ask), face: [...(context ? [{ type: 'markdown' as const, text: context }] : []), ...replacing(entry.decision)], options,
         pick: (index, from) => answer(entry.id, { text: options[index]!.label }, from),
         // A number typed picks that option.
         reply: { placeholder: options.length ? 'Or answer in your own words…' : 'Your answer…', send: (typed, from) => answer(entry.id, { text: answerOf(typed, options) }, from) },

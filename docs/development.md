@@ -69,6 +69,7 @@ Extensions & MCP) or per profile (`without`).
 | `thread-reports` | a thread started by another tells it when it finishes, fails or waits on a question |
 | `superego-agent` | Superego's own agent: one hidden thread per machine, its prompt and setup tools |
 | `agent-ui` | `ask_user`, `ask_ui`, `show_ui`, `open_ui`/`update_ui`: questions and blocks from the agent |
+| `decisions` | a project's decisions: `decide` and `decision_fix`, each machine its own threads' (`kept.ts`; what may happen to one, `records.ts`), what stands told to new agents, the row in threads and on Lead's board, the Decisions pane, the count on a project; `superego do decisions.list` |
 | `git` | Changes (`⌘⇧D`): the thread's folder's changes, drawn by the kit's diffs (@pierre/diffs, loaded only when shown), each file's patch read as it's scrolled to |
 | `github` | a thread's pull requests: attached by `gh pr create`, its branch or by hand; their state in the title bar and sidebar, their own pane (with the description and conversation, and the files changed with their diffs, drawn by the kit's diffs as Changes draws them), `pr_view` |
 | `browser` | Browser: a web page or an HTML file the agent wrote, beside the thread, and the agent's `browser_*` tools to use its page |

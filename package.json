@@ -23,6 +23,7 @@
     "release": "pnpm --filter superego release",
     "update-key": "pnpm --filter superego update-key",
     "eval": "node evals/run.ts",
+    "eval:decisions": "node evals/decisions.ts",
     "ui:playground": "pnpm --filter @superegotools/ui playground",
     "ui:playground:build": "pnpm --filter @superegotools/ui playground:build"
   },

@@ -22,6 +22,7 @@
     { "path": "extensions/files" },
     { "path": "extensions/git" },
     { "path": "extensions/github" },
+    { "path": "extensions/decisions" },
     { "path": "extensions/tasks" },
     { "path": "extensions/suggestions" },
     { "path": "extensions/links" },

@@ -2,8 +2,8 @@
 // transcript's end then, waiting.tsx), then the question with the answer it got, or the form locked on it. show_ui: its
 // blocks, live for good (what's pressed is the user's next message). open_ui and update_ui: a line that opens the pane
 // again.
-import { Blocks, Markdown, Question, useDispatch, useValue, type MachineEntry, type ToolCallProps } from '@superegotools/app/ui'
-import type { ThreadInfo } from '@superegotools/protocol'
+import { Blocks, Markdown, Question, useDispatch, useMethod, useValue, type MachineEntry, type ToolCallProps } from '@superegotools/app/ui'
+import { currentDecision, decisionName, type Decision, type ThreadInfo } from '@superegotools/protocol'
 import { partsOf } from './question.ts'
 import { useReplyToThread } from './reply.ts'
 import { about, KIND, UPDATE, WAITING, type AskDetails, type From, type QuestionDetails, type Spec, type Waiting } from './shared.ts'
@@ -36,8 +36,20 @@ export function Asked({ machine, thread, call, result, live }: ToolCallProps) {
           ? <AnsweredThere from={details.from} answer={answer} />
           : picked < 0 && <div className="agent-ui-asked__answer">{answer !== undefined ? <>→ {answer}</> : result.isError ? failure(result.text) : 'Not answered'}</div>}
       </Question>
+      {details?.decision && <OnRecord machine={machine} thread={thread} id={details.decision} />}
     </section>
   )
+}
+
+/** The decision a question became, by its number, and what stands where it was changed since. */
+function OnRecord({ machine, thread, id }: { machine: MachineEntry; thread: ThreadInfo; id: string }) {
+  const { data: scope } = useMethod<string>(machine.id, 'decisions.scope', { thread: thread.id }, { enabled: machine.state === 'connected' && !thread.copy })
+  const all = useValue<Decision[]>(scope && machine.state === 'connected' && !thread.copy ? machine : undefined, 'decisions.records', { scope: scope ?? '' })
+  const d = all?.find((o) => o.id === id)
+  if (!d) return null
+  const now = currentDecision(all!, d)
+  const link = (o: Decision) => `[${decisionName(o) ?? 'a decision'}](decision:${o.id})`
+  return <div className="agent-ui-asked__answer"><Markdown text={`On record as ${link(d)}${now !== d ? `, now ${link(now)}: ${plain(now.answer?.text ?? now.choice)}` : ''}`} compact /></div>
 }
 
 /** Words as Markdown shows them, its marks escaped. */
