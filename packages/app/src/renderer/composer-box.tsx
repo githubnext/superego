@@ -367,7 +367,7 @@ function ItemChip({ item, onRemove }: { item: HeldItem; onRemove(): void }) {
   const image = item.files.find((file) => file.mimeType.startsWith('image/'))
   const src = image && `data:${image.mimeType};base64,${image.data}`
   const chip = (
-    <span className={`attachment composer-item ${item.icon ? 'attachment--chip' : ''}`}>
+    <span className={`attachment composer-item ${item.icon ? 'attachment--chip' : ''} ${item.words ? 'is-words' : ''}`}>
       {item.icon ? <span className="attachment__icon">{item.icon}</span> : src ? <img src={src} alt="" /> : <span className="attachment__icon"><FileIcon size={14} aria-hidden /></span>}
       <span className="attachment__name">{item.label}</span>
       <button type="button" className="attachment__remove" aria-label={`Remove ${item.label}`} onClick={onRemove}>×</button>

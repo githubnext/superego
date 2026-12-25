@@ -519,6 +519,7 @@ function ProjectLines({ row: given, index, folds, folded, word, failed, attempt 
               {!lines && lead && <BackMark thread={lead.thread} />}
               <Said word={word} at={row.activeAt} />
             </span>
+            <span className="psb-row__badges"><ProjectBadges row={row} /></span>
             {canFold && (
               <button type="button" tabIndex={-1} className="psb-caret" aria-expanded={!folded} aria-label={`${folded ? 'Expand' : 'Collapse'} ${row.name}`}
                 onClick={(event) => { event.stopPropagation(); setFold([row.id], !folded) }}>
@@ -545,6 +546,15 @@ function ProjectLines({ row: given, index, folds, folded, word, failed, attempt 
       </List>
     </section>
   )
+}
+
+/** What extensions count of a project (`project.badge`), as this computer has it, else the first machine reached. */
+function ProjectBadges({ row }: { row: ProjectRow }) {
+  const machines = useMachines()
+  const on = row.machines.flatMap((seat) => machines.find((m) => m.id === seat.id && isLive(m)) ?? [])
+  const machine = on.find((m) => m.id === 'local') ?? on[0]
+  if (!machine) return null
+  return <Slot name="project.badge" props={{ machine, project: { id: row.id, name: row.name }, ...(row.lead ? { conversation: { machine: row.lead.machine, thread: row.lead.thread.id } } : {}) }} />
 }
 
 /** How many of a project's threads are snoozed, on its machines. */

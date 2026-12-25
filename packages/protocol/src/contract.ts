@@ -371,11 +371,15 @@ import type { ExtensionAbout } from './app.ts'
  * `MachineOwner.pack`, asked as it goes to sleep, brings here what must outlive it; `stop` is given that and may answer a
  * sign of that sleep (`Stopped`), `slept` says which one it's in, and `archive` works by the `pack` (`MachineArchive.pack`), or
  * answers `start`.
+ * 5.99: decisions, a project's (`Decision`, `decisionName`): kept by the Decisions extension, drawn as one row wherever
+ * they turn up. The slots `project.badge` (on a project's row in the sidebar) and `lane.below` (under a lane on a board of
+ * them), a composer item's `words` (what its chip writes at the head of the message), `projects.onChange`, `Project.was`,
+ * a `key` to say one thing once under (`threads.send`, `notice`, `sent`), `OutgoingMessage.requestId` and `threads.message`.
  * Minor: something added (an extension that uses it asks for `^5.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.98.0'
+export const EXTENSION_API = '5.99.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

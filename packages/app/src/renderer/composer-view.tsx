@@ -28,7 +28,7 @@ import { ComposerBox, useAttachmentReads, SendButton } from './composer-box.tsx'
 import { dismissSent, dismissTarget, restoreTarget, selectionsNow, useComposerTarget, viewToSend } from './pane-target.ts'
 import { localFocus } from './pane-focus.ts'
 import { givenBackSelection } from './pane-reference.tsx'
-import { afterTyped, composerItems, focusTaken, insertWords, takeInserted, takeWritten, setComposerItems, useComposerItems, useFocusAsked } from './composer-items.ts'
+import { afterTyped, composerItems, focusTaken, insertWords, takeInserted, hasStart, takeStart, takeWritten, setComposerItems, useComposerItems, useFocusAsked, withWords } from './composer-items.ts'
 import { commandIn } from './slash-commands.ts'
 import type { ComposerCommand } from './composer.ts'
 import { ArchiveFailed } from './clear-thread.ts'
@@ -212,6 +212,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
     touch: () => bumpClaim((n) => n + 1),
   }), [])
   const claim = claims.at(-1)
+  const claimed = Boolean(claim)
   // A draft per thread, kept until it's sent: switching threads or reloading doesn't lose it.
   // A pending answer is neither the message in progress nor another card's answer.
   const draft = claim?.draftKey ? `answer.${machine.id}.${claim.draftKey}` : `draft.${machine.id}.${thread.id}`
@@ -264,7 +265,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
   const paneTarget = useComposerTarget(where, thread.panes)
   const withView = has(machine, 'pane-view')
   useEffect(() => {
-    if (!focusAsked) return
+    if (!focusAsked && !(!claimed && hasStart(where))) return
     const box = input.current
     let typed = box?.value ?? text, caret: number | undefined
     // Words put in from elsewhere (Inspect mode's identifiers, a pane's mention) go where the caret was left, a space
@@ -274,13 +275,16 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
     // Words to send again or change (a sent message reused, one forked to write again): after what's typed, the caret after them.
     const written = takeWritten(where)
     if (written.length) { typed = afterTyped(typed, written); caret = typed.length }
+    // Not while the box holds an answer: that's another message's start, for when the answer is given.
+    const start = claimed ? undefined : takeStart(where)
+    if (start && !typed.trim()) { typed = start; caret = typed.length }
     if (caret !== undefined) {
       setText(typed)
       focusAt(caret)
     }
     box?.focus()
     focusTaken(where)
-  }, [focusAsked, where])
+  }, [focusAsked, where, claimed])
   // Messages you'd queued, given back as the thread was stopped from this window: after what's typed, each its own
   // paragraph, in order, their files with them. Their words as the transcript shows them: without what extensions
   // put in (a skill named) or the files' tags. The lines the last went with, selected beside the thread, the target again.
@@ -337,7 +341,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
     const sending = claim ? [] : files
     const sendingItems = claim ? [] : items
     const attachments = [...sending, ...sendingItems.flatMap((item) => item.files)]
-    if (!value && !attachments.length) return
+    if (!value && !attachments.length && !sendingItems.some((item) => item.words)) return
     // A command runs instead: `/clear` with what's typed after it and what goes with it, `/compact` with what's typed,
     // `/archive`, an extension's with what's typed.
     const found = claim || plain ? undefined : commandIn(value, thread, extensionCommands(registry, machine.id, thread))
@@ -359,7 +363,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
       // On record until its own answer comes (attempts.ts): what follows may take a while.
       if (!command) attempt = begin(sent, {
         machine: machine.id, method: 'thread.send',
-        params: { thread: thread.id, text: value, ...(busy ? { whenBusy } : {}), ...(view ? { view: view as unknown as Json } : {}) },
+        params: { thread: thread.id, text: withWords(sendingItems, value), ...(busy ? { whenBusy } : {}), ...(view ? { view: view as unknown as Json } : {}) },
       }, attachments, { box: target })
       if (putAway?.job.state === 'failed') {
         await keepWorking(dispatch, putAway)
@@ -367,7 +371,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
       }
       if (command?.command === 'clear') {
         // A new thread like this one in its place, sent the rest and the files.
-        const prompt = command.rest
+        const prompt = withWords(sendingItems, command.rest)
         await dispatch('thread.clear', { machine: machine.id, thread: thread.id, ...prompt ? { prompt } : {}, ...attachments.length ? { attachments } : {} }, { source: 'composer' })
         return
       }

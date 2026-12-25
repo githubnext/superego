@@ -59,7 +59,7 @@ function Drawn<S extends BehaviourSlot>({ name, props, frame, entries }: SlotDra
   return <>{entries.map((entry, index) => {
     const { component: Component, owner } = entry
     const key = `${owner.profile ?? ''}/${owner.extension}-${index}`
-    const drawn = <Contained key={key} name={owner.extension} scope={styleScope(owner)} inline={name === 'header.chips' || name === 'thread.badge' || name === 'editor.bar' || name === 'composer.footer'}><Component {...props} /></Contained>
+    const drawn = <Contained key={key} name={owner.extension} scope={styleScope(owner)} inline={name === 'header.chips' || name === 'thread.badge' || name === 'project.badge' || name === 'editor.bar' || name === 'composer.footer'}><Component {...props} /></Contained>
     return <Inspected key={key} info={() => ({ kind: 'slot', id: name, title: name, owner })}>{frame ? <Fragment key={key}>{frame(key, drawn)}</Fragment> : drawn}</Inspected>
   })}</>
 }

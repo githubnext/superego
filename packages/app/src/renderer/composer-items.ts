@@ -16,6 +16,11 @@ export type ComposerItem = {
   /** More of what it is, shown on hover: a few short lines, set as code. */
   detail?: string
   files: Attachment[]
+  /**
+   * (API ^5.99) What it writes at the head of the message as it's sent (a reference its extension reads there: `@decision:D9`),
+   * which its extension draws as a chip on the sent one (`composer.sentWith`). One of the same words is put in once.
+   */
+  words?: string
 }
 
 /** An item as the composer holds it: with an id of its own. */
@@ -32,15 +37,17 @@ const changed = () => { for (const listener of listeners) listener() }
 
 /**
  * Put `item` in the composer of `thread` on `machine`, after what's there, and give that composer the keyboard (once
- * it shows, if it doesn't yet).
+ * it shows, if it doesn't yet). `start` (API ^5.99): how the message starts, where nothing's typed yet ("Do this instead: ").
  *
  * ```ts
  * addToComposer({ machine: machine.id, thread: thread.id }, { label: '<button.primary>', files: [shot] })
  * ```
  */
-export function addToComposer(where: Where, item: ComposerItem) {
+export function addToComposer(where: Where, item: ComposerItem, { start }: { start?: string } = {}) {
   const key = keyOf(where)
-  held.set(key, [...held.get(key) ?? [], { ...item, id: newId() }])
+  const now = held.get(key) ?? []
+  if (!item.words || !now.some((i) => i.words === item.words)) held.set(key, [...now, { ...item, id: newId() }])
+  if (start) started.set(key, start)
   focusAsked = { key, at: Date.now() }
   changed()
 }
@@ -48,6 +55,8 @@ export function addToComposer(where: Where, item: ComposerItem) {
 /** Words put in a thread's draft from elsewhere, by key, for its composer to take: inserted where the caret was, or written after what's typed. */
 const inserted = new Map<string, string[]>()
 const written = new Map<string, string[]>()
+/** How a thread's next message starts, by key, unless something's typed. */
+const started = new Map<string, string>()
 /** `text` waiting in `words` for the thread's composer, which is asked to take the keyboard. */
 function put(words: Map<string, string[]>, where: Where, text: string) {
   const key = keyOf(where)
@@ -83,8 +92,21 @@ export function writeInComposer(where: Where, text: string) {
 /** What `writeInComposer` wrote in the thread's draft since it was last asked: the composer takes it into the draft. */
 export const takeWritten = (where: Where) => take(written, where)
 
+/** Whether the thread's message is still to start as `addToComposer` said. */
+export const hasStart = (where: Where) => started.has(keyOf(where))
+
+/** What `addToComposer` starts the thread's message with, taken: none once. */
+export function takeStart(where: Where): string | undefined {
+  const start = started.get(keyOf(where))
+  started.delete(keyOf(where))
+  return start
+}
+
 /** `typed` with `texts` after it, each its own paragraph. */
 export const afterTyped = (typed: string, texts: readonly string[]) => [typed.trim() ? typed.trimEnd() : '', ...texts].filter(Boolean).join('\n\n')
+
+/** What's typed with the items' own words before it, as it's sent. */
+export const withWords = (items: readonly ComposerItem[], typed: string) => [...items.flatMap((i) => i.words ?? []), typed].filter(Boolean).join(' ')
 
 /** What `insertInComposer` put in the thread's draft since it was last asked: the composer takes it into the draft. */
 export const takeInserted = (where: Where) => take(inserted, where)

@@ -706,7 +706,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     if (!origin.by && !origin.from) await snoozes.lookedAt(id)
     if (!m.meta.title) await updateMeta(id, (meta) => { meta.title = titleOf(text.trim() || attachments.map((a) => a.name).join(', ')) })
     const said = originOf(origin)
-    const words = await transformed(id, m, { text, attachments, ...said, ...(view ? { view } : {}) }, await contentOf(attachmentsDir(options.dataDir, id), text, attachments))
+    const words = await transformed(id, m, { text, attachments, ...said, requestId, ...(view ? { view } : {}) }, await contentOf(attachmentsDir(options.dataDir, id), text, attachments))
     // What the sending extension tells the agent alone, after what transforms made of the words.
     const told = Boolean(extra?.trim())
     const content = told ? [...typeof words === 'string' ? [{ type: 'text' as const, text: words }] : words, { type: 'text' as const, text: extra! }] : words
@@ -952,7 +952,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
    * those of extensions the thread goes without skipped, and a profile's for its own threads only. Untouched, it's sent
    * as it came.
    */
-  async function transformed(id: string, m: Mounted, message: Pick<OutgoingMessage, 'text' | 'attachments' | 'by' | 'exposure' | 'from' | 'view'>, content: string | MessageBlock[]) {
+  async function transformed(id: string, m: Mounted, message: Pick<OutgoingMessage, 'text' | 'attachments' | 'by' | 'exposure' | 'from' | 'view' | 'requestId'>, content: string | MessageBlock[]) {
     const without = extensions.withoutFor(id, m.meta)
     const applying = extensions.transformsFor(without, m.meta)
     if (!applying.length) return content
@@ -1194,6 +1194,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
 
   /** The threads as an extension reaches them (`superego.threads`), as `owner`. */
   function apiFor(owner: string, title = owner): DaemonApi['threads'] {
+    const keyOf = (key: string) => `${owner}:${key}`
     return {
       list: (options) => list(options),
       get: (id) => infoOf(id),
@@ -1207,14 +1208,21 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
         if ((params as { place?: unknown }).place !== undefined) throw consentRefused('Start a thread at a place')
         return startThread({ ...params as ThreadStart, ...(hidden ? { hidden: owner } : {}), by: owner })
       },
-      async send(id, text, { whenBusy = 'followUp', exposure, from, context: extra, wake, attachments = [], failed } = {}) {
+      async send(id, text, { whenBusy = 'followUp', exposure, from, context: extra, wake, attachments = [], failed, key } = {}) {
         // From a thread: signed with its name for the agent, as every thread's message to another is (a window shows whose instead).
         const words = from ? `${signedBy(info(from, await get(from)))}\n\n${text.trim()}` : text
-        const send = async () => { await submit(id, words, randomUUID(), whenBusy, attachments, { by: owner, exposure, from }, { ...(extra !== undefined ? { context: extra } : {}), ...(failed ? { failed } : {}) }) }
+        const send = async () => { await submit(id, words, key === undefined ? randomUUID() : keyOf(key), whenBusy, attachments, { by: owner, exposure, from }, { ...(extra !== undefined ? { context: extra } : {}), ...(failed ? { failed } : {}) }) }
+        // Said already: neither again, nor counted as a wake.
+        if (key !== undefined && await requests.sent(id, keyOf(key)) !== undefined) return { woke: false }
         if (!wake) { await send(); return { woke: true } }
         return budgeted(id, { name: owner, title }, wake, send)
       },
-      notice: (id, said) => (said.wake ? wakeNotice : notice)(id, { name: owner, title }, said),
+      notice: async (id, { key, ...said }) => {
+        if (key !== undefined && await requests.sent(id, keyOf(key)) !== undefined) return { woke: false }
+        return (said.wake ? wakeNotice : notice)(id, { name: owner, title }, said, key === undefined ? undefined : keyOf(key))
+      },
+      message: (id, requestId) => requests.said(id, requestId),
+      sent: async (id, key) => await requests.sent(id, keyOf(key)) !== undefined || await requests.sent(id, key) !== undefined,
       answering: (conversationId, callId) => answering(conversationId, callId),
       noteRead: (reader, read) => noteRead(reader, read),
       parentRead: (thread) => (readAt.get(thread.id) ?? -1) >= thread.activeAt,

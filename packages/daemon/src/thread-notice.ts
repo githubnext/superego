@@ -65,7 +65,7 @@ export function createThreadNotices({
    * idle, else where its run can next take it (between tool calls, or as it ends). It starts no run, and, as the
    * thread's newest entry, makes it done (unread) with the notice's text for what it says.
    */
-  async function notice(id: string, by: { name: string; title: string }, { agent, wake, ...said }: NoticeInput): Promise<Woken> {
+  async function notice(id: string, by: { name: string; title: string }, { agent, wake, ...said }: NoticeInput, requestId?: string): Promise<Woken> {
     if (!said.text.trim()) throw new RpcError('invalid', 'A notice needs text')
     const m = await get(id)
     if (isArchived(m.meta)) throw new RpcError('archived', 'This thread is archived', { hint: 'Unarchive it to tell it something.' })
@@ -73,7 +73,7 @@ export function createThreadNotices({
     const write = async (held?: string) => {
       const data: Note = { ...said, by: by.name, ...(held ? { held } : {}) }
       const model: UserMessage[] | undefined = told ? [{ role: 'user', content: [{ type: 'text', text: noticeForAgent(by.title, told) }], timestamp: Date.now() }] : undefined
-      await writing(() => m.conversation.submit({ type: 'write', entry: { kind: NOTE_ENTRY, data: clone(data) as Json, ...(model ? { model } : {}) } }, context))
+      await writing(() => m.conversation.submit({ type: 'write', ...(requestId ? { requestId } : {}), entry: { kind: NOTE_ENTRY, data: clone(data) as Json, ...(model ? { model } : {}) } }, context))
     }
     if (!wake) { await write(); return { woke: false } }
     // One that wakes the agent is its input: a run on it starts (after the one going), as a message's would. Past the
@@ -82,7 +82,7 @@ export function createThreadNotices({
     await ready(id, m, 'wake it')
     const woken = await budgeted(id, by, wake, async () => {
       const data: Note = { ...said, by: by.name, wake: true }
-      await m.conversation.submit({ type: 'input', content: [{ type: 'text', text: noticeForAgent(by.title, told) }], requestId: randomUUID(), whenBusy: 'followUp', entry: { kind: NOTE_ENTRY, data: clone(data) as Json } }, context)
+      await m.conversation.submit({ type: 'input', content: [{ type: 'text', text: noticeForAgent(by.title, told) }], requestId: requestId ?? randomUUID(), whenBusy: 'followUp', entry: { kind: NOTE_ENTRY, data: clone(data) as Json } }, context)
     })
     if (woken.held) await write(woken.held)
     return woken

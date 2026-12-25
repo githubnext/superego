@@ -113,7 +113,7 @@ export const defineDaemonExtension = (extension: DaemonExtension) => extension
  */
 export function defineAction<S extends JsonSchema | undefined, R>(
   def: Omit<ActionInfo, 'params' | 'expose' | 'runs'> & {
-    runs?: 'machine'; params?: S; expose?: Exposure[]; secretIn?(params: unknown): string[]
+    runs?: 'machine'; params?: S; expose?: Exposure[]; quiet?: boolean; secretIn?(params: unknown): string[]
     consentIn?(params: S extends JsonSchema ? Static<S> : Record<string, never>): string | undefined
     run(params: S extends JsonSchema ? Static<S> : Record<string, never>, context: DaemonContext): R | Promise<R>
   },
@@ -174,6 +174,8 @@ export type OutgoingMessage = {
    * `threads.start`'s prompt, the parent starting it.
    */
   from?: string
+  /** (API ^5.99) The id it was asked for under: the same when it's sent again, so what's prepared for it is prepared once. */
+  requestId?: string
   /**
    * (API ^5.92) What the window it was sent from showed beside the thread (`thread.send`'s `view`): the pane the user
    * last worked in, those on screen, and lines selected in one. Absent for anything but a window's message.
@@ -206,7 +208,7 @@ export type MentionResolve = (mention: MentionTarget) => string | undefined | Pr
  * says something failed (checks on a pull request, a process, a lane): never routine, so the thread is unread once the
  * run it wakes ends, though the agent says nothing, and a window never folds it away.
  */
-export type ThreadNotice = { text: string; kind?: string; data?: Json; actions?: NoticeAction[]; agent?: string | false; wake?: boolean | WakeBudget; quiet?: boolean; failed?: boolean }
+export type ThreadNotice = { text: string; kind?: string; data?: Json; actions?: NoticeAction[]; agent?: string | false; wake?: boolean | WakeBudget; quiet?: boolean; failed?: boolean; /** (API ^5.99) Said once under it (`threads.sent`), restarts too. */ key?: string }
 
 /**
  * (API ^5.21) A wake, as its thread's wake budget counts it: every extension's unattended wakes of a thread together,
@@ -700,6 +702,8 @@ export type DaemonApi = {
     of(dir: string): Promise<Project | undefined>
     update(id: string, patch: { name?: string; icon?: string | null; settings?: Record<string, Json | null>; here?: Record<string, Json | null>; conversation?: string | null }): Promise<Project>
     onCreated(listener: (project: Project) => void | Promise<void>): void
+    /** (API ^5.99) Hear every change to them (one made, renamed, joined, removed, a setting): read `list` again. */
+    onChange(listener: () => void): void
   }
   /** Say a thread needs the user (it shows as blocked) while `contribute` returns something for it. */
   status(contribute: (threadId: string) => StatusContribution | undefined): void
@@ -853,7 +857,17 @@ export type DaemonApi = {
      * are: each kept in the thread's folder (`attachments`), an image given to the model as an image too. `failed` (API
      * ^5.74): it says something failed (a child's report that it errored), as a notice's `failed` does.
      */
-    send(id: string, text: string, options?: { whenBusy?: 'steer' | 'followUp'; exposure?: Exposure; from?: string; context?: string; wake?: boolean | WakeBudget; attachments?: Attachment[]; failed?: boolean }): Promise<Woken>
+    send(id: string, text: string, options?: { whenBusy?: 'steer' | 'followUp'; exposure?: Exposure; from?: string; context?: string; wake?: boolean | WakeBudget; attachments?: Attachment[]; failed?: boolean; key?: string }): Promise<Woken>
+    /**
+     * (API ^5.99) Whether a message (or notice) went to a thread under this `key` of the extension's, or a message under a
+     * request's id (`OutgoingMessage.requestId`). Given a `key`, `send` and `notice` say one thing once, restarts too.
+     */
+    sent(id: string, key: string): Promise<boolean>
+    /**
+     * (API ^5.99) What the message sent to a thread under a request's id (`OutgoingMessage.requestId`) says, all of it as the
+     * agent has it: undefined until it's in the thread. For what's to happen only once a very message is.
+     */
+    message(id: string, requestId: string): Promise<string | undefined>
     /**
      * (API ^5.17) Tell the user something in a thread without starting a run (`ThreadNotice`): an entry in its transcript
      * from this extension (the window names it), which makes the thread unread and notifies as a finished run does, its

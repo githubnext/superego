@@ -13,4 +13,5 @@ export const obj = get('obj'), opt = get('opt'), str = get('str'), union = get('
 export const mentionHref = get('mentionHref'), mentionRef = get('mentionRef')
 export const describeReport = get('describeReport'), reportExcerpt = get('reportExcerpt')
 export const WAKES_PER_HOUR = (sdk as Record<string, unknown>).WAKES_PER_HOUR
+export const decisionName = get('decisionName'), questionLine = get('questionLine'), currentDecision = get('currentDecision')
 export default sdk

@@ -226,6 +226,7 @@ import {
   describeReport, reportExcerpt,                     // a thread's report in thread-reports' words (machines.md)
   blockErrors, mentionHref, mentionRef,              // checking blocks; writing and linking `@<kind>:<id>` mentions
   WAKES_PER_HOUR,                                    // a thread's wake budget (daemon.md)
+  decisionName, questionLine, currentDecision,       // what the user calls a `Decision`: `D9`; what a question asks, in a line; what stands where one was
   obj, str, num, int, bool, arr, opt, lit, union, nullable, unknown,   // JSON Schema for parameters
 } from 'superego'
 ```

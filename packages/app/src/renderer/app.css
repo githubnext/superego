@@ -2177,6 +2177,7 @@ a.pane-header__url:hover { color: var(--superego-link); }
 /* A pane's item (composer-items.ts): on hover, its image larger and its detail as code. */
 .composer-item { max-width: 360px; }
 .composer-item .attachment__name { font-family: var(--superego-mono); font-size: var(--superego-text-xs); }
+.composer-item.is-words .attachment__name { font: inherit; }
 .composer-item__card { display: flex; flex-direction: column; gap: 6px; max-width: 320px; }
 .composer-item__card img { max-width: 100%; max-height: 160px; object-fit: contain; align-self: flex-start; border-radius: var(--superego-radius-sm); }
 .composer-item__card code { font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-muted); white-space: pre-wrap; overflow-wrap: anywhere; }

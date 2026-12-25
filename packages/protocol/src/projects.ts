@@ -37,6 +37,8 @@ export type Project = {
   paths: string[]
   repo?: string
   joined?: 'remote'
+  /** (API ^5.99) The id it had on this machine before it was another machine's project (`joined`), if it was one. */
+  was?: string
 }
 
 /**

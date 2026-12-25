@@ -337,7 +337,7 @@ export class Projects {
       ...(record.machineSettings ? { machineSettings: Object.fromEntries(Object.entries(record.machineSettings).map(([machine, own]) => [machine, { ...own.settings }])) } : {}),
       ...(Object.keys(conversations).length ? { conversations } : {}), ...(conversationProfile ? { conversationProfile } : {}),
       createdAt: record.createdAt, updatedAt: record.updatedAt, paths: [...record.paths],
-      ...(repo ? { repo: repo.root } : {}), ...(record.joined ? { joined: record.joined.by } : {}),
+      ...(repo ? { repo: repo.root } : {}), ...(record.joined ? { joined: record.joined.by, ...(record.joined.was ? { was: record.joined.was } : {}) } : {}),
     }
   }
 

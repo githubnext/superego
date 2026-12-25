@@ -182,6 +182,7 @@ export default defineDaemonExtension({
 | `projects.list()`, `projects.get(id)` | this machine's projects: `{ id, name, icon?, remote?, settings, machineSettings?, conversations?, conversationProfile?, paths, repo?, joined?, createdAt, updatedAt }`; `get` throws `not_found`. One id on several machines is one project. `machineSettings`: `{ [machine id]: { key: value } }`, each machine's own; `conversations` (API ^5.74): `{ [machine id]: thread id }` (profiles.md, Lead) |
 | `projects.of(dir)` | the project a folder belongs to (by its main checkout), or undefined |
 | `projects.update(id, { name?, icon?, settings?, here?, conversation? })` | rename it, give it an icon (emoji, icon name or image path; null: none), set settings (null: unset), over its `.superego/project.json`. `here`: this machine's own `machine: true` settings; `conversation` (API ^5.74): its conversation here (null: none) |
+| `projects.onChange(() => …)` | (API ^5.99) hear every change to them: read `list` again |
 | `projects.onCreated((project) => …)` | hear each project made on this machine (New project, `superego project add`, `project.create`), not one found by its project file. A throw is this extension's problem |
 
 A `starting` hook's draft has `project` when the thread starts in one. See [Projects](cli.md#projects).

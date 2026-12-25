@@ -928,6 +928,12 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
         get: (id) => host.projects.get(id),
         of: (dir) => host.projects.of(dir),
         update: (id, patch) => host.projects.update(id, patch),
+        onChange(listener) {
+          life.live('a watch of the projects')
+          undo(host.projects.onChange(life.guard('the projects', () => {
+            try { listener() } catch (error) { reportProblem(extension.name, `projects.onChange's listener failed: ${error instanceof Error ? error.message : String(error)}`) }
+          })), 'a watch of the projects')
+        },
         onCreated(listener) {
           life.live('a new project listener')
           // One that throws is the extension's problem, said where its others are: the project is made all the same.

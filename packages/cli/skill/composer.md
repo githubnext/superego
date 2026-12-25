@@ -16,7 +16,9 @@ registered in `setup`, on `superego.composer`.
 From components: `useComposer()` (the message box: `fill(text)` puts words in it, `send(text)` sends them now, API
 ^5.44); `useComposerClaim({ placeholder, submit })` (take it over while something waits on the user);
 `addToComposer({ machine, thread }, { label, detail?, files })` (a chip whose files go with the next message; takes the
-keyboard); `insertInComposer({ machine, thread }, text)` (API ^5.64: words, such as `mentionRef(kind, id)`, put in a
+keyboard; API ^5.99: `words`, written at the head of the message as it's sent, such as `mentionRef(kind, id)`, for your
+daemon half's `beforeSend` to read and your `sentWith` to draw as a chip again; and a third argument `{ start }`, how the
+message starts where nothing's typed); `insertInComposer({ machine, thread }, text)` (API ^5.64: words, such as `mentionRef(kind, id)`, put in a
 thread's draft where its caret was, from anywhere: a pane's button; takes the keyboard).
 
 ## Mentions

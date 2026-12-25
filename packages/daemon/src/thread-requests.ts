@@ -57,7 +57,14 @@ export function createThreadRequests({ harness }: { harness: Harness }) {
   const sent = (thread: string, id: string) =>
     harness.commit(async (tx) => (await tx.submissionByRequest(Number(thread) as ConversationId, id))?.id, context)
 
-  return { once, find, sent }
+  /** What was sent to `thread` under this id says, once it's in the transcript. */
+  const said = (thread: string, id: string) => harness.commit(async (tx) => {
+    const entry = (await tx.submissionByRequest(Number(thread) as ConversationId, id))?.entry
+    const messages = entry === undefined ? undefined : (await tx.entry(entry))?.model
+    return messages?.flatMap((m) => typeof m.content === 'string' ? [m.content] : (m.content as readonly { type: string; text?: string }[]).flatMap((b) => b.type === 'text' ? [b.text ?? ''] : [])).join('\n')
+  }, context)
+
+  return { once, find, sent, said }
 }
 
 export type ThreadRequests = ReturnType<typeof createThreadRequests>

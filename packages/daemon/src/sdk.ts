@@ -23,10 +23,11 @@ export type { ReportHow } from './reports.ts'
 export type { LoadedSpec, ProfileSpec, ProfileRef, ProfileKey } from './profiles.ts'
 export { defineExtension, defineTool, GenerationTask, hook, section, wrapSection, wrapTool } from '@earendil-works/pi-durable'
 export type { Extension as AgentExtension } from '@earendil-works/pi-durable'
-export { WAKES_PER_HOUR, arr, blockErrors, bool, int, lit, mentionHref, mentionRef, nullable, num, obj, opt, RpcError, str, union, unknown } from '@superegotools/protocol'
+export { WAKES_PER_HOUR, arr, blockErrors, bool, currentDecision, decisionName, int, lit, mentionHref, mentionRef, nullable, num, obj, opt, questionLine, RpcError, str, union, unknown } from '@superegotools/protocol'
 export { adoptGroup, processTable, spawnGroup } from './process-group.ts'
 export type { AdoptedExit, AdoptedGroup, GroupExit, ProcessEntry, ProcessTable, SpawnedGroup, SpawnGroupOptions } from './process-group.ts'
 export type {
   Teardown, TeardownReason, ModelCatalog, ActionDef, ActionInfo, PageCapture, PageCaptureRequest, Project, ProjectSettingInfo, ProjectSettingSpec, AuthEvent, AuthPrompt, DataIcon, DataPlace, DataView, ExtensionAbout, Exposure, PaneKindAbout, PaneSelection, PaneView, Json, JsonSchema, MachineEntry, MessageOrigin, Note, NoticeAction, Static, ThreadAt, ThreadInfo,
   Block, BlocksUse, Button, ListItem, Value,
+  AskedDecision, Decision, DecisionOpen, DecisionOption, DecisionThread, DecisionWeight,
 } from '@superegotools/protocol'
