@@ -84,7 +84,7 @@ await openApp({ name: 'decisions', timeout: 300_000 }, async (t) => {
   await both('decisions-board', `document.querySelector('.lead-board')`, ['.places > div:nth-child(2) .frame'])
 
   await t.call('action.run', { id: 'pane.open', params: { thread: lead.id, kind: 'decisions' } })
-  await until(`document.querySelectorAll('.decisions-pane section').length >= 3`, 'the pane', 30_000)
+  await until(`document.querySelectorAll('.decisions-pane .decision').length >= 7`, 'the pane', 30_000)
   const board = (await t.call('thread.list', {})).find((x) => x.id === lead.id).panes.find((p) => p.kind === 'lead-board')
   if (board) await t.call('action.run', { id: 'pane.close', params: { thread: lead.id, pane: board.id } })
   await until(`!document.querySelector('.lead-board')`, 'the board closed')

@@ -37,33 +37,36 @@ async function open(all: Decision[], more: Fake = {}, window: Parameters<typeof 
 }
 const texts = (root: ParentNode, selector: string) => [...root.querySelectorAll(selector)].map((e) => e.textContent)
 
-it('shows the project’s in three groups, narrowed to agents’ or yours, new ones where they are till the pane is left; what waits on the user only linked', async () => {
+it('shows the project’s as one log, newest first, a changed one where it falls; new ones marked till the pane is left; nothing asked; narrowed to agents’ or yours', async () => {
   const all = [
     made('std', { seen: 1 }), made('new'), made('yours', { by: 'user', answer: { text: 'The first', at: NOW } }), made('old', { state: 'changed', to: 'yours', changedBy: 'user' }),
   ]
+  // A thread asking the user: answered there, never shown here.
   const asking = testThread({ id: '2', title: 'Billing', project: thread.project, status: { state: 'blocked', msg: 'Which plan?' } } as never)
   const { w, ran, machine } = await open(all, { threads: [thread, asking] })
   onScreen()
   const pane = await w.render({ pane: { kind: PANE }, thread: '1' })
-  const groups = () => [...pane.container.querySelectorAll('section:not(.decisions-asking)')].map((s) => [s.querySelector('h3')!.textContent, ...texts(s, '.decision__choice')])
-  expect(groups()).toEqual([['New', 'Choice new'], ['Standing', 'Choice yours', 'Choice std'], ['Changed', 'Choice old']])
-  expect(texts(pane.container, '.decision__aside')).toEqual(['instead of the other', 'The first', 'instead of the other', 'now D3'])
-  // What's asked is answered where it's asked: a link there, never a row here.
-  expect(pane.find('.decisions-asking')!.textContent).toBe('Waiting on youBilling')
+  const log = () => texts(pane.container, '.decision__choice')
+  expect(log()).toEqual(['Choice yours', 'Choice old', 'Choice new', 'Choice std'])
+  expect(pane.container.querySelectorAll('h3, section')).toHaveLength(0)
+  expect(pane.text()).not.toContain('Billing')
+  expect(texts(pane.container, '.decision__aside')).toEqual(['The first', 'now D3', 'instead of the other', 'instead of the other'])
+  expect(pane.find('[data-decision="old"]')!.className).toContain('is-changed')
 
-  // On screen a moment, it's been seen: said once, and it stays under New here.
+  // On screen a moment, it's been seen: said once, and it stays marked new here.
   await w.until(() => ran(ACTIONS.seen).length === 1, 'seen')
   expect(ran(ACTIONS.seen)).toEqual([{ scope: 'shop', seen: [{ id: 'new', words: 1 }] }])
   machine.setValue(RECORDS, all.map((d) => d.id === 'new' ? { ...d, seen: 1 } : d) as never, 'shop')
-  await w.until(() => groups()[0]?.[0] === 'New', 'still under New')
+  await new Promise((resolve) => { setTimeout(resolve, 100) })
   expect(pane.find('[data-decision="new"]')!.className).toContain('is-new')
+  expect(pane.find('[data-decision="std"]')!.className).not.toContain('is-new')
 
   const tab = (label: string) => [...document.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent === label)!
   tab('Yours').click()
-  await w.until(() => groups().length === 1, 'the user’s')
-  expect(groups().map((g) => g[0])).toEqual(['Standing'])
+  await w.until(() => log().length === 1, 'the user’s')
+  expect(log()).toEqual(['Choice yours'])
   tab('Agents’').click()
-  await w.until(() => groups()[0]![0] === 'New', 'the agents’')
+  await w.until(() => log().length === 3, 'the agents’')
 })
 
 it('opens a row for why, by whom and when, and says it was opened', async () => {

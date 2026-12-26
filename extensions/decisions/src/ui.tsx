@@ -1,9 +1,8 @@
 // decisions, UI half: the row (row.tsx) where a decision was made, in the thread that started that one, on a board under
-// its lane, and in the Decisions pane, which links to what the project asks of the user rather than listing it; the
-// count on a project, of what's for the user there (what its threads ask, and what's newly decided); and what points
-// at one in a message, as a chip.
+// its lane, and in the Decisions pane, the project's log of them, newest first; the count on a project, of what's for
+// the user there (what its threads ask, and what's newly decided); and what points at one in a message, as a chip.
 import { useEffect, useMemo, useState } from 'react'
-import { call, Chip, defineUiExtension, has, PaneHeader, PaneMessage, PaneTabs, ThreadRef, useAllThreads, useDispatch, useMachines, usePaneScroll, useValue, type Dispatch, type EntryProps, type MachineEntry, type PaneProps, type SlotProps, type ToolCallProps } from '@superegotools/app/ui'
+import { call, Chip, defineUiExtension, has, PaneHeader, PaneMessage, PaneTabs, useAllThreads, useDispatch, useMachines, usePaneScroll, useValue, type Dispatch, type EntryProps, type MachineEntry, type PaneProps, type SlotProps, type ToolCallProps } from '@superegotools/app/ui'
 import { asksIn, decisionName, type Decision, type ThreadInfo } from '@superegotools/protocol'
 import { DecisionRow, Mark, Rows, useDecisions, useShow } from './row.tsx'
 import { about, DECIDE, FRESH, isNew, isShown, MADE, MENTION, named, newestFirst, PANE, SHOW, withoutLeadingRefs, type Fresh, type Made } from './shared.ts'
@@ -46,7 +45,6 @@ function OnLane({ machine, thread, lane }: SlotProps['lane.below']) {
 }
 
 const WHOSE = [{ value: 'all', label: 'All' }, { value: 'agent', label: 'Agents’' }, { value: 'user', label: 'Yours' }]
-const GROUPS = ['New', 'Standing', 'Changed'] as const
 
 /** The threads of a project that ask something of the user now, on every machine the window reaches, each with how many (`asksIn`). */
 function useAsking(project: string | undefined): { machine: MachineEntry; thread: ThreadInfo; asks: number }[] {
@@ -59,18 +57,6 @@ function useAsking(project: string | undefined): { machine: MachineEntry; thread
   }))
 }
 
-/** What the project asks of the user, where it's asked: a link to each thread. They're answered there, not here. */
-function Asking({ project }: { project: string | undefined }) {
-  const asking = useAsking(project)
-  if (!asking.length) return null
-  return (
-    <section className="decisions-asking">
-      <h3>Waiting on you</h3>
-      <p>{asking.map(({ machine, thread }, i) => <span key={`${machine.id}/${thread.id}`}>{i ? ', ' : ''}<ThreadRef machine={machine.id} id={thread.id} glyph={false} /></span>)}</p>
-    </section>
-  )
-}
-
 function DecisionsPane({ machine, thread, pane }: PaneProps) {
   const { scope, all } = useDecisions({ machine, thread })
   const [whose, setWhose] = useState('all')
@@ -78,28 +64,18 @@ function DecisionsPane({ machine, thread, pane }: PaneProps) {
   // Opened at one: shown, whoever's it is, and again each time a link to it is followed.
   useEffect(() => { if (id) setWhose('all') }, [id, at])
   const scroll = usePaneScroll<HTMLDivElement>()
-  // What was new as the pane was opened, or came since, stays under New until it's left: nothing moves while it's read.
+  // What was new as the pane was opened, or came since, stays marked new until it's left: nothing changes while it's read.
   const [kept] = useState(() => new Set<string>())
   for (const d of all ?? []) if (isNew(d)) kept.add(d.id)
-  const groups = useMemo(() => {
-    const list = [...all ?? []].sort(newestFirst).filter((d) => whose === 'all' || d.by === whose)
-    const groupOf = (d: Decision): (typeof GROUPS)[number] => d.state === 'changed' ? 'Changed' : kept.has(d.id) ? 'New' : 'Standing'
-    return GROUPS.map((name) => ({ name, list: list.filter((d) => groupOf(d) === name) })).filter((g) => g.list.length)
-  }, [all, whose, kept])
+  // One log, newest first: a changed one where it was made, crossed out, pointing at what stands.
+  const list = useMemo(() => [...all ?? []].sort(newestFirst).filter((d) => whose === 'all' || d.by === whose), [all, whose])
   if (!has(machine, `ext:${about.name}`) && !all) return <PaneMessage>{about.title} is off on {machine.label}.</PaneMessage>
   if (!all) return <PaneMessage>{machine.state === 'connected' ? 'Loading…' : `${machine.label} isn’t connected.`}</PaneMessage>
   const shown = id ? named(all, id)?.id : undefined
   return (
     <div className="decisions-pane" ref={scroll}>
       <PaneHeader><PaneTabs label="Whose decisions" options={WHOSE} value={whose} onChange={setWhose} /></PaneHeader>
-      <Asking project={thread.project.id} />
-      {groups.map(({ name, list }) => (
-        <section key={name}>
-          <h3>{name}</h3>
-          <Rows machine={machine} thread={thread} list={list} scope={scope} all={all} fresh={kept} {...(shown ? { shown, at } : {})} />
-        </section>
-      ))}
-      {!groups.length && <PaneMessage>None</PaneMessage>}
+      {list.length ? <Rows machine={machine} thread={thread} list={list} scope={scope} all={all} fresh={kept} {...(shown ? { shown, at } : {})} /> : <PaneMessage>None</PaneMessage>}
     </div>
   )
 }
@@ -112,7 +88,7 @@ async function showPane(dispatch: Dispatch, { machine, thread }: { machine: stri
 
 /**
  * "3 for you" on a project's row: what its threads ask of the user (`asksIn`), and what was decided that they haven't
- * seen, as the dial has it; pressed, its conversation with the pane, which links to what's asked.
+ * seen, as the dial has it; pressed, its conversation, with the pane beside it.
  */
 function Count({ machine, project, conversation }: SlotProps['project.badge']) {
   const fresh = useValue<Fresh>(machine, FRESH)?.[project.id]

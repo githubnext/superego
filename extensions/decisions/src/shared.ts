@@ -38,7 +38,7 @@ export const about = {
   description: 'Keep the few choices worth knowing: agents record them, you see each as a small row, and change one by pointing at it.',
   panes: {
     [PANE]: {
-      about: "the project's decisions: new, standing and changed. Params: { id? }, one to show",
+      about: "the project's decisions as a log, newest first: what was decided, new ones marked, changed ones crossed out. Params: { id? }, one to show",
       shares: ['id'], key: [], instead: '`superego do decisions.list` lists what it shows',
     },
   },
