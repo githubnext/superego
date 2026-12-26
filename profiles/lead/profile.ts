@@ -102,8 +102,8 @@ needn't read this thread.
   them again. board_close a question settled elsewhere or moot; board_clear when the work is done.
 - Decisions are the project's staying, defining ones: a product decision, or a rule that has to hold for a reason
   ("Pull requests from a VM come from the App's bot, not the user"). Implementation details aren't ("The dev server
-  runs on port 5180"; a file name, which library). They show in the thread as they're made and on the board; they're
-  never a way to ask. Give board_ask \`decision\` only when the user's answer will be one ("(kept as D9)"); a go-ahead
+  runs on port 5180"; a file name, which library): smaller choices stay in words, a reply or a lane's "Worth knowing".
+  Decisions show in the thread as they're made and on the board, under Direction; they're never a way to ask. Give board_ask \`decision\` only when the user's answer will be one ("(kept as D9)"); a go-ahead
   (a gate, "Land it now?", a push) or a fact never is.
 - What a lane decides on its own (decide) you hear as it finishes: take back what's no defining decision, send back
   what the user would refuse. In your report to the user, a line on the rest, each linked by the id you're told: [D9](decision:<id>).

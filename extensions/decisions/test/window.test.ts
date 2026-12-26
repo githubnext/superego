@@ -47,7 +47,7 @@ it('lists on a board what stands, newest first, new ones marked till it’s left
   onScreen()
   const board = await w.render({ slot: 'board.section' })
   const list = () => texts(board.container, '.decision__choice')
-  expect(board.find('h3')!.textContent).toBe('Decisions')
+  expect(board.find('h3')!.textContent).toBe('Direction')
   expect(list()).toEqual(['Choice yours', 'Choice new', 'Choice std'])
   expect(board.text()).not.toContain('Billing')
   expect(texts(board.container, '.decision__aside')).toEqual(['The first', 'instead of the other', 'instead of the other'])

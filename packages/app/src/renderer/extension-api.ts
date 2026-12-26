@@ -82,7 +82,7 @@ export type BehaviourSlot =
   | 'project.badge'
   /**
    * (API ^5.99) A section of a board of lanes, after its lanes (Lead's draws it, with `Slot` from 'superego/unstable'): what
-   * you keep of the work the board runs (Decisions': the project's standing decisions). `thread` is the board's own.
+   * you keep of the work the board runs (Decisions': Direction, the project's standing decisions). `thread` is the board's own.
    */
   | 'board.section'
   /**

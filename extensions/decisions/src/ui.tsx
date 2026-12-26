@@ -1,6 +1,6 @@
 // decisions, UI half: the row (row.tsx), drawn where a decision was made (a small card between the steps, never in
-// the way), in the thread that started that one, and in a section of its own on a board (Lead's): the project's
-// standing decisions, new ones marked, those changed folded under them. And what points at one in a message, as a chip.
+// the way), in the thread that started that one, and in a section of its own on a board (Lead's), Direction: the
+// project's standing decisions, new ones marked, those changed folded under them. And what points at one in a message, as a chip.
 import { useState } from 'react'
 import { call, Chip, defineUiExtension, has, type EntryProps, type SlotProps, type ToolCallProps } from '@superegotools/app/ui'
 import { decisionName, type Decision } from '@superegotools/protocol'
@@ -37,7 +37,7 @@ function MadeThere({ machine, thread, entry }: EntryProps) {
 }
 
 /**
- * On a board, a section of its own: what stands in the project, newest first, what's new marked (and kept so while the
+ * On a board, a section of its own, Direction: what stands in the project, newest first, what's new marked (and kept so while the
  * board's open), and what was changed folded under it. Nothing while there's none.
  */
 function OnBoard({ machine, thread }: SlotProps['board.section']) {
@@ -49,8 +49,8 @@ function OnBoard({ machine, thread }: SlotProps['board.section']) {
   const [standing, gone] = [sorted.filter((d) => d.state === 'decided'), sorted.filter((d) => d.state === 'changed')]
   if (!standing.length && !gone.length) return null
   return (
-    <section className="decisions-board" aria-label="Decisions">
-      <h3>Decisions</h3>
+    <section className="decisions-board" aria-label="Direction">
+      <h3>Direction</h3>
       <Rows machine={machine} thread={thread} list={standing} scope={scope} all={all!} fresh={kept} />
       {gone.length > 0 && <button type="button" className="decisions-rows__more" aria-expanded={changed} onClick={(e) => { e.stopPropagation(); setChanged(!changed) }}>{changed ? 'Hide changed' : `${gone.length} changed`}</button>}
       {changed && <Rows machine={machine} thread={thread} list={gone} scope={scope} all={all!} />}

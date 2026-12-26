@@ -17,7 +17,7 @@ import { about, ACTIONS, DECIDE, FIX, INSTEAD, isNew, leadingRefs, MADE, MENTION
 
 const DECIDE_DESCRIPTION = `Put a defining decision you made on record: a staying product decision, or a rule that has to hold for a reason, that the user and every later agent should know. It shows in the thread as you make it and on the project's board.
 - A decision: "Pull requests from a VM come from the App's bot, not the user" (a token acting as them can't be limited to one repository).
-- Not one: "The dev server runs on port 5180." Implementation details (ports, file names, which library does what, limits and numbers you picked, tests, how work was split) aren't decisions, nor is what you were told to do.
+- Not one: "The dev server runs on port 5180." Implementation details (ports, file names, which library does what, limits and numbers you picked, tests, how work was split) aren't decisions, nor is what you were told to do. Smaller choices made along the way go in your words: your reply, a report's "Worth knowing". Never on record.
 Most work has none. A choice that's the user's to make (it can't be undone, costs money or touches their accounts) is asked, with ask_user's \`decision\`, never just recorded.
 Record it as you make it. It stands unless the user changes it: don't wait, and don't ask for approval.`
 

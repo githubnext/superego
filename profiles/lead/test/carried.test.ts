@@ -95,7 +95,7 @@ it('takes back what it put on record as the project’s when questions were reco
   expect((await t.daemon!.dispatch<{ name: string; id: string }[]>('decisions.list', { thread: lead.id })).find((d) => d.id === kept)?.name).toBe('D7')
 }, 40_000)
 
-it("draws what the project decided in the board's Decisions section, pointed at in the lead's message; the board's own question unnumbered", async () => {
+it("draws what the project decided under the board's Direction, pointed at in the lead's message; the board's own question unnumbered", async () => {
   await t.up({ tickMs: 100 }, [
     callTool('board_plan', { waves: [{ lanes: ['GitHub', 'Later'] }] }), callTool('board_ask', { question: 'Ship it?', options: ['Yes', 'No'] }), say('Planned.'),
     callTool('decide', { choice: 'Pull requests come from the bot', instead: 'you', why: 'Narrower.' }), say('Done.'),

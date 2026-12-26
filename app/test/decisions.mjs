@@ -1,5 +1,5 @@
 // A project's decisions where they turn up (run by `test/look.sh <dir> decisions`): a lane's thread, a decision between
-// its tasks, a card of its own (`decisions-lane`); Lead's board, its Decisions section (`decisions-board`), and the lead's
+// its tasks, a card of its own (`decisions-lane`); Lead's board, its Direction section (`decisions-board`), and the lead's
 // thread beside it (`decisions-thread`); one on the board pointed at with Change… (`decisions-change`) and, sent, folded
 // under what stands (`decisions-changed`). Light and dark, into $SUPEREGO_SHOWCASE_OUT. With SUPEREGO_MOCKUP (the
 // mockup's path), those it has are also put beside it (`beside-…`). The turns are test/showcase/decisions.mjs's.
@@ -72,7 +72,7 @@ await openApp({ name: 'decisions', timeout: 300_000 }, async (t) => {
   await pause(500)
   await run(`[...document.querySelectorAll('.thread-draft button, .app__main button')].find((b) => b.textContent === 'Open')?.click()`)
   await t.call('action.run', { id: 'pane.open', params: { thread: lead.id, kind: 'lead-board' } })
-  await until(`document.querySelectorAll('.lead-board .decisions-board .decision').length >= 7`, 'the board, its Decisions', 30_000)
+  await until(`document.querySelectorAll('.lead-board .decisions-board .decision').length >= 7`, 'the board, its Direction', 30_000)
   // The section in view, at the board's foot.
   await run(`(() => { document.activeElement?.blur(); document.querySelector('.lead-board .decisions-board').scrollIntoView({ block: 'end' }) })()`)
   await both('decisions-board', `document.querySelector('.lead-board')`, ['.places > div:nth-child(2) .frame'])

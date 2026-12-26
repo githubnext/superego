@@ -1223,7 +1223,7 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
           })}
         </div>
         {items.filter((i) => i.kind === 'section' || i.kind === 'answered').map(renderItem)}
-        {/* What extensions keep of the work (Decisions': the project's standing decisions). */}
+        {/* What extensions keep of the work (Decisions': Direction, the project's standing decisions). */}
         <Slot name="board.section" props={{ machine, thread }} />
       </div>
       {looking && <Lightbox machine={machine} thread={thread.id} images={looking.images} start={looking.start} onClose={() => setLooking(undefined)} />}
