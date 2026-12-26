@@ -88,7 +88,8 @@ async function showPane(dispatch: Dispatch, { machine, thread }: { machine: stri
 
 /**
  * "3 for you" on a project's row: what its threads ask of the user (`asksIn`), and what was decided that they haven't
- * seen, as the dial has it; pressed, its conversation, with the pane beside it.
+ * seen, as the dial has it. Pressed, what it counts: with anything asked, the project as its row opens it (its
+ * conversation, Lead's board in front); else its conversation with this pane.
  */
 function Count({ machine, project, conversation }: SlotProps['project.badge']) {
   const fresh = useValue<Fresh>(machine, FRESH)?.[project.id]
@@ -100,13 +101,14 @@ function Count({ machine, project, conversation }: SlotProps['project.badge']) {
   if (!count) return null
   const title = [asks && `${asks} waiting on you`, news && `${news} newly decided`].filter(Boolean).join(', ')
   const open = async () => {
+    if (asks) return dispatch('project.goto', { project: project.id, front: true })
     if (!conversation) return
     await dispatch('thread.select', conversation)
     await showPane(dispatch, conversation)
   }
   return (
-    <button type="button" tabIndex={-1} className="decisions-count" title={title} disabled={!conversation}
-      onClick={(e) => { e.stopPropagation(); void open().catch((error: unknown) => console.error('decisions: opening the pane failed:', error)) }}>{count} for you</button>
+    <button type="button" tabIndex={-1} className="decisions-count" title={title} disabled={!asks && !conversation}
+      onClick={(e) => { e.stopPropagation(); void open().catch((error: unknown) => console.error('decisions: opening what’s counted failed:', error)) }}>{count} for you</button>
   )
 }
 

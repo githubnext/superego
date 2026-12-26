@@ -233,22 +233,27 @@ function useProjectPins(): string[] {
 
 /**
  * Open a project as its row does: the conversation last opened of it (`ProjectRow.lead`), or `on` a machine, with the
- * panes its extensions open beside a conversation (`PaneKind.conversation`: Lead's board) that it hasn't open; else its
- * empty conversation where it runs (on several machines, the first the window reaches).
+ * panes its extensions open beside a conversation (`PaneKind.conversation`: Lead's board) that it hasn't open (`front`:
+ * and those it has brought forward); else its empty conversation where it runs (on several machines, the first the
+ * window reaches).
  */
 export function useOpenProject() {
   const { select } = useSelection()
   const { draftThread } = useShell()
   const registry = useRegistry()
   const otherLeadsOf = useOtherLeads()
-  return async (row: ProjectRow, on?: Seat, drop?: Drop) => {
+  return async (row: ProjectRow, on?: Seat, drop?: Drop, front = false) => {
     const lead = on ? on.lead : row.lead
     if (lead) {
       if (drop) stage(threadTarget(lead.machine, lead.thread.id), drop)
       select({ machine: lead.machine, thread: lead.thread.id })
       if (!row.machines.find((m) => m.id === lead.machine)?.online) return
       for (const kind of conversationPanes(registry, { machine: lead.machine, thread: lead.thread })) {
-        if (lead.thread.panes?.some((p) => p.kind === kind)) continue
+        const open = lead.thread.panes?.find((p) => p.kind === kind)
+        if (open) {
+          if (front) await registry.router.dispatch('pane.focus', { thread: lead.thread.id, pane: open.id }, { machine: lead.machine, source: 'sidebar' })
+          continue
+        }
         await registry.router.dispatch('pane.open', { thread: lead.thread.id, kind }, { machine: lead.machine, source: 'sidebar' })
       }
       return

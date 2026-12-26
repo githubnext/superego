@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 // The row, the pane (and its links to what's asked), the count and pointing at one, in a window over a fake machine.
 import { afterEach, expect, it, vi } from 'vitest'
-import type { Decision } from '@superegotools/protocol'
+import { FEATURES, type Decision } from '@superegotools/protocol'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
+import { defineUiExtension } from '@superegotools/app/ui'
 import ui from '../src/ui.tsx'
 import { ACTIONS, FRESH, PANE, RECORDS, SHOW } from '../src/shared.ts'
 
@@ -129,6 +130,30 @@ it('counts on the project what its threads ask of the user and what’s newly de
   await w.until(() => count.text() === '4 for you', 'counted by the dial')
   expect(texts(pane.container, '.decision__choice')).toEqual(['Choice dir'])
   expect(pane.find('.decisions-rows__more')!.textContent).toBe('1 more')
+})
+
+it('takes the count to what it counts: what’s asked, as the project’s row opens it with its board in front; only what’s new, the pane', async () => {
+  const project = { id: 'shop', name: 'Shop', settings: {}, conversations: { 'local-daemon': '1' }, conversationProfile: 'lead', createdAt: 1, updatedAt: 1, paths: ['/w'] }
+  const lead = { name: 'lead', scope: 'user', dir: '/profiles/lead' }
+  // The lead's thread, its board open behind this pane, something waiting on its board.
+  const conversation = (waiting: number) => testThread({ ...thread, profile: lead, panes: [{ id: 'b1', kind: 'board' }, { id: 'd1', kind: PANE }], ...(waiting ? { facts: { waiting } } : {}) } as never)
+  const board = defineUiExtension({ name: 'board', version: '0.0.0', api: '^5.75', setup(superego) { superego.pane('board', { title: 'Board', component: () => null, conversation: true }) } })
+  const { w, ran, machine } = await open([made('new')], {
+    threads: [conversation(1)], features: [...FEATURES], values: { [RECORDS]: { shop: [made('new')] } as never, [FRESH]: { shop: { direction: 0, notable: 1 } } as never, projects: [project] as never },
+    methods: { 'pane.focus': () => null, 'pane.open': () => ({ id: 'd1' }), 'thread.watch': () => new Promise(() => {}), 'profile.ui': () => ({ hash: 'none', entries: [] }) },
+  }, { window: true, extensions: [ui, board] })
+  const count = () => document.querySelector<HTMLButtonElement>('.decisions-count')
+  await w.until(() => count()?.textContent === '2 for you', 'the count')
+  count()!.click()
+  await w.until(() => ran('pane.focus').length === 1, 'the board in front')
+  expect(ran('pane.focus')).toMatchObject([{ thread: '1', pane: 'b1' }])
+  expect(ran('pane.open')).toEqual([])
+  // Nothing asked any more: what's new, in the pane.
+  machine.setThreads([conversation(0)])
+  await w.until(() => count()?.textContent === '1 for you', 'only what’s new')
+  count()!.click()
+  await w.until(() => ran('pane.open').length === 1, 'the pane')
+  expect(ran('pane.open')).toMatchObject([{ thread: '1', kind: PANE }])
 })
 
 it('is new until enough of it was on screen, as it’s worded now', async () => {

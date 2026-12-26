@@ -165,10 +165,10 @@ export function Shell() {
     projects, steps: model.steps, appSetting: (key) => watched<SettingsSnapshot>(APP, 'settings.watch', {})?.values[key] as never,
     projectsShown: () => model.rows.map((row) => row.id),
     projectShown: () => model.rows.find((row) => row.open)?.id,
-    openProject: (id) => {
+    openProject: (id, front) => {
       const row = model.rows.find((r) => r.id === id)
       if (!row) throw new Error(`The sidebar lists no project ${id}`)
-      return openProject(row)
+      return openProject(row, undefined, undefined, front)
     },
     toggleSidebar: () => narrow ? setDrawer((open) => !open) : sidebar.show(),
     focusSidebar: () => {

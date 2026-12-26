@@ -62,8 +62,11 @@ export type WindowContext = {
   steps: SidebarSteps
   /** The projects the sidebar lists, by id, in its order (⌘1–⌘9 go to them). */
   projectsShown(): string[]
-  /** Open a project the sidebar lists, as a click on its row does: its conversation. Throws when it isn't listed. */
-  openProject(id: string): Promise<void>
+  /**
+   * Open a project the sidebar lists, as a click on its row does: its conversation (`front`: its own panes, Lead's board,
+   * in front). Throws when it isn't listed.
+   */
+  openProject(id: string, front?: boolean): Promise<void>
   /** The project the sidebar lists the shown thread under, by id (a lane is its conversation's project's). */
   projectShown(): string | undefined
   toggleSidebar(): void
@@ -305,12 +308,12 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
   // A project the sidebar lists, by its place there (`index`, from 1) or its id: its conversation, as its row opens it.
   defineWindowAction({
     id: 'project.goto', title: 'Go to a project',
-    description: '`index`: its place in the sidebar, from 1; or `project`: its id',
-    params: obj({ index: opt(int()), project: opt(str()) }),
-    run: ({ index, project }, c) => {
+    description: '`index`: its place in the sidebar, from 1; or `project`: its id. `front`: its conversation’s own panes (Lead’s board) in front',
+    params: obj({ index: opt(int()), project: opt(str()), front: opt(bool()) }),
+    run: ({ index, project, front }, c) => {
       const id = project ?? (index !== undefined ? c.projectsShown()[index - 1] : undefined)
       if (!id) throw new Error(project === undefined && index !== undefined ? `The sidebar lists no project ${index}` : 'Name a project, by `index` or `project`')
-      return c.openProject(id)
+      return c.openProject(id, front)
     },
   }),
   // ⌘1–⌘9: the projects in the sidebar's order.
