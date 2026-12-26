@@ -34,7 +34,7 @@ it('draws one between the tasks it was made in, as it stands now, and in the thr
   await daemon.idle(lane)
   w = await mountUi({ window: true, machines: [daemon], extensions: [tasksUi, ui], select: { thread: lane.id } })
   await w.until(() => Boolean($('.transcript .decision__name')), 'the row')
-  expect($('.transcript .decision summary')!.textContent).toBe('Pull requests come from the botD1instead of you')
+  expect($('.transcript .decision summary.superego-callout')!.textContent).toBe('Pull requests come from the botinstead of youD1')
   // Not folded into the task's steps.
   expect($('.transcript details:not([open]) .decision')).toBeNull()
 

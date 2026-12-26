@@ -1,4 +1,5 @@
 export { Button, IconButton } from './button.tsx'
+export { Callout, type CalloutProps } from './callout.tsx'
 export { TextArea } from './textarea.tsx'
 export { ColourSwatches, MachineName, machineColour, machineStyle } from './machine.tsx'
 export { Glyph, StatusGlyph, StatusWord, type GlyphShape } from './status.tsx'

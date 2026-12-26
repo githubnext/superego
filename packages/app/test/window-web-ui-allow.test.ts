@@ -90,7 +90,7 @@ it('says in a pane of a waiting kind why it’s empty, allows from there, and ke
   expect($('.missing-pane')?.textContent).toContain('No pane of kind “board” here yet. It may come from UI waiting to be allowed:')
   expect($('.missing-pane__ui span')?.textContent).toBe('Box’s extension board')
   // Over the composer, too.
-  expect($('.profile-ui-notice')?.firstElementChild?.textContent).toBe('Box’s extension board has UI code. Allow it to run in this window? It would have the window’s full access, to every machine.')
+  expect($('.profile-ui-notice__message')?.textContent).toBe('Box’s extension board has UI code. Allow it to run in this window? It would have the window’s full access, to every machine.')
 
   button($('.missing-pane__ui'), 'Allow')!.click()
   await ui!.until(() => Boolean($('.board-pane')) && !$('.profile-ui-notice'), 'the board pane drawn, nothing asked')

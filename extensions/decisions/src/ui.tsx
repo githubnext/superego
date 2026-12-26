@@ -51,9 +51,9 @@ function OnBoard({ machine, thread }: SlotProps['board.section']) {
   return (
     <section className="decisions-board" aria-label="Direction">
       <h3>Direction</h3>
-      <Rows machine={machine} thread={thread} list={standing} scope={scope} all={all!} fresh={kept} />
+      <Rows board machine={machine} thread={thread} list={standing} scope={scope} all={all!} fresh={kept} />
       {gone.length > 0 && <button type="button" className="decisions-rows__more" aria-expanded={changed} onClick={(e) => { e.stopPropagation(); setChanged(!changed) }}>{changed ? 'Hide changed' : `${gone.length} changed`}</button>}
-      {changed && <Rows machine={machine} thread={thread} list={gone} scope={scope} all={all!} />}
+      {changed && <Rows board machine={machine} thread={thread} list={gone} scope={scope} all={all!} />}
     </section>
   )
 }

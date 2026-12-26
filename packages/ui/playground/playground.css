@@ -81,3 +81,4 @@
   .pg__main { margin: 0 8px 8px; }
   .pg__content { padding: 24px 16px 64px; }
 }
+.pg__callouts { display: grid; gap: var(--superego-space-3); max-width: 650px; margin-top: var(--superego-space-4); }

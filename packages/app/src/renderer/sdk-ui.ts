@@ -68,7 +68,7 @@ export { FileEditor, type FileEditorProps } from './file-editor.tsx'
 export { SignInFlow, type SignInFlowProps } from './sign-in-flow.tsx'
 export { SetupRow, type SetupFound } from './Setup.tsx'
 export {
-  Button, ConfirmDialog, ContextMenu, Dialog, Glyph, IconButton, List, ListItem, Menu, Panel, Popover, PromptDialog, Select, StatusGlyph, StatusWord,
+  Button, Callout, type CalloutProps, ConfirmDialog, ContextMenu, Dialog, Glyph, IconButton, List, ListItem, Menu, Panel, Popover, PromptDialog, Select, StatusGlyph, StatusWord,
   Switch, TextArea, TextField, Tooltip, type ConfirmDialogProps, type DialogProps, type GlyphShape, type PromptDialogProps, type SelectOption,
 } from '@superegotools/ui'
 export * from '@superegotools/ui/icons'

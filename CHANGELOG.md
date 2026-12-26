@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Decisions, notices and alerts in threads now share a light tint without a left border, with buttons below the text.
 - Lead keeps finished work on the board for review and follow-ups until you ask to clear it or Lead plans unrelated work.
 - The Superego agent's threads show under its row in the sidebar, as a project's do, and ⌘⇧[ and ⌘⇧] step through them in the order shown.
 - Lead pushes when you ask it to ("push", "ship") without asking you again.

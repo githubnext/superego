@@ -302,7 +302,7 @@
 .transcript__working { display: flex; align-items: center; gap: 6px; color: var(--superego-faint); font-size: var(--superego-text-sm); }
 .transcript__working > .superego-status { font-size: 15px; }
 .transcript__working > span + span::before { content: '·'; margin-right: 6px; }
-.transcript__error { color: var(--superego-status-error); font-size: var(--superego-text-ui); border-left: 2px solid currentColor; padding-left: var(--superego-space-3); }
+.transcript__stuck .transcript__error { color: var(--superego-status-error-text); }
 .msg, .md { overflow-wrap: anywhere; }
 /* What's read and copied: messages, the agent's thinking and output, a tool call's body, diffs, files, errors. */
 :is(.msg, details.step > :not(summary), .step__note, .step__thinking, .step__context, .step__output, .transcript__error, .composer__error, .file-editor .cm-editor, .file-editor__rendered, .service-notice__detail, .setting__error) { -webkit-user-select: text; user-select: text; }
@@ -342,11 +342,10 @@
 .msg--by .md .md__tool { background: var(--superego-raised); }
 .msg--by .md a { color: var(--superego-link); }
 /* An extension's notice: a card in the column, not a bubble (nobody said it), its buttons under it. */
-.notice:not(.notice--inline) { border: 1px solid var(--superego-border); border-radius: var(--superego-radius-lg); padding: 8px 12px 10px; }
-.notice > .msg__by { margin-bottom: 4px; }
-.notice__actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.notice .msg__by { margin-bottom: var(--superego-space-1); }
+.notice__actions { display: contents; }
 .notice--inline { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
-.notice--inline .notice__actions { grid-area: 1 / 2; margin: 3px 0 0 2px; }
+.notice--inline .notice__actions { display: flex; flex-wrap: wrap; gap: 6px; grid-area: 1 / 2; margin: 3px 0 0 2px; }
 .notice--inline .superego-button { height: 20px; min-height: 0; padding: 0 4px; font-size: var(--superego-text-sm); color: var(--superego-muted); }
 .notice--inline :is(.notice__held, .notice__problem) { grid-column: 1 / -1; }
 .notice__held { margin-top: 6px; color: var(--superego-muted); font-size: var(--superego-text-sm); }
@@ -461,7 +460,7 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 /* Markdown: the reading column's size and rhythm, one step of space between blocks, wherever it's put. Where it sits in
    text set its own way (a note in the work, your bubble, a notice), it takes that text's size. */
 .md { font-size: var(--superego-text-body); line-height: var(--superego-leading-body); }
-:is(.step__note, .msg--user, .profile-ui-notice) .md { font-size: inherit; line-height: inherit; }
+:is(.step__note, .msg--user, .profile-ui-notice, .superego-callout) .md { font-size: inherit; line-height: inherit; }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
 .md p, .md ul, .md ol, .md pre, .md blockquote, .md .md__table, .md .md__code { margin: 0 0 var(--md-gap, var(--superego-space-3)); }
@@ -911,11 +910,9 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 /* In the rail's popover, room for why. */
 .service-notice__note { color: var(--superego-muted); margin-top: 2px; }
 .service-notice.is-deferred { padding: 0; background: none; box-shadow: none; }
-/* A remote profile's UI waiting for this computer's say, over the composer (profile-ui-notice.tsx). */
-.profile-ui-notice { padding: 8px 10px; border-radius: var(--superego-radius); background: var(--superego-raised); box-shadow: var(--superego-control-edge); font-size: var(--superego-text-sm); }
-.service-notice__actions, .profile-ui-notice__actions { display: flex; gap: 4px; margin-top: 6px; flex-wrap: wrap; }
-:is(.service-notice__actions, .profile-ui-notice__actions) .superego-button { padding: 2px 8px; font-size: var(--superego-text-sm); }
-.profile-ui-notice__actions .superego-button--ghost { color: var(--superego-muted); margin-left: auto; }
+.service-notice__actions { display: flex; gap: 4px; margin-top: 6px; flex-wrap: wrap; }
+.service-notice__actions .superego-button { padding: 2px 8px; font-size: var(--superego-text-sm); }
+.profile-ui-notice .superego-button--ghost { color: var(--superego-muted); margin-left: auto; }
 .profile-ui-notice__files { list-style: none; margin: 6px 0 0; padding: 0; color: var(--superego-muted); }
 .profile-ui-notice__file { font: inherit; font-family: var(--superego-mono); color: var(--superego-text); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-decoration-color: var(--superego-border); text-underline-offset: 2px; }
 .profile-ui-notice__file:hover { text-decoration-color: currentColor; }
@@ -929,9 +926,6 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .auth-notice__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; }
 .auth-notice__dismiss { flex: none; width: 20px; height: 20px; min-height: 20px; margin: -2px -4px 0 0; color: var(--superego-muted); box-shadow: none; background: none; }
 .auth-notice__detail { color: var(--superego-muted); margin-top: 2px; }
-.transcript__waiting { display: flex; align-items: center; flex-wrap: wrap; gap: var(--superego-space-2) var(--superego-space-3); color: var(--superego-muted); font-size: var(--superego-text-ui); border-left: 2px dashed currentColor; padding-left: var(--superego-space-3); }
-.transcript__stuck { border-left-color: var(--superego-status-error); }
-.transcript__stuck-actions { display: flex; flex-wrap: wrap; gap: var(--superego-space-2); }
 
 /* Hung from near the top where there's room; on a phone it fills the window as any dialog does (below). */
 @media (min-width: 761px) {

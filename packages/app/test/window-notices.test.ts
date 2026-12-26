@@ -69,7 +69,7 @@ it('draws a notice as a card naming its extension, drawn by it or as text, and i
     actions: [{ label: 'Fix it', send: 'Fix the failing checks.', style: 'primary' }, { label: 'Rerun', action: 'checks.rerun', params: { pr: 12 } }, { label: 'Broken', action: 'checks.rerun', params: { pr: 0 } }],
   })
   await ui.until(() => Boolean($('.notice .checks-failed')), 'the notice, drawn by the extension')
-  const card = $('.notice')!
+  const card = $('.notice.superego-callout')!
   expect(card.querySelector('.msg__by')!.textContent).toBe('Checks')
   expect(card.querySelector('.checks-failed')!.textContent).toBe('PR #12: red (checks.failed)')
   expect([...card.querySelectorAll('.notice__actions button')].map((b) => b.textContent)).toEqual(['Fix it', 'Rerun', 'Broken'])
@@ -81,7 +81,7 @@ it('draws a notice as a card naming its extension, drawn by it or as text, and i
   // One that fails says why, on the card.
   const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
   await ui.window!.click('Broken')
-  await ui.until(() => $('.notice__problem')?.textContent === 'Broken failed: No such pull request', 'the failure said')
+  await ui.until(() => $('.notice__problem[role=alert]')?.textContent === 'Broken failed: No such pull request', 'the failure said')
   expect(logged.mock.calls.some(([said]) => String(said).startsWith('Notice from checks: Broken failed'))).toBe(true)
   logged.mockRestore()
   // A message: sent as the user's, and answered.

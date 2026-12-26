@@ -74,7 +74,7 @@ it("asks to allow a remote installed extension's UI where it's missed, and runs 
 
   // Over the composer: one notice for both.
   await ui.until(() => Boolean($('.profile-ui-notice')?.textContent?.includes('clock')), 'a notice for both')
-  expect($$('.profile-ui-notice').map((n) => n.firstElementChild?.textContent)).toEqual([
+  expect($$('.profile-ui-notice__message').map((n) => n.textContent)).toEqual([
     'Box’s extensions board and clock have UI code. Allow them to run in this window? They would have the window’s full access, to every machine.',
   ])
   // Its pane: not there, as it waits; Allow in the pane.
@@ -86,7 +86,7 @@ it("asks to allow a remote installed extension's UI where it's missed, and runs 
   expect(allowed.map((a) => [a.machine, a.profile])).toEqual([['box', board]])
   // Asked no more for it: still for the other, as one.
   await ui.until(() => !$('.profile-ui-notice')?.textContent?.includes('board'), 'board no longer asked about')
-  expect($('.profile-ui-notice')?.firstElementChild?.textContent).toBe('Box’s extension clock has UI code. Allow it to run in this window? It would have the window’s full access, to every machine.')
+  expect($('.profile-ui-notice__message')?.textContent).toBe('Box’s extension clock has UI code. Allow it to run in this window? It would have the window’s full access, to every machine.')
 
   // Settings → Manage machines…: the one waiting, to allow there too.
   ui.registry.router.register(defineWindowAction({ id: 'test.machines', title: 'Machines', run: (_p, c) => c.openSettings('$machines') }))
@@ -106,7 +106,7 @@ it("asks to allow a remote installed extension's UI where it's missed, and runs 
 it('says whose UI it is by what the machine is, where it’s a thread’s own', async () => {
   await setup({ owner: 'cloud-machines', kind: { icon: 'cloud', noun: 'VM' }, thread: 't1' })
   await ui.until(() => Boolean($('.profile-ui-notice')?.textContent?.includes('clock')), 'the notice')
-  expect($('.profile-ui-notice')?.firstElementChild?.textContent).toMatch(/^The VM’s extensions board and clock have UI code/)
+  expect($('.profile-ui-notice__message')?.textContent).toMatch(/^The VM’s extensions board and clock have UI code/)
   expect($('.missing-pane__ui span')?.textContent).toBe('The VM’s extension board')
 })
 

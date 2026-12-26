@@ -8,10 +8,10 @@ import type { Status } from '@superegotools/protocol'
 import '../src/styles.css'
 import './playground.css'
 import {
-  ArchiveIcon, Button, ColourSwatches, ConfirmDialog, ContextMenu, CopyIcon, DeviceMobileIcon, Dialog, FileTextIcon, FolderSimpleIcon,
+  ArchiveIcon, Button, Callout, CheckIcon, ColourSwatches, ConfirmDialog, ContextMenu, CopyIcon, DeviceMobileIcon, Dialog, FileTextIcon, FolderSimpleIcon,
   FontPicker, GearSixIcon, Glyph, GitBranchIcon, HoverCard, IconButton, LaptopIcon, List, ListItem, MachineName, MagnifyingGlassIcon, Menu,
   Panel, PencilSimpleIcon, PlusIcon, Popover, PromptDialog, ProviderMark, SegmentedControl, Select, Slider, SparkleIcon, StatusGlyph, StatusWord,
-  Switch, TerminalIcon, TextArea, TextField, Tooltip, TooltipProvider, XIcon, type GlyphShape,
+  Switch, TerminalIcon, TextArea, TextField, Tooltip, TooltipProvider, WarningIcon, XCircleIcon, XIcon, type GlyphShape,
 } from '../src/index.ts'
 import { DEFAULT_CONTRAST, DEFAULT_THEME, THEMED_PROPERTIES, THEME_FAMILIES, themeStyle } from '../src/themes/index.ts'
 import { colourTokens } from '../src/tokens.ts'
@@ -66,6 +66,7 @@ function useApplied(settings: Settings) {
 // ── The page ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 const SECTIONS = [
+  ['callouts', 'Callouts'],
   ['dialogs', 'Dialogs'], ['buttons', 'Buttons'], ['fields', 'Fields & controls'], ['menus', 'Menus & overlays'],
   ['lists', 'Lists & panels'], ['status', 'Status & machines'], ['tokens', 'Tokens & type'],
 ] as const
@@ -163,6 +164,7 @@ const Specimen = ({ label, children }: { label: string; children: ReactNode }) =
 function Gallery() {
   return (
     <div className="pg__content">
+      <Callouts />
       <Dialogs />
       <Buttons />
       <Fields />
@@ -172,6 +174,21 @@ function Gallery() {
       <Tokens />
     </div>
   )
+}
+
+function Callouts() {
+  const examples = [
+    [GitBranchIcon, 'info', 'Members with edit access and write scope can update text files through the agent.', 'Previously, only the owner could make changes.', 'D4'],
+    [TerminalIcon, 'neutral', 'The daemon restarted. Two threads resumed.'],
+    [CheckIcon, 'success', 'Pushed 3 commits to main.'],
+    [WarningIcon, 'warn', 'Workbox is offline.', 'Changes will sync when it reconnects.', null, <Button>Reconnect</Button>],
+    [XCircleIcon, 'error', 'Couldn’t reload the profile.', 'Missing export in profile.ts', 'L12', <><Button>Open file</Button><Button variant="ghost">Try again</Button></>],
+  ] as const
+  return <Section id="callouts" title="Callouts">
+    <div className="pg__callouts">{examples.map(([Icon, tone, text, detail, meta, actions]) => (
+      <Callout key={tone} icon={Icon} tone={tone} detail={detail} metadata={meta} actions={actions}>{text}</Callout>
+    ))}</div>
+  </Section>
 }
 
 // ── Dialogs ─────────────────────────────────────────────────────────────────────────────────────────────────────────

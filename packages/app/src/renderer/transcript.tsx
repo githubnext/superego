@@ -3,7 +3,7 @@
 import { createContext, Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import type { ConversationView, EntryRecord, LiveState } from '@earendil-works/pi-durable'
 import { MESSAGE_ENTRY, NOTE_ENTRY, stuck, unsigned, waitingForSignIn, type MessageData, type MessageOrigin, type Note, type NoticeAction, type Result, type ThreadInfo } from '@superegotools/protocol'
-import { ArrowCounterClockwiseIcon, Button, ChatTextIcon, CheckIcon, ContextMenu, CornersInIcon, FileIcon, Menu, type Icon as PhosphorIcon, MinusIcon, PauseIcon, StatusGlyph, Tooltip, WarningIcon, XIcon } from '@superegotools/ui'
+import { ArrowCounterClockwiseIcon, Button, Callout, ChatTextIcon, CheckIcon, ContextMenu, CornersInIcon, FileIcon, Menu, type Icon as PhosphorIcon, MinusIcon, PauseIcon, StatusGlyph, Tooltip, WarningIcon, XCircleIcon, XIcon } from '@superegotools/ui'
 import type { ThreadDetail } from '../shared/app-settings.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { keyLabel } from '../shared/shortcuts.ts'
@@ -166,13 +166,13 @@ export const Transcript = memo(function Transcript({ machine, thread, view, live
         )),
       ]}
       {waitingForSignIn(thread.status) ? <WaitingForSignIn machine={machine} thread={thread} /> : live?.runFailure && !live.run && live.runFailure.reason !== 'aborted' && (
-        <div className="transcript__error">Run failed: {thread.failure?.kind === 'too_large' ? 'request too large' : live.runFailure.reason}{live.runFailure.detail ? ` — ${live.runFailure.detail}` : ''}</div>
+        <Callout className="transcript__error" tone="error" icon={XCircleIcon}>Run failed: {thread.failure?.kind === 'too_large' ? 'request too large' : live.runFailure.reason}{live.runFailure.detail ? ` — ${live.runFailure.detail}` : ''}</Callout>
       )}
       {!live?.run && stuck(thread) && !thread.continuedIn && !thread.archived && <Stuck machine={machine} thread={thread} />}
       {/* Compacting (asked for, or as the context filled), else the last compacting that failed since one last worked. */}
       {live?.compactions?.length
         ? <Compacting retry={live.compactions.find((c) => c.retry)?.retry?.error} />
-        : live?.compactionFailure && !live.run && <div className="transcript__error">Compacting failed: {live.compactionFailure.error}</div>}
+        : live?.compactionFailure && !live.run && <Callout className="transcript__error" tone="error" icon={XCircleIcon}>Compacting failed: {live.compactionFailure.error}</Callout>}
     </div>
     </Here.Provider>
     </Detailed.Provider>
@@ -188,7 +188,7 @@ const TranscriptItem = memo(function TranscriptItem({ item, last, liveRun, resul
   const registry = useRegistry()
   const result = (id: string) => results.get(id)
   switch (item.type) {
-    case 'error': return <div className="transcript__error">{item.text}</div>
+    case 'error': return <Callout className="transcript__error" tone="error" icon={XCircleIcon}>{item.text}</Callout>
     case 'entry': return <Entry entry={item.entry} opening={item.entry.id === opening} />
     case 'text': return (
       <div className={`msg msg__text ${item.narration ? 'msg__text--narration' : ''} ${item.streaming ? 'is-streaming' : ''}`} data-item={item.key}><Markdown text={item.text} streaming={item.streaming} /></div>
@@ -240,26 +240,26 @@ function Stuck({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo 
     return registry.router.dispatch(id, { thread: thread.id, ...params }, { machine: machine.id, source: 'transcript' })
   }
   const agentHandoff = Boolean(thread.agent) && !thread.hidden && !thread.owner && has(machine, 'thread-handoff-draft')
+  const actions = agentHandoff ? (
+    <Button disabled={Boolean(doing)} onClick={() => void run('Opening handoff draft', () => registry.router.dispatch('thread.handoffSibling', { machine: machine.id, thread: thread.id }, { source: 'transcript' }))}>Hand off to new thread…</Button>
+  ) : !thread.agent && (
+    <>
+      <Button disabled={Boolean(doing)} onClick={() => void run('Retrying without old images', () => dispatch('thread.retry', { lean: true }))}>Retry without old images</Button>
+      <Button disabled={Boolean(doing)} onClick={() => void run('Compacting', () => dispatch('thread.retry', { compact: true }))}>Compact and retry</Button>
+      <Button disabled={Boolean(doing)} onClick={() => void run('Starting a fresh thread', async () => {
+        const { thread: fresh } = await dispatch('thread.handoff') as { thread: string }
+        select({ machine: machine.id, thread: fresh })
+      })}>Start fresh thread</Button>
+    </>
+  )
   return (
-    <div className="transcript__waiting transcript__stuck">
+    <Callout className="transcript__waiting transcript__stuck" tone="warn" icon={WarningIcon} actions={actions}>
       <span>{failure.kind === 'too_large'
         ? `This thread's request is too large for ${thread.provider ?? 'its provider'}: sending more fails the same way.`
         : `Its last ${failure.times} runs failed the same way.`}</span>
-      <span className="transcript__stuck-actions">
-        {!thread.agent && <Button disabled={Boolean(doing)} onClick={() => void run('Retrying without old images', () => dispatch('thread.retry', { lean: true }))}>Retry without old images</Button>}
-        {!thread.agent && <Button disabled={Boolean(doing)} onClick={() => void run('Compacting', () => dispatch('thread.retry', { compact: true }))}>Compact and retry</Button>}
-        {agentHandoff ? (
-          <Button disabled={Boolean(doing)} onClick={() => void run('Opening handoff draft', () => registry.router.dispatch('thread.handoffSibling', { machine: machine.id, thread: thread.id }, { source: 'transcript' }))}>Hand off to new thread…</Button>
-        ) : !thread.agent ? (
-          <Button disabled={Boolean(doing)} onClick={() => void run('Starting a fresh thread', async () => {
-            const { thread: fresh } = await dispatch('thread.handoff') as { thread: string }
-            select({ machine: machine.id, thread: fresh })
-          })}>Start fresh thread</Button>
-        ) : null}
-      </span>
-      {doing && <span>{doing}…</span>}
-      {error && <span className="transcript__error">{error}</span>}
-    </div>
+      {doing && <div>{doing}…</div>}
+      {error && <div className="transcript__error" role="alert">{error}</div>}
+    </Callout>
   )
 }
 
@@ -268,10 +268,10 @@ function WaitingForSignIn({ machine, thread }: { machine: MachineEntry; thread: 
   const { signIn } = useShell()
   const rejection = useRejections()[machine.id]?.find((r) => r.threads.includes(thread.id))
   return (
-    <div className="transcript__waiting" title={rejection?.detail}>
-      <span>{thread.status.msg}. It goes on once you sign in again.</span>
-      {rejection && <Button onClick={() => signIn(machine.id, rejection.provider)}>Sign in again</Button>}
-    </div>
+    <Callout className="transcript__waiting" tone="warn" icon={WarningIcon} title={rejection?.detail}
+      actions={rejection && <Button onClick={() => signIn(machine.id, rejection.provider)}>Sign in again</Button>}>
+      {thread.status.msg}. It goes on once you sign in again.
+    </Callout>
   )
 }
 
@@ -625,22 +625,24 @@ function Notice({ id, note }: { id: number; note: Note & { by: string } }) {
   }
   // A process report already has a fold and an Open button. Put Restart beside it.
   const inline = Boolean(Drawn && note.by === 'processes' && note.kind === 'processes.report')
-  return (
-    <div className={inline ? 'notice notice--inline' : 'msg notice'} data-by={note.by}>
-      {!inline && <div className="msg__by">{extensionTitle(registry, note.by, here.machine.id)}</div>}
-      {Drawn
-        ? <Contained name={drawn.owner.extension} scope={styleScope(drawn.owner)}><Drawn {...here} entry={{ id, kind: note.kind!, data: note.data }} /></Contained>
-        : <Markdown text={note.text} />}
-      {note.held && <div className="notice__held">{note.held}</div>}
-      {note.actions?.length ? (
-        <div className="notice__actions">
-          {note.actions.map((action, index) => (
-            <NoticeButton key={index} action={action} inline={inline} machine={here.machine.id} disabled={busy !== undefined} onClick={() => void press(action, index)} />
-          ))}
-        </div>
-      ) : null}
-      {problem && <div className="notice__problem" role="alert">{problem}</div>}
+  const body = Drawn
+    ? <Contained name={drawn.owner.extension} scope={styleScope(drawn.owner)}><Drawn {...here} entry={{ id, kind: note.kind!, data: note.data }} /></Contained>
+    : <Markdown text={note.text} />
+  const held = note.held && <div className="notice__held">{note.held}</div>
+  const actions = note.actions?.length ? <div className="notice__actions">{note.actions.map((action, index) => (
+    <NoticeButton key={index} action={action} inline={inline} machine={here.machine.id} disabled={busy !== undefined} onClick={() => void press(action, index)} />
+  ))}</div> : null
+  const error = problem && <div className="notice__problem" role="alert">{problem}</div>
+  if (inline) return (
+    <div className="notice notice--inline" data-by={note.by}>
+      {body}{held}{actions}{error}
     </div>
+  )
+  return (
+    <Callout className="msg notice" tone="neutral" data-by={note.by} actions={actions}>
+      <div className="msg__by">{extensionTitle(registry, note.by, here.machine.id)}</div>
+      {body}{held}{error}
+    </Callout>
   )
 }
 

@@ -3,7 +3,7 @@
 // box of the conversation at hand.
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import {
-  addToComposer, Button, TextField, ThreadRef, useDispatch, useMachines, useMethod, useNarrow, useSelection, useThreads, useValue,
+  addToComposer, Button, Callout, GitBranchIcon, TextField, ThreadRef, useDispatch, useMachines, useMethod, useNarrow, useSelection, useThreads, useValue,
   type MachineEntry, type ThreadInfo,
 } from '@superegotools/app/ui'
 import { decisionName, type Decision, type DecisionThread } from '@superegotools/protocol'
@@ -115,10 +115,11 @@ export type RowProps = Where & {
   /** Where they are (`useDecisions`). */
   scope: string | undefined
   /** Kept looking new while the user reads the board it was new on. */
+  board?: boolean
   fresh?: boolean
 }
 
-export function DecisionRow({ machine, thread, scope, d, all, fresh }: RowProps) {
+export function DecisionRow({ machine, thread, scope, d, all, fresh, board }: RowProps) {
   const box = useRef<HTMLDetailsElement>(null)
   const dispatch = useDispatch()
   const point = usePoint({ machine, thread })
@@ -154,17 +155,18 @@ export function DecisionRow({ machine, thread, scope, d, all, fresh }: RowProps)
   // Changed with a message, unless the box is answering a question.
   const change = () => { if (atHand?.status.state === 'blocked' || thread.status.state === 'blocked') setSaying(''); else point(d, true) }
   const state = d.state === 'changed' ? 'Changed' : news ? 'New' : d.by === 'user' ? 'You decided' : undefined
+  const number = name && <button type="button" className="decision__name" title={`Point at ${name} in your message`} aria-label={`Point at ${name} in your message`}
+    onClick={(e) => { e.preventDefault(); e.stopPropagation(); point(d) }}>{name}</button>
+  const choice = <span className="decision__choice">{d.choice}</span>
+  const detail = says && <span className="decision__aside">{says}</span>
   return (
     // Not the row it's in, too (a lane's on the board).
     <details ref={box} className={`decision ${tone}`} data-decision={d.id} open={open}
       onToggle={(e) => { if (e.currentTarget.open !== open) toggled(e.currentTarget.open) }} onClick={(e) => e.stopPropagation()}>
-      <summary>
-        <Mark />
-        <span className="decision__choice">{d.choice}</span>
-        {name && <button type="button" className="decision__name" title={`Point at ${name} in your message`} aria-label={`Point at ${name} in your message`}
-          onClick={(e) => { e.preventDefault(); e.stopPropagation(); point(d) }}>{name}</button>}
-        {says && <span className="decision__aside">{says}</span>}
-      </summary>
+      {board ? <summary><Mark />{choice}{number}{detail}</summary> : (
+        <Callout as="summary" icon={GitBranchIcon} tone={d.state === 'changed' ? 'neutral' : d.by === 'user' ? 'success' : 'info'}
+          metadata={number} detail={detail}>{choice}</Callout>
+      )}
       {open && (
         <div className="decision__more">
           <div className="superego-selectable">
@@ -195,7 +197,7 @@ export function DecisionRow({ machine, thread, scope, d, all, fresh }: RowProps)
 }
 
 /** Several, one under another. */
-export function Rows({ list, all, scope, fresh, ...at }: Where & { list: readonly Decision[]; all: readonly Decision[]; scope: string | undefined; fresh?: ReadonlySet<string> }) {
+export function Rows({ list, all, scope, fresh, ...at }: Where & { board?: boolean; list: readonly Decision[]; all: readonly Decision[]; scope: string | undefined; fresh?: ReadonlySet<string> }) {
   return (
     <div className="decisions-rows">
       {list.map((d) => <DecisionRow key={d.id} {...at} scope={scope} d={d} all={all} {...(fresh?.has(d.id) ? { fresh: true } : {})} />)}

@@ -1,11 +1,11 @@
 /* One decision, a row: its mark, what was chosen, its number at the end, and under it what it was instead of. */
 .decision { position: relative; min-width: 0; font-size: var(--superego-text-ui); line-height: 1.45; border-radius: var(--superego-radius); }
-.decision > :is(summary, .decision__line) {
+.decision > :is(summary:not(.superego-callout), .decision__line) {
   list-style: none; display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; column-gap: var(--superego-space-2); align-items: start;
   padding: 6px var(--superego-space-2); border-radius: var(--superego-radius); cursor: default;
 }
 .decision > summary::-webkit-details-marker { display: none; }
-.decision > summary:hover { background: var(--superego-hover); }
+.decision > summary:not(.superego-callout):hover { background: var(--superego-hover); }
 .decision__mark { flex: none; }
 .decision .decision__mark { margin-top: 2px; color: var(--superego-muted); }
 .decision.is-new .decision__mark { color: var(--superego-link); }
@@ -28,16 +28,12 @@
 .decision__say > :first-child { flex: 1; min-width: 0; }
 .decision-note { padding: 2px 0; font-size: var(--superego-text-sm); color: var(--superego-muted); }
 
-/* In a conversation: a small card of its own as it goes by, more than words, never in the way; its marks and words
-   line up with the steps'. */
-.transcript .decision:not(.is-bare) { background: color-mix(in srgb, var(--superego-link) 6%, transparent); box-shadow: inset 2px 0 0 color-mix(in srgb, var(--superego-link) 55%, transparent); }
-.transcript .decision.is-changed { background: none; box-shadow: inset 2px 0 0 var(--superego-border); }
-.transcript .decisions-rows { display: flex; flex-direction: column; gap: 4px; }
-.transcript .decision > :is(summary, .decision__line) { grid-template-columns: 14px minmax(0, 1fr) auto; }
-.transcript .decision__mark { width: 14px; height: 14px; }
-.transcript .decision__more { padding-left: calc(14px + var(--superego-space-2) * 2); }
-.transcript .decision, .transcript .decisions-rows { margin-inline: calc(var(--superego-space-2) * -1); }
-.transcript .decisions-rows .decision { margin-inline: 0; }
+/* In a conversation the disclosure itself is the callout. */
+.decision > .superego-callout { list-style: none; cursor: default; }
+.decision > .superego-callout:hover { background: color-mix(in srgb, var(--callout-tone) 12%, transparent); }
+.superego-callout__metadata > .decision__name { color: inherit; font: inherit; padding: 0; }
+.transcript .decisions-rows { display: flex; flex-direction: column; gap: var(--superego-space-1); }
+.transcript .decision__more { padding: var(--superego-space-2) var(--superego-space-3); padding-left: calc(16px + var(--superego-space-2) + var(--superego-space-3)); }
 
 .decisions-rows__more { all: unset; margin-left: calc(16px + var(--superego-space-2)); padding: 3px var(--superego-space-2); border-radius: var(--superego-radius-sm); font-size: var(--superego-text-sm); color: var(--superego-faint); cursor: default; }
 .decisions-rows__more:hover { color: var(--superego-text); background: var(--superego-hover); }

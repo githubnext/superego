@@ -5,7 +5,7 @@
 // thread's header says so instead, a click from asking again.
 // See profile-ui.ts.
 import { Fragment, useState, type ReactNode } from 'react'
-import { Button, FileTextIcon } from '@superegotools/ui'
+import { Button, Callout, FileTextIcon, WarningIcon } from '@superegotools/ui'
 import { isLive, nounOf } from './machine-state.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import type { PaneProps, UiApi } from './extension-api.ts'
@@ -82,8 +82,16 @@ function ProfileUiNotice({ machine, thread }: { machine: MachineEntry; thread: T
   }, { machine: machine.id, source: 'profile-ui' })
   const one = pending.length === 1
   return (
-    <div className="profile-ui-notice" role="status">
-      <div>{waiting(nameOf(machine), pending)} {one ? 'has' : 'have'} UI code. Allow {one ? 'it' : 'them'} to run in this window? {one ? 'It' : 'They'} would have the window’s full access, to every machine.</div>
+    <Callout className="profile-ui-notice" role="status" tone="warn" icon={WarningIcon} actions={
+      <>
+        <Button variant="primary" onClick={() => void say('profile.allowUi')}>Allow</Button>
+        <Button onClick={() => void say('profile.declineUi', declineUi)}>Not now</Button>
+        <Button variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {files.length === 1 ? '1 file' : `${files.length} files`}, {sizeOf(total)}
+        </Button>
+      </>
+    }>
+      <div className="profile-ui-notice__message">{waiting(nameOf(machine), pending)} {one ? 'has' : 'have'} UI code. Allow {one ? 'it' : 'them'} to run in this window? {one ? 'It' : 'They'} would have the window’s full access, to every machine.</div>
       {open && (
         <ul className="profile-ui-notice__files">
           {files.map((file) => (
@@ -94,15 +102,8 @@ function ProfileUiNotice({ machine, thread }: { machine: MachineEntry; thread: T
           ))}
         </ul>
       )}
-      <div className="profile-ui-notice__actions">
-        <Button variant="primary" onClick={() => void say('profile.allowUi')}>Allow</Button>
-        <Button onClick={() => void say('profile.declineUi', declineUi)}>Not now</Button>
-        <Button variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {files.length === 1 ? '1 file' : `${files.length} files`}, {sizeOf(total)}
-        </Button>
-      </div>
       {error && <div className="setting__error">{error}</div>}
-    </div>
+    </Callout>
   )
 }
 

@@ -10,7 +10,7 @@ import {
   type Block, type BlocksUse, type Button as BlockButton, type ChoiceOption, type InputBlock, type Json, type ListItem, type Reply, type ThreadInfo, type Value,
 } from '@superegotools/protocol'
 import {
-  ArrowCounterClockwiseIcon, ArrowRightIcon, BaseUI, Button, CheckIcon, hovering, Select, Slider, StatusGlyph, Switch, TextArea, TextField,
+  ArrowCounterClockwiseIcon, ArrowRightIcon, BaseUI, Button, Callout, ChatTextIcon, CheckIcon, WarningIcon, hovering, Select, Slider, StatusGlyph, Switch, TextArea, TextField,
 } from '@superegotools/ui'
 import type { MachineEntry } from '../../shared/bridge.ts'
 import { useImageSource, WebImage, type ImageItem } from '../images.tsx'
@@ -169,10 +169,10 @@ function BlockView({ block }: { block: Block }): ReactNode {
   switch (block.type) {
     case 'markdown': return <Markdown text={block.text} />
     case 'callout': return (
-      <div className={`blocks-callout is-${block.tone ?? 'info'}`}>
+      <Callout className="blocks-callout" tone={block.tone ?? 'info'} icon={block.tone === 'warn' ? WarningIcon : block.tone === 'success' ? CheckIcon : ChatTextIcon}>
         {block.title && <div className="blocks-callout__title">{block.title}</div>}
         <Markdown text={block.text} />
-      </div>
+      </Callout>
     )
     case 'code': return (
       <figure className="blocks-code">

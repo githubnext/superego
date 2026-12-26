@@ -37,6 +37,19 @@ const queue = (titles: string[]): Block[] => [
   { type: 'list', items: titles.map((title, i) => ({ title, buttons: [{ id: `cancel-${i}`, label: 'Cancel', action: 'builds.cancel', params: { id: String(i) } }] })) },
 ]
 
+it('draws callouts with their tone, optional title and Markdown', async () => {
+  await draw([
+    { type: 'callout', text: 'Ready.' },
+    { type: 'callout', tone: 'warn', title: 'Offline', text: '**Workbox** is asleep.' },
+    { type: 'callout', tone: 'success', text: 'Done.' },
+  ], { by: 'agent' })
+  expect(container.querySelector('.superego-callout--info')?.textContent).toBe('Ready.')
+  const warning = container.querySelector('.superego-callout--warn')!
+  expect(warning.querySelector('.blocks-callout__title')?.textContent).toBe('Offline')
+  expect(warning.querySelector('strong')?.textContent).toBe('Workbox')
+  expect(container.querySelector('.superego-callout--success')?.textContent).toBe('Done.')
+})
+
 it("runs an extension's own action from a row, with the inputs' values in its params, and no submit button", async () => {
   const run = vi.fn(async () => null)
   await draw(queue(['npm test', 'npm run build']), builds(run))
