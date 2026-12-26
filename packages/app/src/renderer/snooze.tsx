@@ -106,8 +106,9 @@ const same = (a: SnoozeTarget | undefined, b: SnoozeTarget) => Boolean(a && a.ma
 
 /**
  * Where the window goes as the thread shown is snoozed with `leaving`: the next thread the sidebar steps to that isn't
- * among them; one it doesn't step through (outside any project), the next in its folder's threads on its machine
- * (`projects`), else the one before it. None: nothing left to show.
+ * among them; where it steps to none (it doesn't step through the one shown, or only through those leaving: Superego's
+ * threads folded), the next in its folder's threads on its machine (`projects`), else the one before it. None: nothing
+ * left to show.
  */
 export function nextAfter(c: Pick<WindowContext, 'steps' | 'selection'> & { projects?: readonly Project[] }, leaving: readonly SnoozeTarget[]): SnoozeTarget | undefined {
   const shown = c.selection
@@ -117,11 +118,10 @@ export function nextAfter(c: Pick<WindowContext, 'steps' | 'selection'> & { proj
     let at: SnoozeTarget = shown
     for (let i = 0; i < c.steps.threads.length; i++) {
       const next = stepBeside(c.steps, at, 1)
-      if (!next || same(shown, next)) return undefined
+      if (!next || same(shown, next)) break
       if (stays(next)) return { machine: next.machine, thread: next.thread }
       at = next
     }
-    return undefined
   }
   const group = c.projects?.find((p) => p.machine.id === shown.machine && p.threads.some((t) => t.id === shown.thread))
   if (!group) return undefined

@@ -66,7 +66,8 @@ it('shows five of a group’s threads, the one shown among them, and how many mo
 
 it('keeps Superego and its threads ahead of destinations, with Settings last', async () => {
   await mount()
-  expect($$('.psb-foot__rows > *')).toEqual([$('.psb-superego'), $('.psb-destination'), $('.psb-settings')])
+  // Its thread shown (Loose) kept in sight under its row, as a project's are.
+  expect($$('.psb-foot__rows > *')).toEqual([$('.psb-superego'), $('.psb-foot .psb-other')!.closest('.psb-foot__rows > *'), $('.psb-destination'), $('.psb-settings')])
   await ui!.press('mod+/')
   await ui!.until(() => Boolean($('.psb-col')), 'collapsed')
   expect($$('.psb-col__foot button').map((b) => b.getAttribute('aria-label'))).toEqual(['Superego test', 'Loose', 'Review', 'Settings'])

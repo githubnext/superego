@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The Superego agent's threads show under its row in the sidebar, as a project's do, and ⌘⇧[ and ⌘⇧] step through them in the order shown.
 - Lead pushes when you ask it to ("push", "ship") without asking you again.
 - A browser run's filmstrip stays scrolled to its newest step as steps arrive, unless you scroll back.
 - `/reload` in a thread's composer loads its profile and extensions again, as `superego extension reload` does.

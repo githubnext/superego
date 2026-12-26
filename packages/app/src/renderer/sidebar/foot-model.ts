@@ -1,4 +1,4 @@
-// Superego's threads at the sidebar's foot (foot.tsx): the top-level threads outside any project, unfolded over its
+// Superego's threads at the sidebar's foot (foot.tsx): the top-level threads outside any project, unfolded under its
 // row by its caret, the most recently active first, capped at about 40% of the sidebar's height and then "N more"
 // (All threads has them all). Each with those it started under it, a step in, as a project's threads are. Folded,
 // only the thread shown, if it's one of them (or one they started), as a folded project keeps it in sight. Pure (tests
@@ -16,7 +16,7 @@ const FEWEST = 3
 export const footRoom = (height: number) => Math.max(FEWEST, Math.floor((Number.isFinite(height) ? height : 0) * FOOT_SHARE / FOOT_LINE))
 
 /**
- * The lines over Superego's row (`outside`, in its order; `under`, those each started, by its key), and how many more
+ * The lines under Superego's row (`outside`, in its order; `under`, those each started, by its key), and how many more
  * of `outside` there are: unfolded, the first `room` of them, each with those it started under it, a step further in
  * each (and the thread shown after them, if it's further down, so it stays in sight); folded, only the thread shown,
  * if it's one of them or theirs. `more` counts the rest of `outside`, which All threads lists.

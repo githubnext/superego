@@ -309,9 +309,9 @@ it("counts the unread outside projects on Superego's row, marked as the most pre
 })
 
 /** Superego's threads' lines at the foot, by title. */
-const footLinesShown = () => $$('.psb-foot__threads .psb-other').map((el) => el.querySelector('.psb-other__title')?.textContent)
+const footLinesShown = () => $$('.psb-foot .psb-other').map((el) => el.querySelector('.psb-other__title')?.textContent)
 
-it("unfolds Superego's threads over its row by its caret, the thread shown kept in sight folded, and how many more", async () => {
+it("unfolds Superego's threads under its row by its caret, the thread shown kept in sight folded, and how many more", async () => {
   const strays = Array.from({ length: 30 }, (_, i) => stray(`stray ${i}`, 'idle'))
   await mount(machine(PROJECTS, [...listed(), ...strays]))
   // Folded: only the thread shown (Loose) is in sight.
@@ -325,7 +325,7 @@ it("unfolds Superego's threads over its row by its caret, the thread shown kept 
   expect(Number(more.textContent!.split(' ')[0])).toBe(31 - footLinesShown().length)
   expect(more.textContent).toContain('All threads')
   // A line opens its thread.
-  $$('.psb-foot__threads .psb-other').find((el) => el.textContent?.includes('stray 3'))!.click()
+  $$('.psb-foot .psb-other').find((el) => el.textContent?.includes('stray 3'))!.click()
   await ui!.until(() => title().includes('stray 3'), 'the thread shown')
   // ← on Superego's row folds them: the one shown stays.
   $('.psb-superego')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
@@ -341,16 +341,45 @@ it("lists a thread outside projects that another started under it at the foot, a
   await ui!.until(() => Boolean($('.psb-superego .psb-caret')), "Superego's caret")
   $('.psb-superego .psb-caret')!.click()
   await ui!.until(() => footLinesShown().includes('stray-child'), 'the child listed')
-  const child = $$('.psb-foot__threads .psb-other').find((el) => el.textContent?.includes('stray-child'))!
+  const child = $$('.psb-foot .psb-other').find((el) => el.textContent?.includes('stray-child'))!
   expect(child.dataset.depth).toBe('1')
   expect(footLinesShown().indexOf('stray-child')).toBe(footLinesShown().indexOf('stray') + 1)
   // Counted with its parent.
   expect($('.psb-superego .psb-row__work')?.textContent).toBe('2 threads')
   child.click()
-  await ui!.until(() => title().includes('stray-child') && $$('.psb-foot__threads .psb-other.is-selected').length === 1, 'the child shown, its line lit')
+  await ui!.until(() => title().includes('stray-child') && $$('.psb-foot .psb-other.is-selected').length === 1, 'the child shown, its line lit')
   // Folded, it stays in sight alone.
   $('.psb-superego .psb-caret')!.click()
   await ui!.until(() => footLinesShown().join() === 'stray-child', 'folded, the child kept')
+})
+
+it("steps through Superego's threads under its row with ⌘⇧] and ⌘⇧[, after the projects', as they show", async () => {
+  await mount(machine(PROJECTS, [...listed(), stray('stray', 'idle'), stray('stray-child', 'idle', 'stray')]))
+  await ui!.until(() => Boolean($('.psb-superego .psb-caret')), "Superego's caret")
+  $('.psb-superego .psb-caret')!.click()
+  await ui!.until(() => footLinesShown().includes('stray-child'), 'unfolded')
+  // Drawn under its row, as a project's threads are under its: the row, then its lines, then the rest of the foot.
+  const foot = $$('.psb-foot__rows > *')
+  const drawn = footLinesShown()
+  expect(foot.indexOf($('.psb-superego')!)).toBe(0)
+  expect(foot.slice(1, 1 + drawn.length).map((el) => el.querySelector('.psb-other__title')?.textContent)).toEqual(drawn)
+  expect(drawn).toEqual(['Loose', 'stray', 'stray-child'])
+  const step = async (keys: string, to: string) => {
+    await ui!.press(keys)
+    await ui!.until(() => title().includes(to), `${keys} to ${to}`)
+  }
+  // From the projects' last, down through its lines in the order drawn, then around to the first project's lead.
+  await ui!.select({ thread: 'tuna-lead' })
+  for (const to of drawn) await step('mod+shift+]', to!)
+  await step('mod+shift+]', 'Ship the site')
+  // And back up.
+  await step('mod+shift+[', 'stray-child')
+  await step('mod+shift+[', 'stray')
+  // Folded, only the one shown stays drawn, and stepped to: from it, on to the first project's.
+  $('.psb-superego .psb-caret')!.click()
+  await ui!.until(() => footLinesShown().join() === 'stray', 'folded, the one shown kept')
+  await step('mod+shift+]', 'Ship the site')
+  await step('mod+shift+[', 'Combo mode')
 })
 
 it("says how many more of Superego's threads All threads has, and opens it", async () => {

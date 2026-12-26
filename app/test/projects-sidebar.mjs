@@ -21,7 +21,7 @@
 // `pinned-project` (Garden planner pinned, first), `focused` (focused on Superego: the bar, its row and pinned thread),
 // `offline` (workbox gone: its lead muted, Notebook greyed in its place, its pinned thread muted), `phone` and
 // `phone-end` (on a phone, paired by Web access, workbox there too: the drawer, Superego's lead open, its leads' lanes under them, then scrolled to its end;
-// each thread's line checked to be one line, 36 high, as the desktop's a touch bigger, on a tree under its project), `superego` (its row pressed: its conversation, the row lit), and `superego-threads` (its threads unfolded over it), `threads-heading` (the Superego agent off: a plain Threads heading in its row's place, its threads still there).
+// each thread's line checked to be one line, 36 high, as the desktop's a touch bigger, on a tree under its project), `superego` (its row pressed: its conversation, the row lit), and `superego-threads` (its threads unfolded under it), `threads-heading` (the Superego agent off: a plain Threads heading in its row's place, its threads still there).
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, ipcMain } from 'electron'
@@ -410,14 +410,14 @@ await openApp({ name: 'projects-sidebar', timeout: 300_000 }, async (t) => {
   await t.both('superego')
   // Its caret: its threads unfolded over it, the most recent first.
   await run(`document.querySelector('.psb-superego .psb-caret').click()`)
-  await until(`document.querySelectorAll('.psb-foot__threads .psb-other').length === 3`, "Superego's threads unfolded")
+  await until(`document.querySelectorAll('.psb-foot .psb-other').length === 3`, "Superego's threads unfolded")
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)
     await t.shot(`superego-threads-${theme}`, sidebar)
   }
   // The Superego agent switched off: its row gone, its threads kept under a plain Threads heading, still unfolded.
   await run(`window.superego.call('local', 'settings.set', { key: 'extensions.superego-agent', value: false })`)
-  await until(`!document.querySelector('.psb-superego') && document.querySelector('.psb-foot__head')?.getAttribute('aria-expanded') === 'true' && document.querySelectorAll('.psb-foot__threads .psb-other').length === 3`, 'a Threads heading in its place, its agent off', 60_000)
+  await until(`!document.querySelector('.psb-superego') && document.querySelector('.psb-foot__head')?.getAttribute('aria-expanded') === 'true' && document.querySelectorAll('.psb-foot .psb-other').length === 3`, 'a Threads heading in its place, its agent off', 60_000)
   await run(`document.activeElement?.blur()`)
   await t.settled()
   await t.both('threads-heading')

@@ -413,18 +413,21 @@ export const foldable = (row: ProjectRow) => under(row, new Set(), undefined).le
  * (`shownPinned`), then each project's row where it's a lead (on one machine, or folded: the lead it opens), then the
  * lines under it (`under`: its machines' leads and their lanes, its other threads and theirs), every project's; each
  * thread once, a pinned one keeping its place among the pinned, as Threads has it. A row without a lead opens its empty
- * lead conversation, which a step never does; not a machine's offline, nor what a fold hides. The thread shown where no
- * step is (a machine's offline) stands under its lead, else at the row (`at`).
+ * lead conversation, which a step never does; not a machine's offline, nor what a fold hides. Then Superego's threads at
+ * the foot, as its lines show them under its row (`foot`: `footLines`). The thread shown where no step is (a machine's
+ * offline) stands under its lead, else at the row (`at`).
  */
-export function sidebarSteps(rows: readonly ProjectRow[], selection: Picked | undefined, folded: Folded = new Set(), pinned: readonly PinnedAt[] = []): { threads: Picked[]; at?: number } {
+export function sidebarSteps(rows: readonly ProjectRow[], selection: Picked | undefined, folded: Folded = new Set(), pinned: readonly PinnedAt[] = [], foot: readonly Line[] = []): { threads: Picked[]; at?: number } {
   const threads: Picked[] = []
   const seen = new Set<string>()
   let at: number | undefined
-  for (const p of shownPinned(pinned, folded, selection)) {
-    if (!p.online || seen.has(keyOf(p))) continue
-    seen.add(keyOf(p))
-    threads.push({ machine: p.machine, thread: p.thread.id })
+  // A pinned thread or one at the foot, once: not a machine offline's.
+  const add = (s: At, online: boolean) => {
+    if (!online || seen.has(keyOf(s))) return
+    seen.add(keyOf(s))
+    threads.push({ machine: s.machine, thread: s.thread.id })
   }
+  for (const p of shownPinned(pinned, folded, selection)) add(p, p.online)
   for (const row of rows) {
     // A machine offline's threads aren't there to go to: stepping skips them.
     const online = (at: At) => !at.offline
@@ -441,6 +444,7 @@ export function sidebarSteps(rows: readonly ProjectRow[], selection: Picked | un
     }
     for (const s of steps) { seen.add(keyOf(s)); threads.push({ machine: s.machine, thread: s.thread.id }) }
   }
+  for (const { at: s } of foot) add(s, !s.offline)
   return at === undefined ? { threads } : { threads, at }
 }
 

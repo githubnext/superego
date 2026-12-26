@@ -52,8 +52,10 @@ it('goes on to the next thread not snoozed with it, or nowhere', () => {
   expect(nextAfter({ steps, selection: t('c') }, [t('c')])).toEqual(t('a'))
   expect(nextAfter({ steps, selection: t('a') }, [t('a'), t('b'), t('c')])).toBeUndefined()
   expect(nextAfter({ steps: { threads: [t('a')] }, selection: t('a') }, [t('a')])).toBeUndefined()
-  // Outside any project (the sidebar doesn't step there): the next in its folder's threads, else the one before.
+  // Outside any project, where the sidebar doesn't step past it (Superego's threads folded, the one shown alone in
+  // sight): the next in its folder's threads, else the one before.
   const loose = { machine: { id: 'local' }, threads: [{ id: 'x' }, { id: 'y' }, { id: 'z' }] } as unknown as Project
+  expect(nextAfter({ steps: { threads: [t('y')] }, selection: t('y'), projects: [loose] }, [t('y')])).toEqual(t('z'))
   expect(nextAfter({ steps, selection: t('y'), projects: [loose] }, [t('y')])).toEqual(t('z'))
   expect(nextAfter({ steps, selection: t('z'), projects: [loose] }, [t('z')])).toEqual(t('y'))
   expect(nextAfter({ steps, selection: t('z'), projects: [loose] }, [t('x'), t('y'), t('z')])).toBeUndefined()

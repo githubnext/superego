@@ -23,7 +23,7 @@
 // threads, ⌘L), ··· (the order, Show pinned) and + (New project). Pinned, above the projects, lists the pinned
 // threads (the app's pins; none while Show pinned is off, or while something narrows the sidebar), each saying where
 // it is. The foot, kept in sight: the notices, then Superego's row (its conversation, ⌘0; its threads outside any
-// project, counted, and their unread, unfolded over it by its caret: foot.tsx), then Settings (⌘,; on a phone, ⌘ at its end for Commands). ⌘⇧] and ⌘⇧[ go down
+// project, counted, and their unread, unfolded under it by its caret: foot.tsx), then Settings (⌘,; on a phone, ⌘ at its end for Commands). ⌘⇧] and ⌘⇧[ go down
 // and up it as shown; ⌘1–⌘9 open the projects in its order. ⌃T (the shell's) puts the keyboard on the selected row: ↑ ↓
 // go along the rows, ⏎ opens, ← → fold, Esc or ⌃T back to the prompt. A conversation just started and shown is its
 // machine's until its profile names it so. Before any project: what one is, New project, and the folders you've used,
@@ -74,8 +74,9 @@ import {
 } from './model.ts'
 import { draftId } from '../history.ts'
 import { promptDrop, stage, threadDrop, threadTarget, type Drop } from './drop.ts'
-import { failure, focusStore, sayFailure, foldStore, PROJECT_PINS, projectFocusAction, readSidebarState, recentStore, setFocus, setFold, sortStore } from './state.ts'
+import { failure, focusStore, footOpenStore, footRoomStore, sayFailure, foldStore, PROJECT_PINS, projectFocusAction, readSidebarState, recentStore, setFocus, setFold, sortStore } from './state.ts'
 import { Foot } from './foot.tsx'
+import { footLines } from './foot-model.ts'
 import { ThreadCard } from './card.tsx'
 import { swipedJustNow, useCoarse, useRowSwipe } from './swipe.tsx'
 import { ProblemNote, Unreachable, useProblem, type Failed } from './problem.tsx'
@@ -139,6 +140,8 @@ function useOtherLeads() {
  */
 export type SidebarModel = {
   sources: Source[]; ready: boolean; all: ProjectRow[]; rows: ProjectRow[]; inactive: number; pinned: PinnedAt[]; outside: At[]; outsideUnder: Map<string, At[]>; folded: Folded; focus?: ProjectRow
+  /** Superego's threads under its row at the foot, as they show (`footLines`), and how many more All threads has. */
+  foot: { lines: Line[]; more: number }
   steps: SidebarSteps
   /** While something narrows it: how many of the projects' threads it hides and shows. */
   narrowed: { hidden: number; shown: number }
@@ -153,7 +156,7 @@ const sameRecord = (a: Readonly<Record<string, unknown>>, b: Readonly<Record<str
 /** The last model worked out, and what from: the sidebar, its steps and its covers read the one. */
 let last: {
   machines: unknown; projects: Record<string, unknown>; threads: unknown; selection: string; draft: string; sort: Sort; recent: Recent; folds: readonly string[]; pins: string
-  projectPins: unknown; focus: string | null; narrowing: Narrowing | undefined; model: SidebarModel
+  projectPins: unknown; focus: string | null; narrowing: Narrowing | undefined; footOpen: boolean; footRoom: number; model: SidebarModel
 } | undefined
 
 /**
@@ -203,8 +206,11 @@ export function useSidebarModel(): SidebarModel {
   // The projects pinned (yours, every window's), first pinned first; and the one this window is focused on.
   const projectPins = useProjectPins()
   const focus = focusStore.use()
+  const footOpen = footOpenStore.use()
+  const footRoom = footRoomStore.use()
   if (last && last.machines === machines && sameRecord(last.projects, projects) && last.threads === threads && last.selection === picked && last.draft === drafting && last.sort === sort && last.recent === recent && last.folds === folds && last.pins === pins
-    && last.projectPins === projectPins && last.focus === focus && last.narrowing === narrowing) return last.model
+    && last.projectPins === projectPins && last.focus === focus && last.narrowing === narrowing
+    && last.footOpen === footOpen && last.footRoom === footRoom) return last.model
   const { sources, hidden, shown } = narrowed(machines.filter((m) => m.state !== 'disabled').map((machine): Source => ({
     machine: machineAuthUrl(machine) ? { ...machine, signIn: true } : machine, projects: projects[machine.id], threads: threads[machine.id],
   })), narrowing, selection)
@@ -214,12 +220,13 @@ export function useSidebarModel(): SidebarModel {
   // Focused on a project, it shows whatever it is: no Inactive section.
   const rows = focus ? focusedRows : shownRows(focusedRows, folded, draftedRow(focusedRows, draft)?.id)
   const focused = all.find((row) => row.id === focus)
+  const foot = footLines(outside, footOpen, footRoom, selection, outsideUnder)
   const model: SidebarModel = {
     sources, ready: projects.local !== undefined, all, rows, inactive: focus ? 0 : focusedRows.filter(inactive).length,
-    pinned: pinnedAt, outside, outsideUnder, folded, ...(focused ? { focus: focused } : {}),
-    steps: sidebarSteps(rows, selection, folded, pinnedAt), narrowed: { hidden, shown },
+    pinned: pinnedAt, outside, outsideUnder, folded, ...(focused ? { focus: focused } : {}), foot,
+    steps: sidebarSteps(rows, selection, folded, pinnedAt, foot.lines), narrowed: { hidden, shown },
   }
-  last = { machines, projects, threads, selection: picked, draft: drafting, sort, recent, folds, pins, projectPins, focus, narrowing, model }
+  last = { machines, projects, threads, selection: picked, draft: drafting, sort, recent, folds, pins, projectPins, focus, narrowing, footOpen, footRoom, model }
   return model
 }
 
@@ -272,7 +279,7 @@ export function useOpenProject() {
  * `onNewThread`, New thread at the end of its head (the bar's trailing button opens a pane there).
  */
 export function Sidebar({ model, onCommands, onNewThread }: { model: SidebarModel; onCommands?: () => void; onNewThread?: () => void }) {
-  const { sources, ready, all, rows, pinned, outside, outsideUnder, folded, focus } = model
+  const { sources, ready, all, rows, pinned, outside, foot, folded, focus } = model
   // Inactive projects under a heading of their own that folds them (`INACTIVE`); none to hold, or focused, no heading.
   const sectioned = model.inactive > 0
   const top = sectioned ? rows.filter((row) => !inactive(row)) : rows
@@ -324,7 +331,7 @@ export function Sidebar({ model, onCommands, onNewThread }: { model: SidebarMode
       )}
       {narrowing && <Narrowed narrowing={narrowing} counts={model.narrowed} />}
       </div>
-      <Foot outside={outside} under={outsideUnder} onCommands={onCommands} />
+      <Foot outside={outside} lines={foot.lines} more={foot.more} onCommands={onCommands} />
     </div>
   )
 }

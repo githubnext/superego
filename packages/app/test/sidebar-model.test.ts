@@ -6,6 +6,7 @@ import { expect, it } from 'vitest'
 import { testThread } from '../../sdk/src/testing.ts'
 import type { Project, Status, ThreadInfo } from '@superegotools/protocol'
 import { draftedRow, focusOn, foldable, INACTIVE, inactive, footOf, initials, outsideWords, PINNED, pinnedRows, projectRows, rowWord, seatOf, several, shownPinned, shownRows, sidebarSteps, threadFold, treeLines, under, usedFolders, wordOf, type At, type Line, type Source } from '../src/renderer/sidebar/model.ts'
+import { footLines } from '../src/renderer/sidebar/foot-model.ts'
 
 /** A project; `leads`: each machine's lead, by its daemon's id. */
 const project = (id: string, name: string, createdAt: number, leads: Record<string, string> = {}, path = `/dev/${id}`, settings: Project['settings'] = {}): Project => ({
@@ -124,6 +125,18 @@ it("steps through each project's lead, its lanes and all its threads, newest fir
   expect(ids(sidebarSteps(rows(on('other5')), on('other5')))).toEqual([all, undefined])
   // A lane: where it shows, under its lead.
   expect(ids(sidebarSteps(rows(on('lane')), on('lane')))).toEqual([all, undefined])
+})
+
+it("steps through Superego's threads at the foot last, as its lines show them, not a machine offline's", () => {
+  const sources: Source[] = [{ machine: local, projects: [project('site', 'Site', 2, { 'mac-daemon': 'site-lead' })], threads: [
+    t('site-lead', { in: 'site' }), t('loose', {}), t('loose-kid', { parent: 'loose' }),
+  ] }]
+  const { rows, outside, outsideUnder } = projectRows(sources, undefined, 'created')
+  const lines = footLines(outside, true, 10, undefined, outsideUnder).lines
+  const away = { at: { ...lines[0]!.at, machine: 'box', offline: true as const }, depth: 0, lead: false, folded: false }
+  expect(sidebarSteps(rows, undefined, new Set(), [], [...lines, away]).threads.map((s) => s.thread)).toEqual(['site-lead', 'loose', 'loose-kid'])
+  // Folded, none of them: no lines, no steps.
+  expect(sidebarSteps(rows, undefined, new Set(), [], footLines(outside, false, 10, undefined, outsideUnder).lines).threads.map((s) => s.thread)).toEqual(['site-lead'])
 })
 
 it("steps through each machine's lead of a project on several, never a machine's lead conversation", () => {
