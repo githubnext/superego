@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Lead pushes when you ask it to ("push", "ship") without asking you again.
 - A browser run's filmstrip stays scrolled to its newest step as steps arrive, unless you scroll back.
 - `/reload` in a thread's composer loads its profile and extensions again, as `superego extension reload` does.
 - On a phone, the thread and its panes are cards on the grey ground, as on the desktop: swipe between them, the next one's edge peeking in, the composer inside the thread's. The bar's buttons are quiet, its right one opens a pane (New thread is in the drawer's head), and the tabs under it are the desktop's.

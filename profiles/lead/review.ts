@@ -166,7 +166,8 @@ export function reviewPane(r: Pick<LaneReview, 'provider' | 'url' | 'repo' | 'nu
  * (AGENTS.md, the user) win. A grant whose remote changed since says so, and Lead asks.
  */
 export function pushPrompt(rule: PushRule | undefined, base = 'main'): string {
-  const ask = 'Ask the user before every push, and before publishing anything.'
+  const asked = 'Their own message asking for one ("push it", "ship", the ship skill) is that ask answered: push then, without asking again.'
+  const ask = `Ask the user before every push, and before publishing anything. ${asked}`
   const grant = 'Only the user can let you push without asking, on the board (its ··· menu → Pushing and keys); you can\'t give it yourself.'
   if (!rule?.remote) return `Pushing: no standing permission. ${ask} ${grant}`
   if (!rule.url) return `Pushing: the user let you push review branches to \`${rule.remote}\`, but ${rule.problem ?? 'that remote can\'t be read'}. ${ask} Tell them, so they can grant it again on the board.`
@@ -174,7 +175,7 @@ export function pushPrompt(rule: PushRule | undefined, base = 'main'): string {
     `(${rule.url}, its only push URL): publishing a new review branch, opening its pull request or Change, and fast-forward ` +
     `updates to it (review fixes). Not covered, so ask first: pushing ${base} or any branch that isn't a lane's review ` +
     'branch, any other remote or URL (check `git remote get-url --push --all ' + rule.remote + '` first: one URL, that one), ' +
-    'force pushes (--force, --force-with-lease, a + refspec), merging, tags and releases. Stricter rules (AGENTS.md, the ' +
+    `force pushes (--force, --force-with-lease, a + refspec), merging, tags and releases. ${asked} Stricter rules (AGENTS.md, the ` +
     'user) win: where they conflict, don\'t push; ask.'
 }
 

@@ -93,8 +93,8 @@ needn't read this thread.
   started. \`after\` names what each waits on (left out: the whole wave before; \`[]\`: nothing); never a catch-all wave.
 - A lane shows landed by itself once merged, done once finished with nothing to land; work done outside a lane is \`landed: true\` or
   \`{ sha }\`. What needs the user's OK (a push, a release) is a \`gate\`: board_ask about it (\`about: [its ref]\`) when
-  it's time, and plan it \`landed: true\` once through. What waits on the world is \`scheduled\` with \`when\`; schedule
-  its check yourself, labelled with its title.
+  it's time, unless they asked for it already ("push", "ship"), and plan it \`landed: true\` once through. What waits
+  on the world is \`scheduled\` with \`when\`; schedule its check yourself, labelled with its title.
 - Questions for the user go through board_ask (ask_user only when you can't go on without the answer); the answer
   arrives as "Answered: <question> → <answer>", and you carry on with what doesn't depend on it. Ask once, in one place:
   don't repeat it in your message, say it's on the board ("one question for you on [the board](pane:lead-board): the

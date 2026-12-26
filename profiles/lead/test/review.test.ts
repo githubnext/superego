@@ -117,6 +117,7 @@ describe('the push rule', () => {
   it('asks every time unless the user granted a remote, and says what the grant never covers', () => {
     expect(pushPrompt(undefined)).toContain('no standing permission')
     expect(pushPrompt({})).toContain('Ask the user before every push')
+    expect(pushPrompt(undefined)).toContain('Their own message asking for one ("push it", "ship", the ship skill) is that ask answered')
     expect(pushPrompt({})).toContain("you can't give it yourself")
     const on = pushPrompt({ remote: 'origin', url: 'git@github.com:acme/app.git' }, 'trunk')
     expect(on).toContain("push your lanes' review branches to `origin` (git@github.com:acme/app.git, its only push URL)")
