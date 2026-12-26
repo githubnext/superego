@@ -63,7 +63,7 @@ await openApp({ name: 'lead-looks', timeout: 180_000 }, async (t) => {
   await until(`Boolean(document.querySelector('.lead-board'))`, 'the board open', 30_000)
   const row = `[...document.querySelectorAll('.lead-board__row')].find((r) => r.textContent.includes(${JSON.stringify(QUESTION)}))`
   await until(`(() => { const r = ${row}; return Boolean(r && r.querySelectorAll('.lead-board__shot img').length === 5) })()`, "the decision's screenshots drawn", 30_000)
-  const card = `document.querySelector('.thread__scroll [data-ask^="decision:"]')`
+  const card = `document.querySelector('.thread__scroll [data-ask^="board:"]')`
   await until(`Boolean(${card}) && ${card}.querySelectorAll('.blocks-image img').length === 5`, "its card's screenshots drawn", 30_000)
   await run(`document.activeElement?.blur()`)
   for (const theme of ['light', 'dark']) {

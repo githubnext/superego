@@ -1,7 +1,7 @@
 // A project's decisions as the machine that has them keeps them (`Truth`), and everything that may happen to one: each a
 // function from one truth to the next that checks what it's done to as it stands then, so kept.ts can run them one at a
 // time in the write itself. Pure. Whatever can't be done is a `Refused`, in words for whoever asked.
-import { currentDecision, DECISION_WEIGHTS, decisionName, decisionWords, questionLine, replacedBy, type Decision, type DecisionThread, type DecisionWeight } from '@superegotools/protocol'
+import { currentDecision, DECISION_WEIGHTS, decisionName, questionLine, standingFor, type Decision, type DecisionThread, type DecisionWeight } from '@superegotools/protocol'
 import { isLikeNumber } from './shared.ts'
 
 export class Refused extends Error {}
@@ -15,11 +15,12 @@ export const NONE: Truth = { rev: 0, last: 0, decisions: [], prepared: {} }
 
 export type Words = { choice: string; instead?: string; why?: string }
 /** One as it's made: its number, revision and state are for here to say. */
-export type Made = Pick<Decision, 'id' | 'at' | 'weight' | 'about'> & Partial<Pick<Decision, 'thread' | 'parent' | 'once'>> & { replaces?: string }
-export type Asked = Made & Required<Pick<Decision, 'question' | 'options' | 'call' | 'via'>> & Partial<Pick<Decision, 'images' | 'open'>>
+export type Made = Pick<Decision, 'id' | 'at' | 'weight' | 'about'> & Partial<Pick<Decision, 'thread' | 'parent'>> & { replaces?: string }
+/** The user's answer to a question that asked for a standing choice. `replaces`: what it was to replace (an id or a number). */
+export type Answered = Made & { question: string; answer: string; on?: 'board' | 'thread' }
 
 // ── Words ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-export const MOST = { choice: 160, instead: 160, why: 400, question: 8_000, answer: 4_000, option: 300, about: 160, title: 200, name: 200, prepared: 7 * 24 * 60 * 60_000, taken: 200, note: 400, options: 20 }
+export const MOST = { choice: 160, instead: 160, why: 400, question: 8_000, answer: 4_000, about: 160, title: 200, name: 200, prepared: 7 * 24 * 60 * 60_000, taken: 200, note: 400 }
 const line = (value: string) => value.replace(/\s+/g, ' ').trim()
 
 /** Words as they're kept: trimmed, a line each, no full stop on what's chosen; refused where nothing's left, or too much is. */
@@ -56,21 +57,32 @@ function wrongIn(v: unknown, must: Record<string, Check>, may: Record<string, Ch
   return Object.keys(must).find((key) => !must[key]!(has[key])) ?? Object.keys(may).find((key) => has[key] !== undefined && !may[key]!(has[key]))
 }
 const isThread = shape({ machine: isId, id: isId, title: isString })
-const isOption = shape({ label: isText }, { description: isString, image: isString })
 const MUST = {
-  id: isOwnId, choice: isText, state: among('asked', 'decided', 'changed'), weight: among(...DECISION_WEIGHTS), by: among('agent', 'user'), at: isTime, rev: isTime, words: isCount, about: listOf(isString),
+  id: isOwnId, choice: isText, state: among('decided', 'changed'), weight: among(...DECISION_WEIGHTS), by: among('agent', 'user'), at: isTime, rev: isTime, words: isCount, about: listOf(isString),
 }
 const MAY = {
-  number: isCount, names: listOf(isText), instead: isText, why: isString, thread: isThread, parent: shape({ machine: isId, id: isId }), once: isTrue, opened: isTrue,
-  question: isText, options: listOf(isOption), images: listOf(isString), open: shape({ label: isText, kind: isText }), call: isString, via: isString,
-  answer: shape({ text: isText, at: isTime, by: among('agent', 'user') }, { on: among('board', 'thread', 'pane') }),
-  replaces: listOf(isId), over: shape({ id: isId, words: isCount }), to: isId, changedBy: among('agent', 'user'), taken: isString, seen: isTime, ended: isTime,
+  number: isCount, names: listOf(isText), instead: isText, why: isString, thread: isThread, parent: shape({ machine: isId, id: isId }), opened: isTrue,
+  question: isText, answer: shape({ text: isText, at: isTime }, { on: among('board', 'thread') }),
+  replaces: listOf(isId), to: isId, changedBy: among('agent', 'user'), taken: isString, seen: isTime, ended: isTime,
 }
 /** Why something isn't a decision this version can keep, if it isn't. */
 export function problemOf(value: unknown): string | undefined {
   const wrong = wrongIn(value, MUST, MAY)
-  if (wrong !== undefined) return wrong ? `its ${wrong} isn’t one` : 'it isn’t one'
-  return (value as Decision).state === 'asked' && !isText((value as Decision).question) ? 'it asks nothing' : undefined
+  return wrong === undefined ? undefined : wrong ? `its ${wrong} isn’t one` : 'it isn’t one'
+}
+
+/**
+ * A record as the first version kept it, when what was asked of the user was a record too, numbered as a decision
+ * (`asked`, a go-ahead `once`, or answered): `decision`, what it is now, unless it's no decision (open, closed, a
+ * go-ahead); `asked`, whether it was a question, kept as it was among what was asked (`Kept.asked`). Anything else as it is.
+ */
+export function upgrade(old: unknown): { decision?: unknown; asked: boolean } {
+  if (!old || typeof old !== 'object' || Array.isArray(old)) return { decision: old, asked: false }
+  const { once, options: _o, images: _i, open: _p, call: _c, via: _v, over: _r, answer, ...rest } = old as Record<string, unknown> & { answer?: { text?: unknown; at?: unknown; by?: unknown; on?: unknown } }
+  const asked = rest.question !== undefined
+  // Open, a go-ahead (or the user's change of one), or closed by an agent: waiting on the user or gone by, never what stands.
+  if (rest.state === 'asked' || once || (answer && answer.by !== 'user')) return { asked: true }
+  return { decision: { ...rest, ...(answer ? { answer: { text: answer.text, at: answer.at, ...(answer.on === 'board' || answer.on === 'thread' ? { on: answer.on } : {}) } } : {}) }, asked }
 }
 export const isPrepared = shape({ request: isString, ids: listOf(isId), text: isText, at: isTime, thread: isThread })
 
@@ -90,7 +102,7 @@ const gone = (t: Truth, d: Decision) => { const now = currentDecision(t.decision
 /** One an agent may change, as it stands now: not the user's, nor one that's gone. */
 function own(t: Truth, id: string, what: string): Decision {
   const d = find(t, id)
-  if (d.state === 'asked' || d.by === 'user') refuse(`${nameOf(d)} is the user’s${d.state === 'asked' ? ' to answer' : ''}: you can’t ${what}`)
+  if (d.by === 'user') refuse(`${nameOf(d)} is the user’s: you can’t ${what}`)
   if (d.state === 'changed') refuse(gone(t, d))
   return d
 }
@@ -103,18 +115,21 @@ export function decide(t: Truth, { replaces, ...made }: Made, w: Words): Truth {
   if (t.decisions.some((d) => d.id === made.id)) return t
   const old = replaces === undefined ? undefined : own(t, replaces, 'replace it')
   return edit(t, (d) => d === old ? replaced(d, made.id, 'agent') : d, [{
-    ...made, ...wordsOf(w) as Words, about: about(made.about), by: 'agent', state: 'decided', words: 1, ...(old ? { replaces: [old.id], ...(old.once ? { once: true as const } : {}) } : {}),
+    ...made, ...wordsOf(w) as Words, about: about(made.about), by: 'agent', state: 'decided', words: 1, ...(old ? { replaces: [old.id] } : {}),
   }])
 }
-/** A question to the user. One that would replace a go-ahead is one. */
-export function ask(t: Truth, { replaces, ...made }: Asked): Truth {
+/**
+ * The user's answer to a question that asked for a standing choice, kept as theirs; the same `id` again is the same one.
+ * It replaces what stands by now where `replaces` was: nothing, where that was taken back.
+ */
+export function keep(t: Truth, { replaces, question, answer, on, ...made }: Answered): Truth {
   if (t.decisions.some((d) => d.id === made.id)) return t
-  const question = said(made.question, MOST.question, 'A question')
-  if (made.options.length > MOST.options) refuse(`Too many options: ${MOST.options} at most`)
-  const options = made.options.map((o) => ({ ...o, label: said(o.label, MOST.option, 'An option') }))
-  const old = replaces === undefined ? undefined : find(t, replaces)
-  if (old && old.state !== 'decided') refuse(gone(t, old))
-  return edit(t, (d) => d, [{ ...made, about: about(made.about), by: 'agent', state: 'asked', words: 1, question, options, choice: questionLine(question) || 'A question', ...(old ? { replaces: [old.id], over: { id: old.id, words: old.words }, ...(old.once ? { once: true as const } : {}) } : {}) }])
+  const asked = said(question, MOST.question, 'A question')
+  const old = replaces === undefined ? undefined : standingFor(t.decisions, replaces)
+  return edit(t, (d) => d === old ? replaced(d, made.id, 'user') : d, [{
+    ...made, about: about(made.about), by: 'user', state: 'decided', words: 1, seen: 1, question: asked, choice: questionLine(asked) || 'A question',
+    answer: { text: said(answer, MOST.answer, 'An answer'), at: made.at, ...(on ? { on } : {}) }, ...(old ? { replaces: [old.id] } : {}),
+  }])
 }
 export function fix(t: Truth, id: string, w: Partial<Words>, weight?: DecisionWeight): Truth {
   const d = own(t, id, 'reword it')
@@ -126,57 +141,13 @@ export function takeBack(t: Truth, id: string, why: string): Truth {
   const taken = said(why, MOST.taken, 'Why it’s taken back')
   return edit(t, (o) => o === d ? { ...o, state: 'changed', taken, changedBy: 'agent' } : o)
 }
-/** A question settled elsewhere: not one the user answered first. */
-export function close(t: Truth, id: string, note: string, now: number): Truth {
-  const d = find(t, id)
-  if (d.state !== 'asked') refuse(d.answer ? `${nameOf(d)} is answered already: ${d.answer.text}` : gone(t, d))
-  const text = said(note, MOST.note, 'Why it’s closed')
-  return edit(t, (o) => o === d ? { ...o, state: 'changed', changedBy: 'agent', answer: { text, at: now, by: 'agent' } } : o)
-}
-export const rename = (t: Truth, ids: readonly string[], from: string, to: string): Truth =>
-  edit(t, (d) => ids.includes(d.id) ? { ...d, about: d.about.map((a) => a === from ? to : a) } : d)
 export const end = (t: Truth, ids: readonly string[], now: number): Truth => edit(t, (d) => ids.includes(d.id) && !d.ended ? { ...d, ended: now } : d)
-
-/** Why an open question is to be asked again, if it is: what its answer replaces isn't what it was, or isn't worded so. */
-export function staleOf(t: Truth, id: string): string | undefined {
-  const d = t.decisions.find((o) => o.id === id)
-  if (d?.state !== 'asked') return undefined
-  const now = replacedBy(t.decisions, d)
-  if (now ? now.id === d.over?.id && now.words === d.over.words : !d.over) return undefined
-  return now ? `What this replaces has changed: it’s ${decisionWords(now)} now. Answer again if that’s what you mean` : 'What this was to replace doesn’t stand any more. Answer again if that’s what you mean'
-}
-/** The same question, over what it would replace by now. */
-export function askAgain(t: Truth, id: string): Truth {
-  return edit(t, (d) => {
-    if (d.id !== id) return d
-    const { over: _, ...rest } = d
-    const now = replacedBy(t.decisions, d)
-    return { ...rest, ...(now ? { over: { id: now.id, words: now.words } } : {}) }
-  })
-}
-/**
- * The user's answer to what's asked: the first one stands, and whoever comes after is told what it was. What it replaces
- * is what they were shown, and nothing else (`staleOf`).
- */
-export function answer(t: Truth, id: string, text: string, now: number, on?: NonNullable<Decision['answer']>['on']): Truth {
-  const d = find(t, id)
-  if (d.state !== 'asked') refuse(d.answer ? `${nameOf(d)} is ${d.answer.by === 'user' ? 'answered' : 'closed'} already: ${d.answer.text}` : gone(t, d))
-  const stale = staleOf(t, id)
-  if (stale) refuse(stale)
-  const given = said(text, MOST.answer, 'An answer')
-  const old = replacedBy(t.decisions, d)
-  const { over: _, ...rest } = d
-  return edit(t, (o) => o === d ? { ...rest, state: 'decided', by: 'user', answer: { text: given, at: now, by: 'user', ...(on ? { on } : {}) }, seen: o.words, ...(old ? { replaces: [...new Set([...d.replaces!, old.id])] } : {}) }
-    : o === old ? replaced(o, d.id, 'user') : o)
-}
 
 /** What a change is of, as they stand now, and what it says. */
 function changing(t: Truth, ids: readonly string[], text: string): { targets: Decision[]; choice: string } {
   const targets = [...new Set(ids)].map((id) => find(t, id))
   if (!targets.length) refuse('Nothing to change')
-  for (const d of targets) if (d.state !== 'decided') refuse(d.state === 'asked' ? `${nameOf(d)} is a question: answer it on its row` : gone(t, d))
-  const [once, rule] = [targets.find((d) => d.once), targets.find((d) => !d.once)]
-  if (once && rule) refuse(`${nameOf(once)} was for one occasion and ${nameOf(rule)} holds from here on: change them one at a time`)
+  for (const d of targets) if (d.state !== 'decided') refuse(gone(t, d))
   return { targets, choice: said(line(text), MOST.note, 'What to do instead') }
 }
 /** The user's words in place of others, under `id`: the same `id` again is the same change. `thread`: where they said it. */
@@ -186,7 +157,7 @@ export function change(t: Truth, id: string, ids: readonly string[], text: strin
   return edit(t, (d) => targets.includes(d) ? replaced(d, id, 'user') : d, [{
     id, state: 'decided', weight: targets.some((d) => d.weight === 'direction') ? 'direction' : 'notable', choice: choice.charAt(0).toUpperCase() + choice.slice(1),
     why: `You changed ${targets.map((d) => `${nameOf(d)} (“${d.choice}”)`).join(' and ')}.`, about: [...new Set(targets.flatMap((d) => d.about))].slice(0, 8), by: 'user', at: now, words: 1, seen: 1,
-    replaces: targets.map((d) => d.id), ...(thread ? { thread } : {}), ...(targets[0]!.once ? { once: true as const } : {}),
+    replaces: targets.map((d) => d.id), ...(thread ? { thread } : {}),
   }])
 }
 /**
@@ -249,11 +220,11 @@ export function lineOf(d: Decision): string {
   const rest = saidOf({ ...d, choice: '', answer: { ...d.answer, text: answer } })
   return saidOf({ ...d, choice: short(line(d.choice), STANDING.line - rest.length), answer: { ...d.answer, text: answer } })
 }
-/** The standing ones a new thread is told: `direction` first, then the newest. A go-ahead for one occasion isn't one. */
+/** The standing ones a new thread is told: `direction` first, then the newest. */
 export function standing(decisions: readonly Decision[]): Decision[] {
   let left = STANDING.chars
   const kept: Decision[] = []
-  for (const d of decisions.filter((o) => o.state === 'decided' && !o.once)
+  for (const d of decisions.filter((o) => o.state === 'decided')
     .sort((a, b) => DECISION_WEIGHTS.indexOf(a.weight) - DECISION_WEIGHTS.indexOf(b.weight) || (b.answer?.at ?? b.at) - (a.answer?.at ?? a.at))) {
     const long = lineOf(d).length + 3
     if (long > left) continue

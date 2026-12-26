@@ -4,7 +4,7 @@
 //    daemon is surfaced as unconfirmed rather than replayed) → acknowledged (following reciprocal handoff links) or
 //    unconfirmed (left in `sending` for the user to inspect and clear).
 // 2. Launch recovery: `queued` → `launching` (with a durable `Lane request: <id>` marker in the opening message) →
-//    registered (renaming plan & decision references and retiring the reservation in one write), refused (only on
+//    registered (renaming plan & question references and retiring the reservation in one write), refused (only on
 //    explicit `threadNotCreated`), or uncertain (holding its slot until `findLaunch` recovers it or the user releases it).
 import { randomUUID } from 'node:crypto'
 import { RpcError, type DaemonApi, type MachineEntry, type ThreadInfo } from 'superego'

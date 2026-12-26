@@ -91,9 +91,9 @@ await openApp({ name: 'decisions', timeout: 300_000 }, async (t) => {
   await run(`document.activeElement?.blur()`)
   await both('decisions-pane', undefined, ['#app'])
   const row = (name) => `[...document.querySelectorAll('.decisions-pane .decision')].find((d) => d.querySelector('.decision__name')?.textContent === '${name}')`
-  for (const name of ['D11', 'D9']) await run(`${row(name)}.querySelector('summary').click()`)
+  for (const name of ['D10', 'D9']) await run(`${row(name)}.querySelector('summary').click()`)
   await until(`document.querySelectorAll('.decisions-pane .decision__acts').length === 2`, 'two opened')
-  await both('decisions-open', `document.querySelector('.decisions-pane')`, ['.sheet.pane', `for (const id of ['D11', 'D9']) document.querySelector('#pane [data-id=' + id + ']').open = true`])
+  await both('decisions-open', `document.querySelector('.decisions-pane')`, ['.sheet.pane', `for (const id of ['D10', 'D9']) document.querySelector('#pane [data-id=' + id + ']').open = true`])
 
   await run(`[...${row('D9')}.querySelectorAll('button')].find((b) => b.textContent === 'Change…').click()`)
   await until(`document.querySelector('.composer textarea').value === 'Do this instead: '`, 'the message started')

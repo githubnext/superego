@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// The board of a Lead on a machine whose Superego is from before decisions were a project's: its questions, answered as
-// that one takes them.
+// The board of a Lead on a machine whose Superego is older: its questions, published as `decisions`, answered as that
+// one takes them.
 import { afterEach, expect, it } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from 'superego/testing'
 import { leadBoard } from '../board.tsx'
@@ -13,7 +13,9 @@ it('answers an older Lead’s question by its own action, on the board and in it
   const profile = { scope: 'app', name: 'lead', dir: '/lead' } as const
   const thread = testThread({ id: '1', title: 'Lead', profile } as never)
   const old = (id: string, answer?: object) => ({ id, question: `Which ${id}?`, options: [{ label: 'This' }, { label: 'That' }], about: [], at: Date.now() - 1_000, ...(answer ? { answer } : {}) })
-  const board = { ...EMPTY_BOARD, decisions: [old('aa11'), old('bb22'), old('cc33', { text: 'Moot', at: Date.now(), by: 'lead' })] }
+  // Its board as it published it: its questions under `decisions`.
+  const { asks: _, ...before } = EMPTY_BOARD
+  const board = { ...before, decisions: [old('aa11'), old('bb22'), old('cc33', { text: 'Moot', at: Date.now(), by: 'lead' })] }
   const calls: unknown[] = []
   const machine = fakeMachine({ threads: [thread], extensions: [{ name: 'lead', version: '1.0.0' }], values: { [BOARD]: { 1: board } as never }, methods: { 'lead.lanes': () => [], 'lead.decide': (p) => { calls.push(p); return null } } })
   w = await mountUi({ window: true, machines: [machine], profile: { ref: profile as never, extensions: [leadBoard({ later: (send) => { send(); return () => {} } })] }, select: { thread: '1' } })

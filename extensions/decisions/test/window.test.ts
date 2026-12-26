@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// The row, the pane, the count and pointing at one, in a window over a fake machine.
+// The row, the pane (and its links to what's asked), the count and pointing at one, in a window over a fake machine.
 import { afterEach, expect, it, vi } from 'vitest'
 import type { Decision } from '@superegotools/protocol'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
@@ -30,63 +30,53 @@ function onScreen(ratio = 1) {
 
 type Fake = Parameters<typeof fakeMachine>[0]
 async function open(all: Decision[], more: Fake = {}, window: Parameters<typeof mountUi>[0] = {}) {
-  const machine = fakeMachine({ threads: [thread], extensions: [{ name: 'decisions', version: '1.0.0' }], values: { [RECORDS]: { shop: all } as never }, methods: { [ACTIONS.seen]: () => null, [ACTIONS.opened]: () => null, [ACTIONS.answer]: () => null }, ...more })
+  const machine = fakeMachine({ threads: [thread], extensions: [{ name: 'decisions', version: '1.0.0' }], values: { [RECORDS]: { shop: all } as never }, methods: { [ACTIONS.seen]: () => null, [ACTIONS.opened]: () => null }, ...more })
   w = await mountUi({ extensions: [ui], machines: [machine], select: { thread: '1' }, ...window })
   const ran = (id: string) => machine.calls.filter((c) => c.method === 'action.run' && (c.params as { id: string }).id === id).map((c) => (c.params as { params: Record<string, unknown> }).params)
   return { machine, w, ran }
 }
 const texts = (root: ParentNode, selector: string) => [...root.querySelectorAll(selector)].map((e) => e.textContent)
 
-it('shows the project’s in four groups, narrowed to agents’ or yours, new ones where they are till the pane is left', async () => {
+it('shows the project’s in three groups, narrowed to agents’ or yours, new ones where they are till the pane is left; what waits on the user only linked', async () => {
   const all = [
-    made('std', { seen: 1 }), made('new'), made('yours', { by: 'user', answer: { text: 'The first', at: NOW, by: 'user' } }), made('old', { state: 'changed', to: 'yours', changedBy: 'user' }),
-    made('ask', { state: 'asked', question: 'Which?', options: [{ label: 'This' }, { label: 'That' }] }), made('go', { by: 'user', once: true, answer: { text: 'Push', at: NOW, by: 'user' } }),
+    made('std', { seen: 1 }), made('new'), made('yours', { by: 'user', answer: { text: 'The first', at: NOW } }), made('old', { state: 'changed', to: 'yours', changedBy: 'user' }),
   ]
-  const { w, ran, machine } = await open(all)
+  const asking = testThread({ id: '2', title: 'Billing', project: thread.project, status: { state: 'blocked', msg: 'Which plan?' } } as never)
+  const { w, ran, machine } = await open(all, { threads: [thread, asking] })
   onScreen()
   const pane = await w.render({ pane: { kind: PANE }, thread: '1' })
-  const groups = () => [...pane.container.querySelectorAll('section')].map((s) => [s.querySelector('h3')!.textContent, ...texts(s, '.decision__choice')])
-  expect(groups()).toEqual([['Yours to decide', 'Choice ask'], ['New', 'Choice new'], ['Standing', 'Choice yours', 'Choice std'], ['Changed', 'Choice old']])
-  expect(texts(pane.container, '.decision__aside')).toEqual(['instead of the other', 'instead of the other', 'The first', 'instead of the other', 'now D3'])
-  // A go-ahead for once is folded.
-  await pane.click('.decisions-rows__more')
-  expect(groups()[2]).toEqual(['Standing', 'Choice yours', 'Choice std', 'Choice go'])
+  const groups = () => [...pane.container.querySelectorAll('section:not(.decisions-asking)')].map((s) => [s.querySelector('h3')!.textContent, ...texts(s, '.decision__choice')])
+  expect(groups()).toEqual([['New', 'Choice new'], ['Standing', 'Choice yours', 'Choice std'], ['Changed', 'Choice old']])
+  expect(texts(pane.container, '.decision__aside')).toEqual(['instead of the other', 'The first', 'instead of the other', 'now D3'])
+  // What's asked is answered where it's asked: a link there, never a row here.
+  expect(pane.find('.decisions-asking')!.textContent).toBe('Waiting on youBilling')
 
   // On screen a moment, it's been seen: said once, and it stays under New here.
   await w.until(() => ran(ACTIONS.seen).length === 1, 'seen')
   expect(ran(ACTIONS.seen)).toEqual([{ scope: 'shop', seen: [{ id: 'new', words: 1 }] }])
   machine.setValue(RECORDS, all.map((d) => d.id === 'new' ? { ...d, seen: 1 } : d) as never, 'shop')
-  await w.until(() => groups()[1]?.[0] === 'New', 'still under New')
+  await w.until(() => groups()[0]?.[0] === 'New', 'still under New')
   expect(pane.find('[data-decision="new"]')!.className).toContain('is-new')
 
   const tab = (label: string) => [...document.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent === label)!
   tab('Yours').click()
-  await w.until(() => groups().length === 2, 'the user’s')
-  expect(groups().map((g) => g[0])).toEqual(['Yours to decide', 'Standing'])
+  await w.until(() => groups().length === 1, 'the user’s')
+  expect(groups().map((g) => g[0])).toEqual(['Standing'])
   tab('Agents’').click()
   await w.until(() => groups()[0]![0] === 'New', 'the agents’')
 })
 
-it('opens a row for why, by whom and when, says it was opened, and answers a question from it', async () => {
-  const { w, ran } = await open([made('new', { seen: 1 }), made('ask', { state: 'asked', question: 'It deploys at once.\n\nWhich?', options: [{ label: 'This', description: 'safer' }, { label: 'That' }] })])
+it('opens a row for why, by whom and when, and says it was opened', async () => {
+  const { w, ran } = await open([made('new', { seen: 1 })])
   const pane = await w.render({ pane: { kind: PANE }, thread: '1' })
   await pane.click('[data-decision="new"] summary')
   const more = () => pane.find('[data-decision="new"] .decision__more')
   await w.until(() => Boolean(more()), 'opened')
   expect(more()!.textContent).toContain('Why new')
-  expect(more()!.textContent).toMatch(/GitHub for VMs · (\d+ min|1 h) ago/)
+  expect(more()!.textContent).toMatch(/GitHub for VMs · ((\d+ min|1 h) ago|yesterday)/)
   expect(texts(more()!, 'button')).toEqual(['Change…', 'Ask about it'])
   expect(ran(ACTIONS.opened)).toEqual([{ id: 'new', scope: 'shop' }])
 
-  await pane.click('[data-decision="ask"] summary')
-  const ask = () => pane.find('[data-decision="ask"] .decision__more')!
-  await w.until(() => Boolean(ask()), 'the question opened')
-  expect(ask().textContent).toContain('It deploys at once.')
-  expect(ask().textContent).toContain('This: safer')
-  expect(texts(ask(), 'button')).toEqual(['This', 'That', 'Something else…'])
-  ask().querySelector<HTMLElement>('button')!.click()
-  await w.until(() => ran(ACTIONS.answer).length === 1, 'answered')
-  expect(ran(ACTIONS.answer)).toEqual([{ id: 'ask', text: 'This', on: 'pane', scope: 'shop' }])
 })
 
 it('points at one from its number: a chip in the message box, once, sent at the head of the words; Change… starts them', async () => {
@@ -123,39 +113,19 @@ it('points at one from its number: a chip in the message box, once, sent at the 
   expect(box().value).toBe('Half a thought')
 })
 
-it('with Few, counts and shows direction, the rest folded where they are', async () => {
+it('counts on the project what its threads ask of the user and what’s newly decided; with Few, direction alone of the second, the rest folded where they are', async () => {
   const all = [made('dir', { weight: 'direction' }), made('small')]
-  const { w } = await open(all, { values: { [RECORDS]: { shop: all } as never, [FRESH]: { shop: { direction: 1, notable: 1 } } as never } })
+  // A question of its own, and two more waiting in a lead's (its board's): three asks.
+  const asking = testThread({ ...thread, status: { state: 'blocked', msg: 'Which?' }, facts: { waiting: 2 } } as never)
+  const { w } = await open(all, { threads: [asking], values: { [RECORDS]: { shop: all } as never, [FRESH]: { shop: { direction: 1, notable: 1 } } as never } })
   const pane = await w.render({ pane: { kind: PANE }, thread: '1' })
   const count = await w.render({ slot: 'project.badge', props: { project: { id: 'shop', name: 'Shop' } } })
-  expect(count.text()).toBe('2 decided')
+  expect(count.text()).toBe('5 for you')
+  expect(count.find('button')!.title).toBe('3 waiting on you, 2 newly decided')
   await w.dispatch('app.settings.set', { key: SHOW, value: 'few' }, { machine: 'app' })
-  await w.until(() => count.text() === '1 decided', 'counted by the dial')
+  await w.until(() => count.text() === '4 for you', 'counted by the dial')
   expect(texts(pane.container, '.decision__choice')).toEqual(['Choice dir'])
   expect(pane.find('.decisions-rows__more')!.textContent).toBe('1 more')
-})
-
-it('takes an answer in the user’s words on the row, kept there while it can’t be', async () => {
-  let out = true
-  const answers: unknown[] = []
-  const { w } = await open([made('ask', { state: 'asked', question: 'Which?', options: [{ label: 'This' }], once: true })], {
-    methods: { [ACTIONS.opened]: () => null, [ACTIONS.answer]: (params) => { if (out) throw new Error('mac keeps this project’s decisions, and can’t be reached now'); answers.push(params); return null } },
-  })
-  // A go-ahead that waits is never folded.
-  const pane = await w.render({ pane: { kind: PANE }, thread: '1' })
-  await pane.click('[data-decision="ask"] summary')
-  await w.until(() => Boolean(pane.find('.decision__acts')), 'opened')
-  ;[...pane.container.querySelectorAll<HTMLElement>('.decision__acts button')].find((b) => b.textContent === 'Something else…')!.click()
-  await w.until(() => Boolean(pane.find('.decision__say input')), 'the field')
-  await w.type('.decision__say input', 'Neither')
-  await pane.click('.decision__say button')
-  await w.until(() => Boolean(pane.find('[role="alert"]')), 'refused')
-  expect(pane.find('[role="alert"]')!.textContent).toContain('can’t be reached')
-  expect((pane.find('.decision__say input') as HTMLInputElement).value).toBe('Neither')
-  out = false
-  await pane.click('.decision__say button')
-  await w.until(() => !pane.find('.decision__say'), 'kept')
-  expect(answers).toEqual([{ id: 'ask', text: 'Neither', on: 'pane', scope: 'shop' }])
 })
 
 it('is new until enough of it was on screen, as it’s worded now', async () => {
@@ -184,15 +154,4 @@ it('changes one on its row while the message box answers a question, never as th
   await w.type('.decision__say input', 'the other way')
   await pane.click('.decision__say button')
   await w.until(() => ran(ACTIONS.change).length === 1, 'changed')
-})
-
-it('says on a question’s row what its answer replaces, as that’s worded now', async () => {
-  const all = [made('one', { seen: 1 }), made('ask', { state: 'asked', question: 'Delete them?', options: [{ label: 'No' }], replaces: ['one'], over: { id: 'one', words: 1 } })]
-  const { w, machine } = await open(all)
-  const pane = await w.render({ pane: { kind: PANE }, thread: '1' })
-  await pane.click('[data-decision="ask"] summary')
-  const more = () => pane.find('[data-decision="ask"] .decision__more')?.textContent ?? ''
-  await w.until(() => more().includes('Your answer replaces D1: Choice one'), 'what it replaces')
-  machine.setValue(RECORDS, all.map((d) => d.id === 'one' ? { ...d, choice: 'Other words', words: 2 } : d) as never, 'shop')
-  await w.until(() => more().includes('Your answer replaces D1: Other words'), 'as it’s worded now')
 })

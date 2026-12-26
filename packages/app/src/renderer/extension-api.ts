@@ -455,7 +455,7 @@ export type AskOption = { label: string; description?: string; deliberate?: bool
 export type AskTone = 'ask' | 'problem' | 'decision' | 'permission'
 
 /**
- * (API ^5.87) Something a thread waits on the user for (`superego.asks`): a question, a form, a permission, a decision.
+ * (API ^5.87) Something a thread waits on the user for (`superego.asks`): a question, a form, a permission.
  * Its face is data (`Block[]`). It's drawn at its thread's end with the others, oldest first: "2 of 3" when more wait,
  * the composer answering the oldest. Above the composer one line says which (taking you to it); meanwhile what's typed
  * there answers it (`reply`), ⌃1–⌃9 pick its options, and from an empty composer ↑/↓ move a highlight through them
@@ -487,7 +487,7 @@ export type Ask = {
   safe?: number
   /**
    * (API ^5.69) Beside the conversation rather than holding it: something the thread asks the user while it goes on (a
-   * lead's decision). It answers it, but the composer stays the thread's: what's typed there is a message, and the line
+   * lead's board question). It answers it, but the composer stays the thread's: what's typed there is a message, and the line
    * above the composer passes it by.
    */
   aside?: boolean

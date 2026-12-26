@@ -10,7 +10,6 @@
 .decision .decision__mark { margin-top: 2px; color: var(--superego-muted); }
 .decision.is-new .decision__mark { color: var(--superego-link); }
 .decision.is-yours .decision__mark { color: var(--superego-status-success); }
-.decision.is-asked .decision__mark { color: var(--superego-status-blocked-text); }
 .decision__choice { font-weight: 500; overflow-wrap: anywhere; }
 .decision__aside { grid-column: 2; color: var(--superego-muted); overflow-wrap: anywhere; }
 .decision__name { all: unset; position: relative; padding: 0 5px; border-radius: var(--superego-radius-xs); font: var(--superego-text-xs)/19px var(--superego-mono); color: var(--superego-faint); cursor: default; }
@@ -50,6 +49,7 @@
 
 .decisions-pane { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--superego-space-4); padding: var(--superego-space-3) var(--superego-space-2) var(--superego-space-5); }
 .decisions-pane h3 { margin: 0 var(--superego-space-2) var(--superego-space-1); font-size: var(--superego-text-sm); font-weight: 600; color: var(--superego-muted); }
+.decisions-asking p { margin: 0 var(--superego-space-2); font-size: var(--superego-text-sm); }
 
 .decisions-count { all: unset; flex: none; color: var(--superego-link); cursor: default; }
 .decisions-count:not(:disabled):hover { text-decoration: underline; }

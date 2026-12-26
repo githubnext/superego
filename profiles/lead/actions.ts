@@ -1,11 +1,11 @@
 // Lead's user-triggered actions (`lead.*`) and the per-lane `lead.landing` method: resuming a quota-paused lead,
 // releasing an unconfirmed slot, dropping held notes, quieting stalls, dismissing/clearing the board, answering lane
-// questions, landing a lane, and sending a lane back. A decision is answered by the Decisions extension's own action.
+// questions, landing a lane, and sending a lane back. The board's own questions are answered by board-asks.ts's.
 import {
   arr, bool, defineAction, describeReport, int, lit, obj, opt, RpcError, str, union,
   type DaemonApi, type MachineEntry, type ThreadInfo,
 } from 'superego'
-import type { BoardDecisions } from './board-decisions.ts'
+import type { BoardAsks } from './board-asks.ts'
 import { LANDING, type LaneLanding, type LeadPaused, type Plan, type Report } from './shared.ts'
 import type { lander, landingOf } from './land.ts'
 import { linkTo, named, remoteKey, type Remote } from './remote.ts'
@@ -32,10 +32,10 @@ export type ActionsDeps<S extends ActionsState> = {
   superego: DaemonApi
   state: { get(leadId: string): Promise<S | undefined> }
   keep(leadId: string, edit?: (s: S) => S): Promise<S | undefined>
-  clear(leadId: string): Promise<{ reports: number; decisions: number; plan: boolean }>
+  clear(leadId: string): Promise<{ reports: number; asks: number; plan: boolean }>
   post(leadId: string, words: string, options?: { wake?: boolean; quiet?: boolean; failed?: boolean; mark?: (s: S) => S }): Promise<void>
   relay(leadId: string, words: string): Promise<void>
-  decisions: Pick<BoardDecisions, 'clear'>
+  asks: Pick<BoardAsks, 'clear'>
   poke(): unknown
   ownLead(id: string): Promise<string>
   live(id: string, archived?: boolean): Promise<ThreadInfo | undefined>
@@ -57,7 +57,7 @@ export type ActionsDeps<S extends ActionsState> = {
 }
 
 export function registerActions<S extends ActionsState>({
-  superego, state, keep, clear, post, relay, decisions, poke, ownLead, live, linkOf, laneNow, laneName,
+  superego, state, keep, clear, post, relay, asks, poke, ownLead, live, linkOf, laneNow, laneName,
   quietStall, claimLanes, answerOf, withSlots, delivery, land, landing,
 }: ActionsDeps<S>) {
   // The board's buttons and keys: the user's, from a window, refused to a thread (`from`) and to an extension (`by`:
@@ -175,15 +175,15 @@ export function registerActions<S extends ActionsState>({
     },
   }))
 
-  // A report or an answered decision off the board (with neither: every report and answered decision).
+  // A report or an answered question off the board (with neither: every report and answered question). `decision`: the question's id.
   superego.action(defineAction({
-    id: 'lead.dismiss', title: 'Dismiss a report or an answered decision', expose: ['ui'],
+    id: 'lead.dismiss', title: 'Dismiss a report or an answered question', expose: ['ui'],
     params: obj({ id: str(), lane: opt(str()), decision: opt(str()) }),
     async run({ id, lane, decision }, context) {
       byUser(context, 'dismiss what the board shows')
       await ownLead(id)
       const all = lane === undefined && decision === undefined
-      if (all || decision !== undefined) await decisions.clear(id, (d) => all || d.id === decision)
+      if (all || decision !== undefined) await asks.clear(id, (a) => all || a.id === decision)
       await keep(id, (s) => ({
         ...s,
         reports: (s.reports ?? []).filter((r) => !all && r.id !== lane),
@@ -193,7 +193,7 @@ export function registerActions<S extends ActionsState>({
   }))
 
   // What's landed off the board, as the window draws it: those lanes out of the plan (and out of what waits on them),
-  // their reports and the answered decisions only about them; what's open or planned stays. The lead is told, as
+  // their reports and the answered questions only about them; what's open or planned stays. The lead is told, as
   // the board's answers reach it, so it plans without them.
   superego.action(defineAction({
     id: 'lead.clearLanded', title: "Clear what's landed off the board", expose: ['ui'],
@@ -205,7 +205,7 @@ export function registerActions<S extends ActionsState>({
       const threads = lanes.flatMap((l) => l.thread ? [l.thread] : [])
       const names = [...refs, ...threads, ...lanes.map((l) => l.title)]
       const namedMatch = (name: string) => names.some((n) => same(n, name))
-      await decisions.clear(id, (d) => d.about.length > 0 && d.about.every(namedMatch))
+      await asks.clear(id, (a) => a.about.length > 0 && a.about.every(namedMatch))
       await keep(id, (s) => {
         const plan = s.plan && {
           ...s.plan,
@@ -226,7 +226,7 @@ export function registerActions<S extends ActionsState>({
   }))
 
   superego.action(defineAction({
-    id: 'lead.clear', title: 'Clear the board: settled reports, answered decisions and the plan', expose: ['ui'],
+    id: 'lead.clear', title: 'Clear the board: settled reports, answered questions and the plan', expose: ['ui'],
     params: obj({ id: str() }),
     async run({ id }, context) {
       byUser(context, 'clear the board for the user')

@@ -6,10 +6,9 @@
 // the Now line, then the lanes at work, each on a track of its own that branches off Now and merges back into the first
 // planned lane that waits on it (`after`: directly, or through another lane at work), then the plan, on main, in order.
 // Five tracks, main's included, unless more lanes are live: a lane working, asking, stalled or failed (or with an open
-// decision on it) always has a track of its own, and the gutter grows for them. Past five, only what's queued, scheduled
-// or at rest folds into a "+N more" row on the last. An open decision whose lane isn't drawn is drawn above the graph.
-import type { AskedDecision as Decision } from 'superego'
-import type { Finished, Known, LaneKind, LaneReview, Plan, PlanLane, Report } from './shared.ts'
+// question on it) always has a track of its own, and the gutter grows for them. Past five, only what's queued, scheduled
+// or at rest folds into a "+N more" row on the last. An open question whose lane isn't drawn is drawn above the graph.
+import type { DrawnAsk, Finished, Known, LaneKind, LaneReview, Plan, PlanLane, Report } from './shared.ts'
 import { reviewNameOf, UNBOUND } from './review.ts'
 
 /** Columns in the gutter, main's included, unless more lanes are live (they never fold). */
@@ -32,8 +31,8 @@ export type LiveLane = { id: string; title: string; state: LiveState; work?: boo
  */
 export type NodeState = 'landed' | 'done' | 'dropped' | 'archived' | LiveState | 'queued' | 'planned' | 'scheduled'
 /**
- * Its mark on the rail: its state's, `asks` while a decision on it is open, or a planned gate's: not asked yet
- * (`gate`), or decided (its decision answered, whatever the answer: it's passed once the plan says it landed).
+ * Its mark on the rail: its state's, `asks` while a question of the board's on it is open, or a planned gate's: not
+ * asked yet (`gate`), or decided (its question answered, whatever the answer: it's passed once the plan says it landed).
  */
 export type Mark = NodeState | 'gate' | 'decided'
 
@@ -62,9 +61,9 @@ export type Node = {
   next?: number | null
   schedule?: string
   schedulesOff?: true
-  /** The open decision drawn on it (board_ask about it), and the last one answered. */
-  decision?: Decision
-  decided?: Decision
+  /** The board's open question drawn on it (board_ask about it), and the last one answered. */
+  question?: DrawnAsk
+  answered?: DrawnAsk
   report?: Report
   /** The review it lands through (a pull request or Change): its line on the row; landed once that's merged. */
   review?: LaneReview
@@ -92,8 +91,8 @@ export type Graph = {
   edges: Edge[]
   /** Every node, by key, drawn or not. */
   nodes: Map<string, Node>
-  /** Open decisions on no drawn row (about no lane, or one folded away): drawn above the graph. */
-  loose: Decision[]
+  /** Open questions on no drawn row (about no lane, or one folded away): drawn above the graph. */
+  loose: DrawnAsk[]
 }
 
 export type GraphInput = {
@@ -102,7 +101,7 @@ export type GraphInput = {
   live: LiveLane[]
   reports: Report[]
   queued: { id: string; title: string; at: number }[]
-  decisions: Decision[]
+  asks: DrawnAsk[]
   /** Lanes bound to a review, by key (a thread here by its id, one there by `remoteKey`). */
   reviews?: Record<string, LaneReview>
 }
@@ -204,8 +203,8 @@ export function storedPlan(stored: unknown): { plan?: Plan; problem?: string } {
 }
 
 const keyOf = (ref: string) => `lane:${ref}`
-/** A past row kept in view (never folded into its wave, nor hidden): a decision on it, or newer work its review left out. */
-const standsOut = (n: Node) => Boolean(n.decision || n.review?.newer)
+/** A past row kept in view (never folded into its wave, nor hidden): a question on it, or newer work its review left out. */
+const standsOut = (n: Node) => Boolean(n.question || n.review?.newer)
 const PAST = new Set<NodeState>(['landed', 'done', 'dropped', 'archived'])
 const SIDE = new Set<NodeState>(['working', 'asks', 'stalled', 'failed', 'ready', 'away', 'queued', 'scheduled'])
 /** Which side lanes keep a track of their own when there are too many: what needs the user first, by its mark. */
@@ -217,7 +216,7 @@ const URGENCY: Record<Mark, number> = {
 /** What a branch off Now looks like for a lane that stands so. */
 function branchKind(node: Node): EdgeKind {
   if (node.state === 'working') return 'live'
-  if (node.state === 'asks' || node.state === 'stalled' || node.decision) return 'ask'
+  if (node.state === 'asks' || node.state === 'stalled' || node.question) return 'ask'
   return node.state === 'queued' ? 'next' : 'past'
 }
 
@@ -255,11 +254,11 @@ function stateOf(lane: PlanLane, kind: LaneKind, known: Known, merged: boolean |
   return kind === 'scheduled' ? 'scheduled' : 'planned'
 }
 
-/** A node's mark: asking while a decision on it is open; a planned gate not asked yet, or decided once one about it is answered; else its state. */
+/** A node's mark: asking while a question on it is open; a planned gate not asked yet, or decided once one about it is answered; else its state. */
 function markOf(n: Node): Mark {
-  if (n.decision) return 'asks'
+  if (n.question) return 'asks'
   if (n.kind !== 'gate' || n.state !== 'planned') return n.state
-  return n.decided ? 'decided' : 'gate'
+  return n.answered ? 'decided' : 'gate'
 }
 
 /** The plan's lanes, and the lanes it doesn't name, as nodes; titles, states and dependencies worked out. */
@@ -329,18 +328,18 @@ export function nodesOf(input: GraphInput): Node[] {
       : node.wave ? byWave(node.wave - 1) : []
   }
 
-  // Decisions: an open one on the first node it's about that isn't asking already (a gate first); the last answered
-  // on the node it's about.
-  const about = (d: Decision) => {
+  // The board's questions: an open one on the first node it's about that isn't asking already (a gate first); the last
+  // answered on the node it's about.
+  const about = (d: DrawnAsk) => {
     const matched = d.about.map(find).filter((n): n is Node => n !== undefined)
     return matched.find((n) => n.kind === 'gate') ?? matched[0]
   }
-  for (const d of input.decisions) {
+  for (const d of input.asks) {
     const node = about(d)
     if (!node) continue
     if (d.answer) {
-      if (!node.decided || (node.decided.answer?.at ?? 0) < d.answer.at) node.decided = d
-    } else if (!node.decision && node.state !== 'asks') node.decision = d
+      if (!node.answered || (node.answered.answer?.at ?? 0) < d.answer.at) node.answered = d
+    } else if (!node.question && node.state !== 'asks') node.question = d
   }
   for (const n of nodes) {
     n.mark = markOf(n)
@@ -363,7 +362,7 @@ export function graphOf(input: GraphInput, { more = false, hidePast = false }: {
     const of = nodes.filter((n) => n.wave === wave)
     if (of.length > 1 && of.every((n) => (n.state === 'landed' || n.state === 'done') && !standsOut(n))) folded.add(wave)
   }
-  // A decision still needs its row even after the lane lands, as does work the lane has that its merged review hasn't.
+  // A question still needs its row even after the lane lands, as does work the lane has that its merged review hasn't.
   for (const n of past) {
     if (hidePast && !standsOut(n)) continue
     if (n.wave !== undefined && folded.has(n.wave)) {
@@ -433,9 +432,9 @@ export function graphOf(input: GraphInput, { more = false, hidePast = false }: {
     last = n.key
   }
 
-  // Every open decision is drawn: on its lane's row, else above the graph.
-  const drawn = new Set(rows.flatMap((r) => r.type === 'node' && r.node.decision ? [r.node.decision.id] : []))
-  return { hasHistory: past.some((n) => !standsOut(n)), rows, edges, nodes: new Map(nodes.map((n) => [n.key, n])), loose: input.decisions.filter((d) => !d.answer && !drawn.has(d.id)) }
+  // Every open question is drawn: on its lane's row, else above the graph.
+  const drawn = new Set(rows.flatMap((r) => r.type === 'node' && r.node.question ? [r.node.question.id] : []))
+  return { hasHistory: past.some((n) => !standsOut(n)), rows, edges, nodes: new Map(nodes.map((n) => [n.key, n])), loose: input.asks.filter((d) => !d.answer && !drawn.has(d.id)) }
 }
 
 /** A gate that, passed, means the work is pushed: its title says push ("Push to origin", "Pushed"). */
@@ -452,11 +451,11 @@ export function finishedOf(plan: Plan, nodes: Node[], at: number): Finished {
 
 /**
  * Whether the plan's final wave has landed: it has lanes, each landed or done, and nothing else is on the go or asks
- * (no lane at work, queued or failed, no open decision).
+ * (no lane at work, queued or failed, no open question).
  */
 export function planDone(plan: Plan | undefined, nodes: Node[]): boolean {
   const planned = nodes.filter((n) => n.wave !== undefined)
-  return Boolean(plan && planned.length) && nodes.every((n) => (n.state === 'landed' || n.state === 'done') && !n.decision)
+  return Boolean(plan && planned.length) && nodes.every((n) => (n.state === 'landed' || n.state === 'done') && !n.question)
 }
 
 /**

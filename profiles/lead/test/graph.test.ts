@@ -4,13 +4,12 @@
 import { describe, expect, it } from 'vitest'
 import { graphOf, nodesOf, planOf, storedPlan, TRACKS, withReviews, type GraphInput, type LiveLane } from '../graph.ts'
 import { layoutOf, MAIN_X, RING, wiresOf, type Placed } from '../metro.ts'
-import type { AskedDecision as Decision } from 'superego'
-import type { Known, LaneReview, Plan } from '../shared.ts'
+import type { DrawnAsk, Known, LaneReview, Plan } from '../shared.ts'
 
 const plan = (waves: Parameters<typeof planOf>[0]['waves'], more: Partial<Parameters<typeof planOf>[0]> = {}): Plan => planOf({ waves, ...more }, 1)
-const input = (given: Partial<GraphInput>): GraphInput => ({ known: {}, live: [], reports: [], queued: [], decisions: [], ...given })
-const decision = (id: string, about: string[], answer?: string): Decision => ({
-  id, state: answer ? 'decided' : 'asked', weight: 'notable', by: answer ? 'user' : 'agent', choice: `${id}?`, rev: 1, words: 1, question: `${id}?`, options: [{ label: 'Yes' }, { label: 'No' }], about, at: 1, ...(answer ? { answer: { text: answer, at: 2, by: 'user' } } : {}),
+const input = (given: Partial<GraphInput>): GraphInput => ({ known: {}, live: [], reports: [], queued: [], asks: [], ...given })
+const asked = (id: string, about: string[], answer?: string): DrawnAsk => ({
+  id, question: `${id}?`, options: [{ label: 'Yes' }, { label: 'No' }], about, at: 1, ...(answer ? { answer: { text: answer, at: 2, by: 'user' } } : {}),
 })
 const byRef = (nodes: ReturnType<typeof nodesOf>) => Object.fromEntries(nodes.map((n) => [n.ref, n]))
 
@@ -136,31 +135,31 @@ describe('a lane', () => {
     expect(nodes[3]).toMatchObject({ thread: '400', state: 'working' })
   })
 
-  it('draws a decision on the gate it’s about, the answered one under its lane, and one about nothing above the graph', () => {
+  it('draws a question on the gate it’s about, the answered one under its lane, and one about nothing above the graph', () => {
     const g = graphOf(input({
       plan: plan([{ lanes: ['Build'] }, { lanes: [{ ref: 'Push', kind: 'gate' }, { ref: 'Tag', kind: 'gate' }] }]),
-      decisions: [decision('push', ['Push']), decision('build', ['build'], 'Per machine'), decision('loose', [])],
+      asks: [asked('push', ['Push']), asked('build', ['build'], 'Per machine'), asked('loose', [])],
     }))
     const nodes = Object.fromEntries([...g.nodes.values()].map((n) => [n.ref, n]))
-    expect(nodes.Push).toMatchObject({ mark: 'asks', decision: { id: 'push' } })
+    expect(nodes.Push).toMatchObject({ mark: 'asks', question: { id: 'push' } })
     expect(nodes.Tag).toMatchObject({ mark: 'gate', state: 'planned' })
-    expect(nodes.Build!.decided?.id).toBe('build')
+    expect(nodes.Build!.answered?.id).toBe('build')
     expect(g.loose.map((d) => d.id)).toEqual(['loose'])
   })
 
   it('a gate: not asked yet, asking, then decided whatever the answer, asking again if asked again; passed once landed', () => {
-    const gate = (decisions: Decision[]) => graphOf(input({ plan: plan([{ lanes: ['Build'] }, { lanes: [{ ref: 'Push', kind: 'gate' }] }]), decisions })).nodes.get('lane:Push')!
+    const gate = (asks: DrawnAsk[]) => graphOf(input({ plan: plan([{ lanes: ['Build'] }, { lanes: [{ ref: 'Push', kind: 'gate' }] }]), asks })).nodes.get('lane:Push')!
     expect(gate([])).toMatchObject({ state: 'planned', mark: 'gate' })
-    expect(gate([decision('push', ['Push'])])).toMatchObject({ state: 'planned', mark: 'asks' })
+    expect(gate([asked('push', ['Push'])])).toMatchObject({ state: 'planned', mark: 'asks' })
     for (const answer of ['Push + update', 'Hold']) {
-      const decided = gate([decision('push', ['push'], answer)])
-      expect(decided).toMatchObject({ state: 'planned', mark: 'decided', decided: { answer: { text: answer } } })
-      expect(decided.decision).toBeUndefined()
+      const decided = gate([asked('push', ['push'], answer)])
+      expect(decided).toMatchObject({ state: 'planned', mark: 'decided', answered: { answer: { text: answer } } })
+      expect(decided.question).toBeUndefined()
     }
     // Still waited on until the plan says it's through.
-    const passed = graphOf(input({ plan: plan([{ lanes: ['Build'] }, { lanes: [{ ref: 'Push', kind: 'gate', landed: true }] }]), decisions: [decision('push', ['Push'], 'Push')] })).nodes.get('lane:Push')!
+    const passed = graphOf(input({ plan: plan([{ lanes: ['Build'] }, { lanes: [{ ref: 'Push', kind: 'gate', landed: true }] }]), asks: [asked('push', ['Push'], 'Push')] })).nodes.get('lane:Push')!
     expect(passed).toMatchObject({ state: 'landed', mark: 'landed' })
-    expect(gate([decision('push', ['Push'], 'Not yet'), decision('again', ['Push'])])).toMatchObject({ state: 'planned', mark: 'asks', decision: { id: 'again' } })
+    expect(gate([asked('push', ['Push'], 'Not yet'), asked('again', ['Push'])])).toMatchObject({ state: 'planned', mark: 'asks', question: { id: 'again' } })
   })
 
   it('scheduled: its condition and next check, on a track of its own merging dotted into what waits on it', () => {
@@ -197,7 +196,7 @@ const MOCK = input({
     { id: '103', title: 'Profile switching', state: 'asks' },
     { id: '248567', title: 'Archived lanes keep their unread dot', state: 'ready', merged: false },
   ],
-  decisions: [decision('push', ['Push main + update machines']), decision('draft', ['102'], 'Per machine')],
+  asks: [asked('push', ['Push main + update machines']), asked('draft', ['102'], 'Per machine')],
 })
 
 describe('the graph', () => {
@@ -279,17 +278,17 @@ describe('nothing asking is out of sight', () => {
   it('never folds a landed wave with a decision on it', () => {
     const g = graphOf(input({
       plan: plan([{ lanes: [{ ref: 'A', landed: true }, { ref: 'B', landed: true }] }, { lanes: ['C'] }]),
-      decisions: [decision('push', ['A'])],
+      asks: [asked('push', ['A'])],
     }))
     expect(g.rows.map((r) => r.key)).toEqual(['lane:A', 'lane:B', 'now', 'lane:C'])
-    expect(g.nodes.get('lane:A')).toMatchObject({ mark: 'asks', decision: { id: 'push' } })
+    expect(g.nodes.get('lane:A')).toMatchObject({ mark: 'asks', question: { id: 'push' } })
     expect(g.loose).toEqual([])
   })
 
   it('keeps every lane asking or with a decision on its track; a decision on a lane at rest folded away is drawn above the graph', () => {
     // Three asking, three working, the lead's decision on the last working one: none folds.
     const live: LiveLane[] = ['asks', 'asks', 'asks', 'working', 'working', 'working'].map((state, i) => ({ id: `${60 + i}`, title: `L${i}`, state: state as LiveLane['state'] }))
-    const at = input({ plan: plan([{ lanes: live.map((l) => l.id) }, { lanes: ['Review'] }]), live, decisions: [decision('six', ['65'])] })
+    const at = input({ plan: plan([{ lanes: live.map((l) => l.id) }, { lanes: ['Review'] }]), live, asks: [asked('six', ['65'])] })
     const g = graphOf(at)
     expect(g.nodes.get('lane:65')).toMatchObject({ mark: 'asks' })
     expect(g.rows.some((r) => r.type === 'more')).toBe(false)
@@ -297,7 +296,7 @@ describe('nothing asking is out of sight', () => {
     expect(g.loose).toEqual([])
     // A lane at rest asks nothing of its own: a decision about it is drawn on it once it shows, above the graph till then.
     const resting: LiveLane[] = ['working', 'working', 'working', 'working', 'ready', 'ready'].map((state, i) => ({ id: `${80 + i}`, title: `R${i}`, state: state as LiveLane['state'] }))
-    const rest = input({ plan: plan([{ lanes: resting.map((l) => l.id) }]), live: resting, decisions: [decision('land', ['85'], undefined)] })
+    const rest = input({ plan: plan([{ lanes: resting.map((l) => l.id) }]), live: resting, asks: [asked('land', ['85'], undefined)] })
     // It has a decision on it, so it's no longer only at rest: it keeps a track.
     expect(graphOf(rest).nodes.get('lane:85')).toMatchObject({ mark: 'asks' })
     expect(graphOf(rest).loose).toEqual([])

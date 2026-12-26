@@ -130,7 +130,7 @@ export default defineProfile({ extends: 'app:lead', prompt: 'Merge with a rebase
 `lead` runs your work through lanes: child threads it starts (in a worktree of their own when they edit code), briefs,
 follows and lands, a few at once. Its **Board** pane (`lead-board`) draws the plan as a git graph: what landed on main
 above a Now line, the lanes at work branching off it and merging into what waits on them (`board_plan`'s `after`), the
-plan below, with gates (your OK) and scheduled lanes. The decisions it puts to you (answered with a number key there),
+plan below, with gates (your OK) and scheduled lanes. The questions it puts to you (answered with a number key there),
 the lanes' own questions, stalls and failures sit on their lane, with what each lane is doing and its report until you
 dismiss it. A stalled lane's chip offers Ignore, or Remind me in 15 minutes or an hour (`i`); the lead can let one be
 too (`lane_dismiss_stall`). The lead and its lanes have the thread tools, but it steers lanes through its own
@@ -144,7 +144,7 @@ machine names none that's live: as it starts from the window's empty conversatio
 `conversation`; not ⌘N, the command line or an extension), or as it runs on a profile picked for conversations (the
 setting, or `lead`). Nothing touches another machine's. Without one, the window offers an empty conversation whose
 first message starts it. Nothing starts one for you. Lead titles its thread after its plan (`board_plan`'s title), and counts
-what waits on you in it (open decisions, stalled or failed lanes) as the thread's `facts.waiting`. The window never
+what waits on you in it (open questions, stalled or failed lanes) as the thread's `facts.waiting`. The window never
 calls it "the lead": the project's name says who asks ("Ledger asks"). The lead threads an older daemon named (the
 `leadThread` project setting, each machine's) are each machine's conversation once the daemon starts.
 
@@ -227,6 +227,7 @@ import {
   blockErrors, mentionHref, mentionRef,              // checking blocks; writing and linking `@<kind>:<id>` mentions
   WAKES_PER_HOUR,                                    // a thread's wake budget (daemon.md)
   decisionName, questionLine, currentDecision,       // what the user calls a `Decision`: `D9`; what a question asks, in a line; what stands where one was
+  decisionWords, standingFor,                        // one in a line, for the user; what stands now for one named by its id or number
   obj, str, num, int, bool, arr, opt, lit, union, nullable, unknown,   // JSON Schema for parameters
 } from 'superego'
 ```

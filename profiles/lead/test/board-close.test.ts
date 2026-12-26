@@ -24,9 +24,9 @@ const finished = (title: string, pushed: boolean) => callTool('board_plan', {
 })
 
 it('says a board is empty by one rule, for the daemon and the pane alike: a finished lane not archived is on it', () => {
-  const none: Occupancy = { plan: false, decisions: 0, reports: 0, queued: 0, lanes: 0, held: 0, paused: false, asking: false }
+  const none: Occupancy = { plan: false, asks: 0, reports: 0, queued: 0, lanes: 0, held: 0, paused: false, asking: false }
   expect(isEmpty(none)).toBe(true)
-  for (const on of [{ plan: true }, { decisions: 1 }, { reports: 1 }, { queued: 1 }, { lanes: 1 }, { held: 1 }, { paused: true }, { asking: true }]) {
+  for (const on of [{ plan: true }, { asks: 1 }, { reports: 1 }, { queued: 1 }, { lanes: 1 }, { held: 1 }, { paused: true }, { asking: true }]) {
     expect(isEmpty({ ...none, ...on }), JSON.stringify(on)).toBe(false)
   }
 })

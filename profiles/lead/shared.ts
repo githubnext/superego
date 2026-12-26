@@ -1,5 +1,5 @@
 // What Lead is, for both halves (spread into each), and what they share: the board's value and its shapes.
-import type { AskedDecision, ThreadActivity, WorktreeChanges, WorktreeStatus } from 'superego'
+import type { DecisionWeight, Json, ThreadActivity, WorktreeChanges, WorktreeStatus } from 'superego'
 import type { Intent } from './intent.ts'
 
 export const about = {
@@ -7,7 +7,7 @@ export const about = {
   panes: {
     'lead-board': "the user's overview of this thread's work, drawn as a git graph: what landed on main above a Now " +
       "line, lanes at work branching off it and merging back where they're needed, the plan below; what needs the user " +
-      "(decisions from board_ask, gates, lanes' questions, stalls, failures) drawn on its lane, with its options; no params",
+      "(questions from board_ask, gates, lanes' questions, stalls, failures) drawn on its lane, with its options; no params",
   },
 }
 
@@ -18,14 +18,16 @@ export const PANE = 'lead-board'
 /** The method: each lane's last answer in a line, and whether its work is merged (`Lane[]`). */
 export const LANES = 'lead.lanes'
 /**
- * The mention of what a lane asks the user, to talk it over with the lead: `@lane-ask:<lane id>` (a lane on another
+ * The mentions of what the board asks, for the user to talk it over with the lead in their own words: `@board-ask:<id>`,
+ * a question of the board's own (board_ask); `@lane-ask:<lane id>`, what a lane asks the user (a lane on another
  * machine by its key, `remoteKey`). A decision is pointed at by its number, as anywhere (`@decision:D9`, the Decisions extension's).
  */
+export const BOARD_ASK = 'board-ask'
 export const LANE_ASK = 'lane-ask'
-/** The method: what the lead's lanes ask the user now, as mentions offer them (`Question[]`). */
+/** The method: what the board asks the user now, as mentions offer them (`Question[]`). */
 export const QUESTIONS = 'lead.questions'
-/** A question on the board as `@` offers it: its mention's id, and what it asks. */
-export type Question = { id: string; label: string; detail?: string }
+/** A question on the board as `@` offers it: its mention's kind and id, and what it asks. */
+export type Question = { kind: typeof BOARD_ASK | typeof LANE_ASK; id: string; label: string; detail?: string }
 
 /**
  * The project setting naming the machine a lead starts the project's lanes on when lane_start names none (its daemon
@@ -84,10 +86,43 @@ export type ProofCheck = { command: string; ok: boolean; at: number; last?: stri
 export type Proof = { checks: ProofCheck[]; shots: string[]; unrun?: string[]; edited?: number }
 
 /**
- * An open decision as an ask of the lead's thread (`Ask.key`): at the end of the thread, beside the conversation
- * (`aside`), the same decision the board draws.
+ * An answer offered to a question on the board, with a line about it where the label needs one; `image`, what it looks
+ * like (a screenshot's whole path on the lead's machine).
  */
-export const decisionAsk = (id: string) => `decision:${id}`
+export type AskOption = { label: string; description?: string; image?: string }
+
+/**
+ * A pane a question links to (a mockup's page, a file), as show_ui's `open` block: its `kind` and that kind's params. A
+ * Browser pane's page in a lane's worktree names that lane (`thread`, its params'), whose folder serves it.
+ */
+export type AskOpen = { label: string; kind: string; params?: { [key: string]: Json } }
+
+/**
+ * What the lead asked the user on its board (board_ask): the question, its options, the lanes it's about (ids or
+ * titles), what it's about to look at (`images`, screenshots' whole paths on the lead's machine; each option's own;
+ * `open`, a pane: the mockup), the lead's tool call that asked it (`call`), and its answer once given: by the user (`on`
+ * the board, or in the lead's thread: one ask, drawn in both), or by the lead closing it (board_close). `decision`: it
+ * asks for a standing choice, so the user's answer is kept as their decision (`kept`, its id), weighing `weight`, in
+ * place of what `replaces` names.
+ */
+export type BoardAsk = {
+  id: string; question: string; options: AskOption[]; about: string[]; at: number; call?: string
+  images?: string[]; open?: AskOpen
+  decision?: { weight: DecisionWeight; replaces?: string }
+  answer?: { text: string; at: number; by: 'user' | 'lead'; on?: 'board' | 'thread' }
+  kept?: string
+}
+/**
+ * One as the board draws it: answered, the number its decision goes by (`name`) and what stands instead where that
+ * changed since (`now`); open, what its answer would replace as that stands now (`replacing`).
+ */
+export type DrawnAsk = BoardAsk & { name?: string; now?: { name?: string; choice: string }; replacing?: { id: string; words: string } }
+
+/**
+ * An open question on the board as an ask of the lead's thread (`Ask.key`): at the end of the thread, beside the
+ * conversation (`aside`), the same one the board draws.
+ */
+export const boardAsk = (id: string) => `board:${id}`
 
 /**
  * What the lead flags about a lane on the board (board.tsx's `useLaneFlags`), by key: its report as Proof, the lane
@@ -104,8 +139,8 @@ export const laneParams = (key: string): { lane: string; there?: string } => {
 }
 
 /**
- * What a lane in the plan is: a lane's work (a thread, the default), a gate (it waits on the user's OK: a decision
- * board_ask put `about` it, drawn on it, its answer under it once decided; passed once the plan says it landed), or something scheduled (it waits on the world:
+ * What a lane in the plan is: a lane's work (a thread, the default), a gate (it waits on the user's OK: a question
+ * board_ask put `about` it, drawn on it, its answer under it once given; passed once the plan says it landed), or something scheduled (it waits on the world:
  * `when`, its next check from the lead's schedules).
  */
 export type LaneKind = 'lane' | 'gate' | 'scheduled'
@@ -201,7 +236,7 @@ export type LaneActivity = Omit<ThreadActivity, 'command'> & { intent?: Intent }
 
 /**
  * One lead's board: what each working lane is doing, stalled lanes, held notes, queued starts, each lane's changes,
- * its reports, the plan with what's known of its lanes, what the lead itself is doing, and the decisions.
+ * its reports, the plan with what's known of its lanes, what the lead itself is doing, and what it asked.
  */
 export type Board = {
   activity: Record<string, LaneActivity>
@@ -224,8 +259,8 @@ export type Board = {
   known: Record<string, Known>
   /** The lead's own tool call, while it's in one: the board's Now line says what it's at ("full check running"). */
   own?: LaneActivity
-  /** What the lead asked with board_ask, open or answered: the project's records (the Decisions extension's), those not cleared off this board. */
-  decisions: AskedDecision[]
+  /** What the lead asked with board_ask, open or answered, until cleared off. */
+  asks: DrawnAsk[]
   /**
    * Its lanes on other machines by key, when each was last reported (its proof read then): `lead.lanes` has it from
    * then, so the board reads that again as this changes.
@@ -246,7 +281,7 @@ export type Board = {
   /** Whether Lead may push its review branches without asking, and where (Project settings): said on the board. */
   push?: PushRule
 }
-export const EMPTY_BOARD: Board = { activity: {}, stalled: {}, held: {}, queued: [], changes: {}, problems: {}, reports: [], known: {}, decisions: [] }
+export const EMPTY_BOARD: Board = { activity: {}, stalled: {}, held: {}, queued: [], changes: {}, problems: {}, reports: [], known: {}, asks: [] }
 
 /**
  * `lead.lanes`: a lane's last answer in a line, whether its branch has work of its own (commits; null: no worktree, or
@@ -315,7 +350,7 @@ export type LanesAsleep = { machine: string; link: string; label: string; title:
 
 /** What's on a lead's board, counted: what both the daemon and the pane say is empty by (`isEmpty`). */
 export type Occupancy = {
-  plan: boolean; decisions: number; reports: number; queued: number
+  plan: boolean; asks: number; reports: number; queued: number
   /** Its lanes not archived, here and on other machines, finished or not (a finished one may have work to land). */
   lanes: number
   /** Held notes, and those sent and not yet confirmed. */
@@ -326,12 +361,12 @@ export type Occupancy = {
   asking: boolean
 }
 /**
- * Whether a lead's board has nothing on it: no plan, decision (open or answered), report, queued start, lane, held note,
+ * Whether a lead's board has nothing on it: no plan, question of the board's (open or answered), report, queued start, lane, held note,
  * pause or question of the lead's own. The pane draws only its Now line then (and the last plan's line); the lead opens
  * the pane as it stops being empty, and closes the one it opened as it's empty again.
  */
 export const isEmpty = (o: Occupancy) =>
-  !o.plan && !o.decisions && !o.reports && !o.queued && !o.lanes && !o.held && !o.paused && !o.asking
+  !o.plan && !o.asks && !o.reports && !o.queued && !o.lanes && !o.held && !o.paused && !o.asking
 
 /** A notice in the lead's thread as the lead closes the board it opened: the plan it ends on (`Finished`), if any, and a link back. */
 export const RECEIPT = 'lead.receipt'

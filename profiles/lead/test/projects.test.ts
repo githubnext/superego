@@ -114,7 +114,7 @@ it('titles its thread after its plan (not once the user titled it), and counts w
   const lead = await t.daemon!.thread('Plan the site', { cwd: dir, title: 'Lead' })
   const read = async () => (await t.daemon!.call<ThreadInfo[]>('thread.list', {})).find((x) => x.id === lead.id)!
   await t.daemon!.waitFor(lead.id, (info) => info.title === 'Public site', 'titled after its plan')
-  await t.daemon!.waitFor(lead.id, (info) => info.facts?.waiting === 2, 'two open decisions waiting')
+  await t.daemon!.waitFor(lead.id, (info) => info.facts?.waiting === 2, 'two open questions waiting')
   // The user titles it: planned again, it keeps theirs.
   await t.daemon!.dispatch('thread.rename', { thread: lead.id, title: 'My site' })
   await t.daemon!.send(lead.id, 'Plan it again')
@@ -122,10 +122,10 @@ it('titles its thread after its plan (not once the user titled it), and counts w
   expect((await t.daemon!.toolCalls(lead.id)).at(-1)).toMatchObject({ name: 'board_plan' })
   expect((await read()).title).toBe('My site')
   const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
-  const [domain, ship] = watched.value.decisions
-  await t.daemon!.dispatch('decisions.answer', { id: domain!.id, text: '.dev' })
+  const [domain, ship] = watched.value.asks
+  await t.daemon!.dispatch('lead.decide', { id: lead.id, decision: domain!.id, text: '.dev' })
   await t.daemon!.waitFor(lead.id, (info) => info.facts?.waiting === 1, 'one answered')
-  await t.daemon!.dispatch('decisions.answer', { id: ship!.id, text: 'Yes' })
+  await t.daemon!.dispatch('lead.decide', { id: lead.id, decision: ship!.id, text: 'Yes' })
   await t.daemon!.waitFor(lead.id, (info) => info.facts?.waiting === undefined, 'nothing waiting')
   // A thread that isn't a lead's has nothing waiting.
   expect((await t.daemon!.call<ThreadInfo[]>('thread.list', {})).filter((x) => x.facts?.waiting)).toEqual([])

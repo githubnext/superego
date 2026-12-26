@@ -1,8 +1,8 @@
 // What may happen to a project's decisions (records.ts), one at a time as they stand: who may do what, what's refused,
-// numbers, and what one list makes of another's.
+// numbers, what one list makes of another's, and what the first version's records are now.
 import { expect, it } from 'vitest'
 import { currentDecision, decisionName, type Decision } from '@superegotools/protocol'
-import { answer, ask, askAgain, change, close, decide, fix, join, lineOf, NONE, prepare, problemOf, see, settle, staleOf, standing, STANDING, takeBack, type Truth } from '../src/records.ts'
+import { decide, fix, join, keep, lineOf, NONE, prepare, problemOf, see, settle, standing, STANDING, takeBack, upgrade, type Truth } from '../src/records.ts'
 import { aside, isNew, isShown, leadingRefs, named, refsIn, withoutLeadingRefs } from '../src/shared.ts'
 
 let clock = 1_000
@@ -11,7 +11,7 @@ const made = (id: string, more: Partial<Decision> = {}): Decision =>
 const at = (id = '1', machine = 'mac') => ({ machine, id, title: `Thread ${id}` })
 const base = (id: string, more: object = {}) => ({ id, at: clock++, thread: at(), weight: 'notable' as const, about: [], ...more })
 const chose = (t: Truth, id: string, more: object = {}, choice = `Choice ${id}.`) => decide(t, base(id, more), { choice, instead: 'the other', why: 'Because.' })
-const asked = (t: Truth, id: string, more: object = {}) => ask(t, { ...base(id, more), question: 'Context.\n\n**Which?**', options: [], call: `call-${id}`, via: 'lead' })
+const kept = (t: Truth, id: string, text: string, more: object = {}) => keep(t, { ...base(id, more), question: 'Context.\n\n**Which?**', answer: text })
 const by = (t: Truth, id: string) => t.decisions.find((d) => d.id === id)!
 const names = (t: Truth) => t.decisions.map((d) => [d.id, decisionName(d), d.names])
 
@@ -30,48 +30,32 @@ it('refuses words that say nothing, and tells what isn’t a record from any val
   const values = [null, undefined, 0, '', 'x', true, [], {}, [null], { a: null }]
   for (const value of values) expect(problemOf(value)).toBeTypeOf('string')
   // Every field, anything in it.
-  for (const key of [...Object.keys(one), 'parent', 'answer', 'open', 'options', 'images', 'replaces', 'names', 'to', 'question', 'guest', 'ended']) for (const value of values) expect(() => problemOf({ ...one, [key]: value })).not.toThrow()
+  for (const key of [...Object.keys(one), 'parent', 'answer', 'replaces', 'names', 'to', 'question', 'guest', 'ended']) for (const value of values) expect(() => problemOf({ ...one, [key]: value })).not.toThrow()
   expect(problemOf({ ...one, parent: null })).toContain('parent')
   expect(problemOf({ ...one, state: 'later' })).toContain('state')
-  expect(problemOf({ ...one, state: 'asked' })).toContain('asks nothing')
-})
-
-it('holds an option to the words’ rule, and no id that reads as a number', () => {
-  const q = { ...base('q'), question: 'Which?', call: 'c', via: 'lead' }
-  for (const label of ['', '  ', 'x'.repeat(301)]) expect(() => ask(NONE, { ...q, options: [{ label: 'Yes' }, { label }] })).toThrow('An option')
-  expect(ask(NONE, { ...q, options: [{ label: ' Yes ' }] }).decisions[0]!.options).toEqual([{ label: 'Yes' }])
+  // Nothing waits on the user as a record.
+  expect(problemOf({ ...one, state: 'asked' })).toContain('state')
   for (const id of ['D1', 'd12345']) expect(problemOf(made(id))).toContain('id')
 })
 
-it('takes one answer: the first, whoever answers or closes it after', () => {
-  const t = answer(asked(NONE, 'q'), 'q', 'This', 5)
-  expect(by(t, 'q')).toMatchObject({ state: 'decided', by: 'user', choice: 'Which?', answer: { text: 'This' } })
-  expect(() => answer(t, 'q', 'That', 6)).toThrow('answered already: This')
-  expect(() => close(t, 'q', 'Moot', 1)).toThrow('answered already: This')
+it('keeps the user’s answer as theirs, numbered once it’s given; the same again is the same one', () => {
+  const t = kept(chose(NONE, 'one'), 'q', 'This')
+  expect(by(t, 'q')).toMatchObject({ number: 2, state: 'decided', by: 'user', choice: 'Which?', question: 'Context.\n\n**Which?**', answer: { text: 'This' }, seen: 1 })
+  expect(kept(t, 'q', 'That')).toBe(t)
+  expect(() => kept(NONE, 'x', ' ')).toThrow('An answer')
 })
 
-it('replaces one only while it stands, and leaves one standing of two questions that would replace the same', () => {
+it('replaces one only while it stands; an answer, what stands in its place by then', () => {
   const t = chose(chose(NONE, 'one'), 'two', { replaces: 'one' })
   expect(by(t, 'one')).toMatchObject({ state: 'changed', to: 'two', changedBy: 'agent' })
   expect(() => chose(t, 'three', { replaces: 'one' })).toThrow('D1 no longer stands: D2 does')
-  const both = asked(asked(chose(NONE, 'one'), 'q1', { replaces: 'one' }), 'q2', { replaces: 'one' })
-  expect(by(both, 'q1').over).toEqual({ id: 'one', words: 1 })
-  const first = answer(both, 'q1', 'A', 1)
-  // The other was asked over what stood then: asked again over what does now, and only then does its answer replace that.
-  expect(staleOf(first, 'q2')).toContain('D2')
-  expect(() => answer(first, 'q2', 'B', 2)).toThrow('D2')
-  const done = answer(askAgain(first, 'q2'), 'q2', 'B', 2)
-  expect(done.decisions.filter((d) => d.state === 'decided').map((d) => d.id)).toEqual(['q2'])
-  expect(currentDecision(done.decisions, by(done, 'one')).id).toBe('q2')
-  // So where the user changed it themselves meanwhile, where it was reworded, and where it was taken back.
-  const mine = change(both, 'mine', ['one'], 'C', 1)
-  expect(answer(askAgain(mine, 'q1'), 'q1', 'A', 2).decisions.filter((d) => d.state === 'decided').map((d) => d.id)).toEqual(['q1'])
-  expect(staleOf(fix(both, 'one', { choice: 'Other words' }), 'q1')).toContain('Other words')
-  const gone = askAgain(takeBack(both, 'one', 'No need'), 'q1')
-  expect(by(gone, 'q1').over).toBeUndefined()
-  expect(answer(gone, 'q1', 'A', 2).decisions.map((d) => [d.id, d.state])).toEqual([['one', 'changed'], ['q1', 'decided'], ['q2', 'asked']])
+  // By its number too: D1 is D2 by now, so that's what's replaced.
+  const answered = kept(t, 'q', 'A', { replaces: 'D1' })
+  expect(by(answered, 'q').replaces).toEqual(['two'])
+  expect(currentDecision(answered.decisions, by(answered, 'one')).id).toBe('q')
+  // Taken back meanwhile: kept, replacing nothing.
+  expect(by(kept(takeBack(chose(NONE, 'one'), 'one', 'No need'), 'q', 'A', { replaces: 'one' }), 'q').replaces).toBeUndefined()
 })
-
 it('does the change its message carried, once, to what stands by then; none of the others sent under that request', () => {
   const t = chose(chose(NONE, 'one'), 'two')
   const given = { request: 'r1', ids: ['one'], text: 'the other way', thread: at() }
@@ -84,15 +68,24 @@ it('does the change its message carried, once, to what stands by then; none of t
   expect(done.decisions[2]).toMatchObject({ number: 3, by: 'user', choice: 'The other way', replaces: ['one'] })
   expect(Object.keys(done.prepared)).toEqual(['c3'])
   expect(settle(ready, '1', 'r1', () => false, 8).decisions).toBe(t.decisions)
-  expect(() => prepare(asked(NONE, 'q'), 'c', { ...given, ids: ['q'] }, 1)).toThrow('is a question')
+  expect(() => prepare(takeBack(t, 'one', 'No'), 'c', given, 1)).toThrow('no longer stands')
 })
 
-it('keeps a go-ahead one through every way it’s changed, and changes no rule together with one', () => {
-  const held = answer(asked(chose(NONE, 'rule'), 'push', { once: true }), 'push', 'Hold', 5)
-  expect(by(change(held, 'c', ['push'], 'push now', 6), 'c').once).toBe(true)
-  expect(by(answer(asked(held, 'q', { replaces: 'push' }), 'q', 'Push', 6), 'q').once).toBe(true)
-  expect(() => change(held, 'c', ['push', 'rule'], 'x', 6)).toThrow('one at a time')
-  expect(standing(change(held, 'c', ['push'], 'push now', 6).decisions).map((d) => d.id)).toEqual(['rule'])
+it('makes the first version’s questions what they are: open ones, go-aheads and closed ones no decision, answered ones the user’s', () => {
+  const q = { id: 'q', number: 3, weight: 'notable', choice: 'Which?', question: 'Which?', options: [{ label: 'A' }], about: [], at: 1, rev: 1, words: 1, call: 'c', via: 'lead', thread: at() }
+  expect(upgrade({ ...q, state: 'asked', by: 'agent' })).toEqual({ asked: true })
+  expect(upgrade({ ...q, state: 'decided', by: 'user', once: true, answer: { text: 'Push', at: 2, by: 'user' } })).toEqual({ asked: true })
+  expect(upgrade({ ...q, state: 'changed', by: 'agent', changedBy: 'agent', answer: { text: 'Moot', at: 2, by: 'agent' } })).toEqual({ asked: true })
+  // The user's change of a go-ahead was one too.
+  expect(upgrade({ ...made('c', { by: 'user' }), once: true })).toEqual({ asked: true })
+  const { decision, asked } = upgrade({ ...q, state: 'decided', by: 'user', over: { id: 'x', words: 1 }, answer: { text: 'A', at: 2, by: 'user', on: 'pane' } })
+  expect(asked).toBe(true)
+  expect(decision).toEqual({ id: 'q', number: 3, weight: 'notable', choice: 'Which?', question: 'Which?', about: [], at: 1, rev: 1, words: 1, thread: at(), state: 'decided', by: 'user', answer: { text: 'A', at: 2 } })
+  expect(problemOf(decision)).toBeUndefined()
+  // An agent's, and anything that isn't one, as it is.
+  const one = made('one')
+  expect(upgrade(one)).toEqual({ decision: one, asked: false })
+  expect(upgrade('x')).toEqual({ decision: 'x', asked: false })
 })
 
 it('takes another list whole into an empty one, else with new numbers, the old ones its names; again is nothing', () => {
@@ -112,15 +105,15 @@ it('is seen only as it was on screen: reworded since, it’s new', () => {
 })
 
 it('keeps the answer and whose it is, however long the question', () => {
-  const said = lineOf(made('q', { number: 4, by: 'user', choice: 'w'.repeat(900), answer: { text: 'Never on a Friday', at: 1, by: 'user' } }))
+  const said = lineOf(made('q', { number: 4, by: 'user', choice: 'w'.repeat(900), answer: { text: 'Never on a Friday', at: 1 } }))
   expect(said.length).toBeLessThanOrEqual(STANDING.line)
   expect(said).toMatch(/^D4: w+… → Never on a Friday \[the user’s\]$/)
 })
 
-it('tells a new thread a bounded list: direction first, then the newest, no go-aheads, nothing that changed', () => {
+it('tells a new thread a bounded list: direction first, then the newest, nothing that changed', () => {
   const notable = Array.from({ length: 20 }, (_, i) => made(`n${i}`, { number: i + 1 }))
   const direction = made('dir', { number: 40, weight: 'direction', at: 1 })
-  const list = standing([...notable, direction, made('push', { once: true }), made('old', { state: 'changed' }), made('open', { state: 'asked' })])
+  const list = standing([...notable, direction, made('old', { state: 'changed' })])
   expect(list).toHaveLength(STANDING.most)
   expect(list.map((d) => d.id).slice(0, 3)).toEqual(['dir', 'n19', 'n18'])
   const long = Array.from({ length: 12 }, (_, i) => made(`l${i}`, { choice: 'x'.repeat(300) }))
@@ -140,11 +133,11 @@ it('reads what a message points at, and what a row says beside the choice', () =
   expect(aside({ ...nine, state: 'changed', to: 'ten' }, [nine, ten])).toBe('now D10')
 })
 
-it('counts one as new until it’s been on screen, and again once reworded; Few shows direction and what’s asked', () => {
+it('counts one as new until it’s been on screen, and again once reworded; Few shows direction', () => {
   const d = made('one')
   expect(isNew(d)).toBe(true)
   expect(isNew({ ...d, seen: 1 })).toBe(false)
   expect(isNew({ ...d, seen: 1, words: 2 })).toBe(true)
   expect(isNew({ ...d, by: 'user' })).toBe(false)
-  expect([isShown(d, 'balanced'), isShown(d, 'few'), isShown({ ...d, weight: 'direction' }, 'few'), isShown({ ...d, state: 'asked' }, 'few')]).toEqual([true, false, true, true])
+  expect([isShown(d, 'balanced'), isShown(d, 'few'), isShown({ ...d, weight: 'direction' }, 'few')]).toEqual([true, false, true])
 })

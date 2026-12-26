@@ -99,6 +99,12 @@ export function waitingIn(thread: Pick<ThreadInfo, 'facts'>): number {
 }
 
 /**
+ * How many things a thread asks of the user now: its own question, a permission or a sign-in (its status, blocked), and
+ * what else waits on them in it (`waitingIn`). The one count of open asks wherever one is counted.
+ */
+export const asksIn = (thread: Pick<ThreadInfo, 'facts' | 'status'>): number => (thread.status.state === 'blocked' ? 1 : 0) + waitingIn(thread)
+
+/**
  * Every thread that waits on the user (`waitingIn`) and isn't unread (those are `unreadThreads`'), nor the one shown,
  * nor archived, snoozed or hidden: the most recently active first. ⌘U, ⌘. and Home's Needs you list them after the unread.
  */

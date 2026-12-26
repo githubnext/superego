@@ -76,7 +76,7 @@ it('names queued starts in the plan, gives their lane the thread once started, d
   ] })
   watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
   await t.daemon!.send(lead.id, 'Plan it')
-  await watched.until((b) => Boolean(b.plan) && b.decisions.length === 1, 'the plan and the question about B')
+  await watched.until((b) => Boolean(b.plan) && b.asks.length === 1, 'the plan and the question about B')
 
   const pane = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
   const row = (key: string) => pane.find(`[data-key="${key}"]`)
@@ -95,7 +95,7 @@ it('names queued starts in the plan, gives their lane the thread once started, d
   await watched.until((x) => x.plan?.waves[0]?.lanes[1]?.ref === b.id, "B's lane its thread's")
   expect(watched.value.plan!.waves.map((w) => w.lanes.map((l) => l.ref))).toEqual([[a.id, b.id], ['Sound']])
   // So is what a decision is about: still drawn on its row.
-  expect(watched.value.decisions[0]!.about).toEqual([b.id])
+  expect(watched.value.asks[0]!.about).toEqual([b.id])
   await t.window!.until(() => Boolean(row(`lane:${b.id}`)?.textContent?.includes('B in one go?')), "B's row its thread's, with its question")
   expect(pane.find('.lead-board__row.is-loose')).toBeNull()
 }, 30_000)
@@ -240,12 +240,12 @@ it('tells a lane with nothing to land (a review) from one to land, live and arch
   expect(at(fix.id)!.querySelector('.lead-board__mark--landed')).toBeNull()
 
   // The gate: asked, then answered on the board: decided, with the answer, in a neutral look; not passed till planned so.
-  await board.until((b) => b.decisions.length === 1, 'the question about the gate')
+  await board.until((b) => b.asks.length === 1, 'the question about the gate')
   await t.window!.until(() => Boolean(shown.find('[data-key="lane:Push"]')?.textContent?.includes('Push?')), 'the gate asking')
-  await t.daemon!.dispatch('decisions.answer', { id: board.value.decisions[0]!.id, text: 'Hold' })
+  await t.daemon!.dispatch('lead.decide', { id: lead.id, decision: board.value.asks[0]!.id, text: 'Hold' })
   const gate = () => shown.find('[data-key="lane:Push"]')!
   await t.window!.until(() => Boolean(gate().querySelector('.lead-board__mark--decided')), 'the gate decided')
-  expect(gate().textContent).toContain('You decided Hold')
+  expect(gate().textContent).toContain('You answered Hold')
   expect(gate().textContent).not.toContain('approved')
   expect(gate().querySelector('.lead-board__chip')).toBeNull()
   expect(gate().compareDocumentPosition(shown.find('.lead-board__now')!) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
@@ -267,9 +267,9 @@ it('clears the board once the work is done: settled reports, answered decisions 
   ])
   const lead = await t.daemon!.thread('Set it up', { title: 'Lead' })
   const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
-  await watched.until((b) => b.decisions.length === 2 && Boolean(b.plan) && b.queued.length === 1, 'the work on the board')
-  const [open, answered] = watched.value.decisions
-  await t.daemon!.dispatch('decisions.answer', { id: answered!.id, text: 'Yes' })
+  await watched.until((b) => b.asks.length === 2 && Boolean(b.plan) && b.queued.length === 1, 'the work on the board')
+  const [open, answered] = watched.value.asks
+  await t.daemon!.dispatch('lead.decide', { id: lead.id, decision: answered!.id, text: 'Yes' })
   await t.daemon!.waitFor(lead.id, async () => (await t.daemon!.transcript(lead.id)).includes('Noted.'), 'the lead told')
   await t.daemon!.idle(lead.id)
 
@@ -291,9 +291,9 @@ it('clears the board once the work is done: settled reports, answered decisions 
   // Clear everything: X, or the ··· menu's, its tooltip saying what goes.
   board()!.focus()
   await t.window!.key('shift+x')
-  await watched.until((b) => !b.plan && b.decisions.length === 1 && b.reports.length === 1, 'cleared')
+  await watched.until((b) => !b.plan && b.asks.length === 1 && b.reports.length === 1, 'cleared')
   expect(watched.value.reports[0]!.id).toBe(busy.id)
-  expect(watched.value.decisions[0]!.id).toBe(open!.id)
+  expect(watched.value.asks[0]!.id).toBe(open!.id)
   expect(watched.value.queued).toHaveLength(1)
   await t.window!.until(() => !board()?.textContent?.includes('Polish'), 'the plan gone from the board')
 
@@ -304,7 +304,7 @@ it('clears the board once the work is done: settled reports, answered decisions 
   await t.daemon!.waitFor(lead.id, async () => (await t.daemon!.transcript(lead.id)).includes('Cleared.'), 'the lead cleared it')
   expect(await t.daemon!.transcript(lead.id)).toContain('Cleared 1 report from the board.')
   await watched.until((b) => b.reports.length === 0, "Busy's report cleared")
-  expect(watched.value.decisions.map((d) => d.id)).toEqual([open!.id])
+  expect(watched.value.asks.map((d) => d.id)).toEqual([open!.id])
   expect(watched.value.queued).toHaveLength(1)
 }, 40_000)
 
@@ -321,10 +321,10 @@ it("clears what's landed off the board: those lanes off the plan with their repo
   ])
   const lead = await t.daemon!.thread('Plan it', { title: 'Lead' })
   const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
-  await watched.until((b) => b.decisions.length === 3 && Boolean(b.plan), 'the plan and decisions')
-  const [tag, review, open] = watched.value.decisions
-  await t.daemon!.dispatch('decisions.answer', { id: tag!.id, text: 'Yes' })
-  await t.daemon!.dispatch('decisions.answer', { id: review!.id, text: 'Yes' })
+  await watched.until((b) => b.asks.length === 3 && Boolean(b.plan), 'the plan and decisions')
+  const [tag, review, open] = watched.value.asks
+  await t.daemon!.dispatch('lead.decide', { id: lead.id, decision: tag!.id, text: 'Yes' })
+  await t.daemon!.dispatch('lead.decide', { id: lead.id, decision: review!.id, text: 'Yes' })
 
   const pane = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
   const button = () => [...pane.container.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Hide completed')!
@@ -341,7 +341,7 @@ it("clears what's landed off the board: those lanes off the plan with their repo
   // Fix and Review stay, Review no longer waiting on what's gone; the passed gate and Shipped are gone, with the
   // decision answered about Shipped; the open one, and the one answered about Review, stay.
   expect(watched.value.plan!.waves).toEqual([{ lanes: [{ ref: 'Fix' }] }, { lanes: [{ ref: 'Review', after: ['Fix'] }] }])
-  expect(watched.value.decisions.map((d) => d.id)).toEqual([review!.id, open!.id])
+  expect(watched.value.asks.map((d) => d.id)).toEqual([review!.id, open!.id])
   await t.daemon!.waitFor(lead.id, async () => (await t.daemon!.transcript(lead.id)).includes(`On the board, the user cleared what's landed: \\"Shipped\\", \\"Pushed\\"`), 'the lead told')
   await t.window!.until(() => !button(), 'nothing landed left')
   expect(pane.find('[data-key="lane:Shipped"]')).toBeNull()

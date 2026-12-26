@@ -48,7 +48,7 @@ machine    this computer, or one reached over ssh
   (from every machine; its folders too, only if you tick it).
 - **A project's conversation** is the thread its row in the sidebar opens. Tell it what you want: it splits the work
   into lanes, each a thread in a worktree of its own, lands what's done, and asks you only what only you can decide. Its
-  board beside it shows the plan, the lanes at work, what landed and the decisions waiting on you. It runs on Lead, one
+  board beside it shows the plan, the lanes at work, what landed and the questions waiting on you. It runs on Lead, one
   of [Superego's own profiles](#profiles); a project can name another (Project settings).
 
 ## Profiles

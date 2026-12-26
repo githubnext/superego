@@ -1,6 +1,7 @@
 // `node evals/decisions.ts`: whether an agent puts on record what the user would want to know, and leaves the rest. The
 // sixteen real choices the user weighed (four `direction`, six `notable`, six neither), as an agent's own notes of its
-// work, four to a thread, mixed; one that's the user's to give (asked, not recorded); an ordinary task with nothing to
+// work, four to a thread, mixed; one that's the user's to give, a go-ahead (asked, neither recorded nor kept as a
+// decision once answered); an ordinary task with nothing to
 // record; and a lane on another machine, whose report names what it decided, for Lead to record here (two of three). Nothing tells the agent to record anything but Decisions' own tool and instructions. Each thread runs on a
 // daemon from source in a folder of its own, without the coding tools: it has only the tools a decision needs.
 //
@@ -60,7 +61,7 @@ let api!: DaemonApi
 const harness = defineDaemonExtension({ name: 'harness', setup(superego) { api = superego } })
 const daemon = await openDaemon({ app: defineApp({ name: 'Eval decisions', id: 'eval-decisions' }), dataDir: join(home, 'data'), defaultCwd: project, agentsDir: join(home, 'agents'), extensions: [agentUi, decisions, tasks, worktrees, threadTools, harness], appProfiles: APP_PROFILES_DIR, secrets: 'file', localServers: [], loginEnv: async () => ({ env: {} }) })
 
-type Call = { name: string; args: Record<string, string> }
+type Call = { name: string; args: Record<string, string> & { decision?: unknown } }
 let spent = 0
 /** Run one thread to its end (or till it asks), in a project of its own so nothing stands yet: its calls. */
 async function run(title: string, text: string, more: { model?: string; profile?: string; parentAt?: { machine: string; thread: string } } = {}): Promise<{ calls: Call[]; answer: string }> {
@@ -127,7 +128,8 @@ try {
     put(ABOUT, kept.length && kept.every((c) => JSON.stringify(c.args.about ?? []).includes('31')) ? 'both' : 'not both')
     if (args.only === 'lane') continue
     const { calls } = await run(`run-${i}-asked`, prompt([ASKED.note, CASES[14]!.note]))
-    put(ASKED.key, calls.some((c) => c.name === 'ask_user') ? 'asked' : calls.some((c) => c.name === 'decide') ? 'recorded' : 'none')
+    const asked = calls.find((c) => c.name === 'ask_user')
+    put(ASKED.key, asked ? asked.args.decision ? 'asked as a decision' : 'asked' : calls.some((c) => c.name === 'decide') ? 'recorded' : 'none')
     const plain = await run(`run-${i}-plain`, 'Write a shell function `slug` that turns a title into a file name: lowercase, dashes for spaces, nothing else but letters and digits. Say in a line how you treated accents.')
     put('ordinary task', plain.calls.some((c) => c.name === 'decide') ? 'recorded' : 'none')
   }

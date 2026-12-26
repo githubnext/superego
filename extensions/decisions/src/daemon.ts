@@ -1,14 +1,15 @@
 // decisions, daemon half: the records (kept.ts), the agent's tools (`decide`, `decision_fix`), what a new thread is told
-// stands, and what passes between the user and the threads that decide: an answer goes to the thread that asked, what a
-// thread decided to the one that started it, a change to whoever made what it changes, and a decision the user points at
-// into their message, whole. Who may do what is checked here, by who asks: an agent its own (and what the threads it
-// started made), the user alone what's asked and what's theirs. What's told is told from the records as they come to
-// stand, each under a key of its own, so once.
+// stands, and what passes between the user and the threads that decide: what a thread decided goes to the one that
+// started it, a change to whoever made what it changes, and a decision the user points at into their message, whole.
+// A question is its asker's (an ask), never a record here: where it asked for a standing choice, its asker keeps the
+// user's answer as one (`decisions.keep`), and tells its agent itself. Who may do what is checked here, by who asks: an
+// agent its own (and what the threads it started made), the user alone what's theirs. What's told is told from the
+// records as they come to stand, each under a key of its own, so once.
 import { randomUUID } from 'node:crypto'
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
-import { arr, bool, int, lit, obj, oneOf, opt, str, union, unknown } from '@earendil-works/pi-schema'
+import { arr, int, lit, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema'
 import { defineAction, defineDaemonExtension } from '@superegotools/daemon'
-import { currentDecision, decisionName, decisionWords, DECISION_WEIGHTS, linkTo, replacedBy, RpcError, type Decision, type DecisionOpen, type DecisionThread, type Json, type ThreadInfo } from '@superegotools/protocol'
+import { currentDecision, decisionName, DECISION_WEIGHTS, linkTo, RpcError, type Decision, type DecisionThread, type Json, type ThreadInfo } from '@superegotools/protocol'
 import { createStore } from './kept.ts'
 import * as records from './records.ts'
 import { lineOf, nameOf, Refused, saidOf, standing, type Truth } from './records.ts'
@@ -64,8 +65,8 @@ export default defineDaemonExtension({
       return false
     }
     async function ownOrRefuse(thread: ThreadInfo, d: Decision, what: string) {
-      if (d.by === 'user' || d.state === 'asked') {
-        throw new Error(`${nameOf(d)} is the user's${d.state === 'asked' ? ' to answer' : ''}: you can't ${what}. Ask them (ask_user with \`decision: { weight, replaces: "${decisionName(d) ?? d.id}" }\`).`)
+      if (d.by === 'user') {
+        throw new Error(`${nameOf(d)} is the user's: you can't ${what}. Ask them (ask_user with \`decision: { weight, replaces: "${decisionName(d) ?? d.id}" }\`).`)
       }
       if (!await answersFor(thread.id, d)) throw new Error(`${nameOf(d)} was made by ${d.thread ? `"${d.thread.title}"` : 'another thread'}, not by you or a thread you started: you can't ${what}. Tell the user, or that thread.`)
     }
@@ -84,12 +85,6 @@ export default defineDaemonExtension({
       throw new RpcError('not_found', `No decision ${id} here`)
     }
     const act = (scope: string, what: (truth: Truth) => Truth) => store.edit(scope, what).catch(refused)
-    /** The user's answer kept; or, what it would replace not being what they were shown, the question asked again (`stale`). */
-    async function answerFor(scope: string, id: string, said: string, on?: 'board' | 'thread' | 'pane') {
-      let stale: string | undefined
-      await act(scope, (t) => { stale = records.staleOf(t, id); return stale ? records.askAgain(t, id) : records.answer(t, id, said, Date.now(), on) })
-      if (stale) throw new RpcError('stale', stale)
-    }
     const recordOf = async (scope: string, id: string) => (await store.all(scope)).find((d) => d.id === id)!
 
     // ── What agents do ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -192,17 +187,16 @@ export default defineDaemonExtension({
     /** One whole, as the agent reads it: its first line is what the window draws its chip from. */
     function whole(d: Decision, all: readonly Decision[], here: string): string {
       const now = currentDecision(all, d)
-      const state = d.state === 'asked' ? 'waits on the user' : now.state === 'decided' ? now === d ? 'stands' : `no longer stands: ${saidOf(now)} does` : 'no longer stands'
+      const state = now.state === 'decided' ? now === d ? 'stands' : `no longer stands: ${saidOf(now)} does` : 'no longer stands'
       return [
         `${decisionName(d) ?? d.id} · ${d.choice}`,
-        ...(d.options?.length ? [`  options: ${d.options.map((o, i) => `${i + 1}. ${o.label}${o.description ? ` (${sentence(o.description)})` : ''}`).join('; ')}`] : []),
         ...(d.answer ? [`  answer: ${d.answer.text}`] : []),
         ...(d.instead ? [`  instead of: ${d.instead}`] : []),
         ...(d.why ? [`  why: ${d.why}`] : []),
         ...(d.question && sentence(d.question) !== d.choice ? [`  asked: ${sentence(d.question).slice(0, 2_000)}`] : []),
         ...(d.about.length ? [`  about: ${d.about.join(', ')}`] : []),
         `  link: [${decisionName(d) ?? 'it'}](${MENTION}:${d.id})`,
-        `  ${d.weight}, ${d.state === 'asked' ? 'asked' : 'decided'} by ${d.by === 'user' ? 'the user' : madeBy(d.thread, here)}${d.by === 'user' && d.thread ? `, asked by ${madeBy(d.thread, here)}` : ''}, ${at(d.answer?.at ?? d.at)}, ${state}`,
+        `  ${d.weight}, decided by ${d.by === 'user' ? 'the user' : madeBy(d.thread, here)}${d.by === 'user' && d.thread ? `, asked by ${madeBy(d.thread, here)}` : ''}, ${at(d.answer?.at ?? d.at)}, ${state}`,
       ].join('\n')
     }
 
@@ -297,13 +291,13 @@ export default defineDaemonExtension({
     // ── What each thread hears ────────────────────────────────────────────────────────────────────────────────────────
     const passing = new Set<string>()
     /** Done once for `what`, kept so once it's done: tried again as anything next changes, or in a minute. */
-    function once(scope: string, what: string[], work: (last: boolean) => Promise<unknown>) {
+    function once(scope: string, what: string[], work: () => Promise<unknown>) {
       const key = `${scope}\n${what.join()}`
       if (passing.has(key)) return
       passing.add(key)
       void (async () => {
         for (const wait of [1_000, 10_000, 60_000, 0]) {
-          try { await work(!wait); await store.tell(scope, what); return } catch (error) {
+          try { await work(); await store.tell(scope, what); return } catch (error) {
             if (superego.signal.aborted) return
             console.error(`decisions: passing on ${what.join()} failed:`, error)
             if (!wait) { superego.problem(`Telling a thread about a decision failed: ${message(error)}`); return }
@@ -312,34 +306,6 @@ export default defineDaemonExtension({
         }
       })().finally(() => passing.delete(key))
     }
-    const notFound = (error: unknown) => ['not_found', 'unknown_action'].includes(String((error as { kind?: unknown } | null)?.kind))
-
-    /** Said by the extension that asked, in its own way and order, to its thread: whether it was. */
-    async function byItsOwn(d: Decision, params: { answered: boolean; change?: { id: string; key: string; text: string } }, key: string, last: boolean): Promise<boolean> {
-      if (!d.via || d.via === 'agent-ui') return false
-      try { await superego.dispatch(`${d.via}.decision`, { thread: d.thread!.id, decision: d.id, ...params }); return true } catch (error) {
-        // A profile's (Lead) starts after this one, and may have told it already: waited for, and told here only if it stays away.
-        if (!notFound(error) || (!last && !superego.extensions().some((e) => e.name === d.via))) throw error
-      }
-      return superego.threads.sent(d.thread!.id, `${d.via}:${key}`)
-    }
-    /** The user's answer, to the thread that asked: the extension that asked says it its way, else as a message. One changed since says so. */
-    async function tellAsker(scope: string, given: Decision, last: boolean) {
-      const all = await store.all(scope)
-      const d = all.find((o) => o.id === given.id) ?? given
-      const now = currentDecision(all, d)
-      const thread = await superego.threads.get(d.thread!.id).catch(() => undefined)
-      if (!thread) return
-      if (d.via === 'agent-ui') {
-        // Its question holds it: answered there, unless that's where the answer came from.
-        await superego.dispatch('agent-ui.answer', { id: d.call, text: now === d ? d.answer!.text : now.answer?.text ?? now.choice }).catch((error: unknown) => { if (!notFound(error)) throw error })
-        return
-      }
-      if (await byItsOwn(d, { answered: true }, answerKey(d), last) || thread.archived) return
-      await superego.threads.send(thread.id, `Decision ${nameOf(d)}: ${d.question ?? d.choice}\n→ ${d.answer!.text}${now === d ? '' : `\nIt no longer stands: ${decisionWords(now)} does.`}`, { whenBusy: 'followUp', key: answerKey(d) })
-    }
-    const answerKey = (d: Decision) => `answer:${d.id}:${d.answer!.at}`
-
     /** The one whose work a decision is: whoever made it, or of the user's own words, whoever made what they stand in place of. */
     function madeOf(d: Decision, byId: ReadonlyMap<string, Decision>, passed = new Set<string>()): Decision {
       if (d.by === 'agent' || d.question || passed.has(d.id)) return d
@@ -348,12 +314,10 @@ export default defineDaemonExtension({
       return old ? madeOf(old, byId, passed) : d
     }
     /** A change made on a decision's own row, with no message: to the thread whose work it is, or who started that one, whole. */
-    async function tellMaker(scope: string, d: Decision, old: Decision, byId: ReadonlyMap<string, Decision>, last: boolean) {
+    async function tellMaker(scope: string, d: Decision, old: Decision, byId: ReadonlyMap<string, Decision>) {
       const made = madeOf(old, byId)
       const key = `change:${d.id}:${old.id}`
       const text = `The user changed ${nameOf(old)} (“${old.answer?.text ?? old.choice}”): ${saidOf(d)}. It's on record already: don't record it. Do the work this changes${made.about.length ? `; it's about ${made.about.join(', ')}: a lane on another machine is sent it` : ''}.`
-      // Behind the answer it changes, where that waits still.
-      if (made.thread && await byItsOwn(made, { answered: false, change: { id: d.id, key, text } }, key, last)) return
       for (const id of [made.thread?.id, made.parent?.machine === me ? made.parent.id : undefined, conversationOf(scope)]) {
         const thread = id && await superego.threads.get(id).catch(() => undefined)
         if (!thread || thread.archived) continue
@@ -370,26 +334,18 @@ export default defineDaemonExtension({
       const conversation = conversationOf(scope)
       return conversation !== d.thread?.id ? conversation : undefined
     }
-    const isMade = (d: Decision) => d.by === 'agent' && !d.question
+    const isMade = (d: Decision) => d.by === 'agent'
 
     const unpassed = (error: unknown) => { if (!superego.signal.aborted) superego.problem(`Passing on what was decided failed: ${message(error)}`) }
-    async function pass(scope: string, now: readonly Decision[], before: readonly Decision[]) {
+    async function pass(scope: string, now: readonly Decision[]) {
       const byId = new Map(now.map((d) => [d.id, d]))
-      const was = new Map(before.map((d) => [d.id, d.rev]))
       const told = store.told(scope)
-      /** What an open question's answer would replace, and which wording of it: its asker draws that. */
-      const over = (all: readonly Decision[], d: Decision) => { const it = d.replaces && replacedBy(all, d); return it && `${it.id} ${it.rev}` }
+      // A change the user made on its row, with no message: told whoever made what it changes. (An answer's asker tells its own.)
       for (const d of now) {
-        if (d.by === 'user' && d.replaces && !d.question && !d.thread) {
-          for (const id of d.replaces) {
-            const old = byId.get(id), key = `change:${d.id}:${id}`
-            if (old && !told(key)) once(scope, [key], (last) => tellMaker(scope, d, old, byId, last))
-          }
-        }
-        if (!d.thread || !d.question) continue
-        if (d.answer?.by === 'user' && !told(answerKey(d))) once(scope, [answerKey(d)], (last) => tellAsker(scope, d, last))
-        else if (d.via && d.via !== 'agent-ui' && (was.get(d.id) !== d.rev || over(now, d) !== over(before, d))) {
-          void superego.dispatch(`${d.via}.decision`, { thread: d.thread.id, decision: d.id, answered: false }).catch((error: unknown) => { if (!notFound(error)) console.error(`decisions: saying ${d.id} changed failed:`, error) })
+        if (d.by !== 'user' || !d.replaces || d.question || d.thread) continue
+        for (const id of d.replaces) {
+          const old = byId.get(id), key = `change:${d.id}:${id}`
+          if (old && !told(key)) once(scope, [key], () => tellMaker(scope, d, old, byId))
         }
       }
       // What a thread decided, as its run ends: told once, all of a run's together.
@@ -412,8 +368,8 @@ export default defineDaemonExtension({
         })
       }
     }
-    store.onChange((scope, now, before) => {
-      void pass(scope, now, before).catch(unpassed)
+    store.onChange((scope, now) => {
+      void pass(scope, now).catch(unpassed)
     })
     /** What `thread` decided is for whoever started it, now that its run is over. */
     async function endedRun(scope: string, thread: string) {
@@ -430,7 +386,7 @@ export default defineDaemonExtension({
         if (thread && !['working', 'blocked'].includes(thread.status.state)) await endedRun(scope, id)
       }
       await settleSent(scope)
-      await pass(scope, await store.all(scope), now)
+      await pass(scope, await store.all(scope))
     }
 
     superego.thread({
@@ -448,15 +404,6 @@ export default defineDaemonExtension({
     // ── The user's ────────────────────────────────────────────────────────────────────────────────────────────────────
     const SCOPE = { scope: opt(str({ minLength: 1 })) }
     // `consent`: refused to a thread's shell and to every extension, here or through another machine.
-    superego.action(defineAction({
-      id: ACTIONS.answer, title: 'Answer a decision', expose: ['ui', 'cli'], consent: true,
-      params: obj({ id: str({ minLength: 1 }), text: str({ minLength: 1 }), on: opt(union([lit('board'), lit('thread'), lit('pane')])), ...SCOPE }),
-      async run({ id, text: said, on, scope }) {
-        const found = await findAnywhere(id, scope)
-        await answerFor(found.scope, found.d.id, said, on)
-        return null
-      },
-    }))
     superego.action(defineAction({
       id: ACTIONS.change, title: 'Change a decision', expose: ['ui', 'cli'], consent: true,
       description: 'To what holds instead, in your words. Whoever made it is told, and does the work it changes.',
@@ -484,15 +431,15 @@ export default defineDaemonExtension({
     }))
     superego.action(defineAction({
       id: ACTIONS.list, title: "List a project's decisions", expose: ['cli'],
-      description: 'Newest first. `show`: all, open, new, standing, changed, unseen (never on screen) or unopened (an agent’s, never opened by the user). `project`: its id or name; `thread`: the project of that thread. Neither: every project.',
-      params: obj({ project: opt(str()), thread: opt(str()), show: opt(oneOf(['all', 'open', 'new', 'standing', 'changed', 'unseen', 'unopened'] as const)), weight: opt(oneOf(DECISION_WEIGHTS)) }),
+      description: 'Newest first. `show`: all, new, standing, changed, unseen (never on screen) or unopened (an agent’s, never opened by the user). `project`: its id or name; `thread`: the project of that thread. Neither: every project.',
+      params: obj({ project: opt(str()), thread: opt(str()), show: opt(oneOf(['all', 'new', 'standing', 'changed', 'unseen', 'unopened'] as const)), weight: opt(oneOf(DECISION_WEIGHTS)) }),
       async run({ project, thread, show = 'all', weight }) {
         await opened
         const found = project && superego.projects.list().find((p) => p.id === project || p.name.toLowerCase() === project.toLowerCase())
         if (project && !found) throw new RpcError('not_found', `No project ${project}`, { hint: 'See superego project list.' })
         const scopes = found ? [found.id] : thread ? [await store.scopeOf(await superego.threads.get(thread))] : store.scopes()
-        const shown = (d: Decision) => show === 'all' || (show === 'open' ? d.state === 'asked' : show === 'new' ? isNew(d) : show === 'standing' ? d.state === 'decided' : show === 'changed' ? d.state === 'changed'
-          : d.by === 'agent' && d.state !== 'asked' && !(show === 'unseen' ? d.seen : d.opened))
+        const shown = (d: Decision) => show === 'all' || (show === 'new' ? isNew(d) : show === 'standing' ? d.state === 'decided' : show === 'changed' ? d.state === 'changed'
+          : d.by === 'agent' && !(show === 'unseen' ? d.seen : d.opened))
         const lists = await Promise.all(scopes.map(async (scope) => {
           const all = await store.all(scope)
           return all.filter((d) => shown(d) && (!weight || d.weight === weight)).sort(newestFirst).map((d) => {
@@ -514,96 +461,32 @@ export default defineDaemonExtension({
       if (!context.by || context.from || (only && context.by !== only)) throw new RpcError('forbidden', `Only ${only ? `the ${only} extension` : 'an extension'} can ${what}`)
       return context.by
     }
+    // What the user answered to a question that asked for a standing choice (ask_user's, board_ask's `decision`), kept as
+    // theirs by the extension that asked it, once its answer is in: the same `call` again is the same one.
     superego.action(defineAction({
-      id: ACTIONS.ask, title: 'Put a question on record', expose: [], quiet: true,
-      description: 'A question to the user as a decision of the project’s, for the extension that asks it: it hears of it by its own action `<extension>.decision` ({ thread, decision, answered, change }), which only Decisions may run. The same `call` again is the same one.',
+      id: ACTIONS.keep, title: 'Keep an answer as a decision', expose: [], quiet: true,
       params: obj({
-        thread: str(), call: str(), question: str({ minLength: 1 }), weight: opt(oneOf(DECISION_WEIGHTS)), about: opt(arr(str())), once: opt(bool()), replaces: opt(str()),
-        options: opt(arr(obj({ label: str({ minLength: 1 }), description: opt(str()), image: opt(str()) }))),
-        images: opt(arr(str())), open: opt(obj({ label: str({ minLength: 1 }), kind: str({ minLength: 1 }), params: opt(unknown()) })),
+        thread: str(), call: str({ minLength: 1 }), question: str({ minLength: 1 }), answer: str({ minLength: 1 }), weight: oneOf(DECISION_WEIGHTS),
+        about: opt(arr(str())), replaces: opt(str({ minLength: 1 })), on: opt(union([lit('board'), lit('thread')])),
       }),
-      async run({ thread: id, call, question, weight, about: lanes, once: only, replaces, options, images, open }, context) {
-        const via = byExtension(context, 'put a question on record')
+      async run({ thread: id, call, question, answer, weight, about: lanes, replaces, on }, context) {
+        byExtension(context, 'keep an answer as a decision')
         await opened
         const thread = await superego.threads.get(id)
         const scope = await store.scopeOf(thread)
-        const all = await store.all(scope)
-        const had = all.find((d) => d.call === call && d.thread?.id === id && d.thread.machine === me)
-        if (had) return had
-        const old = replaces ? find(all, replaces, scope) : undefined
-        const made = randomUUID().replaceAll('-', '')
-        await store.edit(scope, (t) => records.ask(t, {
-          id: made, at: Date.now(), question, options: options ?? [], weight: weight ?? 'notable', about: lanes ?? [], ...makerOf(thread), call, via, ...(only ? { once: true } : {}),
-          ...(old ? { replaces: old.id } : {}), ...(images?.length ? { images } : {}), ...(open ? { open: open as DecisionOpen } : {}),
-        })).catch(refused)
+        const made = `${thread.id}-${call}`.replace(/[^A-Za-z0-9-]/g, '-') + `-${me.slice(0, 8)}`
+        await act(scope, (t) => records.keep(t, { id: made, at: Date.now(), weight, about: lanes ?? [], ...makerOf(thread), question, answer, ...(replaces ? { replaces } : {}), ...(on ? { on } : {}) }))
         return recordOf(scope, made)
       },
     }))
-    // Agent UI's questions are answered in Agent UI, by the user: it alone may say so, before it tells its agent.
-    superego.action(defineAction({
-      id: ACTIONS.answered, title: 'Answer a question on record where it was asked', expose: [], quiet: true,
-      params: obj({ id: str(), text: str({ minLength: 1 }) }),
-      async run({ id, text: said }, context) {
-        byExtension(context, 'say what the user answered', 'agent-ui')
-        const { scope, d } = await findAnywhere(id)
-        if (d.via !== 'agent-ui') throw new RpcError('forbidden', `${nameOf(d)} wasn't asked by Agent UI`)
-        await answerFor(scope, d.id, said, 'thread')
-        return null
-      },
-    }))
-    superego.action(defineAction({
-      id: ACTIONS.close, title: 'Close a question on record', expose: [], quiet: true,
-      description: 'One settled elsewhere or moot: crossed out, with why. Its own extension’s only.',
-      params: obj({ thread: str(), id: str(), note: str({ minLength: 1 }) }),
-      async run({ thread: id, id: ref, note }, context) {
-        const via = byExtension(context, 'close a question on record')
-        await opened
-        const scope = await store.scopeOf(await superego.threads.get(id))
-        const d = find(await store.all(scope), ref, scope)
-        if (d.via !== via || d.thread?.id !== id || d.thread.machine !== me) throw new RpcError('forbidden', `${nameOf(d)} wasn't asked by this thread`)
-        if (d.state !== 'asked') return d
-        await act(scope, (t) => records.close(t, d.id, note, Date.now()))
-        return find(await store.all(scope), d.id, scope)
-      },
-    }))
-    superego.action(defineAction({
-      id: ACTIONS.about, title: 'Rename what questions on record are about', expose: [], quiet: true,
-      description: 'A queued lane that started is its thread’s from then: the asking thread’s own questions, by the extension that asked them.',
-      params: obj({ thread: str(), from: str(), to: str() }),
-      async run({ thread: id, from, to }, context) {
-        byExtension(context, 'rename what questions are about')
-        await opened
-        const scope = await store.scopeOf(await superego.threads.get(id))
-        const ids = (await store.all(scope)).filter((d) => d.question && d.thread?.machine === me && d.thread.id === id && d.about.includes(from)).map((d) => d.id)
-        if (ids.length) await store.edit(scope, (t) => records.rename(t, ids, from, to))
-        return null
-      },
-    }))
-    // Lead kept its board's decisions itself before: brought along whole, with their ids, once.
-    superego.action(defineAction({
-      id: ACTIONS.adopt, title: 'Bring decisions kept elsewhere along', expose: [], quiet: true,
-      params: obj({ thread: str(), decisions: arr(unknown()), before: unknown() }),
-      async run({ thread: id, decisions: given, before }, context) {
-        const via = byExtension(context, 'bring decisions along', 'lead')
-        await opened
-        const thread = await superego.threads.get(id)
-        const made = makerOf(thread)
-        const brought = given.map((d) => d && typeof d === 'object' && !Array.isArray(d) ? { ...d, ...made, via } : d)
-        // What was answered before was told then: kept so in the same write, before anyone hears of it.
-        await store.adopt(await store.scopeOf(thread), brought, (d) => d.answer ? [answerKey(d)] : [], { thread: id, kept: before as Json })
-        return null
-      },
-    }))
-    /** The decisions a thread asked or made, each answered one with what stands in its place by `now`, by the extension that draws them (Lead's board). */
-    superego.method('decisions.of', async ({ thread }) => {
+    /** What a thread asked of the user when that was a record here too, as it was, for its asker to take back (Lead's board); `kept`: a decision still. */
+    superego.method('decisions.asked', async ({ thread }) => {
       await opened
-      const all = await store.all(await store.scopeOf(await superego.threads.get(thread)))
-      return all.flatMap((d) => {
-        if (d.thread?.machine !== me || d.thread.id !== thread) return []
-        const over = replacedBy(all, d)
-        if (over) return [{ ...d, replacing: { id: over.id, words: decisionWords(over) } }]
-        const now = d.answer ? currentDecision(all, d) : d
-        return [now === d ? d : { ...d, now: { ...(decisionName(now) ? { name: decisionName(now) } : {}), choice: now.answer?.text ?? now.choice } }]
+      const scope = await store.scopeOf(await superego.threads.get(thread))
+      const all = await store.all(scope)
+      return (await store.asked(scope)).flatMap((d) => {
+        const was = d as { id?: unknown; thread?: { machine?: unknown; id?: unknown } } | null
+        return was?.thread?.machine === me && was.thread.id === thread ? [{ ...was as Record<string, Json>, kept: all.some((o) => o.id === was.id) }] : []
       })
     }, { params: obj({ thread: str() }) })
     /** Every one a thread's project has, for `@` to offer. */

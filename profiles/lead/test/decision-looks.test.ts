@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import type { ThreadInfo } from 'superego'
 import { callTool, say } from 'superego/testing'
-import { BOARD, decisionAsk, PANE, type Board } from '../shared.ts'
+import { BOARD, boardAsk, PANE, type Board } from '../shared.ts'
 import { leadTest } from './harness.ts'
 
 const t = leadTest()
@@ -51,19 +51,19 @@ it("keeps what a decision shows as whole paths, a lane's page served from its fo
   const { lead, lane } = await leadWithLane(dirs)
   const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
   await t.daemon!.send(lead.id, 'Ask')
-  await watched.until((b) => b.decisions.length === 1, 'the decision')
+  await watched.until((b) => b.asks.length === 1, 'the decision')
 
   const [refused] = await t.daemon!.toolCalls(lead)
   expect(refused!.result?.isError).toBe(true)
   expect(refused!.result?.text).toContain(`${join(dirs.lead, 'shots', 'missing.png')} isn't there`)
-  expect(watched.value.decisions[0]).toMatchObject({
+  expect(watched.value.asks[0]).toMatchObject({
     question: 'Which bulk-select direction?',
     images: [join(dirs.lead, 'shots', 'overview.png')],
     options: [{ label: 'A', description: 'checkboxes', image: join(dirs.lead, 'shots', 'a.png') }, { label: 'B', image: join(dirs.lead, 'shots', 'b.png') }, { label: 'C' }],
     // The page is the lane's: its path in the lane's folder, which serves it.
     open: { label: 'Open the mockups', kind: 'browser', params: { path: 'mock/index.html', thread: lane.id, viewport: { width: 800 } } },
   })
-  expect(watched.value.decisions[0]!.options[2]).not.toHaveProperty('image')
+  expect(watched.value.asks[0]!.options[2]).not.toHaveProperty('image')
 }, 20_000)
 
 it("draws what a decision shows on the board and on its card: thumbnails into the lightbox, each option's look, its pane, and a shot that can't be read", async () => {
@@ -79,8 +79,8 @@ it("draws what a decision shows on the board and on its card: thumbnails into th
   const { lead } = await leadWithLane(dirs)
   const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
   await t.daemon!.send(lead.id, 'Ask')
-  await watched.until((b) => b.decisions.length === 1, 'the decision')
-  const { id } = watched.value.decisions[0]!
+  await watched.until((b) => b.asks.length === 1, 'the decision')
+  const { id } = watched.value.asks[0]!
   // Gone since it was asked: said where it's drawn, not a blank.
   rmSync(join(dirs.lead, 'shots', 'gone.png'))
   const w = await t.showBoard(lead, { window: true })
@@ -89,7 +89,7 @@ it("draws what a decision shows on the board and on its card: thumbnails into th
   // The board's row: its screenshots, then the options side by side, each its look over it (C has none).
   await w.until(() => Boolean(row('Which bulk-select direction?')?.querySelector('.lead-board__options.is-looks')), 'the row', 15_000)
   const r = row('Which bulk-select direction?')!
-  const shots = () => [...r.querySelectorAll<HTMLButtonElement>('.lead-board__shots.is-decision .lead-board__shot')]
+  const shots = () => [...r.querySelectorAll<HTMLButtonElement>('.lead-board__shots.is-asked .lead-board__shot')]
   expect(shots().map((s) => s.getAttribute('aria-label'))).toEqual(['Open overview.png', 'Open gone.png'])
   const looks = [...r.querySelectorAll('.lead-board__look')]
   expect(looks.map((l) => [l.querySelector('.lead-board__shot')?.getAttribute('aria-label') ?? null, l.querySelector('.lead-board__label')?.textContent])).toEqual([
@@ -111,7 +111,7 @@ it("draws what a decision shows on the board and on its card: thumbnails into th
   await w.key('escape')
   await w.until(() => !lightbox(), 'the lightbox closed')
   // Opening it picked nothing.
-  expect(watched.value.decisions[0]!.answer).toBeUndefined()
+  expect(watched.value.asks[0]!.answer).toBeUndefined()
 
   // Its pane, opened beside the lead.
   r.querySelector<HTMLElement>('.lead-board__open')!.click()
@@ -121,7 +121,7 @@ it("draws what a decision shows on the board and on its card: thumbnails into th
   expect(pane.params).toEqual({ path: join(dirs.lead, 'shots', 'overview.png') })
 
   // Its card at the end of the lead's thread: the same screenshots and looks, each opening the lightbox; the link.
-  const card = () => $(`.thread__scroll [data-ask="${decisionAsk(id)}"]`)
+  const card = () => $(`.thread__scroll [data-ask="${boardAsk(id)}"]`)
   await w.until(() => Boolean(card()?.querySelector('.blocks-open__link')), 'the card', 10_000)
   const figures = () => [...card()!.querySelectorAll('.blocks-image')]
   expect(figures().map((f) => f.querySelector('figcaption')?.textContent ?? null)).toEqual([null, null, '1. A', '2. B'])

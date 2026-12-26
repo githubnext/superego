@@ -14,7 +14,7 @@ import { defineAction, defineDaemonExtension } from '@superegotools/daemon'
 import { answerOf, BLOCKS_GUIDE, blocksParameter, checkBlocks, decisionName, RpcError, type BlocksUse, type Decision, type Reply, type Value } from '@superegotools/protocol'
 import {
   about, ANSWER, ASK, ASK_USER, GUIDE_SECTION, KIND, OPEN, PANES, SHOW, UPDATE, WAITING,
-  type AskDetails, type From, type Option, type PaneSpec, type QuestionDetails, type Spec, type ThreadPanes, type Waiting,
+  type AskDetails, type From, type Keep, type Option, type PaneSpec, type QuestionDetails, type Spec, type ThreadPanes, type Waiting,
 } from './shared.ts'
 
 /** The panes' UI a thread keeps: the newest this many, so its state (and the value sent to its windows) stays small. */
@@ -33,8 +33,9 @@ const GUIDE = `${SHOW}, ${ASK}, ${OPEN} and ${UPDATE} draw the blocks you write,
 const ASK_USER_DESCRIPTION = 'Ask the user a question and wait for the answer: for decisions and facts only they have, not '
   + 'permission to do what was asked. The question is Markdown: any context first, the question itself as the last '
   + 'paragraph. Offer options when the likely answers are known (a short label each, a description where it needs '
-  + 'one); they can still answer freely. `decision`: only when what they answer is a decision of the project\'s to keep '
-  + '(what the `decide` tool would record, were it yours to make).'
+  + 'one); they can still answer freely. `decision`: only when it asks for a standing choice, how things are from here '
+  + 'on (what the `decide` tool would record, were it yours to make): the answer is kept as the user\'s decision. Never '
+  + 'for a go-ahead ("Push now?") or a fact.'
 
 const SHOW_DESCRIPTION = `Show UI in the transcript and return at once. A button pressed or choice picked later arrives as the user's next message ("→ Option B", with any inputs' values); don't wait for it.
 For what's clearer seen than read: options side by side with previews, a comparison table, a small dashboard or chart, next steps as buttons. Not for ordinary answers, explanations, summaries or code: most replies need no UI. To wait for the answer, use ${ASK}. ${BLOCKS}`
@@ -67,13 +68,9 @@ export default defineDaemonExtension({
     // ── Waiting on the user: one queue for both asking tools, oldest first ────────────────────────────────────────
     const waiting = superego.scopedValue<Waiting[]>(WAITING, [])
     const answers = new Map<string, { tool: Waiting['tool']; resolve(answer: Answer): void }>()
-    /** Those that go on record as decisions, by the question's id: the record's, or why there's none. */
-    const recorded = new Map<string, Promise<{ id: string; name: string; problem?: undefined } | { id?: undefined; problem: string }>>()
-    /** Where the user answered one of those, until the record says it's answered. */
-    const answeredFrom = new Map<string, From>()
 
     /** Publish `entry` as waiting until it's answered (or the call is withdrawn): the answer, and where when elsewhere. */
-    async function wait(entry: Waiting, signal: AbortSignal | undefined, recording?: Promise<{ id?: string | undefined }>): Promise<Answer> {
+    async function wait(entry: Waiting, signal: AbortSignal | undefined): Promise<Answer> {
       // Stopped before it was asked (while its details were kept): withdrawn at once, never published.
       if (signal?.aborted) throw new Error('The question was withdrawn')
       const answered = new Promise<Answer>((resolve, reject) => {
@@ -82,12 +79,8 @@ export default defineDaemonExtension({
       })
       answered.catch(() => {}) // Withdrawn before it's shown: said below.
       try {
-        // Shown once it's on record, with what an answer replaces: none is given unseen.
-        const { id: decision } = await recording ?? {}
-        if (!signal?.aborted) {
-          waiting.update(entry.thread, (list) => [...list.filter((w) => w.id !== entry.id), { ...entry, ...(decision ? { decision } : {}) }])
-          superego.invalidate()
-        }
+        waiting.update(entry.thread, (list) => [...list.filter((w) => w.id !== entry.id), entry])
+        superego.invalidate()
         return await answered
       } finally {
         answers.delete(entry.id)
@@ -108,54 +101,35 @@ export default defineDaemonExtension({
       id: ANSWER, title: 'Answer what the agent is waiting on', runs: 'machine', expose: ['ui', 'cli'],
       // `from`: where it was answered, when not in its thread (a lead's board): kept with the answer, and said there.
       params: obj({ id: str(), text: opt(str()), values: opt(unknown()), button: opt(str()), from: opt(obj({ where: str({ minLength: 1 }) })) }),
-      async run({ id, text, values, button, from }, context) {
+      async run({ id, text, values, button, from }) {
         const waiter = answers.get(id)
         if (!waiter) throw new RpcError('not_found', 'That question is no longer waiting')
         const words = text?.trim()
         if (text !== undefined && !words) throw new RpcError('invalid', 'An answer in words needs some words')
         if (waiter.tool === ASK_USER && words === undefined) throw new RpcError('invalid', 'A question is answered in words (text)')
         if (values !== undefined && (typeof values !== 'object' || values === null || Array.isArray(values))) throw new RpcError('invalid', 'values must be an object')
-        const record = context.by === 'decisions' ? undefined : await recorded.get(id)
-        if (record?.id) {
-          // The record is where it's answered, once: refused there (another window was first, or what keeps it is out of
-          // reach), it is here. Its agent hears what's kept.
-          if (context.by || context.from) throw new RpcError('forbidden', 'A decision on record is the user’s to answer')
-          if (from) answeredFrom.set(id, { where: from.where })
-          await superego.dispatch('decisions.answered', { id: record.id, text: words! }).catch((error: unknown) => { answeredFrom.delete(id); throw error })
-        }
-        if (!answers.has(id)) { if (record?.id) return null; throw new RpcError('not_found', 'That question is no longer waiting') }
         // Taken now, so a second answer at the same moment (another window) is told it's no longer waiting.
         answers.delete(id)
         waiter.resolve({
           reply: { values: (values ?? {}) as Record<string, Value>, ...(button ? { button } : {}), ...(words !== undefined ? { text: words } : {}) },
-          ...(from ?? answeredFrom.get(id) ? { from: { where: (from ?? answeredFrom.get(id))!.where } } : {}),
+          ...(from ? { from: { where: from.where } } : {}),
         })
         return null
       },
     }))
 
-    // ── A question that's a decision of the project's: on record while it waits, and with its answer (the Decisions
-    // extension's; without it, the question is asked all the same, and says it wasn't kept) ─────────────────────────────
-    const failing = (what: string) => (error: unknown) => {
-      if (!superego.signal.aborted) superego.problem(`${what} failed: ${error instanceof Error ? error.message : String(error)}`)
-      return undefined
-    }
-    async function onRecord(thread: string, { id, question, options }: QuestionDetails, { weight, replaces }: { weight: 'direction' | 'notable'; replaces?: string | undefined }): Promise<{ id: string; name: string; problem?: undefined } | { id?: undefined; problem: string }> {
-      if (!superego.extensions().some((e) => e.name === 'decisions' && e.on)) return { problem: 'It isn’t kept as a decision: Decisions isn’t running here.' }
+    // ── A question that asks for a standing choice: its answer kept as the user's decision (the Decisions extension's;
+    // without it, the answer comes all the same, and says it wasn't kept) ─────────────────────────────────────────────────
+    async function kept(thread: string, { id, question }: QuestionDetails, answer: string, { weight, replaces }: Keep, from: From | undefined): Promise<{ id?: string; said: string }> {
+      if (!superego.extensions().some((e) => e.name === 'decisions' && e.on)) return { said: 'It isn’t kept as a decision: Decisions isn’t running here.' }
       try {
-        const kept = await superego.dispatch('decisions.ask', { thread, call: id, question, options, weight, ...(replaces ? { replaces } : {}) }) as Decision
-        // Asked again after a restart, and answered on its record meanwhile.
-        if (kept.answer?.by === 'user') answers.get(id)?.resolve({ reply: { values: {}, text: kept.answer.text } })
-        return { id: kept.id, name: decisionName(kept) ? ` as ${decisionName(kept)}` : '' }
+        const d = await superego.dispatch('decisions.keep', { thread, call: id, question, answer, weight, on: from ? 'board' : 'thread', ...(replaces ? { replaces } : {}) }) as Decision
+        const over = replaces && !d.replaces?.length ? ` Nothing stands where ${replaces} was, so it replaces nothing.` : ''
+        return { id: d.id, said: `(kept as ${decisionName(d) ?? 'a decision'})${over}` }
       } catch (error) {
-        failing('Putting a question on record')(error)
-        return { problem: `It isn't kept as a decision: ${error instanceof Error ? error.message : String(error)}` }
+        if (!superego.signal.aborted) superego.problem(`Keeping an answer as a decision failed: ${error instanceof Error ? error.message : String(error)}`)
+        return { said: `It isn't kept as a decision: ${error instanceof Error ? error.message : String(error)}` }
       }
-    }
-    /** Withdrawn unanswered (stopped): closed, so it doesn't wait on the user for ever. A restart asks it again as the same one. */
-    async function closed(thread: string, id: string) {
-      if (superego.signal.aborted) return
-      await superego.dispatch('decisions.close', { thread, id, note: 'The agent was stopped before it was answered.' }).catch(failing('Closing a decision'))
     }
 
     // ── Panes: kept with each thread, and published in its scope for its panes ───────────────────────────────────────
@@ -189,17 +163,9 @@ export default defineDaemonExtension({
             const details: QuestionDetails = { id: api.callId, question: args.question, options: (args.options ?? []).map(optionOf) }
             await api.details(details, context)
             const thread = threadOf(api.conversationId)
-            const recording = args.decision && onRecord(thread, details, args.decision)
-            if (recording) recorded.set(details.id, recording)
-            const reply = wait({ ...details, tool: ASK_USER, thread, at: api.now() }, context.abortSignal, recording)
-            const { reply: { text = '' }, from } = await reply.catch(async (error: unknown) => {
-              const { id } = await recording ?? {}
-              if (id) await closed(thread, id)
-              throw error
-            }).finally(() => { recorded.delete(details.id); answeredFrom.delete(details.id) })
-            const record = await recording
-            const said = record && (record.id ? `It’s on record${record.name}.` : record.problem)
-            return { output: [{ type: 'text', text: `The user answered: ${text}${said ? `${/[.!?]$/.test(text) ? '' : '.'} ${said}` : ''}` }], details: { ...details, answer: text, ...(record?.id ? { decision: record.id } : {}), ...(from ? { from } : {}) } }
+            const { reply: { text = '' }, from } = await wait({ id: details.id, question: details.question, options: details.options, tool: ASK_USER, thread, at: api.now(), ...(args.decision ? { decision: args.decision } : {}) }, context.abortSignal)
+            const record = args.decision && await kept(thread, details, text, args.decision, from)
+            return { output: [{ type: 'text', text: `The user answered: ${text}${record ? ` ${record.said}` : ''}` }], details: { ...details, answer: text, ...(record && record.id ? { decision: record.id } : {}), ...(from ? { from } : {}) } }
           },
         }),
         defineTool({

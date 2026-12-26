@@ -17,11 +17,11 @@ export const MADE = 'decisions.made'
 export type Made = { scope: string; ids: string[]; said: { choice: string; instead?: string }[] }
 
 export const ACTIONS = {
-  /** The user's: answer what's asked, and that they've had one on screen, or opened it. */
-  answer: 'decisions.answer', seen: 'decisions.seen', opened: 'decisions.opened', change: 'decisions.change',
+  /** The user's: change one, and say they've had one on screen, or opened it. */
+  seen: 'decisions.seen', opened: 'decisions.opened', change: 'decisions.change',
   list: 'decisions.list',
-  /** Other extensions': put a question on record, say it was answered where it was asked, close it, say what it's about by another name, bring old ones along. */
-  ask: 'decisions.ask', answered: 'decisions.answered', close: 'decisions.close', about: 'decisions.about', adopt: 'decisions.adopt',
+  /** Other extensions': keep the user's answer to their question as a decision, where it asked for a standing choice. */
+  keep: 'decisions.keep',
 } as const
 
 /** Which decisions get the user's attention (an app setting): both weights, or `direction` alone, the rest folded. */
@@ -38,7 +38,7 @@ export const about = {
   description: 'Keep the few choices worth knowing: agents record them, you see each as a small row, and change one by pointing at it.',
   panes: {
     [PANE]: {
-      about: "the project's decisions: the user's to answer, new, standing and changed. Params: { id? }, one to show",
+      about: "the project's decisions: new, standing and changed. Params: { id? }, one to show",
       shares: ['id'], key: [], instead: '`superego do decisions.list` lists what it shows',
     },
   },
@@ -51,8 +51,8 @@ export const isConversation = (scope: string) => scope.startsWith('t.')
 /** Made by an agent and not on the user's screen since it was made or reworded. */
 export const isNew = (d: Decision) => d.state === 'decided' && d.by === 'agent' && (d.seen ?? 0) < d.words
 
-/** Whether it's shown open, or folded with the rest. What waits on the user always is. */
-export const isShown = (d: Decision, show: Show) => d.state === 'asked' || show === 'balanced' || d.weight === 'direction'
+/** Whether it's shown open, or folded with the rest. */
+export const isShown = (d: Decision, show: Show) => show === 'balanced' || d.weight === 'direction'
 
 /** How it's written in a message: by its id, whatever it's called by then. */
 export const refOf = (d: Decision) => `@${MENTION}:${d.id}`
@@ -75,7 +75,7 @@ export function named(decisions: readonly Decision[], ref: string): Decision | u
   return decisions.find((d) => d.id === name) ?? decisions.find((d) => is(decisionName(d))) ?? (before.length === 1 ? before[0] : undefined)
 }
 
-/** Newest first; a question by when it was answered. */
+/** Newest first; an answer by when it was given. */
 const when = (d: Decision) => d.answer?.at ?? d.at
 export const newestFirst = (a: Decision, b: Decision) => when(b) - when(a) || (b.number ?? Infinity) - (a.number ?? Infinity) || (a.id < b.id ? 1 : -1)
 
@@ -83,7 +83,7 @@ export const newestFirst = (a: Decision, b: Decision) => when(b) - when(a) || (b
 export function aside(d: Decision, all: readonly Decision[]): string | undefined {
   if (d.state === 'changed') {
     const now = currentDecision(all, d)
-    return now !== d ? `now ${decisionName(now) ?? now.answer?.text ?? now.choice}` : d.answer?.by === 'agent' ? `closed: ${d.answer.text}` : `taken back${d.taken ? `: ${d.taken}` : ''}`
+    return now !== d ? `now ${decisionName(now) ?? now.answer?.text ?? now.choice}` : `taken back${d.taken ? `: ${d.taken}` : ''}`
   }
   if (d.answer) return d.answer.text
   if (d.instead) return `instead of ${d.instead}`

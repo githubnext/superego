@@ -36,8 +36,8 @@ export { useNarrow } from './media.ts'
 export { useShortcut, keyLabel, choiceKeys } from './keys.ts'
 export { useComposer, useComposerClaim, type Composer, type ComposerClaim } from './composer-view.tsx'
 export { addToComposer, insertInComposer, type ComposerItem } from './composer-items.ts'
-export { currentDecision, decisionName, decisionWords, EXTENSION_API, mentionHref, mentionRef, statusLabel, statusShape, statusWord, STATUS_WORDS } from '@superegotools/protocol'
-export type { AskedDecision, Block, Decision, DecisionOpen, DecisionOption, DecisionThread, DecisionWeight, Json, MessageOrigin, Note, Project as ProjectInfo, NoticeAction, Status, StatusShape, StatusState, ThreadInfo } from '@superegotools/protocol'
+export { currentDecision, decisionName, decisionWords, standingFor, EXTENSION_API, mentionHref, mentionRef, statusLabel, statusShape, statusWord, STATUS_WORDS } from '@superegotools/protocol'
+export type { Block, Decision, DecisionThread, DecisionWeight, Json, MessageOrigin, Note, Project as ProjectInfo, NoticeAction, Status, StatusShape, StatusState, ThreadInfo } from '@superegotools/protocol'
 export type { MachineEntry } from '../shared/bridge.ts'
 
 // Components to build from; `h` for a module that isn't JSX.

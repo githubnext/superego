@@ -612,7 +612,7 @@ const load = (url: string) => nativeImport(url).catch((error: unknown) => {
 /** What 'superego' exports: kept in step with sdk-shim.ts (a test checks). */
 export const SDK_EXPORTS = [
   'defineProfile', 'defineExtension', 'defineTool', 'GenerationTask', 'section', 'hook', 'wrapTool', 'wrapSection', 'defineDaemonExtension', 'defineAction', 'RpcError', 'spawnGroup', 'adoptGroup', 'processTable',
-  'WAKES_PER_HOUR', 'arr', 'blockErrors', 'bool', 'currentDecision', 'decisionName', 'int', 'lit', 'mentionHref', 'mentionRef', 'nullable', 'num', 'obj', 'opt', 'questionLine', 'str', 'union', 'unknown',
+  'WAKES_PER_HOUR', 'arr', 'blockErrors', 'bool', 'currentDecision', 'decisionName', 'decisionWords', 'int', 'lit', 'mentionHref', 'mentionRef', 'nullable', 'num', 'obj', 'opt', 'questionLine', 'standingFor', 'str', 'union', 'unknown',
   'describeReport', 'reportExcerpt',
 ] as const
 

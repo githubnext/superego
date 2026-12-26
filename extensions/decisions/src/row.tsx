@@ -3,10 +3,10 @@
 // box of the conversation at hand.
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import {
-  addToComposer, Button, Markdown, TextField, ThreadRef, useAppSetting, useDispatch, useMachines, useMethod, useNarrow, useSelection, useThreads, useValue,
+  addToComposer, Button, TextField, ThreadRef, useAppSetting, useDispatch, useMachines, useMethod, useNarrow, useSelection, useThreads, useValue,
   type MachineEntry, type ThreadInfo,
 } from '@superegotools/app/ui'
-import { decisionName, decisionWords, replacedBy, type Decision, type DecisionThread } from '@superegotools/protocol'
+import { decisionName, type Decision, type DecisionThread } from '@superegotools/protocol'
 import { ACTIONS, aside, INSTEAD, isNew, isShown, RECORDS, refOf, SHOW, type Show } from './shared.ts'
 
 /** Where a row is drawn: a thread, whose project's decisions it's one of. */
@@ -34,17 +34,15 @@ export function usePoint(where: Where) {
   return (d: Decision, change = false) => {
     // The conversation shown, where it's one of the same project (a lane's thread read beside it has no box of its own).
     const at = selection && thread && selection.machine === where.machine.id && thread.project.id !== undefined && thread.project.id === where.thread.project.id ? selection : { machine: where.machine.id, thread: where.thread.id }
-    addToComposer(at, { label: `${decisionName(d) ? `${decisionName(d)} · ` : ''}${d.choice}`, icon: <Mark d={d} />, words: refOf(d), files: [] }, change ? { start: INSTEAD } : {})
+    addToComposer(at, { label: `${decisionName(d) ? `${decisionName(d)} · ` : ''}${d.choice}`, icon: <Mark />, words: refOf(d), files: [] }, change ? { start: INSTEAD } : {})
     // On a phone the pane covers the conversation: back to it.
     if (narrow) void dispatch('focus.thread', {}).catch((error: unknown) => console.error('decisions: going back to the conversation failed:', error))
   }
 }
 
-/** Two ways, one taken; a question's, a ring with its middle filled. */
-export function Mark({ d }: { d: Pick<Decision, 'state'> }) {
-  return d.state === 'asked'
-    ? <svg className="decision__mark" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden><circle cx="8" cy="8" r="5.7" /><circle cx="8" cy="8" r="1.9" fill="currentColor" stroke="none" /></svg>
-    : <svg className="decision__mark" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden><path d="M8 14.2V10C8 7.6 11.8 7.6 11.8 4.6" /><path d="M8 10C8 7.6 4.2 7.6 4.2 5.4" strokeDasharray="1.6 2.2" /><circle cx="11.8" cy="3" r="1.7" fill="currentColor" /></svg>
+/** Two ways, one taken. */
+export function Mark() {
+  return <svg className="decision__mark" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden><path d="M8 14.2V10C8 7.6 11.8 7.6 11.8 4.6" /><path d="M8 10C8 7.6 4.2 7.6 4.2 5.4" strokeDasharray="1.6 2.2" /><circle cx="11.8" cy="3" r="1.7" fill="currentColor" /></svg>
 }
 
 const MINUTE = 60_000
@@ -114,12 +112,6 @@ function By({ thread }: { thread: DecisionThread }) {
   return on && listed ? <ThreadRef machine={on.id} id={thread.id} glyph={false} /> : <>{thread.title}</>
 }
 
-/** What a question shows besides its question: what leads up to it, and what its options say. */
-const contextOf = (d: Decision) => [
-  d.question?.trim().split(/\n[ \t]*\n/).slice(0, -1).join('\n\n') ?? '',
-  d.options?.some((o) => o.description) ? d.options.map((o) => `- **${o.label}**${o.description ? `: ${o.description}` : ''}`).join('\n') : '',
-].filter(Boolean).join('\n\n')
-
 export type RowProps = Where & {
   d: Decision; all: readonly Decision[]
   /** Where they are (`useDecisions`). */
@@ -139,9 +131,8 @@ export function DecisionRow({ machine, thread, scope, d, all, fresh, quiet, show
   const [open, setOpen] = useState(Boolean(shown))
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string>()
-  /** What the user is writing here: an answer in their own words, or what to do instead. */
+  /** What the user is writing here: what to do instead. */
   const [saying, setSaying] = useState<string>()
-  const machines = useMachines()
   const { thread: atHand } = useSelection()
   useSeen(box, machine.id, scope, d)
   useEffect(() => {
@@ -152,7 +143,7 @@ export function DecisionRow({ machine, thread, scope, d, all, fresh, quiet, show
   const name = decisionName(d)
   const says = aside(d, all)
   const news = fresh ?? isNew(d)
-  const tone = d.state === 'asked' ? 'is-asked' : d.state === 'changed' ? 'is-changed' : news ? 'is-new' : d.by === 'user' ? 'is-yours' : ''
+  const tone = d.state === 'changed' ? 'is-changed' : news ? 'is-new' : d.by === 'user' ? 'is-yours' : ''
   const run = async (act: () => Promise<unknown>) => {
     setBusy(true)
     setProblem(undefined)
@@ -166,24 +157,20 @@ export function DecisionRow({ machine, thread, scope, d, all, fresh, quiet, show
     setOpen(now)
     if (now && !d.opened) void dispatch(ACTIONS.opened, { id: d.id, ...(scope ? { scope } : {}) }, { machine: machine.id }).catch((error: unknown) => console.error('decisions: saying one was opened failed:', error))
   }
-  const answer = (text: string) => run(() => dispatch(ACTIONS.answer, { id: d.id, text, on: 'pane', ...(scope ? { scope } : {}) }, { machine: machine.id }))
   // What's written stays until it's kept.
   const say = async (text: string) => {
     if (!text.trim()) return
-    if (await (d.state === 'asked' ? answer(text) : run(() => dispatch(ACTIONS.change, { id: d.id, text, ...(scope ? { scope } : {}) }, { machine: machine.id })))) setSaying(undefined)
+    if (await run(() => dispatch(ACTIONS.change, { id: d.id, text, ...(scope ? { scope } : {}) }, { machine: machine.id }))) setSaying(undefined)
   }
   // Changed with a message, unless the box is answering a question.
-  const change = () => { if (d.state === 'asked' || atHand?.status.state === 'blocked' || thread.status.state === 'blocked') setSaying(''); else point(d, true) }
-  const asker = d.thread && machines.find((m) => m.machine?.id === d.thread!.machine)
-  const over = replacedBy(all, d)
-  const context = open && d.state === 'asked' ? contextOf(d) : ''
-  const state = d.state === 'asked' ? 'Your decision' : d.state === 'changed' ? 'Changed' : news ? 'New' : d.by === 'user' ? 'You decided' : undefined
+  const change = () => { if (atHand?.status.state === 'blocked' || thread.status.state === 'blocked') setSaying(''); else point(d, true) }
+  const state = d.state === 'changed' ? 'Changed' : news ? 'New' : d.by === 'user' ? 'You decided' : undefined
   return (
     // Not the row it's in, too (a lane's on the board).
     <details ref={box} className={`decision ${tone} ${quiet ? 'is-quiet' : ''} ${shown ? 'is-lit' : ''}`} data-decision={d.id} open={open}
       onToggle={(e) => { if (e.currentTarget.open !== open) toggled(e.currentTarget.open) }} onClick={(e) => e.stopPropagation()}>
       <summary>
-        <Mark d={d} />
+        <Mark />
         <span className="decision__choice">{d.choice}</span>
         {name && <button type="button" className="decision__name" title={`Point at ${name} in your message`} aria-label={`Point at ${name} in your message`}
           onClick={(e) => { e.preventDefault(); e.stopPropagation(); point(d) }}>{name}</button>}
@@ -192,8 +179,6 @@ export function DecisionRow({ machine, thread, scope, d, all, fresh, quiet, show
       {open && (
         <div className="decision__more">
           <div className="superego-selectable">
-            {context && <Markdown text={context} compact />}
-            {over && <p>Your answer replaces {decisionWords(over)}</p>}
             {d.why && <p>{d.why}</p>}
             {d.taken && d.why !== d.taken && <p>{d.taken}</p>}
           </div>
@@ -202,18 +187,15 @@ export function DecisionRow({ machine, thread, scope, d, all, fresh, quiet, show
           </div>
           {d.state !== 'changed' && (
             <div className="decision__acts">
-              {d.state === 'asked' && d.options?.map((o, i) => <Button key={i} variant={i ? 'default' : 'primary'} disabled={busy} title={o.description} onClick={() => void answer(o.label)}>{o.label}</Button>)}
-              <Button disabled={busy} onClick={change}>{d.state === 'asked' ? 'Something else…' : 'Change…'}</Button>
-              {d.state === 'asked'
-                ? asker && (d.images?.length || d.open || d.options?.some((o) => o.image)) && <Button disabled={busy} onClick={() => void run(() => dispatch('thread.select', { machine: asker.id, thread: d.thread!.id }))}>Show</Button>
-                : <Button disabled={busy} onClick={() => point(d)}>Ask about it</Button>}
+              <Button disabled={busy} onClick={change}>Change…</Button>
+              <Button disabled={busy} onClick={() => point(d)}>Ask about it</Button>
             </div>
           )}
           {saying !== undefined && d.state !== 'changed' && (
             <form className="decision__say" onSubmit={(e) => { e.preventDefault(); void say(saying) }}>
-              <TextField autoFocus aria-label={d.state === 'asked' ? 'Your answer' : 'What to do instead'} placeholder={d.state === 'asked' ? 'Your answer…' : 'Do this instead…'} value={saying} disabled={busy}
+              <TextField autoFocus aria-label="What to do instead" placeholder="Do this instead…" value={saying} disabled={busy}
                 onChange={(e) => setSaying(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setSaying(undefined) } }} />
-              <Button type="submit" variant="primary" disabled={busy || !saying.trim()}>{d.state === 'asked' ? 'Answer' : 'Change'}</Button>
+              <Button type="submit" variant="primary" disabled={busy || !saying.trim()}>Change</Button>
             </form>
           )}
           {problem && <div className="decision__problem superego-selectable" role="alert">{problem}</div>}
@@ -224,11 +206,11 @@ export function DecisionRow({ machine, thread, scope, d, all, fresh, quiet, show
 }
 
 /** Several, those the dial leaves out folded behind a line. */
-export function Rows({ list, all, scope, fold, ...where }: Where & { list: readonly Decision[]; all: readonly Decision[]; scope: string | undefined; fold?: (d: Decision) => boolean; fresh?: ReadonlySet<string>; shown?: string; at?: number | undefined }) {
+export function Rows({ list, all, scope, ...where }: Where & { list: readonly Decision[]; all: readonly Decision[]; scope: string | undefined; fresh?: ReadonlySet<string>; shown?: string; at?: number | undefined }) {
   const show = useShow()
   const { fresh, shown, at: when, ...at } = where
   const [more, setMore] = useState(false)
-  const folded = useMemo(() => new Set(list.filter((d) => d.id !== shown && d.state !== 'asked' && (!isShown(d, show) || fold?.(d)))), [list, show, shown, fold])
+  const folded = useMemo(() => new Set(list.filter((d) => d.id !== shown && !isShown(d, show))), [list, show, shown])
   const row = (d: Decision) => <DecisionRow key={d.id} {...at} scope={scope} d={d} all={all} {...(fresh?.has(d.id) ? { fresh: true } : {})} {...(shown === d.id ? { shown: when ?? true } : {})} />
   return (
     <div className="decisions-rows">

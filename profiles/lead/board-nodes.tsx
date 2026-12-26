@@ -9,8 +9,8 @@ import {
 } from 'superego/ui'
 // The window's own: a board draws what extensions say of its lanes (`lane.below`), which the stable surface has no part for.
 import { Slot } from 'superego/unstable'
-import type { AskedDecision as Decision, Worktree, WorktreeChanges } from 'superego'
-import { describe, laneParams, proofFlag, type Board, type HeldNote, type Lane, type LaneActivity, type LaneReview, type Proof } from './shared.ts'
+import type { Worktree, WorktreeChanges } from 'superego'
+import { describe, laneParams, proofFlag, type Board, type DrawnAsk, type HeldNote, type Lane, type LaneActivity, type LaneReview, type Proof } from './shared.ts'
 import { shortOf } from './proof.ts'
 import { reviewName, reviewPane, reviewTone, reviewWords, waitsOnReview } from './review.ts'
 import { INTENT_LABEL, laneIntent, type LaneIntent, type ProcessLike } from './intent.ts'
@@ -57,24 +57,24 @@ export function liveState(c: Child, asks: boolean, stalled: boolean): LiveState 
 type There = { daemon: string; label: string; colour?: number; away: boolean; since?: number; asleep?: true; archived?: true }
 
 /**
- * What a row asks the user, if it does: a decision (board_ask), a lane's own question, or the lead's own (an ask of its
- * thread that isn't a decision: its ask_user).
+ * What a row asks the user, if it does: a question of the board's (board_ask), a lane's own question, or the lead's own
+ * (an ask of its thread that isn't the board's: its ask_user).
  */
-export type Asking = { kind: 'decision'; decision: Decision } | { kind: 'question'; child: Child; ask: Waiting } | { kind: 'own'; ask: Waiting }
+export type Asking = { kind: 'board'; asked: DrawnAsk } | { kind: 'question'; child: Child; ask: Waiting } | { kind: 'own'; ask: Waiting }
 
 /** Which question it is, wherever it's drawn: a row keeps its key as another takes its place there. */
-export const askIdOf = (asking: Asking) => asking.kind === 'decision' ? `decision ${asking.decision.id}` : asking.kind === 'own' ? `own ${asking.ask.id}` : `lane ${asking.child.key} ${asking.ask.id}`
+export const askIdOf = (asking: Asking) => asking.kind === 'board' ? `board ${asking.asked.id}` : asking.kind === 'own' ? `own ${asking.ask.id}` : `lane ${asking.child.key} ${asking.ask.id}`
 
 /** One row the cursor stops at, in the order drawn. */
 export type Item =
-  | { key: string; kind: 'loose'; decision: Decision }
+  | { key: string; kind: 'loose'; asked: DrawnAsk }
   | { key: string; kind: 'own'; ask: Waiting }
   | { key: string; kind: 'row'; row: Row }
   | { key: 'section:answered'; kind: 'section' }
-  | { key: string; kind: 'answered'; decision: Decision }
+  | { key: string; kind: 'answered'; asked: DrawnAsk }
 
-/** Where the user answered a decision, after its answer: in the lead's thread (the board's, said by nothing). */
-export const answeredWhere = (d: Decision) => d.answer?.by === 'user' && d.answer.on === 'thread' ? ' in the thread' : ''
+/** Where the user answered a question of the board's, after its answer: in the lead's thread (the board's, said by nothing). */
+export const answeredWhere = (d: DrawnAsk) => d.answer?.by === 'user' && d.answer.on === 'thread' ? ' in the thread' : ''
 
 /** What a lane waits on the user for, in a line: its ask's title, else its question's first line. */
 export const lineOf = (ask: Waiting) => ask.line || firstLine(ask.question) || 'Waiting for your answer'
@@ -214,7 +214,7 @@ const shortLine = (said: string) => {
 }
 
 /**
- * A screenshot's thumbnail: a lane's proof shot, or what a decision is about. Read for `thread` (the lane's, the lead's)
+ * A screenshot's thumbnail: a lane's proof shot, or what a question is about. Read for `thread` (the lane's, the lead's)
  * from its machine (the window's images, the lightbox's too); a click opens the set it's in at it. One that can't be
  * read says so, and why on hover.
  */
@@ -485,12 +485,12 @@ export function nodeRows({
       : <span className={`lead-board__title${node.missing ? ' is-missing' : ''}`} title={node.title}>{node.title}</span>
     return there ? <span className="lead-board__named">{title}<MachineChip there={there} labels={labels} /></span> : title
   }
-  /** The last answered decision about a lane, in a line under it. */
-  const decided = (node: Node) => node.decided?.answer && (
+  /** The last answered question about a lane, in a line under it: what became of it, where it was kept as a decision. */
+  const decided = (node: Node) => node.answered?.answer && (
     <div className="lead-board__l2 lead-board__decided">
-      {node.decided.now
-        ? <span>✓ Now {node.decided.now.name && `${node.decided.now.name}: `}<b>{node.decided.now.choice}</b></span>
-        : <span>✓ {node.decided.answer.by === 'user' ? 'You decided' : 'Settled'} <b>{node.decided.answer.text}</b>{answeredWhere(node.decided)} · {ago(now - node.decided.answer.at)}</span>}
+      {node.answered.now
+        ? <span>✓ Now {node.answered.now.name && `${node.answered.now.name}: `}<b>{node.answered.now.choice}</b></span>
+        : <span>✓ {node.answered.answer.by === 'user' ? 'You answered' : 'Settled'} <b>{node.answered.answer.text}</b>{node.answered.name && ` (${node.answered.name})`}{answeredWhere(node.answered)} · {ago(now - node.answered.answer.at)}</span>}
     </div>
   )
   /** What a planned lane still waits on, by name. */
@@ -524,7 +524,7 @@ export function nodeRows({
   }
 
   const renderAskingNode = ({ item, row, node, child, note, changes, cls, extra, review }: NodeContext, asking: Asking) => {
-    const chip = asking.kind !== 'decision' ? `asks · ${ago(now - asking.ask.at)}` : node.kind === 'gate' ? 'your OK' : `asks · ${ago(now - asking.decision.at)}`
+    const chip = asking.kind !== 'board' ? `asks · ${ago(now - asking.ask.at)}` : node.kind === 'gate' ? 'your OK' : `asks · ${ago(now - asking.asked.at)}`
     const aside = node.kind === 'gate' ? waitsOn(node)?.replace(/^waits on/, 'Goes after') : undefined
     return rowOf(item, row, cls, <>
       <div className="lead-board__l1">{titleOf(node)}{heldBadge(child?.key ?? '', note)}<span className="lead-board__chip is-ask">{chip}</span></div>

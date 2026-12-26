@@ -4,7 +4,8 @@
 permission request. `useAsks` runs for each thread whose asks a view requests (the thread shown, a lead's board
 watching its lanes). It can call other hooks (`useValue`, `useDispatch`) and returns that thread's asks now
 (`Ask[]`), or none. Agent UI's questions and forms, Claude Agent's and Antigravity's approvals, the browser's site and
-upload asks and the lead's decisions are asks.
+upload asks and the lead's board questions are asks. One whose answer the asker keeps as a decision (ask_user's
+`decision`) is still an ask until it's answered: only then is it a decision, numbered.
 
 An ask's **face is data**: blocks (`Block[]`, as [data-only views](window.md#data-only-views) show: markdown, code,
 images, `kv`, a table, a form), not React, so a phone and other machines draw it the same. Its buttons run your own
@@ -30,7 +31,7 @@ pressable, `children` under it (the answer in words). Keep the answering itself 
 | `title`, `face` | what it's about, in a line (the question); what it shows (`Block[]`) |
 | `options` | `{ label, description?, deliberate? }` (`AskOption`), a button each (⌃1–⌃9, ↑/↓ ⏎ from an empty box). `deliberate`: on purpose only (Always allow …): its ⌃ key or a click, passed by ↑/↓ |
 | `safe` | the option ↑ from an empty box lands on: the safe answer (Allow, once); unset, the last one ↑/↓ reach |
-| `aside` | (API ^5.69) beside the conversation, not holding it: it answers itself, but the composer stays the thread's (what's typed is a message) and the line above it passes it by. For what a thread asks while it goes on (a lead's decision) |
+| `aside` | (API ^5.69) beside the conversation, not holding it: it answers itself, but the composer stays the thread's (what's typed is a message) and the line above it passes it by. For what a thread asks while it goes on (a lead's board question) |
 | `pick(index, from?)` | answer with an option. Reject with why it couldn't, said on it |
 | `reply` | `{ placeholder, send(text, from?) }`: words, the composer's. Without a reply it holds the composer, refusing words |
 | `form` | `{ submit?, send(reply, from?) }`: the face is an agent's form (ask_ui's blocks, as it gave them), checked and drawn as an agent's; what's pressed or submitted there answers it with `send` (a `Reply`: the inputs' `values`, the `button`) |

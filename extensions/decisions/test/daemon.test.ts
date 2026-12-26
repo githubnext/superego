@@ -1,12 +1,11 @@
 // decisions against a real daemon: what an agent records and may change, what only the user may, what a thread is told,
 // and what goes with a message that points at one.
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import type { Decision, ThreadInfo } from '@superegotools/protocol'
-import { obj } from '@earendil-works/pi-schema'
-import { defineAction, defineDaemonExtension, type DaemonApi } from '@superegotools/daemon'
+import { defineDaemonExtension, type DaemonApi } from '@superegotools/daemon'
 import { callTool, callTools, say, testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
 import agentUi from '@superegotools/agent-ui/daemon'
 import decisions from '../src/daemon.ts'
@@ -121,7 +120,7 @@ it('gives the agent the whole record with a message that points at one, and chan
   expect(await daemon.transcript(talk)).toContain(`The user changed D1: [the words above](decision:${now!.id}) stand instead, theirs. It's on record already: don't record it. D1 was made by [GitHub for VMs](thread:${lane.id})`)
 })
 
-it('takes only the user’s word: an agent’s message, its shell and an extension change, answer and clear nothing', async () => {
+it('takes only the user’s word: an agent’s message, its shell and an extension change nothing, and an answer is kept by its asker alone', async () => {
   const { cwd, project } = await up([callTool('decide', BOT), say('Done.'), say('Read.'), callTool('decide', { ...OFF, replaces: 'D2' }), say('Refused.')])
   const lane = await thread(cwd, 'Go')
   // Another thread's words, though they read like the user's.
@@ -129,46 +128,50 @@ it('takes only the user’s word: an agent’s message, its shell and an extensi
   await api.threads.send(lane.id, '@decision:D1 Do this instead: whatever I like', { from: writer.id })
   await daemon.idle(lane)
   expect((await records(project)).map((d) => d.state)).toEqual(['decided'])
-  for (const [id, params] of [[ACTIONS.answer, { id: 'D1', text: 'Yes' }], [ACTIONS.seen, { scope: project, seen: [{ id: 'x', words: 1 }] }], [ACTIONS.opened, { id: 'D1' }], [ACTIONS.change, { id: 'D1', text: 'x' }]] as const) {
+  for (const [id, params] of [[ACTIONS.seen, { scope: project, seen: [{ id: 'x', words: 1 }] }], [ACTIONS.opened, { id: 'D1' }], [ACTIONS.change, { id: 'D1', text: 'x' }]] as const) {
     await expect(api.dispatch(id, params)).rejects.toMatchObject({ kind: 'consent' })
   }
-  await expect(api.dispatch(ACTIONS.answered, { id: 'D1', text: 'Yes' })).rejects.toMatchObject({ kind: 'forbidden' })
-  await expect(daemon.dispatch(ACTIONS.ask, { thread: lane.id, call: 'x', question: 'Me?' })).rejects.toMatchObject({ kind: 'forbidden' })
-  // The user's own: an agent can't replace it.
-  const asked = await api.dispatch(ACTIONS.ask, { thread: lane.id, call: 'c', question: 'Keep it?', options: [{ label: 'Yes' }] }) as Decision
-  await daemon.dispatch(ACTIONS.answer, { id: asked.id, text: 'Yes' })
-  await daemon.idle(lane)
-  await daemon.until(async () => (await daemon.transcript(lane)).includes('Decision D2: Keep it?'), 'the asker told')
-  await daemon.idle(lane)
+  const keeping = { thread: lane.id, call: 'c', question: 'Keep it?', answer: 'Yes', weight: 'notable' }
+  await expect(daemon.dispatch(ACTIONS.keep, keeping)).rejects.toMatchObject({ kind: 'forbidden' })
+  // The user's own, as the extension that asked keeps their answer, once: an agent can't replace it.
+  const kept = await api.dispatch(ACTIONS.keep, keeping) as Decision
+  expect(kept).toMatchObject({ number: 2, by: 'user', state: 'decided', choice: 'Keep it?', answer: { text: 'Yes' }, thread: { id: lane.id } })
+  expect(await api.dispatch(ACTIONS.keep, { ...keeping, answer: 'No' })).toMatchObject({ id: kept.id, answer: { text: 'Yes' } })
+  await daemon.send(lane, 'Go on')
   expect(await lastText(lane.id)).toMatchObject({ isError: true, text: expect.stringContaining('D2 is the user\'s: you can\'t replace it. Ask them') })
-  await expect(daemon.dispatch(ACTIONS.answer, { id: asked.id, text: 'No' })).rejects.toThrow('answered already: Yes')
 })
 
-it('keeps a question an agent marks as a real decision, answered in the thread or elsewhere, and replaces the user’s by their answer', async () => {
+it('keeps the answer to a question that asks for a standing choice, once it’s given; nothing while it waits, nor of an ordinary one', async () => {
   const { cwd, project } = await up([
     callTool('ask_user', { question: 'Context.\n\nWhose name goes on **pull requests**?', options: ['Mine', 'The bot’s'], decision: { weight: 'direction' } }), say('Ok.'),
     callTool('ask_user', { question: 'The bot after all?', options: ['Yes'], decision: { weight: 'direction', replaces: 'D1' } }), say('Ok.'),
     callTool('ask_user', { question: 'Which colour?', options: ['Red'] }), say('Ok.'),
   ])
   const lane = await thread(cwd, undefined)
-  const answerIt = async (state: number, act: (d: Decision) => Promise<unknown>) => {
-    const watched = await daemon.watch<Decision[]>(RECORDS, { scope: project })
-    await watched.until((all) => all.length === state && all.at(-1)!.state === 'asked', 'asked')
-    await act(watched.value.at(-1)!)
-    await daemon.idle(lane)
-    return (await watched.until((all) => all.at(-1)!.state === 'decided', 'decided')).at(-1)!
+  const asked = async () => {
+    const waiting = await daemon.watch<{ id: string }[]>('agent-ui.waiting', { scope: lane.id })
+    return (await waiting.until((list) => list.length === 1, 'asked'))[0]!.id
   }
   await daemon.call('thread.send', { thread: lane.id, text: 'Go' })
-  const first = await answerIt(1, (d) => daemon.dispatch('agent-ui.answer', { id: d.call, text: 'Mine' }))
-  expect(first).toMatchObject({ number: 1, by: 'user', weight: 'direction', choice: 'Whose name goes on pull requests?', answer: { text: 'Mine', by: 'user' } })
+  const first = await asked()
+  expect(await records(project)).toEqual([])
+  await daemon.dispatch('agent-ui.answer', { id: first, text: 'Mine' })
+  await daemon.idle(lane)
+  expect((await daemon.toolCalls(lane)).at(-1)!.result!.text).toBe('The user answered: Mine (kept as D1)')
+  expect((await records(project))[0]).toMatchObject({ number: 1, by: 'user', weight: 'direction', choice: 'Whose name goes on pull requests?', answer: { text: 'Mine', on: 'thread' } })
   await daemon.call('thread.send', { thread: lane.id, text: 'Go on' })
-  // Answered from the pane: its question ends with it.
-  await answerIt(2, (d) => daemon.dispatch(ACTIONS.answer, { id: d.id, text: 'Yes' }))
-  expect((await daemon.toolCalls(lane)).at(-1)!.result!.text).toBe('The user answered: Yes. It’s on record as D2.')
-  expect((await records(project))[0]).toMatchObject({ state: 'changed', changedBy: 'user' })
+  // Answered elsewhere (a lead's board): said where, and it replaces what it was to.
+  await daemon.dispatch('agent-ui.answer', { id: await asked(), text: 'Yes', from: { where: 'on the board' } })
+  await daemon.idle(lane)
+  expect((await daemon.toolCalls(lane)).at(-1)!.result!.text).toBe('The user answered: Yes (kept as D2)')
+  const [one, two] = await records(project)
+  expect(one).toMatchObject({ state: 'changed', to: two!.id, changedBy: 'user' })
+  expect(two).toMatchObject({ answer: { text: 'Yes', on: 'board' }, replaces: [one!.id] })
   // An ordinary question isn't kept.
   await daemon.call('thread.send', { thread: lane.id, text: 'And' })
-  await daemon.waitFor(lane, (t) => t.status.state === 'blocked')
+  await daemon.dispatch('agent-ui.answer', { id: await asked(), text: 'Red' })
+  await daemon.idle(lane)
+  expect((await daemon.toolCalls(lane)).at(-1)!.result!.text).toBe('The user answered: Red')
   expect(await records(project)).toHaveLength(2)
 })
 
@@ -193,21 +196,19 @@ function edited(scope: string, edit: (kept: { truth: { decisions: Decision[] }; 
   writeFileSync(file, JSON.stringify(kept))
 }
 
-it('tells an answer and what a thread decided once, though the daemon went before writing down that it had', async () => {
+it('tells what a thread decided once, though the daemon went before writing down that it had', async () => {
   const { cwd, project } = await up([callTool('decide', BOT), say('Done.'), say('Heard.')])
   const lead = await thread(cwd, undefined, 'Lead')
   const other_ = await thread(cwd, undefined, 'Other')
   const lane = await daemon.call<ThreadInfo>('thread.start', { cwd, parent: lead.id, title: 'GitHub', prompt: 'Go' })
   await daemon.idle(lane)
-  const asked = await api.dispatch(ACTIONS.ask, { thread: lead.id, call: 'c', question: 'Keep it?' }) as Decision
-  await daemon.dispatch(ACTIONS.answer, { id: asked.id, text: 'Yes' })
   const count = async (id: ThreadInfo, what: string) => (await daemon.transcript(id)).split(what).length - 1
-  await daemon.until(async () => await count(lead, 'Decision D2: Keep it?') > 0 && await count(lead, '"decisions.made"') > 0, 'both told')
+  await daemon.until(async () => await count(lead, '"decisions.made"') > 0, 'told')
   await daemon.idle(lead)
-  const before = [await count(lead, 'Decision D2: Keep it?'), await count(lead, '"decisions.made"')]
-  await daemon.restart({ model: [say('Again?'), say('Again?')], whileStopped: () => edited(project, (kept) => { kept.told = [] }) })
+  const before = await count(lead, '"decisions.made"')
+  await daemon.restart({ model: [say('Again?'), say('Again?')], whileStopped: () => edited(project, (kept) => { kept.told = kept.told.filter((t) => !t.startsWith('made:')) }) })
   await new Promise((resolve) => { setTimeout(resolve, 500) })
-  expect([await count(lead, 'Decision D2: Keep it?'), await count(lead, '"decisions.made"')]).toEqual(before)
+  expect(await count(lead, '"decisions.made"')).toBe(before)
   // A run that ended as the daemon was down: its parent hears of it at the next start.
   await daemon.restart({ model: [], whileStopped: () => edited(project, (kept) => { kept.told = []; const [d] = kept.truth.decisions; delete d!.ended; d!.parent = { ...d!.parent!, id: other_.id } }) })
   await daemon.until(async () => await count(other_, '"decisions.made"') > 0, 'the other told')
@@ -272,19 +273,15 @@ it('gives a new project in a removed one’s folder none of its decisions, and t
   expect((await records(id)).map((d) => [d.number, d.choice])).toEqual([[1, OFF.choice]])
 })
 
-it('answers of two questions that would replace the same leave one standing; an empty option keeps none of the rest from it', async () => {
-  const { cwd, project } = await up([callTool('decide', BOT), say('Done.'), say('Ok.'), say('Ok.'), say('Ok.'), say('Ok.')])
+it('keeps two answers that were to replace the same one standing: the second replaces the first', async () => {
+  const { cwd, project } = await up([callTool('decide', BOT), say('Done.')])
   const lane = await thread(cwd, 'Go')
-  const ask = (call: string, more: object = {}) => api.dispatch(ACTIONS.ask, { thread: lane.id, call, question: `${call}?`, replaces: 'D1', ...more }) as Promise<Decision>
-  const [a, b] = [await ask('a'), await ask('b')]
-  await daemon.dispatch(ACTIONS.answer, { id: a.id, text: 'A' })
-  // What it replaces isn't what it was as it was asked: said, and asked again.
-  const second = () => daemon.dispatch(ACTIONS.answer, { id: b.id, text: 'B' })
-  await expect(second()).rejects.toMatchObject({ kind: 'stale', message: expect.stringContaining('D2') as string })
-  expect((await records(project)).filter((d) => d.state === 'decided').map((d) => d.answer?.text)).toEqual(['A'])
-  await second()
+  const keep = (call: string, answer: string) => api.dispatch(ACTIONS.keep, { thread: lane.id, call, question: `${call}?`, answer, weight: 'notable', replaces: 'D1' }) as Promise<Decision>
+  const a = await keep('a', 'A')
+  const b = await keep('b', 'B')
   expect((await records(project)).filter((d) => d.state === 'decided').map((d) => d.answer?.text)).toEqual(['B'])
-  await expect(ask('c', { replaces: undefined, options: [{ label: ' ' }] })).rejects.toThrow('An option needs some words')
+  expect(b.replaces).toEqual([a.id])
+  await expect(keep('c', ' ')).rejects.toThrow('An answer needs some words')
   expect(await records(project)).toHaveLength(3)
 })
 
@@ -316,118 +313,90 @@ it('opens every other project though one’s records can’t be read, and that o
   expect((await records(project)).map((d) => d.number)).toEqual([2, 3])
 })
 
-// ── Moved ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
-/** What Lead brings along: answered long ago, and still asked. */
-const legacy = (id: string, more: Partial<Decision>): Decision =>
-  ({ id, state: 'asked', weight: 'notable', choice: 'Push?', question: 'Push?', options: [], about: [], by: 'agent', at: 1, rev: 0, words: 1, call: `c-${id}`, ...more })
-const answered = { state: 'decided', by: 'user', answer: { text: 'Push', at: 2, by: 'user' }, seen: 1 } as const
-const asLead = defineDaemonExtension({ name: 'lead', version: '1.0.0', setup(superego) {
-  leadApi = superego
-  superego.action(defineAction({ id: 'lead.decision', title: 'Told', expose: [], params: obj({}, { open: true }), async run(given) { const { decision, answered: is } = given as { decision: string; answered: boolean }; if (is) told.push(decision); return null } }))
-} })
-let leadApi!: DaemonApi
-let told: string[] = []
-
-it('moves an adopted board into a project, and back out of one, without telling an old answer again, wherever it stops', async () => {
-  told = []
-  daemon = await testDaemon({ extensions: [decisions, asLead], model: [say('Hi.'), say('Hi.'), say('Hi.')] })
+// ── Moved, and as the first version kept them ─────────────────────────────────────────────────────────────────────
+it('moves a conversation’s records into a project, and back out of one, wherever it stops', async () => {
+  daemon = await testDaemon({ extensions: [decisions], model: [callTools({ name: 'decide', args: BOT }, { name: 'decide', args: OFF }), say('Done.'), say('Hi.'), say('Hi.')] })
   const cwd = join(daemon.dataDir, 'loose')
   mkdirSync(cwd)
   execFileSync('git', ['init', '-q', cwd])
   execFileSync('git', ['-C', cwd, 'remote', 'add', 'origin', 'git@github.com:acme/shop.git'])
-  const lead = await thread(cwd, 'Hi', 'Lead')
-  await leadApi.dispatch(ACTIONS.adopt, { thread: lead.id, decisions: [legacy('old', answered), null, { id: 'bad' }, legacy('open', {}), legacy('d12345', answered)], before: ['as it was'] })
-  // Again, as after a stop before Lead dropped its own: nothing more.
-  await leadApi.dispatch(ACTIONS.adopt, { thread: lead.id, decisions: [legacy('old', answered), null, { id: 'bad' }, legacy('open', {}), legacy('d12345', answered)], before: ['as it was'] })
+  const lead = await thread(cwd, 'Go', 'Lead')
   const dir = join(daemon.dataDir, 'extensions', 'decisions')
-  const read = (name: string) => JSON.parse(readFileSync(join(dir, name), 'utf8')) as { truth: { decisions: Decision[] }; told: string[]; aside?: unknown[] }
-  expect(read(`t.${lead.id}.json`)).toMatchObject({ truth: { decisions: [{ id: 'old', number: 1 }, { id: 'open', number: 2 }, { id: `d12345-${lead.id}`, number: 3, names: ['d12345'] }] }, told: ['answer:old:2', `answer:d12345-${lead.id}:2`], aside: [null, { id: 'bad' }] })
-
-  // As Lead had them, beside it, once.
-  const before = readdirSync(dir).filter((name) => name.startsWith(`lead-${lead.id}-`))
-  expect(before).toHaveLength(1)
-  expect(JSON.parse(readFileSync(join(dir, before[0]!), 'utf8'))).toEqual(['as it was'])
+  const ids = async (scope: string) => (await records(scope)).map((d) => [d.choice, d.number])
+  const both = [[BOT.choice, 1], [OFF.choice, 2]]
+  expect(await ids(`t.${lead.id}`)).toEqual(both)
 
   const { id: project } = await daemon.dispatch<{ id: string }>('project.create', { path: cwd })
-  const third = [`d12345-${lead.id}`, 3]
   await daemon.send(lead, 'More')
-  expect((await records(project)).map((d) => [d.id, d.number])).toEqual([['old', 1], ['open', 2], third])
+  expect(await ids(project)).toEqual(both)
   // Stopped after the project had them and before the old file was put aside: the same, once.
   await daemon.restart({ model: [say('Hi.')], whileStopped: () => { writeFileSync(join(dir, `t.${lead.id}.json`), readFileSync(join(dir, `t.${lead.id}.json.moved`))) } })
   await daemon.send(lead, 'More')
-  expect((await records(project)).map((d) => [d.id, d.number])).toEqual([['old', 1], ['open', 2], third])
-  expect(read(`${project}.json`).aside).toHaveLength(2)
+  expect(await ids(project)).toEqual(both)
 
   // The project is another machine's from now on, and then itself again.
-  const list = async (id: string) => (await daemon.dispatch<{ id: string; name: string }[]>(ACTIONS.list, { project: id })).map((d) => [d.id, d.name]).sort()
+  const list = async (id: string) => (await daemon.dispatch<{ name: string }[]>(ACTIONS.list, { project: id })).map((d) => d.name).sort()
   const theirs = await daemon.dispatch<{ id: string }>('project.join', { project: { id: 'theirs', name: 'Theirs', remote: 'github.com/acme/shop', settings: {}, createdAt: 1, updatedAt: 1 } })
   expect(theirs).toMatchObject({ id: 'theirs', was: project })
-  {
-    await daemon.until(async () => (await list('theirs')).length === 3, 'taken along')
-    await daemon.dispatch(ACTIONS.answer, { id: 'open', text: 'Yes' })
-    await daemon.until(() => told.length === 1, 'the answer told')
-  }
+  await daemon.until(async () => (await list('theirs')).length === 2, 'taken along')
+  await daemon.dispatch(ACTIONS.change, { id: 'D1', text: 'From me' })
   await daemon.dispatch('project.unjoin', { id: 'theirs' })
-  await daemon.until(async () => (await list(project)).length === 3, 'back')
   await daemon.until(async () => (await records(project))?.length === 3, 'back in its own place')
-  expect(await list(project)).toEqual([[third[0], 'D3'], ['old', 'D1'], ['open', 'D2']])
-  expect((await records(project))[1]).toMatchObject({ answer: { text: 'Yes' } })
-  await daemon.restart({ model: [] })
-  await new Promise((resolve) => { setTimeout(resolve, 300) })
-  expect(told).toEqual(['open'])
+  expect(await list(project)).toEqual(['D1', 'D2', 'D3'])
 })
 
-it('loses no answer given as its conversation moves into a project: each that was taken is there', async () => {
+it('keeps every answer kept as its conversation moves into a project', async () => {
   daemon = await testDaemon({ extensions: [decisions, other], model: [say('Hi.')] })
   const cwd = join(daemon.dataDir, 'loose')
   mkdirSync(cwd)
   const lead = await thread(cwd, 'Hi')
-  const asked: Decision[] = []
-  for (let i = 0; i < 12; i++) asked.push(await api.dispatch(ACTIONS.ask, { thread: lead.id, call: `c${i}`, question: `Question ${i}?` }) as Decision)
+  const keep = (i: number) => api.dispatch(ACTIONS.keep, { thread: lead.id, call: `c${i}`, question: `Question ${i}?`, answer: 'Yes', weight: 'notable' }) as Promise<Decision>
+  await keep(0)
+  expect(await records(`t.${lead.id}`)).toHaveLength(1)
   const { id: project } = await daemon.dispatch<{ id: string }>('project.create', { path: cwd })
-  const answers = asked.slice(0, 11).map((d) => daemon.dispatch(ACTIONS.answer, { id: d.id, text: 'Yes' }))
-  // The move, asked for in the middle of them; and one that comes to the old place after.
-  const moved = api.call('decisions.scope', { thread: lead.id })
-  const given = await Promise.allSettled(answers)
-  await moved
-  await daemon.dispatch(ACTIONS.answer, { id: asked[11]!.id, text: 'Yes', scope: `t.${lead.id}` })
-  const kept = new Map((await records(project)).map((d) => [d.id, d.answer?.text]))
-  expect(given.map((g, i) => [g.status, kept.get(asked[i]!.id)])).toEqual(given.map(() => ['fulfilled', 'Yes']))
-  expect(kept.get(asked[11]!.id)).toBe('Yes')
+  // The move, made by the first of them as the rest come.
+  const given = await Promise.allSettled(Array.from({ length: 11 }, (_, i) => keep(i + 1)))
+  expect(given.map((g) => g.status)).toEqual(given.map(() => 'fulfilled'))
+  expect((await records(project)).map((d) => d.number)).toEqual(Array.from({ length: 12 }, (_, i) => i + 1))
   await daemon.restart({ model: [] })
   expect(readdirSync(join(daemon.dataDir, 'extensions', 'decisions')).sort()).toEqual([`${project}.json`, `t.${lead.id}.json.moved`])
 })
 
-it('changes nothing for a refused message, though another is sent under its request', async () => {
-  const refusing = defineDaemonExtension({ name: 'refusing', version: '1.0.0', setup(superego) { superego.beforeSend(({ text }) => { if (text.includes('Do this instead')) throw new Error('not now') }) } })
-  daemon = await testDaemon({ extensions: [decisions, refusing], model: [callTool('decide', BOT), say('Done.'), say('Hello.')] })
-  const cwd = join(daemon.dataDir, 'shop')
-  mkdirSync(cwd)
-  const { id: project } = await daemon.dispatch<{ id: string }>('project.create', { path: cwd })
-  const lane = await thread(cwd, 'Go')
-  await expect(daemon.call('thread.send', { thread: lane.id, text: '@decision:D1 Do this instead: from me', requestId: 'r-1' })).rejects.toThrow('not now')
-  await daemon.call('thread.send', { thread: lane.id, text: 'Hello', requestId: 'r-1' })
-  await daemon.idle(lane)
-  await new Promise((resolve) => { setTimeout(resolve, 500) })
-  expect((await records(project)).map((d) => d.state)).toEqual(['decided'])
-})
+/** A record as the first version kept it: what was asked of the user was one too. */
+const first = (id: string, number: number, thread: string, more: object) =>
+  ({ id, number, weight: 'notable', choice: `${id}?`, question: `Context.\n\n${id}?`, options: [{ label: 'Yes' }], about: [], at: number, rev: number, words: 1, call: `c-${id}`, via: 'lead', thread: { machine: 'm', id: thread, title: 'Lead' }, ...more })
 
-it('takes a board brought along after its project was joined back with it, as that’s itself again', async () => {
-  told = []
-  daemon = await testDaemon({ extensions: [decisions, asLead], model: [say('Hi.')] })
-  const cwd = join(daemon.dataDir, 'shop')
-  mkdirSync(cwd)
-  execFileSync('git', ['init', '-q', cwd])
-  execFileSync('git', ['-C', cwd, 'remote', 'add', 'origin', 'git@github.com:acme/shop.git'])
-  const { id: project } = await daemon.dispatch<{ id: string }>('project.create', { path: cwd })
-  const lead = await thread(cwd, 'Hi', 'Lead')
-  await daemon.dispatch('project.join', { project: { id: 'theirs', name: 'Theirs', remote: 'github.com/acme/shop', settings: {}, createdAt: 1, updatedAt: 1 } })
-  await leadApi.dispatch(ACTIONS.adopt, { thread: lead.id, decisions: [legacy('old', answered), legacy('open', {})], before: [] })
-  await daemon.dispatch('project.unjoin', { id: 'theirs' })
-  const ids = async () => (await daemon.dispatch<{ id: string }[]>(ACTIONS.list, { project })).map((d) => d.id).sort()
-  await daemon.until(async () => (await ids()).length === 2, 'back with it')
+it('reads a first version’s list as this one keeps it, once: what was asked kept apart as it was, the answered decisions still, and gives each asker back its own', async () => {
+  const { cwd, project } = await up([callTool('decide', BOT), say('Done.')])
+  const lead = await thread(cwd, 'Go', 'Lead')
+  const mine = (await records(project))[0]!
+  const machine = mine.thread!.machine
+  const of = (id: string, number: number, more: object) => first(id, number, lead.id, { ...more, thread: { machine, id: lead.id, title: 'Lead' } })
+  const v1 = [
+    { ...mine, once: undefined },
+    of('open', 2, { state: 'asked', by: 'agent' }),
+    of('push', 3, { state: 'decided', by: 'user', once: true, answer: { text: 'Push', at: 4, by: 'user', on: 'board' } }),
+    of('moot', 4, { state: 'changed', by: 'agent', changedBy: 'agent', answer: { text: 'Settled', at: 5, by: 'agent' } }),
+    of('name', 5, { state: 'decided', by: 'user', weight: 'direction', answer: { text: 'Mine', at: 6, by: 'user', on: 'pane' } }),
+    first('elsewhere', 6, 'other-thread', { state: 'asked', by: 'agent' }),
+  ]
+  const file = join(daemon.dataDir, 'extensions', 'decisions', `${project}.json`)
+  await daemon.restart({ model: [say('Hi.')], whileStopped: () => writeFileSync(file, JSON.stringify({ version: 1, truth: { rev: 6, last: 6, decisions: v1, prepared: {} }, told: ['answer:push:4'] })) })
+  const now = await records(project)
+  expect(now.map((d) => [d.id, d.number, d.state, d.by])).toEqual([[mine.id, 1, 'decided', 'agent'], ['name', 5, 'decided', 'user']])
+  expect(now[1]).toEqual({ ...v1[4], options: undefined, call: undefined, via: undefined, answer: { text: 'Mine', at: 6 } } as never)
+  // Its asker's own, as they were, and which are decisions still.
+  const back = await api.call('decisions.asked', { thread: lead.id }) as unknown as (Decision & { kept: boolean })[]
+  expect(back.map((d) => [d.id, d.kept])).toEqual([['open', false], ['push', false], ['moot', false], ['name', true]])
+  expect(back[1]).toMatchObject({ once: true, options: [{ label: 'Yes' }], answer: { by: 'user' } })
+  // Numbers go on from the last; saved with the next write, as this version keeps it; read so again, nothing twice.
+  await daemon.dispatch(ACTIONS.change, { id: 'D1', text: 'From me' })
+  expect((await records(project)).at(-1)!.number).toBe(7)
+  const saved = JSON.parse(readFileSync(file, 'utf8')) as { version: number; asked: unknown[] }
+  expect(saved.version).toBe(2)
+  expect(saved.asked).toHaveLength(5)
   await daemon.restart({ model: [] })
-  expect(await ids()).toEqual(['old', 'open'])
-  expect((await leadApi.call('decisions.of', { thread: lead.id }) as unknown as Decision[]).map((d) => d.id)).toEqual(['old', 'open'])
-  expect(told).toEqual([])
+  expect((await records(project)).map((d) => d.id)).toEqual([mine.id, 'name', expect.any(String)])
+  expect(await api.call('decisions.asked', { thread: lead.id })).toHaveLength(4)
+  expect(existsSync(file)).toBe(true)
 })

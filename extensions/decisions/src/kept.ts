@@ -3,26 +3,37 @@
 // all of them, each checked against the records as they stand in the write itself (records.ts); so a list that moves
 // (a project that's another now, a folder now a project's) takes all that was written before, and what comes to the old
 // place after goes to the new.
-import { createHash } from 'node:crypto'
-import { mkdir, readdir, rename, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, rename } from 'node:fs/promises'
 import { join as pathTo } from 'node:path'
 import type { DaemonApi } from '@superegotools/daemon'
 import type { Decision, Json, ThreadInfo } from '@superegotools/protocol'
-import { isPrepared, join, NONE, problemOf, Refused, type Truth } from './records.ts'
+import { isPrepared, join, NONE, problemOf, Refused, upgrade, type Truth } from './records.ts'
 import { conversationScope, FRESH, isConversation, isLikeNumber, isNew, RECORDS, type Fresh } from './shared.ts'
 
 /**
  * A scope's file. `told`: what's been passed on already. `was`: the projects it was before, and whose records it took along. `aside`: records
- * this version can't read, as they were.
+ * this version can't read, as they were. `asked`: what was asked of the user when that was a record too (version 1), as
+ * it was: those answered with a standing choice are decisions still, under the same ids.
  */
-type Kept = { version: 1; truth: Truth; told: string[]; was?: string[]; aside?: Json[] }
-const EMPTY: Kept = { version: 1, truth: NONE, told: [] }
+type Kept = { version: 2; truth: Truth; told: string[]; was?: string[]; aside?: Json[]; asked?: Json[] }
+const EMPTY: Kept = { version: 2, truth: NONE, told: [] }
+
+/** A first version's file as this one keeps it: what was asked kept apart, the decisions without what only a question had. Once. */
+function upgraded(kept: Omit<Kept, 'version'> & { version: number }): Kept {
+  if (kept.version === 2) return kept as Kept
+  const now = kept.truth.decisions.map((d) => ({ was: d as unknown as Json, ...upgrade(d) }))
+  const asked = now.filter((d) => d.asked).map((d) => d.was)
+  return {
+    ...kept, version: 2, truth: { ...kept.truth, decisions: now.flatMap((d) => d.decision === undefined ? [] : [d.decision as Decision]) },
+    ...(asked.length ? { asked: [...kept.asked ?? [], ...asked] } : {}),
+  }
+}
 
 export type Store = ReturnType<typeof createStore>
 type Listener = (scope: string, now: readonly Decision[], before: readonly Decision[]) => void
 
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)
-const has = (kept: Kept | undefined) => Boolean(kept && (kept.truth.last || kept.truth.decisions.length || kept.aside?.length))
+const has = (kept: Kept | undefined) => Boolean(kept && (kept.truth.last || kept.truth.decisions.length || kept.aside?.length || kept.asked?.length))
 
 /**
  * `given` as they go into a list with `there`: one whose id another thread's record has already, or that reads as a number
@@ -56,7 +67,7 @@ export function createStore(superego: DaemonApi) {
     if (!file) {
       file = superego.jsonFile<Json>(`${scope}.json`, {
         empty: EMPTY as unknown as Json,
-        check: (data) => { const k = data as Partial<Kept> | null; return k?.version === 1 && Array.isArray(k.truth?.decisions) && Array.isArray(k.told) ? undefined : 'it isn’t a project’s decisions' },
+        check: (data) => { const k = data as { version?: unknown; truth?: { decisions?: unknown }; told?: unknown } | null; return (k?.version === 1 || k?.version === 2) && Array.isArray(k.truth?.decisions) && Array.isArray(k.told) ? undefined : 'it isn’t a project’s decisions' },
         trouble: (problem) => { if (problem) superego.problem(`Decisions of ${nameOf(scope)}: ${problem}`) },
       })
       files.set(scope, file)
@@ -84,7 +95,8 @@ export function createStore(superego: DaemonApi) {
     let read = loading.get(scope)
     if (!read) {
       read = fileOf(scope).read().then((data) => {
-        const kept = data as unknown as Kept
+        // Saved so with the next write; until then, read so each time.
+        const kept = upgraded(data as unknown as Kept)
         const { good, bad } = readable(scope, kept.truth.decisions)
         const count = (n: unknown) => Number.isSafeInteger(n) && (n as number) >= 0 ? n as number : 0
         const next: Kept = {
@@ -153,8 +165,9 @@ export function createStore(superego: DaemonApi) {
       await write(to, (at) => {
         const was = [...new Set([...at.was ?? [], ...kept.was ?? [], ...(back || isConversation(from) ? [] : [from])])].filter((scope) => scope !== to)
         const aside = [...at.aside ?? [], ...(kept.aside ?? []).filter((a) => !at.aside?.some((b) => JSON.stringify(a) === JSON.stringify(b)))]
+        const asked = [...at.asked ?? [], ...(kept.asked ?? []).filter((a) => !at.asked?.some((b) => JSON.stringify(a) === JSON.stringify(b)))]
         const news = distinct(kept.truth.decisions, kept.told, at.truth.decisions)
-        return { ...at, truth: join(at.truth, { ...kept.truth, decisions: news.decisions }), told: [...new Set([...at.told, ...news.told])], ...(was.length ? { was } : {}), ...(aside.length ? { aside } : {}) }
+        return { ...at, truth: join(at.truth, { ...kept.truth, decisions: news.decisions }), told: [...new Set([...at.told, ...news.told])], ...(was.length ? { was } : {}), ...(aside.length ? { aside } : {}), ...(asked.length ? { asked } : {}) }
       })
       await rename(pathTo(superego.dir, `${from}.json`), pathTo(superego.dir, `${from}.json.moved`))
     }
@@ -221,23 +234,8 @@ export function createStore(superego: DaemonApi) {
     all: async (scope: string): Promise<readonly Decision[]> => (await load(placeOf(scope))).truth.decisions,
     prepared: async (scope: string) => Object.entries((await load(placeOf(scope))).truth.prepared),
     scopes: () => [...held.keys()],
-    /** Records Lead kept itself before, with what's been told of them, in one write; those that can't be read, aside. */
-    async adopt(scope: string, given: readonly unknown[], told: (d: Decision) => string[], before: { thread: string; kept: Json }) {
-      // As they were, beside what's made of them, before anything's changed: each way they ever were, once.
-      const text = JSON.stringify(before.kept, null, 2)
-      const file = pathTo(superego.dir, `lead-${before.thread}-${createHash('sha256').update(text).digest('hex').slice(0, 12)}.json.before`)
-      await writeFile(`${file}.part`, text, { mode: 0o600 })
-      await rename(`${file}.part`, file)
-      // An id that reads as a number is told apart before it's looked at.
-      const { good, bad } = readable(scope, given.map((d) => typeof (d as Decision | null)?.id === 'string' && isLikeNumber((d as Decision).id) ? distinct([d as Decision], [], []).decisions[0] : d))
-      await change(scope, (kept) => {
-        const { decisions } = distinct(good, [], kept.truth.decisions)
-        const had = new Set([...kept.truth.decisions.map((d) => d.id), ...(kept.aside ?? []).map((a) => JSON.stringify(a))])
-        const aside = bad.filter((b) => !had.has(JSON.stringify(b)))
-        if (decisions.every((d) => had.has(d.id)) && !aside.length) return kept
-        return { ...kept, truth: join(kept.truth, { last: 0, decisions, prepared: {} }), told: [...new Set([...kept.told, ...decisions.flatMap(told)])], ...(aside.length ? { aside: [...kept.aside ?? [], ...aside] } : {}) }
-      })
-    },
+    /** What was asked of the user when that was a record too, as it was (`Kept.asked`). */
+    asked: async (scope: string): Promise<readonly Json[]> => (await load(placeOf(scope))).asked ?? [],
     told: (scope: string) => { const all = new Set(held.get(placeOf(scope))?.told); return (what: string) => all.has(what) },
     tell: (scope: string, what: string[]) => change(scope, (kept) => what.every((w) => kept.told.includes(w)) ? kept : { ...kept, told: [...new Set([...kept.told, ...what])] }),
     /** Hear a scope's records change. */

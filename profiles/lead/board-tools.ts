@@ -1,24 +1,25 @@
-// Lead's board_* tools: planning waves (board_plan), putting decisions to the user (board_ask, with checked
-// screenshots and panes), closing decisions (board_close), and clearing settled work (board_clear).
+// Lead's board_* tools: planning waves (board_plan), asking the user (board_ask, with checked screenshots and panes),
+// closing a question (board_close), and clearing settled work (board_clear).
+import { randomUUID } from 'node:crypto'
 import { realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { relative, resolve, sep } from 'node:path'
 import {
-  arr, bool, defineTool, lit, obj, opt, str, union,
-  type AskedDecision, type DaemonApi, type DecisionOpen, type ThreadInfo,
+  arr, defineTool, lit, obj, opt, standingFor, str, union,
+  type DaemonApi, type Decision, type ThreadInfo,
 } from 'superego'
-import { isGo, named as nameOf, type BoardDecisions } from './board-decisions.ts'
+import { isGo, type BoardAsks } from './board-asks.ts'
 import {
-  LANE_KINDS, type Known, type LaneReview, type Plan, type PlanLane,
+  LANE_KINDS, type AskOpen, type BoardAsk, type Known, type LaneReview, type Plan, type PlanLane,
 } from './shared.ts'
 import { planOf, withReviews, type PlanArgs } from './graph.ts'
 import { reviewName, UNBOUND } from './review.ts'
 import { linkTo, named, type Remote } from './remote.ts'
 
-/** A decision's options take a number key each on the board, and Other… (an answer in words) the next: at most eight. */
+/** A question's options take a number key each on the board, and Other… (an answer in words) the next: at most eight. */
 const OPTIONS = 8
-/** How many screenshots a decision shows, besides its options' own. */
-const DECISION_IMAGES = 8
+/** How many screenshots a question shows, besides its options' own. */
+const ASK_IMAGES = 8
 
 const text = (value: string) => ({ output: [{ type: 'text' as const, text: value }] })
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
@@ -52,8 +53,8 @@ export type BoardToolsDeps<S extends BoardToolsState> = {
   leadOf(conversationId: number): string
   state: { get(leadId: string): Promise<S | undefined> }
   keep(leadId: string, edit?: (s: S) => S, known?: Record<string, Known>): Promise<S | undefined>
-  clear(leadId: string): Promise<{ reports: number; decisions: number; plan: boolean }>
-  decisions: Pick<BoardDecisions, 'of'>
+  clear(leadId: string): Promise<{ reports: number; asks: number; plan: boolean }>
+  asks: Pick<BoardAsks, 'of' | 'ask' | 'close'>
   boardEmpty(leadId: string): Promise<boolean>
   showBoard(leadId: string): Promise<void>
   poke(): unknown
@@ -62,7 +63,7 @@ export type BoardToolsDeps<S extends BoardToolsState> = {
 }
 
 export function createBoardTools<S extends BoardToolsState>({
-  superego, leadOf, state, keep, clear, decisions: asked, boardEmpty, showBoard, poke, live, remoteThreads,
+  superego, leadOf, state, keep, clear, asks, boardEmpty, showBoard, poke, live, remoteThreads,
 }: BoardToolsDeps<S>) {
   /**
    * The lanes of `leadId` named in `names` (ids, keys or titles) that wait on the user's answer to their own question,
@@ -79,12 +80,12 @@ export function createBoardTools<S extends BoardToolsState>({
   }
 
   /**
-   * What a decision shows (board_ask's `images`, its options' and `open`), checked: each file on this machine, as a
+   * What a question shows (board_ask's `images`, its options' and `open`), checked: each file on this machine, as a
    * whole path (given relative to the lead's folder, whole, or from home). A page for a Browser pane is served from
    * a thread's folder only (the artifact fence): one in the lead's is given relative to it; one in a lane's worktree
    * names the lane (`thread`) whose folder serves it. Anything not there, or a page in neither, is refused, saying why.
    */
-  async function lookOf(leadId: string, images: readonly string[], options: readonly (string | undefined)[], opening: DecisionOpen | undefined) {
+  async function lookOf(leadId: string, images: readonly string[], options: readonly (string | undefined)[], opening: AskOpen | undefined) {
     const lead = await superego.threads.get(leadId)
     const problems: string[] = []
     const checked = async (path: string) => {
@@ -94,7 +95,7 @@ export function createBoardTools<S extends BoardToolsState>({
     }
     const shots = await Promise.all(images.map(checked))
     const looks = await Promise.all(options.map((p) => p === undefined ? undefined : checked(p)))
-    let open: DecisionOpen | undefined
+    let open: AskOpen | undefined
     if (opening) {
       const { path, thread: _, ...rest } = opening.params ?? {}
       if (path !== undefined && typeof path !== 'string') problems.push('`open.params.path` must be a path')
@@ -232,14 +233,16 @@ export function createBoardTools<S extends BoardToolsState>({
     }),
     defineTool({
       name: 'board_ask',
-      description: 'Put a decision on the board and at the end of this thread, its options picked by number or answered ' +
-        'in words. Doesn\'t wait: the answer comes as a message, "Decision D9: <question> → <answer>". `about`: the ' +
+      description: 'Ask the user a question on the board and at the end of this thread, its options picked by number or ' +
+        'answered in words. Doesn\'t wait: the answer comes as a message, "Answered: <question> → <answer>". `about`: the ' +
         'lanes it concerns (ids or titles); refused while one waits on its own question. `question`: Markdown, the ' +
         'question its last paragraph. `images`: screenshots before and after, or a PNG diagram; an option\'s `image`: how ' +
         'it looks; `open`: a pane opened from it, as show_ui\'s open block (kind "browser" for a mockup page, "editor" ' +
         'for a file). Paths are files on this machine, relative to your folder or whole (lane_read lists a lane\'s); a ' +
-        'browser page must be in your folder or a lane\'s. A missing file is refused. `weight`: direction, if the answer ' +
-        'changes where the project goes. `replaces`: a decision of the user\'s the answer would replace.',
+        'browser page must be in your folder or a lane\'s. A missing file is refused. `decision`: only when it asks for ' +
+        'a standing choice, how things are from here on (what decide would record, were it yours): the answer is kept as ' +
+        'the user\'s decision, said "(kept as D9)"; `weight` direction if it changes where the project goes, `replaces` a ' +
+        'decision the answer would replace. Never for a go-ahead ("Land it now?"), a gate\'s OK or a fact.',
       parameters: obj({
         question: str({ minLength: 1 }),
         options: arr(union([str({ minLength: 1 }), obj({
@@ -247,18 +250,26 @@ export function createBoardTools<S extends BoardToolsState>({
           image: opt(str({ minLength: 1, description: "This option's screenshot: a path." })),
         })]), { maxItems: OPTIONS }),
         about: opt(arr(str())),
-        weight: opt(union([lit('direction'), lit('notable')])),
-        once: opt(bool({ description: 'A go-ahead for this one occasion ("Land it now?"), not how things are from here on.' })),
-        replaces: opt(str({ minLength: 1, description: 'D9' })),
-        images: opt(arr(str({ minLength: 1 }), { maxItems: DECISION_IMAGES, description: 'Screenshots of what it is about: paths.' })),
+        decision: opt(obj({
+          weight: union([lit('direction'), lit('notable')]),
+          replaces: opt(str({ minLength: 1, description: 'The decision their answer would replace: D9.' })),
+        })),
+        images: opt(arr(str({ minLength: 1 }), { maxItems: ASK_IMAGES, description: 'Screenshots of what it is about: paths.' })),
         open: opt(obj({
           label: str({ minLength: 1 }), kind: str({ minLength: 1 }),
           params: opt(obj({}, { open: true, description: "That kind's params, as pane_open takes them ({ path } for browser or editor)." })),
         })),
       }),
-      async execute({ question, options, about: concerns, weight, once, replaces, images, open: opening }, api) {
+      async execute({ question, options, about: concerns, decision, images, open: opening }, api) {
         const leadId = leadOf(api.conversationId)
-        const look = await lookOf(leadId, images ?? [], options.map((o) => typeof o === 'string' ? undefined : o.image), opening as DecisionOpen | undefined)
+        if (decision && isGo((await state.get(leadId))?.plan, concerns ?? [])) {
+          throw new Error("A gate's OK is a go-ahead for this once, never a standing choice: ask it without `decision`.")
+        }
+        if (decision?.replaces) {
+          const all = await superego.call('decisions.all', { thread: leadId }) as unknown as Decision[]
+          if (!standingFor(all, decision.replaces)) throw new Error(`No decision ${decision.replaces} stands in this project: leave out \`replaces\`, or name one that does.`)
+        }
+        const look = await lookOf(leadId, images ?? [], options.map((o) => typeof o === 'string' ? undefined : o.image), opening as AskOpen | undefined)
         // A lane asking the user itself is asked on the board already: one question, answered once.
         const asking = await lanesAsking(leadId, concerns ?? [])
         if (asking.length) {
@@ -267,42 +278,43 @@ export function createBoardTools<S extends BoardToolsState>({
             'To pass on what you know, lane_send it; ask about it once its question is answered.')
         }
         const wasEmpty = await boardEmpty(leadId)
-        const decision = await superego.dispatch('decisions.ask', {
-          thread: leadId, call: api.callId, question, about: concerns ?? [], ...(weight ? { weight } : {}), ...(replaces ? { replaces } : {}),
-          ...(once || isGo((await state.get(leadId))?.plan, concerns ?? []) ? { once: true } : {}),
+        const asked: BoardAsk = {
+          id: randomUUID().replaceAll('-', '').slice(0, 12), question, about: concerns ?? [], at: Date.now(), call: api.callId,
           options: options.map((o, i) => typeof o === 'string' ? { label: o } : {
             label: o.label, ...(o.description ? { description: o.description } : {}), ...(look.options[i] ? { image: look.options[i] } : {}),
           }),
+          ...(decision ? { decision: { weight: decision.weight, ...(decision.replaces ? { replaces: decision.replaces } : {}) } } : {}),
           ...(look.images.length ? { images: look.images } : {}), ...(look.open ? { open: look.open } : {}),
-        }) as AskedDecision
+        }
+        const { id } = await asks.ask(leadId, asked)
         await keep(leadId)
         if (wasEmpty) await showBoard(leadId)
-        return text(`Decision ${nameOf(decision)} is on the board, and at the end of this thread. The user's answer comes as a message. ` +
+        return text(`It's on the board (id ${id}), and at the end of this thread. The user's answer comes as a message. ` +
           "Don't repeat the question in your reply or ask it again: say it's on the board.")
       },
     }),
     defineTool({
       name: 'board_close',
-      description: 'Close a decision you asked that was settled elsewhere or is moot: shown closed, with `note`.',
-      parameters: obj({ id: str({ minLength: 1, description: 'D9' }), note: opt(str()) }),
+      description: 'Close a question you asked on the board that was settled elsewhere or is moot: shown closed, with `note`.',
+      parameters: obj({ id: str({ minLength: 1, description: 'Its id, as board_ask said it.' }), note: opt(str()) }),
       async execute({ id, note }, api) {
         const leadId = leadOf(api.conversationId)
-        const open = (await asked.of(leadId)).find((d) => d.id === id || nameOf(d).toLowerCase() === id.trim().toLowerCase())
-        if (!open) throw new Error(`No decision ${id} on the board`)
-        if (open.answer) return text(`Decision ${nameOf(open)} was already answered: ${open.answer.text}`)
-        await superego.dispatch('decisions.close', { thread: leadId, id: open.id, note: note?.trim() || 'Settled' })
+        const asked = (await asks.of(leadId)).find((a) => a.id === id.trim())
+        if (!asked) throw new Error(`No question ${id} on the board`)
+        if (asked.answer) return text(`It was already answered: ${asked.answer.text}`)
+        await asks.close(leadId, asked.id, note?.trim() || 'Settled')
         await keep(leadId)
-        return text(`Closed decision ${nameOf(open)}.`)
+        return text('Closed it.')
       },
     }),
     defineTool({
       name: 'board_clear',
-      description: 'Clear settled reports, answered decisions and the plan off the board (it keeps the plan as a line). ' +
+      description: 'Clear settled reports, answered questions and the plan off the board (it keeps the plan as a line). ' +
         'Running lanes and open questions stay. Empty, the board closes if it opened for your work, saying so in this thread.',
       parameters: obj({}),
       async execute(_, api) {
-        const { reports, decisions, plan } = await clear(leadOf(api.conversationId))
-        const what = [reports && plural(reports, 'report'), decisions && plural(decisions, 'answered decision'), plan && 'the plan'].filter(Boolean)
+        const { reports, asks: answered, plan } = await clear(leadOf(api.conversationId))
+        const what = [reports && plural(reports, 'report'), answered && plural(answered, 'answered question'), plan && 'the plan'].filter(Boolean)
         return text(what.length ? `Cleared ${what.length > 1 ? `${what.slice(0, -1).join(', ')} and ${what.at(-1)}` : what[0]} from the board.` : 'Nothing to clear.')
       },
     }),

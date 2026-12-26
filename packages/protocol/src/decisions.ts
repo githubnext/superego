@@ -1,20 +1,12 @@
-// A project's decisions, as every half reads them: a question put to the user and a choice made are one record, kept
-// under one number. The Decisions extension keeps them (extensions/decisions), each machine those of its own project's
-// threads; Lead's board draws those it asked; the window draws each as the same row wherever it turns up.
-// Asked (it waits on the user), then decided (it stands, by the user or an agent), then changed (crossed out, `to` what
-// replaced it, or taken back).
-
-import type { Json } from './settings.ts'
+// A project's decisions, as every half reads them: what stands, chosen by an agent (`decide`) or by the user's answer to
+// a question that asked for a standing choice. The Decisions extension keeps them (extensions/decisions), each machine
+// those of its own project's threads; the window draws each as the same row wherever it turns up. A question waiting on
+// the user is no decision: it's an ask of whoever asked it (`superego.asks`), and only its answer may become one.
+// Decided (it stands), then changed (crossed out, `to` what replaced it, or taken back).
 
 /** `direction`: it changes where the project goes, or goes against what the user said. `notable`: the user will notice it. */
 export type DecisionWeight = 'direction' | 'notable'
 export const DECISION_WEIGHTS: readonly DecisionWeight[] = ['direction', 'notable']
-
-/** An answer offered to a question: `image`, what it looks like (a whole path on the asking thread's machine). */
-export type DecisionOption = { label: string; description?: string; image?: string }
-
-/** A pane a question links to (a mockup's page, a file): its kind, and that kind's params. */
-export type DecisionOpen = { label: string; kind: string; params?: { [key: string]: Json } }
 
 /** A thread, by its machine's daemon id and its id there, titled as it was. */
 export type DecisionThread = { machine: string; id: string; title: string }
@@ -23,21 +15,21 @@ export type DecisionThread = { machine: string; id: string; title: string }
 export type Decision = {
   /** Its own, for good: what everything refers to it by. Its number is how it's shown (`decisionName`). */
   id: string
-  /** One per project on a machine. (An older Lead's questions have none.) */
+  /** One per project on a machine. */
   number?: number
   /** What it was called before it was this project's (a conversation's `D1`), kept as names for it. */
   names?: string[]
-  state: 'asked' | 'decided' | 'changed'
+  state: 'decided' | 'changed'
   weight: DecisionWeight
-  /** What was chosen, as a sentence; of a question, what it asks, in a line. */
+  /** What was chosen, as a sentence; of an answer, what was asked, in a line. */
   choice: string
   instead?: string
   why?: string
   /** What it's about: lanes, by their titles or ids. */
   about: string[]
-  /** Who decided. A question is the agent's until it's answered. */
+  /** Who decided: an agent, or the user (their answer, or their change). */
   by: 'agent' | 'user'
-  /** The thread that made or asked it, and the thread that started that one, which hears of it. */
+  /** The thread that made it or asked what the user answered, and the thread that started that one, which hears of it. */
   thread?: DecisionThread
   parent?: { machine: string; id: string }
   at: number
@@ -46,23 +38,13 @@ export type Decision = {
   /** Which wording of it this is, from 1: reworded, it's new to the user again. */
   words: number
 
-  /** A question's: whole, in Markdown (the question its last paragraph), and what it shows. */
+  /** Of the user's answer: what was asked, whole, in Markdown (the question its last paragraph). */
   question?: string
-  options?: DecisionOption[]
-  images?: string[]
-  open?: DecisionOpen
-  /** The tool call that asked, and the extension that asked it, which hears the answer. */
-  call?: string
-  via?: string
-  /** A go-ahead for one occasion ("Push now?"), not how things are from here on. */
-  once?: true
-  /** The answer: the user's, or an agent's that closed the question. `on`: where the user gave it. */
-  answer?: { text: string; at: number; by: 'user' | 'agent'; on?: 'board' | 'thread' | 'pane' }
+  /** The user's answer, and where they gave it: on a board, or in the thread that asked. */
+  answer?: { text: string; at: number; on?: 'board' | 'thread' }
 
-  /** The ids of those it replaced, or would once answered. */
+  /** The ids of those it replaced. */
   replaces?: string[]
-  /** An open question's: what its answer would replace as it was asked, by its id and wording. Answered over another, it's asked again. */
-  over?: { id: string; words: number }
   /** Changed: what stands instead, who said so, and why it was taken back when nothing does. */
   to?: string
   changedBy?: 'agent' | 'user'
@@ -73,15 +55,6 @@ export type Decision = {
   opened?: true
   /** When the run that made it ended: whoever started it hears of it from then. */
   ended?: number
-}
-
-/** A question on record: asked by an agent, open or answered. */
-export type AskedDecision = Decision & {
-  question: string; options: DecisionOption[]
-  /** Changed since it was answered: what stands instead. */
-  now?: { name?: string; choice: string }
-  /** Open: what an answer would replace, as it stands now. */
-  replacing?: { id: string; words: string }
 }
 
 /** What the user calls it: `D9`. Undefined until it has a number. */
@@ -103,9 +76,13 @@ export function currentDecision(all: readonly Decision[], d: Decision): Decision
   return now
 }
 
-/** What the answer to an open question would replace, as it stands now: nothing, where that was taken back. */
-export function replacedBy(all: readonly Decision[], d: Decision): Decision | undefined {
-  const target = d.state === 'asked' && d.replaces ? all.find((o) => o.id === d.replaces![0]) : undefined
+/**
+ * What an answer would replace, as it stands now: the decision `ref` names (its id, or its number, any case), or what
+ * stands in its place since; nothing where that was taken back or there's none.
+ */
+export function standingFor(all: readonly Decision[], ref: string): Decision | undefined {
+  const name = ref.trim().toLowerCase()
+  const target = all.find((d) => d.id === ref.trim()) ?? all.find((d) => decisionName(d)?.toLowerCase() === name)
   const now = target && currentDecision(all, target)
   return now?.state === 'decided' ? now : undefined
 }
