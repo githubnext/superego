@@ -64,6 +64,38 @@ it('waits on a thread with thread_read until its run ends, and reads its answer'
   await daemon.close()
 })
 
+it('steers a thread at work with thread_send: it takes the message in after its current step, before its turn ends', async () => {
+  let release!: () => void
+  const held = new Promise<void>((resolve) => { release = resolve })
+  const holder = defineDaemonExtension({
+    name: 'holder',
+    setup(s) {
+      s.agent(defineExtension({ name: 'holder', tools: [defineTool({ name: 'hold', description: 'Hold.', parameters: obj({}), execute: async () => { await held; return { output: [{ type: 'text', text: 'held' }] } } })] }))
+    },
+  })
+  const first = await testDaemon({ extensions: [threadTools, holder] })
+  const parent = await first.thread(undefined, { title: 'Parent' })
+  const child = await first.call<ThreadInfo>('thread.start', { parent: parent.id })
+  // The child holds in a tool; the parent sends it a correction; the child's next step answers it, in the same turn.
+  // A follow-up would have waited for a turn of its own, answered "Took it next turn.".
+  const daemon = await first.restart({ model: [callTool('hold'), callTool('thread_send', { thread: child.id, text: 'Use ISO dates instead.' }), say('Sent.'), say('Switched to ISO dates.'), say('Took it next turn.')] })
+  await daemon.call('thread.send', { thread: child.id, text: 'go' })
+  await daemon.until(async () => (await daemon.transcript(child.id)).includes('"hold"'), 'the child to hold')
+  await daemon.call('thread.send', { thread: parent.id, text: 'correct it' })
+  await daemon.idle(parent.id)
+  // Steering, not waiting for the turn to end.
+  const { value } = await daemon.call<{ value: { docs: Record<string, { items?: { mode: string }[] }> } }>('thread.watch', { thread: child.id })
+  expect(value.docs['pi.inbox']?.items?.map((item) => item.mode)).toEqual(['steer'])
+  release()
+  await daemon.idle(child.id)
+  const entries = await daemon.transcript(child.id)
+  const note = entries.indexOf('Use ISO dates instead.')
+  expect(note).toBeGreaterThan(entries.indexOf('"held"'))
+  expect(entries.indexOf('Switched to ISO dates.')).toBeGreaterThan(note)
+  expect(entries).not.toContain('Took it next turn.')
+  await daemon.close()
+})
+
 it("lets an agent archive another thread, and its own once its turn ends; told what archiving did, or that it was refused", async () => {
   // Refuses to archive the thread titled Kept; says what it did when archiving another.
   const keeper = defineDaemonExtension({

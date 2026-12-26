@@ -82,10 +82,10 @@ export function createRemoteLanes<S extends RemoteState>({
   /** The "Lanes may run on" setting. */
   const allowedOn = () => superego.settings.get<string | null>(SETTINGS.machines)
 
-  /** A message to a lane there from its lead, signed in words: a link would name a thread of that machine. */
+  /** A message to a lane there from its lead, signed in words (a link would name a thread of that machine): at work, it steers. */
   async function sendToRemote(leadThread: ThreadInfo, link: string, thread: string, body: string) {
     const text = `From the thread that started you, "${leadThread.title}" (thread ${leadThread.id} on ${superego.machine.name}):\n\n${body.trim()}`
-    await remoteCall(link, 'thread.send', { thread, text, whenBusy: 'followUp' })
+    await remoteCall(link, 'thread.send', { thread, text, whenBusy: 'steer' })
   }
 
   /** The commit of this machine's main each project was last mirrored at on each machine, by `machine:project`. */
@@ -464,7 +464,7 @@ export function createRemoteLanes<S extends RemoteState>({
           if (now === 'error') failed[key] = { since: lane.activeAt, title: lane.title, ...(lane.status.msg ? { msg: lane.status.msg } : {}) }
           const current = await state.get(leadId)
           const note = current?.held?.[key]
-          if (!current?.paused && note && !current.sending?.[key] && now !== 'working' && now !== 'blocked') {
+          if (!current?.paused && note && !current.sending?.[key]) {
             if (await delivery.deliver(leadThread, key, note) === 'waiting') problems[key] = 'Waiting to confirm lane access before sending.'
           }
           if (now === 'working') {

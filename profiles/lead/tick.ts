@@ -118,12 +118,12 @@ export function createLaneTick<S extends TickState>({
     return { activity, stalled }
   }
 
-  /** Held notes delivered to the lanes free for them; an external-agent lead's one slot takes one at a time. */
+  /** Held notes delivered (a steer to a lane at work); an external-agent lead's one slot takes one at a time. */
   async function deliverHeld(leadThread: ThreadInfo, lanes: ThreadInfo[], problems: Record<string, string>) {
     const current = await state.get(leadThread.id)
     for (const lane of lanes) {
       const note = current?.held?.[lane.id]
-      if (!note || current.sending?.[lane.id] || lane.status.state === 'working' || lane.status.state === 'blocked') continue
+      if (!note || current.sending?.[lane.id]) continue
       const delivered = await delivery.deliver(leadThread, lane.id, note)
       if (delivered === 'waiting') problems[lane.id] = 'Waiting to confirm lane access before sending.'
       if (externalAgent(leadThread) && (delivered === 'sent' || delivered === 'slot')) break

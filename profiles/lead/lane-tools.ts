@@ -1,4 +1,4 @@
-// Lead's lane_* tools: starting (or queueing), sending/dropping held notes, reading, dismissing stalls, listing,
+// Lead's lane_* tools: starting (or queueing), sending (a steer to a working lane), reading, dismissing stalls, listing,
 // archiving, and landing lanes, here or on another machine.
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
@@ -7,20 +7,19 @@ import {
   bool, defineTool, int, obj, opt, str,
   type DaemonApi, type MachineEntry, type ThreadActivity, type ThreadInfo,
 } from 'superego'
-import { describe, type HeldNote, type LaneActivity, type LaneReview, type LanesAsleep, type LeadPaused, type Proof } from './shared.ts'
+import { describe, type HeldNote, type LaneReview, type LanesAsleep, type LeadPaused, type Proof } from './shared.ts'
 import { reviewName, waitsOnReview } from './review.ts'
 import { landTool, type lander, type LaneAt } from './land.ts'
 import { linkTo, named, Resting, resting, type Remote } from './remote.ts'
 import { externalAgent } from './slots.ts'
 import { marker, type EnqueueResult, type Launching, type Queued, type Start } from './delivery.ts'
 import { noWorktree } from './remote-lanes.ts'
-import { callWords, minutes, onBoard, outcomeOf } from './tick.ts'
+import { minutes, onBoard, outcomeOf } from './tick.ts'
 
 const MINUTE = 60_000
 const ANSWER_CLIP = 6_000
 
 const text = (value: string) => ({ output: [{ type: 'text' as const, text: value }] })
-const doing = (activity: LaneActivity | undefined) => activity ? `, in ${callWords(activity)}` : ''
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 const wholePath = (folder: string, path: string) =>
   path === '~' ? homedir() : path.startsWith('~/') ? resolve(homedir(), path.slice(2)) : resolve(folder, path)
@@ -81,8 +80,7 @@ export type LaneToolsDeps<S extends LaneToolsState> = {
       | { status: 'refused'; problem: string }
       | { status: 'uncertain'; problem: string }
     >
-    enqueue(leadThread: ThreadInfo, key: string, lane: ThreadInfo, body: string, replace?: boolean): Promise<EnqueueResult>
-    drop(leadId: string, key: string, revision: string, from: 'held' | 'sending'): Promise<unknown>
+    enqueue(leadThread: ThreadInfo, key: string, lane: ThreadInfo, body: string): Promise<EnqueueResult>
   }
   laneNow(leadId: string, thread: string, machine?: string): Promise<LaneNow>
   laneOf(leadId: string, thread: string, machine?: string): Promise<FoundLane>
@@ -190,52 +188,29 @@ export function createLaneTools<S extends LaneToolsState>({
     }),
     defineTool({
       name: 'lane_send',
-      description: "Send a lane a follow-up: now if it's free; if it's working or waiting on the user, as one held note " +
-        "delivered once it's free. More sends add to the note; `replace: true` replaces it.",
-      parameters: obj({ thread: str({ minLength: 1 }), text: str({ minLength: 1 }), replace: opt(bool()), machine: machineParam() }),
-      async execute({ thread: laneId, text: body, replace, machine }, api) {
+      description: "Send a lane a message. Free, it starts on it; working, it takes it in after its current step; " +
+        'waiting on the user, once they answer. Each send goes as it is sent.',
+      parameters: obj({ thread: str({ minLength: 1 }), text: str({ minLength: 1 }), machine: machineParam() }),
+      async execute({ thread: laneId, text: body, machine }, api) {
         const id = leadOf(api.conversationId)
         const leadThread = await superego.threads.get(id)
         slots.markParentActive(leadThread)
-        const { key, lane, name, activity } = await laneNow(id, laneId, machine)
+        const { key, lane, name } = await laneNow(id, laneId, machine)
         if (lane.archived) throw new Error(`${name} is archived; unarchive it first.`)
 
-        const result = await delivery.enqueue(leadThread, key, lane, body, replace)
+        const result = await delivery.enqueue(leadThread, key, lane, body)
         if (result.status === 'sent') {
           void poke()
-          return text(`Sent to ${name}.`)
+          const when = lane.status.state === 'working' ? ': it takes it in after its current step'
+            : lane.status.state === 'blocked' ? ': it is waiting on the user, and takes it in once they answer' : ''
+          return text(`Sent to ${name}${when}.`)
         }
         if (result.status === 'blocked') return text(`Delivery to ${name} pending or unconfirmed. Check the board. Don't resend.`)
         if (result.status === 'waiting') return text(`Saved a note for ${name}. Check the board for delivery. Don't resend.`)
-        const noteWords = result.note.count > 1 ? `Added to the held note (${result.note.count} in it)` : replace ? 'Replaced the held note' : 'Held your note'
-        if (result.reason === 'paused') {
-          return text(`${name} is paused on a usage limit. ${noteWords}: it goes after the user resumes on the board. ` +
-            'No need to send again; lane_drop_note cancels it.')
-        }
-        if (result.reason === 'slot') {
-          return text(`${name} is waiting for the single execution slot. ${noteWords}: it goes as one message when the slot is free (end your turn so it can run). ` +
-            'No need to send again; lane_drop_note cancels it.')
-        }
-        const now = Date.now()
-        const how = lane.status.state === 'blocked'
-          ? 'is waiting on the user'
-          : `is working (last progress ${minutes(now - lane.activeAt)} ago${doing(await activity())})`
-        return text(`${name} ${how}. ${noteWords}: it goes as one message when the lane is free. ` +
-          'No need to send again; lane_drop_note cancels it.')
-      },
-    }),
-    defineTool({
-      name: 'lane_drop_note',
-      description: "Cancel a lane's held note before delivery.",
-      parameters: obj({ thread: str({ minLength: 1 }), machine: machineParam() }),
-      async execute({ thread: laneId, machine }, api) {
-        const id = leadOf(api.conversationId)
-        const held = (await state.get(id))?.held ?? {}
-        // Its key without reaching it: a note for a lane whose machine is away can be dropped too.
-        const key = !machine && held[laneId] ? laneId : await laneOf(id, laneId, machine).then((f) => f.local ? f.local.id : f.key)
-        if (!held[key]) return text(`No note held for ${laneId}.`)
-        await delivery.drop(id, key, held[key].revision, 'held')
-        return text(`Dropped the note held for ${laneId}.`)
+        const noteWords = result.note.count > 1 ? `Added to the held note (${result.note.count} in it)` : 'Held your note'
+        return text(result.reason === 'paused'
+          ? `${name} is paused on a usage limit. ${noteWords}: it goes after the user resumes on the board. No need to send again.`
+          : `${name} is waiting for the single execution slot. ${noteWords}: it goes as one message when the slot is free (end your turn so it can run). No need to send again.`)
       },
     }),
     defineTool({

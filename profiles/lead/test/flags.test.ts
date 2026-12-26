@@ -136,12 +136,12 @@ it("flags a lane's report as Proof on its row: sent back with their words, then 
   await t.window!.until(() => [...document.querySelectorAll('.transcript > .msg--by .msg__bubble')].some((bubble) => bubble.textContent === 'Add a test first.'), 'the instruction visible in the lane')
 }, 40_000)
 
-it("flags a stalled lane on its row: a reply held for the lane, It's fine lets it be", async () => {
+it("flags a stalled lane on its row: a reply steers the lane, It's fine lets it be", async () => {
   const hold = t.hold('tests')
   await t.up({ tickMs: 100, stallMs: 300 }, [callTool('bash', { command: hold.command }), say('Noted.'), say('Noted.'), say('Noted.'), say('Done.')])
   const lead = await t.daemon!.thread(undefined, { title: 'Lead' })
   const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
-  const lane = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'Tests', prompt: 'Run them' })
+  const lane = await t.parent.start({ parent: lead.id, title: 'Tests', prompt: 'Run them' })
   await watched.until((b) => Boolean(b.stalled[lane.id]), 'stalled')
   expect(watched.value.stalled[lane.id]!.title).toBe('Tests')
 
@@ -153,10 +153,10 @@ it("flags a stalled lane on its row: a reply held for the lane, It's fine lets i
   expect([...stalled()!.querySelectorAll('.lead-board__flagkind, button')].map((b) => b.textContent)).toEqual(['Stalled', 'It’s fine', 'Tell it…'])
   expect($('.thread__scroll .ask')).toBeNull()
 
-  // A reply, while it works: held for the lane, the lead told.
+  // A reply, while it works: it steers the lane (in after its current step), the lead told.
   await reply(stalled()!, 'Skip the slow ones.')
-  await watched.until((b) => b.held[lane.id]?.text === 'Skip the slow ones.', 'held for the lane')
-  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `On the board, the user wrote to [Tests](thread:${lane.id}) about its stall (held it for when the lane is free):\n→ Skip the slow ones.`)) > 0, 'the lead told')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `On the board, the user wrote to [Tests](thread:${lane.id}) about its stall (sent it):\n→ Skip the slow ones.`)) > 0, 'the lead told')
+  expect(watched.value.held[lane.id]).toBeUndefined()
 
   // It's fine: the stall let be, the flag gone, the lead told without being woken.
   button(stalled()!, 'fine').click()

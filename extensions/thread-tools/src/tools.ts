@@ -18,7 +18,7 @@ export type ThreadsHost = {
   info(id: string): Promise<ThreadInfo | undefined>
   list(): Promise<ThreadInfo[]>
   start(parent: string, params: NewChild): Promise<ThreadInfo>
-  /** Send it a message from thread `from`. */
+  /** Send it a message from thread `from`: while it works, a steer, going in after its current step. */
   send(id: string, text: string, from: string): Promise<void>
   /** Its last answer, as text, if it has one. */
   answer(id: string): Promise<string | undefined>
@@ -99,7 +99,7 @@ function placeOf(host: Pick<ThreadsHost, 'info' | 'list' | 'answer' | 'hostname'
       if (!offers(found, 'thread-read')) throw new Error(`${found.label} runs a Superego that can't read its threads from here: update it`)
       return call('thread.read', { thread: id, wait })
     },
-    send: async (id, message) => { await call('thread.send', { thread: id, text: message, whenBusy: 'followUp' }) },
+    send: async (id, message) => { await call('thread.send', { thread: id, text: message, whenBusy: 'steer' }) },
     name: (thread) => `"${thread.title}" (thread ${thread.id} on ${found.label})`,
   }
 }
@@ -212,7 +212,8 @@ export function threadTools(host: ThreadsHost) {
       readTool(host),
       defineTool({
         name: 'thread_send',
-        description: 'Send another thread a message, from this one: it goes in when that thread is next free.',
+        description: 'Send another thread a message, from this one. Free, it starts on it; working, it takes it in after its ' +
+          'current step; waiting on its user, once they answer.',
         parameters: obj({ thread: str(), text: str({ minLength: 1 }), machine: MACHINE }),
         async execute({ thread: id, text: message, machine }, api) {
           const from = await here(api.conversationId)

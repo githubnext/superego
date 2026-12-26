@@ -1,6 +1,6 @@
 // Lead's daemon half, for the threads of its profile (and of profiles extending it): the leads.
 // - Lanes: lane_start (a child thread, in a worktree if asked; beyond the cap, queued),
-//   lane_send (one held note per working lane, delivered when it's free), lane_drop_note, lane_read, lane_dismiss_stall,
+//   lane_send (at once, a steer to a working lane; held while paused or the one slot is taken), lane_read, lane_dismiss_stall,
 //   lane_list, lane_archive, lane_land. A lane may run on another machine this one reaches (`machine`): started there for the lead
 //   (`parentAt`), in a worktree from this machine's main mirrored there, read and reported by the tick, landed here by
 //   lane_land (land.ts; remote.ts has what those share).
@@ -703,9 +703,9 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       const slots = createSlots({ superego, state, live, capOf, withSlots })
       slots.registerMethods()
 
-      /** Send a lane a message from its lead (signed as from it). */
+      /** Send a lane a message from its lead (signed as from it): at work, it steers, going in after its current step. */
       async function sendToLane(leadThread: ThreadInfo, laneId: string, body: string) {
-        await superego.threads.send(laneId, body.trim(), { whenBusy: 'followUp', from: leadThread.id })
+        await superego.threads.send(laneId, body.trim(), { whenBusy: 'steer', from: leadThread.id })
       }
 
       // Lanes on other machines.

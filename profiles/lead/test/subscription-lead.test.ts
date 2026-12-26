@@ -25,7 +25,7 @@ const FAKE_CLAUDE = fileURLToPath(new URL('./fake-lead-claude.mjs', import.meta.
 const FAKE_AGY = fileURLToPath(new URL('./fake-lead-agy.mjs', import.meta.url))
 
 const LEAD_TOOLS = [
-  'lane_start', 'lane_send', 'lane_drop_note', 'lane_read', 'lane_dismiss_stall', 'lane_list', 'lane_archive', 'lane_land',
+  'lane_start', 'lane_send', 'lane_read', 'lane_dismiss_stall', 'lane_list', 'lane_archive', 'lane_land',
   'board_plan', 'board_ask', 'board_close', 'board_clear',
 ]
 const THREAD_TOOLS = ['thread_start', 'thread_read', 'thread_send', 'thread_list', 'thread_machines', 'thread_archive']

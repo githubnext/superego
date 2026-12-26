@@ -1,4 +1,6 @@
-// Real profile store and lane transcripts, with faults confined to the lead's transport and store boundaries.
+// Held notes: what lane_send keeps while it can't go (here, the lead paused on a usage limit), and the delivery that
+// follows (claimed, sent, acknowledged or left unconfirmed), never replayed. Real profile store and lane transcripts,
+// with faults confined to the lead's transport and store boundaries.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
@@ -19,6 +21,10 @@ export default { ...extension, setup(api) {
   api.method('lead.startTestLane', ({ id }) => api.threads.start({ parent: id, title: 'Build', prompt: 'Build', profile: mode === 'excluded' ? 'no-reports' : undefined }))
   api.method('lead.release', () => { release(); return null })
   api.method('lead.notes', async ({ id }) => ({ state: await store.get(id), attempts, paused }))
+  api.method('lead.pause', ({ id, paused }) => store.update(id, s => {
+    const { paused: _, ...rest } = s ?? {}
+    return paused ? { ...rest, paused: { kind: 'quota', agent: 'pi', agentTitle: 'Pi', reason: 'Usage limit', at: Date.now(), source: { thread: id, title: 'Lead', role: 'lead' } } } : rest
+  }).then(() => null))
   api.method('lead.legacy', ({ id }) => store.update(id, s => ({ ...s, held: { '999': { text: 'Legacy note', at: 1, count: 1 } } })).then(() => null))
   async function send(dispatch) {
     attempts++
@@ -101,7 +107,7 @@ async function started(remote: boolean, mode: string) {
     ...remote ? [] : [say('Finished'), ...mode === 'excluded' ? [say('Received')] : []],
     ...mode === 'overlap' ? [callTool('lane_send', { thread, text: 'NoteBeta' }),
       callTool('lane_send', { thread, text: 'NoteGamma' }), say('Queued')] : [],
-    ...mode === 'append' || mode === 'replaceFree' ? [callTool('lane_send', { thread, text: 'NoteBeta', replace: mode === 'replaceFree' }), say('Sent')] : [],
+    ...mode === 'append' ? [callTool('lane_send', { thread, text: 'NoteBeta' }), say('Sent')] : [],
     ...mode === 'archive' ? [callTool('lane_archive', { thread }), say('Refused')] : [],
     say('Noted'), say('Next'), say('Done'),
   ], remote ? lane : [], !remote && mode === 'transform' ? [pause] : [],
@@ -118,10 +124,18 @@ async function started(remote: boolean, mode: string) {
   await target.waitFor(thread, async () => (await target.toolCalls(thread)).length > 0, 'working')
   const read = () => mac.call<{ state: State; attempts: number; paused: boolean }>('lead.notes', { id })
   const board = await mac.watch<Board>(BOARD, { scope: id })
+  // Paused, the note is held; else, the lane at work, it would steer it at once.
+  await mac.call('lead.pause', { id, paused: true })
   await mac.send(id, 'Follow up')
   const [key, original] = Object.entries((await read()).state.held!)[0]!
   expect(original.text).toBe('NoteAlpha')
-  if (!['away', 'handoff', 'unknown', 'excluded'].includes(mode)) work.release()
+  // Kept held (`away`, `handoff`); tried while the lane still works (ownership unconfirmed); or sent once it's free.
+  if (['unknown', 'excluded'].includes(mode)) await mac.call('lead.pause', { id, paused: false })
+  else if (!['away', 'handoff'].includes(mode)) {
+    work.release()
+    await target.idle(thread)
+    await mac.call('lead.pause', { id, paused: false })
+  }
   return { mac, box, target, thread, lead, id, read, board, key, original, work, entered: () => entered, resume }
 }
 
@@ -137,7 +151,7 @@ it('keeps a held note available to drop across a real disconnect', async () => {
   expect((await read()).attempts).toBe(0)
 }, 25_000)
 
-it.each(['append', 'replaceFree', 'preflight'])('linked preflight: %s', async mode => {
+it.each(['append', 'preflight'])('linked preflight: %s', async mode => {
   const { mac, box, read, thread, id } = await started(true, mode)
   await mac.until(async () => (await read()).paused, 'before claim')
   if (mode !== 'preflight') await mac.send(id, 'Write while free')
@@ -146,7 +160,7 @@ it.each(['append', 'replaceFree', 'preflight'])('linked preflight: %s', async mo
   await box.waitFor(thread, async () => (await box.transcript(thread)).includes(expected), 'received')
   await ticks(3)
   expect((await read()).attempts).toBe(1)
-  expect((await box.transcript(thread)).includes('NoteAlpha')).toBe(mode !== 'replaceFree')
+  expect(await box.transcript(thread)).toContain('NoteAlpha')
 }, 25_000)
 
 it('keeps the lane and note on archive failure, and the note after external archive', async () => {
@@ -332,6 +346,7 @@ it('delivers a held linked note after handoff to the continuing lead', async () 
   const { thread: next } = await mac.call<{ thread: string }>('thread.handoff', { thread: id })
   const board = await mac.watch<Board>(BOARD, { scope: next })
   await board.until(b => Boolean(b.held[key]), 'held note transferred')
+  await mac.call('lead.pause', { id: next, paused: false })
   work.release()
   await box.waitFor(thread, async () => (await box.transcript(thread)).includes('NoteAlpha'), 'continuation delivered')
   expect((await box.transcript(thread)).split('NoteAlpha')).toHaveLength(2)
@@ -363,8 +378,9 @@ it.each([true, false])('accepts the Proof reply once even if the lead relay fail
   await mac.dispatch('lead.sendBack', { id, lane, flag: 'proof', text: 'Add tests first' })
   expect(await mac.transcript(id)).toContain('relay refused')
   if (busy) {
+    // At work, it steers the lane: nothing held.
     const { state } = await mac.call<{ state: State }>('lead.notes', { id })
-    expect(state.held![lane]!.count).toBe(1)
+    expect(state.held?.[lane]).toBeUndefined()
     work.release()
   }
   await mac.waitFor(lane, async () => (await mac.transcript(lane)).includes('Add tests first'), 'reply delivered')

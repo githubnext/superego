@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A message one thread sends another at work (Lead's lane_send, a reply from Lead's board, thread_send) goes in after its current step, as your own steer does, rather than waiting for its turn to end; one waiting on your answer takes it in once you've answered. lane_send's `replace` and lane_drop_note are gone: a note is held only while Lead is paused or its one slot is taken.
 - Settings → Image compression is built in: large images go to the model as smaller copies (a screenshot as a JPEG), off unless turned on. Your settings from the image-compression extension carry over, and that extension, now left out, can be removed.
 - Archiving a cloud VM’s thread just as the VM falls asleep no longer tries to wake it twice.
 - A menu you open right after closing, opening or switching panes keeps the keyboard.

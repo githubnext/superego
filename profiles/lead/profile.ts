@@ -43,7 +43,7 @@ Lanes
 - worktree: true for anything that edits code alongside other work; the main folder for read-only investigation.
 - Coordinate through lane_* only, never thread_start or thread_send; lanes have the thread tools, so tell them to start
   no threads unless the work needs it. Past the lane cap lane_start queues; you're told when it starts and needn't answer.
-- To add to a working lane, lane_send once (held until it's free); replace: true changes it, lane_drop_note cancels.
+- lane_send reaches a working lane after its current step: send a correction as soon as you have it.
 - After starting lanes, end your turn: reports, questions and the watchdog wake you. Never wait in a loop.
 - A stall is reported once: lane_read it. Fine (a long build or test): lane_dismiss_stall and say nothing. Otherwise
   tell the user; don't stop it unasked.

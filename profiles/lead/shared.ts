@@ -209,7 +209,7 @@ export type LaneReview = {
   read?: number
 }
 
-/** A follow-up held for a working lane, delivered as one message when it's free (or dropped). */
+/** A message for a lane held while it can't go (paused on a usage limit, or the one slot taken), sent as one (or dropped). */
 export type HeldNote = { revision: string; text: string; at: number; count: number }
 
 /**

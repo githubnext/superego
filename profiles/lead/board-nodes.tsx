@@ -347,7 +347,7 @@ function InspectBlock({ machine, note, changes, said, proven }: {
       )}
       {note && (
         <div>
-          <div className="lead-board__heldhead">{note.count === 1 ? 'Held note' : `${note.count} held notes`}, sent when the lane is free</div>
+          <div className="lead-board__heldhead">{note.count === 1 ? 'Held note' : `${note.count} held notes`}</div>
           <Markdown text={note.text} compact />
         </div>
       )}

@@ -50,7 +50,7 @@ export type ActionsDeps<S extends ActionsState> = {
     findLaunch(leadId: string, request: Launching, link: MachineEntry | undefined): Promise<ThreadInfo | undefined>
     register(leadId: string, request: Launching, lane: ThreadInfo, label: string | undefined, fromQueue: boolean): Promise<unknown>
     drop(leadId: string, key: string, revision: string, from: 'held' | 'sending'): Promise<unknown>
-    enqueue(leadThread: ThreadInfo, key: string, lane: ThreadInfo, body: string, replace?: boolean): Promise<EnqueueResult>
+    enqueue(leadThread: ThreadInfo, key: string, lane: ThreadInfo, body: string): Promise<EnqueueResult>
   }
   land: ReturnType<typeof lander>
   landing: ReturnType<typeof landingOf>
@@ -270,7 +270,7 @@ export function registerActions<S extends ActionsState>({
   }))
 
   // The user's words to a lane from its row on the board (a Proof's Send back, a stalled or failed lane's reply, by
-  // `flag`): sent to the lane (held as lane_send holds a note, while it works or asks), and the lead told, so it
+  // `flag`): sent to the lane as lane_send sends it (steering it while it works), and the lead told, so it
   // doesn't land it.
   superego.action(defineAction({
     id: 'lead.sendBack', title: 'Send a lane your words from the board', expose: ['ui'],
@@ -288,11 +288,11 @@ export function registerActions<S extends ActionsState>({
         ? 'sent it'
         : result.status === 'blocked'
           ? 'delivery pending or unconfirmed; check the board, don’t resend'
-          : result.status === 'held' && result.reason === 'paused'
-            ? 'held it while paused on a usage limit'
-            : result.status === 'held' && result.reason === 'slot'
-              ? 'held it for when a slot is free'
-              : 'held it for when the lane is free'
+          : result.status === 'waiting'
+            ? 'saved it, waiting to confirm lane access'
+            : result.reason === 'paused'
+              ? 'held it while paused on a usage limit'
+              : 'held it for when a slot is free'
       void poke()
       const where = flag === 'proof' ? `On the board, the user sent ${name} back instead of landing it` : `On the board, the user wrote to ${name} about its ${flag === 'stalled' ? 'stall' : 'failure'}`
       // The lane has accepted the reply. A failure to notify the lead must not offer a retry of it.

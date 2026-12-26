@@ -1,15 +1,15 @@
 // Lead's lanes, in a real daemon (./harness.ts):
 // - the watchdog and what each lane (and the lead itself) is doing;
 // - lane_start: lanes with the thread tools, never as a Lead; beyond the cap, queued and started as one finishes;
-// - lane_send: one held note per working lane, delivered when it's free, or dropped on the board;
+// - lane_send: a steer into a working lane, after its current step; held while paused, or dropped on the board;
 // - reports with the lane's worktree changes and merge, kept past the archive until dismissed or cleared.
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import type { DaemonExtension, Json, Project, ThreadInfo, Worktree } from 'superego'
-import { callTool, say, testDaemon, type Turn } from 'superego/testing'
+import { callTool, callTools, say, testDaemon, type Turn } from 'superego/testing'
 import { BOARD, LANES, LANES_PROFILE, PANE, type Board, type Lane } from '../shared.ts'
-import { bundled, git, interrupted, leadTest, ticks } from './harness.ts'
+import { bundled, editable, git, interrupted, leadTest, ticks } from './harness.ts'
 
 const t = leadTest()
 const { up, said, lanesOf, showBoard, repo } = t
@@ -198,7 +198,7 @@ it('queues lane_start beyond the cap, and starts the queued as a lane finishes',
   await watched.until((x) => x.queued.length === 0, 'the queue empty')
 }, 20_000)
 
-it('holds lane_sends to a working lane as one note, and delivers it once the lane is free', async () => {
+it('steers lane_sends into a working lane: each goes in after a step, before its turn ends', async () => {
   const work = t.hold('work')
   await up({ tickMs: 100 }, [
     // The lane: in bash until let go.
@@ -207,9 +207,11 @@ it('holds lane_sends to a working lane as one note, and delivers it once the lan
     callTool('lane_send', { thread: '10', text: 'First note' }),
     callTool('lane_send', { thread: '10', text: 'Second note' }),
     say('Sent both.'),
-    // The lane: its first turn done, then the note.
-    say('First pass done.'),
-    say('Handled both at once.'),
+    // The lane, in the same turn: the first note after its bash, the second after its next step.
+    callTool('bash', { command: 'true' }),
+    say('Handled both.'),
+    // A turn of its own, had either waited for the first to end.
+    say('Handled it later.'),
   ])
   const lead = await t.daemon!.thread(undefined, { title: 'Lead' })
   const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
@@ -218,44 +220,78 @@ it('holds lane_sends to a working lane as one note, and delivers it once the lan
   await watched.until((b) => b.activity[lane.id]?.subject === work.command, 'the lane in bash')
 
   await t.daemon!.send(lead.id, 'Nudge twice')
-  await watched.until((b) => b.held[lane.id]?.count === 2, 'two notes in one held note')
-  expect(watched.value.held[lane.id]!.text).toContain('First note')
-  expect(watched.value.held[lane.id]!.text).toContain('Second note')
-  expect(await t.daemon!.transcript(lead.id)).toContain('Added to the held note (2 in it)')
-  // Held for as long as the lane works.
-  await ticks(2)
-  expect(watched.value.held[lane.id]?.count).toBe(2)
+  await t.daemon!.idle(lead.id)
+  expect(await said(lead.id, 'Sent to [Ziplines](thread:10): it takes it in after its current step.')).toBeGreaterThan(0)
+  expect(watched.value.held[lane.id]).toBeUndefined()
+  const { value } = await t.daemon!.call<{ value: { docs: Record<string, { items?: { mode: string }[] }> } }>('thread.watch', { thread: lane.id })
+  expect(value.docs['pi.inbox']?.items?.map((item) => item.mode)).toEqual(['steer', 'steer'])
 
   work.release()
-  await watched.until((b) => !b.held[lane.id], 'the note delivered')
-  await t.daemon!.waitFor(lane.id, async () => (await t.daemon!.transcript(lane.id)).includes('Handled both at once.'), 'the lane answered it', 10_000)
-  expect(await said(lane.id, 'From [Lead]')).toBe(1)
-  expect(await t.daemon!.transcript(lane.id)).toContain('First note')
-  expect(await t.daemon!.transcript(lane.id)).toContain('Second note')
+  await t.daemon!.waitFor(lane.id, async () => (await t.daemon!.transcript(lane.id)).includes('Handled both.'), 'the lane answered them', 10_000)
+  await t.daemon!.idle(lane.id)
+  const transcript = await t.daemon!.transcript(lane.id)
+  expect(await said(lane.id, 'From [Lead]')).toBe(2)
+  expect(transcript.indexOf('First note')).toBeLessThan(transcript.indexOf('Second note'))
+  expect(transcript.indexOf('Second note')).toBeLessThan(transcript.indexOf('Handled both.'))
+  expect(transcript).not.toContain('Handled it later.')
 }, 25_000)
 
-it('drops a held note from the board before it is delivered', async () => {
+it('steers a lane waiting on the user: its note goes in once they answer, before the lane goes on', async () => {
+  await up({ tickMs: 100 }, [
+    // The lane asks; the lead sends it a note meanwhile; then the lane, answered, goes on with both.
+    callTools({ name: 'ask_user', id: 'q', args: { question: 'Which colour?' } }),
+    callTool('lane_send', { thread: '10', text: 'Keep it accessible' }),
+    say('Sent.'),
+    say('Blue, with enough contrast.'),
+    say('Later.'),
+  ])
+  const lead = await t.daemon!.thread(undefined, { title: 'Lead' })
+  const lane = await t.parent.start({ parent: lead.id, title: 'Colours', prompt: 'Pick a colour' })
+  await t.daemon!.waitFor(lane.id, (info) => info.status.state === 'blocked', 'the lane asking')
+
+  await t.daemon!.send(lead.id, 'Nudge it')
+  await t.daemon!.idle(lead.id)
+  expect(await said(lead.id, 'Sent to [Colours](thread:10): it is waiting on the user, and takes it in once they answer.')).toBeGreaterThan(0)
+  // Not in while the user answers.
+  expect((await t.daemon!.info(lane.id)).status.state).toBe('blocked')
+  expect(await t.daemon!.transcript(lane.id)).not.toContain('Keep it accessible')
+
+  await t.daemon!.dispatch('agent-ui.answer', { id: 'q', text: 'blue' })
+  await t.daemon!.waitFor(lane.id, async () => (await t.daemon!.transcript(lane.id)).includes('Blue, with enough contrast.'), 'the lane went on', 10_000)
+  await t.daemon!.idle(lane.id)
+  const transcript = await t.daemon!.transcript(lane.id)
+  expect(transcript.indexOf('The user answered: blue')).toBeLessThan(transcript.indexOf('Keep it accessible'))
+  expect(transcript.indexOf('Keep it accessible')).toBeLessThan(transcript.indexOf('Blue, with enough contrast.'))
+  expect(transcript).not.toContain('Later.')
+}, 25_000)
+
+/** Paused on a usage limit, as the lead's own agent hit one. */
+const PAUSED = (lead: ThreadInfo) => ({ kind: 'quota', agent: 'pi', agentTitle: 'Pi', reason: 'Usage limit', at: Date.now(), source: { thread: lead.id, title: lead.title, role: 'lead' } })
+
+it('holds lane_sends while paused, and drops the held note from the board before it is delivered', async () => {
   const work = t.hold('work')
   await up({ tickMs: 100 }, [
     callTool('bash', { command: work.command }),
     callTool('lane_send', { thread: '10', text: 'Stale reminder' }),
     say('Held.'),
     say('Finished clean.'),
-  ])
+  ], [], editable({ tickMs: 100 }))
   const lead = await t.daemon!.thread(undefined, { title: 'Lead' })
   const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
   const lane = await t.parent.start({ parent: lead.id, title: 'Ziplines', prompt: 'Start slow' })
   await watched.until((b) => Boolean(b.activity[lane.id]), 'the lane working')
 
+  await t.daemon!.call('lead.edit', { id: lead.id, patch: { paused: PAUSED(lead) } })
   await t.daemon!.send(lead.id, 'Queue note')
   await watched.until((b) => b.held[lane.id]?.count === 1, 'the note held')
+  expect(await said(lead.id, 'is paused on a usage limit. Held your note')).toBeGreaterThan(0)
 
   const pane = await (await showBoard(lead)).render({ pane: { kind: PANE }, thread: lead.id })
   await t.window!.until(() => pane.text().includes('1 note held'), 'the held note on the board')
   await pane.click('button[title="Drop held note (c)"]')
   await watched.until((b) => !b.held[lane.id], 'the note dropped')
 
-  // Free, and reported on the tick that would have delivered it, after its held notes.
+  await t.daemon!.call('lead.edit', { id: lead.id, patch: { paused: null } })
   work.release()
   await t.daemon!.idle(lane.id)
   await watched.until((b) => b.reports.some((r) => r.id === lane.id), 'its report')

@@ -1542,16 +1542,10 @@ export function leadBoard(options: BoardOptions = {}) {
       superego.tool('lane_send', {
         icon: ChatTextIcon,
         verbs: ['Sent to lane', 'Sending to lane', 'Send to lane failed'],
-        verb: (c) => /(Held your note|Added to the held note|Replaced the held note)/.test(c.result?.text ?? '') ? 'Held note for' : undefined,
+        verb: (c) => /(Held your note|Added to the held note)/.test(c.result?.text ?? '') ? 'Held note for' : undefined,
         subject: refSubject,
         phrase: (n) => `messaged ${n} ${n === 1 ? 'lane' : 'lanes'}`,
         weight: 2,
-      })
-      superego.tool('lane_drop_note', {
-        icon: XIcon,
-        verbs: ['Dropped note for', 'Dropping note for', 'Drop note failed'],
-        subject: refSubject,
-        phrase: (n) => `dropped ${n} ${n === 1 ? 'note' : 'notes'}`,
       })
       superego.tool('lane_read', {
         icon: ChatsIcon,

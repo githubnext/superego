@@ -1,8 +1,10 @@
-// Held-note delivery and launch-recovery state machines for Lead.
+// Note delivery and launch-recovery state machines for Lead.
 //
-// 1. Held-note delivery: `held` → `sending` (with a live `activeClaims` guard so a persisted `sending` from a crashed
-//    daemon is surfaced as unconfirmed rather than replayed) → acknowledged (following reciprocal handoff links) or
-//    unconfirmed (left in `sending` for the user to inspect and clear).
+// 1. Note delivery: a lane_send goes at once, steering a lane at work (after its current step; one waiting on the user,
+//    once they answer). It's held (`held`) only while it can't go yet: paused on a usage limit, or an external-agent
+//    lead's one slot taken by a run it would start. `held` → `sending` (with a live `activeClaims` guard so a persisted
+//    `sending` from a crashed daemon is surfaced as unconfirmed rather than replayed) → acknowledged (following
+//    reciprocal handoff links) or unconfirmed (left in `sending` for the user to inspect and clear).
 // 2. Launch recovery: `queued` → `launching` (with a durable `Lane request: <id>` marker in the opening message) →
 //    registered (renaming plan & question references and retiring the reservation in one write), refused (only on
 //    explicit `threadNotCreated`), or uncertain (holding its slot until `findLaunch` recovers it or the user releases it).
@@ -33,7 +35,7 @@ export type EnqueueResult =
   | { status: 'sent' }
   | { status: 'blocked' }
   | { status: 'waiting' }
-  | { status: 'held'; note: HeldNote; reason: 'paused' | 'lane' | 'slot' }
+  | { status: 'held'; note: HeldNote; reason: 'paused' | 'slot' }
 
 export type DispatchResult =
   | { status: 'started'; lane: ThreadInfo }
@@ -140,14 +142,15 @@ export function createDelivery<S extends DeliveryState>({
     const id = lead.id
     const serialLocal = !isRemoteKey(key) && Boolean(externalAgent(lead))
     const run = async (): Promise<DeliveryResult> => {
-      if (serialLocal) {
-        if ((await state.get(id))?.paused || await slots.externalSlotBusy(id)) return 'slot'
-      }
       let destination: LaneAt
+      // A lane in a run takes it as a steer: no run of its own, so no slot.
+      let starts = false
       try {
         destination = await laneNow(id, key)
         const { lane, remote } = destination
-        if (destination.key !== key || lane.archived || lane.status.state === 'working' || lane.status.state === 'blocked') return 'waiting'
+        if (destination.key !== key || lane.archived) return 'waiting'
+        starts = lane.status.state !== 'working' && lane.status.state !== 'blocked'
+        if (serialLocal && starts && ((await state.get(id))?.paused || await slots.externalSlotBusy(id))) return 'slot'
         if (remote) {
           if (lane.without?.includes('thread-reports') || lane.id !== remote.remote.thread ||
             lane.parentAt?.machine !== superego.machine.id || !await continues(lead, lane.parentAt.thread)) return 'waiting'
@@ -169,13 +172,14 @@ export function createDelivery<S extends DeliveryState>({
           return { ...s, held: withoutKey(s.held, key), sending: { ...s.sending, [key]: { ...note, revision } } }
         })
         if (next?.sending?.[key]?.revision !== revision || superego.signal.aborted) return 'waiting'
-        if (serialLocal) slots.claim(id, { thread: destination.lane.id, beforeActiveAt: destination.lane.activeAt, at: Date.now() })
+        const claims = serialLocal && starts
+        if (claims) slots.claim(id, { thread: destination.lane.id, beforeActiveAt: destination.lane.activeAt, at: Date.now() })
         try {
           await destination.send(lead, note.text)
           await acknowledge(id, key, revision)
           return 'sent'
         } catch (error) {
-          if (serialLocal) slots.releaseClaim(id, destination.lane.id)
+          if (claims) slots.releaseClaim(id, destination.lane.id)
           console.error(`lead: delivery to ${key} unconfirmed:`, error)
           activeClaims.delete(revision)
           await keep(id)
@@ -187,14 +191,15 @@ export function createDelivery<S extends DeliveryState>({
     return serialLocal ? withSlots(id, run) : run()
   }
 
-  // Free writers and board replies use the same slot as busy writers. Never overwrite an attempt.
-  async function enqueue(lead: ThreadInfo, key: string, lane: ThreadInfo, body: string, replace = false): Promise<EnqueueResult> {
+  // lane_send and board replies alike: kept as a held note first (added to one held already), then sent at once unless
+  // paused. Never overwrite an attempt.
+  async function enqueue(lead: ThreadInfo, key: string, lane: ThreadInfo, body: string): Promise<EnqueueResult> {
     if (lane.archived || (!isRemoteKey(key) && lane.parent !== lead.id)) throw new Error('Not an active lane of this lead')
     const revision = randomUUID()
     const next = await keep(lead.id, (s) => {
       const r = s.remote?.[key]
       if (isRemoteKey(key) && (!r || r.taken || r.archived)) throw new Error('This lane no longer belongs to the lead')
-      const before = !replace && s.held?.[key]
+      const before = s.held?.[key]
       const note: HeldNote = {
         revision, at: Date.now(), count: before ? before.count + 1 : 1,
         text: before ? `${before.text}\n\n---\n\n${body.trim()}` : body.trim(),
@@ -205,7 +210,6 @@ export function createDelivery<S extends DeliveryState>({
     if (note?.revision !== revision) return { status: 'waiting' }
     if (next?.sending?.[key]) return { status: 'blocked' }
     if (next?.paused) return { status: 'held', note, reason: 'paused' }
-    if (lane.status.state === 'working' || lane.status.state === 'blocked') return { status: 'held', note, reason: 'lane' }
     const delivered = await deliver(lead, key, note)
     if (delivered === 'slot') return { status: 'held', note, reason: 'slot' }
     return { status: delivered }

@@ -44,6 +44,18 @@ export const profile = (options: LeadOptions) => ({
   ...uiSources('board.tsx'),
   'lead.ts': `import { lead } from ${JSON.stringify(LEAD_MODULE)}\nexport default lead(${JSON.stringify(options)})\n`,
 })
+/** The profile as it ships, with its state to read (`lead.saved`) and patch (`lead.edit`: a null value removes its key). */
+export const editable = (options: LeadOptions) => ({
+  ...profile(options),
+  'lead.ts': `import { lead } from ${JSON.stringify(LEAD_MODULE)}
+const shipped = lead(${JSON.stringify(options)})
+export default { ...shipped, setup(api) {
+  const stored = api.state()
+  api.method('lead.saved', ({ id }) => stored.get(id))
+  api.method('lead.edit', ({ id, patch }) => stored.update(id, (s) => Object.fromEntries(Object.entries({ ...s, ...patch }).filter(([, v]) => v !== null))))
+  return shipped.setup(api)
+} }`,
+})
 /** Faults at dispatch, reply and registration, with real thread and profile stores. */
 export const interrupted = (cut: 'before' | 'local' | 'remote' | 'registration' | 'refusal') => ({
   ...profile({}),
@@ -169,8 +181,8 @@ export function leadTest() {
     fold: foldClock(),
     cleanups,
     /** Lead's daemon, its profile on `options`' timers, with the model's script and more extensions. */
-    up: async (options: LeadOptions, model: DaemonOptions['model'], more: DaemonOptions['extensions'] = []) =>
-      t.daemon = await testDaemon({ profileName: 'lead', profile: profile(options), model, extensions: extensions(more) }),
+    up: async (options: LeadOptions, model: DaemonOptions['model'], more: DaemonOptions['extensions'] = [], source = profile(options)) =>
+      t.daemon = await testDaemon({ profileName: 'lead', profile: source, model, extensions: extensions(more) }),
     /**
      * Lead's daemon reaching another, "box", whose lanes answer from `boxModel` (with the bundled extensions there too,
      * and Thread reports, which keeps its lanes the lead's): as the Mac's reaches workbox.

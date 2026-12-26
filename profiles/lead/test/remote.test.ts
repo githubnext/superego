@@ -210,15 +210,15 @@ it("says nothing of a machine away only for a moment (a laptop waking before its
   expect(await told(lead.id, 'is back')).toBe(0)
 }, 30_000)
 
-it('reaches a lane there to send it a note, read it and list it, by its id alone', async () => {
+it('reaches a lane there to steer it with a note, read it and list it, by its id alone', async () => {
   const build = t.hold('build')
   await t.upWithBox({ tickMs: 100 }, [
     callTool('lane_start', { prompt: 'Build', title: 'Build', machine: 'box' }), say('Started.'),
-    callTool('lane_send', { thread: '2', text: 'Also the docs' }), say('Held.'),
+    callTool('lane_send', { thread: '2', text: 'Also the docs' }), say('Sent.'),
     callTool('lane_read', { thread: '2' }), say('Read.'),
     callTool('lane_list', {}), say('Listed.'),
     say('Noted.'), say('Noted.'),
-  ], [callTool('bash', { command: build.command }), say('Built.'), say('Docs too.')])
+  ], [callTool('bash', { command: build.command }), say('Built, docs too.'), say('Docs later.')])
   const { here } = await project()
   const lead = await t.daemon!.thread('Build there', { cwd: here, title: 'Lead' })
   const [lane] = await boxLanes()
@@ -229,20 +229,23 @@ it('reaches a lane there to send it a note, read it and list it, by its id alone
   await t.daemon!.send(lead.id, 'Tell it about the docs')
   const name = `"Build" (thread 2 on box)`
   const results = async () => (await t.daemon!.toolCalls(lead.id)).map((c) => c.result?.text ?? '')
-  expect((await results()).at(-1)).toMatch(new RegExp(`^${name.replace(/[()]/g, '\\$&')} is working \\(last progress .*\\)\\. Held your note`))
+  expect((await results()).at(-1)).toBe(`Sent to ${name}: it takes it in after its current step.`)
   await t.daemon!.send(lead.id, 'Read it')
   const read = (await results()).at(-1)!
   expect(read).toContain(`${name} (id 2): working`)
   expect(read).toContain('Machine: box')
   expect(read).toContain(`In: bash · ${build.command}`)
-  expect(read).toContain('Held note (1): Also the docs')
+  expect(read).not.toContain('Held note')
   await t.daemon!.send(lead.id, 'List them')
-  expect((await results()).at(-1)).toMatch(/^- "Build" \(thread 2 on box\) \(id 2, on box\): working, .* \[1 note held\]$/)
+  expect((await results()).at(-1)).toMatch(/^- "Build" \(thread 2 on box\) \(id 2, on box\): working, [^[]*$/)
 
-  // Free again: the note goes, signed as the lead's, and the lane works on it.
+  // Its step done, the note goes in, signed as the lead's, and the lane answers it in the same turn.
   build.release()
-  await t.box!.waitFor(lane!.id, async () => (await t.box!.transcript(lane!.id)).includes('Docs too.'), 'the note delivered')
+  await t.box!.waitFor(lane!.id, async () => (await t.box!.transcript(lane!.id)).includes('Built, docs too.'), 'the note delivered')
+  await t.box!.idle(lane!.id)
   const transcript = await t.box!.transcript(lane!.id)
+  expect(transcript).not.toContain('Docs later.')
+  expect(transcript.indexOf('Also the docs')).toBeLessThan(transcript.indexOf('Built, docs too.'))
   expect(transcript).toContain(JSON.stringify(`From the thread that started you, "Lead" (thread ${lead.id} on ${hostname().split('.')[0]}):\n\nAlso the docs`).slice(1, -1))
 }, 30_000)
 
