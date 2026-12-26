@@ -1,6 +1,7 @@
 import type { HTMLAttributes, ReactNode } from 'react'
 import type { Icon } from './icons.tsx'
 
+/** A callout’s tone, optional icon, secondary line, trailing metadata and actions. Use `as="summary"` inside `details`. */
 export type CalloutProps = HTMLAttributes<HTMLElement> & {
   as?: 'div' | 'summary'
   tone?: 'info' | 'neutral' | 'success' | 'warn' | 'error'
@@ -11,6 +12,7 @@ export type CalloutProps = HTMLAttributes<HTMLElement> & {
   actions?: ReactNode
 }
 
+/** A tinted message with optional actions below its text. Pass `role="alert"` only for urgent updates. */
 export function Callout({ as: Root = 'div', tone = 'info', icon: Icon, detail, metadata, actions, children, className = '', ...props }: CalloutProps) {
   const Part = Root === 'summary' ? 'span' : 'div'
   return (
