@@ -8,7 +8,7 @@ import { omittedNote, shrunkNote } from '../src/core-extensions.ts'
 import { sniff } from '../src/image-kind.ts'
 import { createModelImages, IMAGE_OMITTED, refusalOf, REQUEST_SHRUNK, type ModelImages, type OmittedImage, type ShrunkRequest } from '../src/model-images.ts'
 import { leaner } from '../src/request-budget.ts'
-import { png } from './image-fixtures.ts'
+import { photo, png } from './image-fixtures.ts'
 
 let dir: string
 let made: ModelImages[]
@@ -17,8 +17,9 @@ afterEach(async () => {
   await Promise.all(made.map((images) => images.settled()))
   await rm(dir, { recursive: true, force: true })
 })
-const modelImages = async () => {
-  const images = createModelImages(dir, await createNodePhotonImages({ worker: false }))
+/** `over`: compression's size (bytes), while it's on. */
+const modelImages = async (over: () => number | undefined = () => undefined) => {
+  const images = createModelImages(dir, await createNodePhotonImages({ worker: false }), over)
   made.push(images)
   return images
 }
@@ -63,7 +64,7 @@ function anthropicRefusal(payload: Payload) {
       const bytes = Buffer.from(block.source!.data, 'base64')
       const kind = sniff(bytes)
       const problem = kind?.width && kind.height && Math.max(kind.width, kind.height) > 8000 ? 'At least one of the image dimensions exceed max allowed size: 8000 pixels'
-        : bytes.lastIndexOf('IEND') < 0 ? 'Could not process image' : undefined
+        : kind?.mimeType === 'image/png' && bytes.lastIndexOf('IEND') < 0 ? 'Could not process image' : undefined
       if (problem) return `400 {"type":"error","error":{"type":"invalid_request_error","message":"messages.${m}.content.${b}.image.source.base64.data: ${problem}"}}`
     }
   }
@@ -232,4 +233,34 @@ it('sends a lean thread only its newest images, naming the others', () => {
   expect(contentOf(sent[0]!)).toEqual([text('[image removed: an attached image]')])
   expect(contentOf(sent[1]!)).toEqual([image('b')])
   expect(contentOf(sent[2]!)).toEqual([text('and'), image('c')])
+})
+
+it('compresses an image over the size set while compression is on, sends it as it is while off, and keeps the history whole', async () => {
+  let over: number | undefined
+  const images = await modelImages(() => over)
+  const { provider, model, seen } = anthropicLike()
+  const shot = b64(photo(1200, 800))
+  expect(shot.length).toBeGreaterThan(1024 * 1024)
+  const history = [user(text('look'), image(shot))]
+  await ask(images.wrap(provider), model, history)
+  expect(contentOf(seen[0]![0]!)).toEqual([text('look'), image(shot)])
+  over = 300 * 1024
+  await ask(images.wrap(provider), model, history)
+  const [, sent] = contentOf(seen[1]![0]!) as { mimeType?: string; data?: string }[]
+  expect(sent!.mimeType).toBe('image/jpeg')
+  expect(sent!.data!.length).toBeLessThanOrEqual(300 * 1024)
+  expect(contentOf(history[0]!)[1]!.data).toBe(shot)
+  // One under it goes as it is.
+  const small = b64(png(40, 30))
+  await ask(images.wrap(provider), model, [user(image(small))])
+  expect(contentOf(seen[2]![0]!)).toEqual([image(small)])
+})
+
+it("sends an image it can't compress that small as the model takes it, not left out", async () => {
+  const images = await modelImages(() => 10)
+  const { provider, model, seen } = anthropicLike()
+  const shot = b64(photo(200, 200))
+  const { answer } = await ask(images.wrap(provider), model, [user(image(shot))])
+  expect(contentOf(seen[0]![0]!)).toEqual([image(shot)])
+  expect(omittedOf(answer)).toEqual([])
 })

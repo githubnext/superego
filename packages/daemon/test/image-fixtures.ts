@@ -12,16 +12,32 @@ function chunk(type: string, data: Uint8Array) {
   return out
 }
 
-/** A `width`×`height` PNG of one colour. */
-export function png(width: number, height: number, [r, g, b] = [80, 140, 220]) {
+/** A `width`×`height` RGB PNG of the rows `row` gives. */
+function rgbPng(width: number, height: number, row: (y: number) => Buffer) {
   const header = Buffer.alloc(13)
   header.writeUInt32BE(width, 0)
   header.writeUInt32BE(height, 4)
   header.set([8, 2, 0, 0, 0], 8)
+  const pixels = deflateSync(Buffer.concat(Array.from({ length: height }, (_, y) => row(y))))
+  return new Uint8Array(Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', header), chunk('IDAT', pixels), chunk('IEND', new Uint8Array())]))
+}
+
+/** A `width`×`height` PNG of one colour. */
+export function png(width: number, height: number, [r, g, b] = [80, 140, 220]) {
   const row = Buffer.alloc(1 + width * 3)
   for (let x = 0; x < width; x++) row.set([r, g, b], 1 + x * 3)
-  const pixels = deflateSync(Buffer.concat(Array.from({ length: height }, () => row)))
-  return new Uint8Array(Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', header), chunk('IDAT', pixels), chunk('IEND', new Uint8Array())]))
+  return rgbPng(width, height, () => row)
+}
+
+/** A `width`×`height` PNG of a gradient with a little noise: what a screenshot's photo or shading is to deflate (large). */
+export function photo(width: number, height: number) {
+  let seed = 7
+  const noise = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 16) % 24 }
+  return rgbPng(width, height, (y) => {
+    const row = Buffer.alloc(1 + width * 3)
+    for (let x = 0; x < width; x++) row.set([(x * 255 / width + noise()) & 255, (y * 255 / height + noise()) & 255, 128 + noise()], 1 + x * 3)
+    return row
+  })
 }
 
 export function gif(width: number, height: number) {

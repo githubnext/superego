@@ -10,6 +10,10 @@
 // so a thread whose history holds such an image goes on. A request refused as too large (413) is asked again once, within
 // the lower budget it taught. What was left out for good, and why, and a budget learned, are said on the answer as
 // diagnostics (IMAGE_OMITTED, REQUEST_SHRUNK), for the thread's transcript to tell the user (core-extensions.ts).
+//
+// With Settings → Image compression on, an image larger than it says (its base64) is fitted to that size instead (a
+// screenshot's PNG as a JPEG), so more fit what a provider takes (GitHub Copilot's few MB) before any is left out. One
+// that can't be made that small is sent as the model's limits alone fit it.
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -32,6 +36,10 @@ export type OmittedImage = { reason: string; bytes: number; width?: number; heig
 export const REQUEST_SHRUNK = 'superego.request_shrunk'
 /** What it says: the provider, the size of the request it refused, and the budget its requests are kept within now. */
 export type ShrunkRequest = { provider: string; bytes: number; limit: number }
+
+/** Settings → Image compression: whether it's on, and the size (KB of base64) an image larger than is made. */
+export const COMPRESSION = { on: 'image-compression.on', over: 'image-compression.over' } as const
+export const OVER_KB = 300
 
 /** Where a model's catalog entry doesn't say: Anthropic's. */
 const PER_REQUEST = 100
@@ -141,7 +149,8 @@ export type ModelImages = {
   settled(): Promise<unknown>
 }
 
-export function createModelImages(dataDir: string, processor: ImageProcessor): ModelImages {
+/** `compressOver`: the size (bytes of base64) an image larger than is compressed to, while compression is on. */
+export function createModelImages(dataDir: string, processor: ImageProcessor, compressOver: () => number | undefined = () => undefined): ModelImages {
   const leftOut = new LeftOut(dataDir)
   const limits = new RequestLimits(dataDir)
   /** Images fitted before, by their hash and the limits: the newest kept, up to CACHE_BYTES. */
@@ -157,8 +166,11 @@ export function createModelImages(dataDir: string, processor: ImageProcessor): M
     }
   }
 
-  /** An image in a shape `limits` allow: as it is when it is one already, else scaled down (undefined when it can't be). */
-  async function fit(image: Found, limits: ImageLimits): Promise<PreparedImage | undefined> {
+  /**
+   * An image in a shape `limits` allow: as it is when it is one already, else scaled down (undefined when it can't be).
+   * `compressing`: `limits` asks for less than the model takes, so one that can't be made that small goes as it fits the model.
+   */
+  async function fit(image: Found, limits: ImageLimits, compressing = false): Promise<PreparedImage | undefined> {
     const { width, height } = image
     if (INLINE.has(image.image.mimeType) && width && height && width <= limits.maxWidth && height <= limits.maxHeight && image.image.data.length <= limits.maxBytes) {
       return { data: image.image.data, mimeType: image.image.mimeType }
@@ -176,6 +188,7 @@ export function createModelImages(dataDir: string, processor: ImageProcessor): M
       console.error(`An image (${describe(image)}) couldn't be fitted to the model:`, error)
       return undefined
     })
+    if (!prepared && compressing) console.warn(`An image (${describe(image)}) couldn't be compressed to ${mb(limits.maxBytes)} or smaller: it's sent as the model's limits fit it.`)
     remember(key, prepared ?? null)
     return prepared
   }
@@ -210,12 +223,14 @@ export function createModelImages(dataDir: string, processor: ImageProcessor): M
     })
     if (!found.length) return { messages, sent: [], bytes }
     const { resize, perRequest } = limitsOf(model)
+    const over = compressOver()
+    const smaller = over !== undefined && over < resize.maxBytes ? { ...resize, maxBytes: over } : undefined
     const instead = new Map<Found, Block[]>()
     const ready: { image: Found; sent: Sent; scaled?: PreparedImage['resized'] }[] = []
     for (const image of found) {
       const refused = leftOut.reason(image.hash)
       if (refused !== undefined) { instead.set(image, [placeholder(refused, image)]); continue }
-      const prepared = await fit(image, resize)
+      const prepared = (smaller && await fit(image, smaller, true)) || await fit(image, resize)
       if (!prepared) {
         const reason = "it couldn't be made to fit the model"
         omit(image, reason)

@@ -46,6 +46,16 @@ export const RESERVED = new Set([
   'storage',
   // Not a namespace: an extension of this name would have the machine's preset (`extensions.preset`) as its switch.
   'preset',
+  // Settings → Image compression (model-images.ts).
+  'image-compression',
+])
+
+/**
+ * Extensions the core has taken in, by name, with what the user is told of one still there: left out rather than
+ * refused, so the profile that has it still loads, and none of it (its settings, its hooks) doubles the core's.
+ */
+const BUILT_IN = new Map([
+  ['image-compression', 'Image compression is part of Superego now (Settings → Image compression, its settings as they were), so this extension is left out: remove it'],
 ])
 
 /** An agent part as set up: as installed, how to take it away, and how to put another (of its name) in its place. */
@@ -1124,6 +1134,12 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     }
     const refuse = (why: string) => { report('refused', why); return new Error(why) }
     if (!/^[a-z][a-z0-9-]*$/.test(extension.name)) throw refuse(`Extension name "${extension.name}" must be lowercase letters, digits and dashes`)
+    const builtIn = BUILT_IN.get(extension.name)
+    if (builtIn) {
+      report('refused', builtIn)
+      console.warn(`Extension ${extension.name}: ${builtIn}`)
+      return async () => { failures.delete(from.file ?? extension.name) }
+    }
     if (RESERVED.has(extension.name)) throw refuse(`The name ${extension.name} is the core's own`)
     if (records.has(extension.name)) throw refuse(`An extension named ${extension.name} is already set up`)
     // One whose versions don't read, or that needs an extension API this host isn't, is refused before it runs.

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Settings → Image compression is built in: large images go to the model as smaller copies (a screenshot as a JPEG), off unless turned on. Your settings from the image-compression extension carry over, and that extension, now left out, can be removed.
 - Archiving a cloud VM’s thread just as the VM falls asleep no longer tries to wake it twice.
 - A menu you open right after closing, opening or switching panes keeps the keyboard.
 - An agent's `git add` or commit no longer fails now and then because Superego was reading the same checkout.

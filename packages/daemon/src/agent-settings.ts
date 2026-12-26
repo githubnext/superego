@@ -16,7 +16,7 @@ import type { SettingsRegistry } from '@superegotools/settings'
 import type { LoginEnv } from './login-env.ts'
 import { appEnv } from './paths.ts'
 import { sniff } from './image-kind.ts'
-import { createModelImages, type ModelImages } from './model-images.ts'
+import { COMPRESSION, createModelImages, OVER_KB, type ModelImages } from './model-images.ts'
 import { replayProvider, withRecording } from './replay.ts'
 import { authFailure, providerWords, Rejections, rejectionSummary, WAITING } from './provider-auth.ts'
 import { watchFiles } from './watch-files.ts'
@@ -159,6 +159,9 @@ export const heldRejections: (() => void)[] = []
 /** Tests: each change to auth.json the daemon heard (the providers it changed for), once it has acted on it. */
 export const heardCredentials: string[][] = []
 
+/** Tests: the images each request to the scripted model carried, as it was sent them (their type, and length of base64). */
+export const echoedImages: { mimeType: string; length: number }[][] = []
+
 /** What the scripted model answers to an image Anthropic would refuse: over 8000 px a side, or a PNG cut short. */
 function refusedImage(messages: readonly { content?: unknown }[]) {
   for (const [m, message] of messages.entries()) {
@@ -187,6 +190,7 @@ function echoProvider() {
   const faux = fauxProvider()
   const echo: FauxResponseStep = async (context, options) => {
     faux.appendResponses([echo])
+    echoedImages.push(context.messages.flatMap((m) => typeof m.content === 'string' ? [] : m.content.flatMap((b) => b.type === 'image' ? [{ mimeType: b.mimeType, length: b.data.length }] : [])))
     if (options?.apiKey?.startsWith('reject-held')) await new Promise<void>((resolve) => heldRejections.push(resolve))
     if (options?.apiKey?.startsWith('reject')) return fauxAssistantMessage('', { stopReason: 'error', errorMessage: REJECTED })
     const refused = refusedImage(context.messages)
@@ -325,7 +329,16 @@ export async function createAgentSettings(settings: SettingsRegistry, dataDir: s
   const models = createModels({ credentials, authContext: withoutSubscriptionEnv(withLoginEnv) })
   const credentialListeners = new Set<(provider: string) => void>()
   const rejections = new Rejections(join(dataDir, 'auth-rejected.json'))
-  const images = createModelImages(dataDir, await createNodePhotonImages())
+  // Settings → Image compression: what was the image-compression extension's, its keys kept so the user's settings carry over.
+  settings.register({
+    id: 'image-compression', title: 'Image compression',
+    description: 'Images the model is sent, as smaller copies. The thread keeps the originals.',
+    settings: [
+      { key: COMPRESSION.on, title: 'Compress large images', description: 'A screenshot goes as a JPEG: smaller, a little softer.', default: false, type: { type: 'boolean' } },
+      { key: COMPRESSION.over, title: 'Larger than (KB)', description: 'Images over this are made this small or smaller.', default: OVER_KB, type: { type: 'number', min: 50, max: 4000, step: 50 } },
+    ],
+  })
+  const images = createModelImages(dataDir, await createNodePhotonImages(), () => settings.get<boolean>(COMPRESSION.on) ? settings.get<number>(COMPRESSION.over) * 1024 : undefined)
   // <ID>_RECORD keeps every answer for replaying later; see replay.ts. Every provider is refused while rejected, and is
   // sent only images its model takes (model-images.ts).
   const record = env('RECORD')
