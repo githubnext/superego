@@ -1,18 +1,16 @@
 // One decision as a row, the same wherever it turns up: a mark, what was chosen, its number, and what it was instead of.
 // Opened, why, who and when, and what the user can do about it. Pressing the number points at it: a chip in the message
 // box of the conversation at hand.
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import {
-  addToComposer, Button, TextField, ThreadRef, useAppSetting, useDispatch, useMachines, useMethod, useNarrow, useSelection, useThreads, useValue,
+  addToComposer, Button, TextField, ThreadRef, useDispatch, useMachines, useMethod, useNarrow, useSelection, useThreads, useValue,
   type MachineEntry, type ThreadInfo,
 } from '@superegotools/app/ui'
 import { decisionName, type Decision, type DecisionThread } from '@superegotools/protocol'
-import { ACTIONS, aside, INSTEAD, isNew, isShown, RECORDS, refOf, SHOW, type Show } from './shared.ts'
+import { ACTIONS, aside, INSTEAD, isNew, RECORDS, refOf } from './shared.ts'
 
 /** Where a row is drawn: a thread, whose project's decisions it's one of. */
 export type Where = { machine: MachineEntry; thread: ThreadInfo }
-
-export const useShow = (): Show => useAppSetting<Show>(SHOW)[0] ?? 'balanced'
 
 /**
  * The decisions of a thread's project (outside one, of its conversation), from its own machine while that's at hand. None
@@ -116,30 +114,21 @@ export type RowProps = Where & {
   d: Decision; all: readonly Decision[]
   /** Where they are (`useDecisions`). */
   scope: string | undefined
-  /** Kept looking new while the user reads the pane it was new in. */
+  /** Kept looking new while the user reads the board it was new on. */
   fresh?: boolean
-  /** In a line, quieter: one the dial folds, where it was made. */
-  quiet?: boolean
-  /** Shown to the user from elsewhere (a link, the pane opened at it): open, and lit a moment. */
-  shown?: boolean | number
 }
 
-export function DecisionRow({ machine, thread, scope, d, all, fresh, quiet, shown }: RowProps) {
+export function DecisionRow({ machine, thread, scope, d, all, fresh }: RowProps) {
   const box = useRef<HTMLDetailsElement>(null)
   const dispatch = useDispatch()
   const point = usePoint({ machine, thread })
-  const [open, setOpen] = useState(Boolean(shown))
+  const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string>()
   /** What the user is writing here: what to do instead. */
   const [saying, setSaying] = useState<string>()
   const { thread: atHand } = useSelection()
   useSeen(box, machine.id, scope, d)
-  useEffect(() => {
-    if (!shown) return
-    setOpen(true)
-    box.current?.scrollIntoView?.({ block: 'center' })
-  }, [shown])
   const name = decisionName(d)
   const says = aside(d, all)
   const news = fresh ?? isNew(d)
@@ -167,7 +156,7 @@ export function DecisionRow({ machine, thread, scope, d, all, fresh, quiet, show
   const state = d.state === 'changed' ? 'Changed' : news ? 'New' : d.by === 'user' ? 'You decided' : undefined
   return (
     // Not the row it's in, too (a lane's on the board).
-    <details ref={box} className={`decision ${tone} ${quiet ? 'is-quiet' : ''} ${shown ? 'is-lit' : ''}`} data-decision={d.id} open={open}
+    <details ref={box} className={`decision ${tone}`} data-decision={d.id} open={open}
       onToggle={(e) => { if (e.currentTarget.open !== open) toggled(e.currentTarget.open) }} onClick={(e) => e.stopPropagation()}>
       <summary>
         <Mark />
@@ -205,18 +194,11 @@ export function DecisionRow({ machine, thread, scope, d, all, fresh, quiet, show
   )
 }
 
-/** Several, those the dial leaves out folded behind a line. */
-export function Rows({ list, all, scope, ...where }: Where & { list: readonly Decision[]; all: readonly Decision[]; scope: string | undefined; fresh?: ReadonlySet<string>; shown?: string; at?: number | undefined }) {
-  const show = useShow()
-  const { fresh, shown, at: when, ...at } = where
-  const [more, setMore] = useState(false)
-  const folded = useMemo(() => new Set(list.filter((d) => d.id !== shown && !isShown(d, show))), [list, show, shown])
-  const row = (d: Decision) => <DecisionRow key={d.id} {...at} scope={scope} d={d} all={all} {...(fresh?.has(d.id) ? { fresh: true } : {})} {...(shown === d.id ? { shown: when ?? true } : {})} />
+/** Several, one under another. */
+export function Rows({ list, all, scope, fresh, ...at }: Where & { list: readonly Decision[]; all: readonly Decision[]; scope: string | undefined; fresh?: ReadonlySet<string> }) {
   return (
     <div className="decisions-rows">
-      {list.filter((d) => !folded.has(d)).map(row)}
-      {folded.size > 0 && <button type="button" className="decisions-rows__more" aria-expanded={more} onClick={(e) => { e.stopPropagation(); setMore(!more) }}>{more ? 'Fewer' : folded.size < list.length ? `${folded.size} more` : `Show ${folded.size}`}</button>}
-      {more && [...folded].map(row)}
+      {list.map((d) => <DecisionRow key={d.id} {...at} scope={scope} d={d} all={all} {...(fresh?.has(d.id) ? { fresh: true } : {})} />)}
     </div>
   )
 }

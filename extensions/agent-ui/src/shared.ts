@@ -36,7 +36,7 @@ export type Spec = { title?: string; blocks: Block[]; submit?: string }
 export type Question = { question: string; options: Option[] }
 
 /** Something an agent waits on: a question (ask_user) or blocks (ask_ui). `id` is the tool call's. */
-export type Waiting = { id: string; thread: string; at: number; /** Its answer is kept as a decision (ask_user's `decision`): how much it weighs, and what it would replace (an id or D9). */ decision?: Keep } & (({ tool: typeof ASK_USER } & Question) | ({ tool: typeof ASK } & Spec))
+export type Waiting = { id: string; thread: string; at: number; /** Its answer is kept as a decision (ask_user's `decision`): what it would replace (an id or D9). */ decision?: Keep } & (({ tool: typeof ASK_USER } & Question) | ({ tool: typeof ASK } & Spec))
 
 /**
  * Where an answer was given, when not in the thread (another thread's board): Markdown finishing "Answered …", a link
@@ -46,8 +46,8 @@ export type From = { where: string }
 
 /** ask_user's details: the question while it waits, and the answer once given (`from`: where, when elsewhere). */
 export type QuestionDetails = Question & { id: string; answer?: string; from?: From; /** The decision its answer was kept as, by its id. */ decision?: string }
-/** What a question's answer is kept as a decision with (ask_user's `decision`). */
-export type Keep = { weight: 'direction' | 'notable'; replaces?: string | undefined }
+/** A question whose answer is kept as a decision (ask_user's `decision`): what it would replace. */
+export type Keep = { replaces?: string | undefined }
 
 /** ask_ui's details: the UI while it waits, and the answer once given (`from`: where, when elsewhere). */
 export type AskDetails = Spec & { id: string; answer?: Reply; from?: From }

@@ -28,11 +28,11 @@ const call = (name, args) => ({ type: 'toolCall', id: `call-${Math.random().toSt
 const turns = [
   { thread: BRIEF.slice(0, 30), stopReason: 'toolUse', content: [
     call('task_start', { title: 'Writing the App’s setup' }),
-    call('decide', { choice: 'Pull requests from a VM come from the App’s bot', instead: 'you', why: 'A token that acts as you can’t be limited as tightly to one repository. Commits still carry your name.', weight: 'notable' }),
+    call('decide', { choice: 'Pull requests from a VM come from the App’s bot', instead: 'you', why: 'A token that acts as you can’t be limited as tightly to one repository. Commits still carry your name.' }),
   ] },
   { thread: BRIEF.slice(0, 30), stopReason: 'toolUse', content: [
     call('task_finish', { status: 'success', outcome: 'Connects through GitHub’s own form' }), call('task_start', { title: 'Testing a push from a VM' }),
-    call('decide', { choice: 'VMs can read a repository’s build logs', instead: 'only pass or fail', why: 'An agent fixing a failed check needs the log. The logs can contain more than the check itself.', weight: 'notable' }),
+    call('decide', { choice: 'VMs can read a repository’s build logs', instead: 'only pass or fail', why: 'An agent fixing a failed check needs the log. The logs can contain more than the check itself.' }),
     call('bash', { command: 'echo pushed' }),
   ] },
   { thread: BRIEF.slice(0, 30), stopReason: 'stop', content: [{ type: 'text', text: 'GitHub access is built and tested against a stand-in.' }] },

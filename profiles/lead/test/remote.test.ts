@@ -643,9 +643,9 @@ it('holds a lost reply while history fails but lets the user release the slot wi
 }, 30_000)
 
 it('tells a lane on another machine what stands in the project here, as text in its brief: no numbers, and no record there', async () => {
-  const decided = (choice: string, weight: string) => callTool('decide', { choice, instead: 'the other', why: 'Because.', weight })
+  const decided = (choice: string) => callTool('decide', { choice, instead: 'the other', why: 'Because.' })
   await t.upWithBox({ tickMs: 100 }, [
-    decided('Pull requests come from the bot', 'notable'), decided('Setup is never copied', 'direction'), say('Noted.'), say('Changing it.'),
+    decided('Pull requests come from the bot'), decided('Setup is never copied'), say('Noted.'), say('Changing it.'),
     callTool('lane_start', { prompt: 'Fix the dates', title: 'Dates', machine: 'box' }), say('Started.'),
   ], [say('Fixed.')])
   const { here } = await project()
@@ -658,7 +658,7 @@ it('tells a lane on another machine what stands in the project here, as text in 
   const { entries } = await t.box!.call<{ entries: { kind: string; model?: { content: string | { text?: string }[] }[] }[] }>('thread.history', { thread: lane!.id, before: Number.MAX_SAFE_INTEGER, limit: 200 })
   const { content } = entries.find((e) => e.kind === 'superego.message')!.model![0]!
   const brief = typeof content === 'string' ? content : content.map((b) => b.text).join('\n')
-  expect(brief).toContain("- Setup is never copied (instead of the other)\n- Pull requests come from me [the user’s]")
+  expect(brief).toContain("- Pull requests come from me [the user’s]\n- Setup is never copied (instead of the other)")
   expect(brief).not.toMatch(/\bD\d/)
   expect(brief.indexOf('Fix the dates')).toBe(0)
   expect(await t.box!.dispatch('decisions.list', {})).toEqual([])
@@ -671,7 +671,7 @@ it('hands the lead what a lane there says it decided, line by line, to record or
   const lead = await t.daemon!.thread('Go', { cwd: here, title: 'Lead' })
   await t.daemon!.waitFor(lead, async () => (await said(lead.id, 'Noted.')) > 0, 'the report heard')
   const [lane] = await boxLanes()
-  const list = `It decided 2 things, on its own machine's list. It found each worth the user knowing: record each now with decide, from the words here, \`about: ["${lane!.id}"]\`. Pass over one only if it's on record already or plainly too small, and name it in your reply.\n1. Dates are kept in UTC, instead of the user's zone.\n2. Old dates aren't migrated, instead of a one-off script.`
+  const list = `It decided 2 things, on its own machine's list. It found each worth the user knowing: record each now with decide, from the words here, \`about: ["${lane!.id}"]\`. Pass over one only if it's on record already or no defining decision (an implementation detail), and name it in your reply.\n1. Dates are kept in UTC, instead of the user's zone.\n2. Old dates aren't migrated, instead of a one-off script.`
   expect(await told(lead.id, list)).toBe(1)
 }, 30_000)
 

@@ -1,12 +1,9 @@
-// A project's decisions, as every half reads them: what stands, chosen by an agent (`decide`) or by the user's answer to
-// a question that asked for a standing choice. The Decisions extension keeps them (extensions/decisions), each machine
+// A project's decisions, as every half reads them: the staying, defining choices (a product decision, or a rule that
+// has to hold for a reason; never an implementation detail), made by an agent (`decide`) or by the user's answer to a
+// question that asked for one. The Decisions extension keeps them (extensions/decisions), each machine
 // those of its own project's threads; the window draws each as the same row wherever it turns up. A question waiting on
 // the user is no decision: it's an ask of whoever asked it (`superego.asks`), and only its answer may become one.
 // Decided (it stands), then changed (crossed out, `to` what replaced it, or taken back).
-
-/** `direction`: it changes where the project goes, or goes against what the user said. `notable`: the user will notice it. */
-export type DecisionWeight = 'direction' | 'notable'
-export const DECISION_WEIGHTS: readonly DecisionWeight[] = ['direction', 'notable']
 
 /** A thread, by its machine's daemon id and its id there, titled as it was. */
 export type DecisionThread = { machine: string; id: string; title: string }
@@ -20,7 +17,6 @@ export type Decision = {
   /** What it was called before it was this project's (a conversation's `D1`), kept as names for it. */
   names?: string[]
   state: 'decided' | 'changed'
-  weight: DecisionWeight
   /** What was chosen, as a sentence; of an answer, what was asked, in a line. */
   choice: string
   instead?: string

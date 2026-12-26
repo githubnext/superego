@@ -54,7 +54,7 @@ it('brings back what the lead kept itself before decisions: open and answered, t
 }, 30_000)
 
 it('takes back what it put on record as the project’s when questions were records: open ones open, go-aheads answered and off what stands, decisions still decisions; once', async () => {
-  await t.upWithBox({ tickMs: 100 }, [callTool('decide', { choice: 'Saves are kept', instead: 'deleted', why: 'Safer.', weight: 'notable' }), say('Hi.')], [], [], from({}))
+  await t.upWithBox({ tickMs: 100 }, [callTool('decide', { choice: 'Saves are kept', instead: 'deleted', why: 'Safer.' }), say('Hi.')], [], [], from({}))
   const lead = await t.daemon!.thread('Hi', { title: 'Lead' })
   // Its first tick, which finds none: the lead's state as this version keeps it.
   await t.daemon!.until(async () => Array.isArray((await t.daemon!.call<{ asks?: unknown }>('lead.saved', { id: lead.id })).asks), 'its first tick')
@@ -77,8 +77,8 @@ it('takes back what it put on record as the project’s when questions were reco
   const asks = async () => (await t.daemon!.call<{ asks?: Board['asks']; off?: unknown }>('lead.saved', { id: lead.id }))
   await t.daemon!.until(async () => (await asks()).asks?.length === 4, 'brought back')
   expect(await asks()).not.toHaveProperty('off')
-  expect((await asks()).asks!.map((a) => [a.id, a.answer?.text ?? null, a.answer?.by ?? null, a.decision?.weight ?? null, a.kept ?? null])).toEqual([
-    ['open', null, null, 'direction', null], ['push', 'Push', 'user', null, null], ['moot', 'Settled', 'lead', null, null], ['name', 'Mine', 'user', 'notable', 'name'],
+  expect((await asks()).asks!.map((a) => [a.id, a.answer?.text ?? null, a.answer?.by ?? null, Boolean(a.decision), a.kept ?? null])).toEqual([
+    ['open', null, null, true, null], ['push', 'Push', 'user', false, null], ['moot', 'Settled', 'lead', false, null], ['name', 'Mine', 'user', true, 'name'],
   ])
   expect((await asks()).asks![0]).toMatchObject({ question: 'open?', options: [{ label: 'Yes' }], call: 'c-open', at: 2 })
   // What stands: the agent's, and the user's answer that was a decision; nothing else.
@@ -95,10 +95,10 @@ it('takes back what it put on record as the project’s when questions were reco
   expect((await t.daemon!.dispatch<{ name: string; id: string }[]>('decisions.list', { thread: lead.id })).find((d) => d.id === kept)?.name).toBe('D7')
 }, 40_000)
 
-it("draws what a lane decided under it on the board, pointed at in the lead's message; the board's own question unnumbered", async () => {
+it("draws what the project decided in the board's Decisions section, pointed at in the lead's message; the board's own question unnumbered", async () => {
   await t.up({ tickMs: 100 }, [
     callTool('board_plan', { waves: [{ lanes: ['GitHub', 'Later'] }] }), callTool('board_ask', { question: 'Ship it?', options: ['Yes', 'No'] }), say('Planned.'),
-    callTool('decide', { choice: 'Pull requests come from the bot', instead: 'you', why: 'Narrower.', weight: 'notable' }), say('Done.'),
+    callTool('decide', { choice: 'Pull requests come from the bot', instead: 'you', why: 'Narrower.' }), say('Done.'),
     say('Ok.'), say('Ok.'),
   ])
   const lead = await t.daemon!.thread('Plan', { title: 'Lead' })
@@ -106,11 +106,14 @@ it("draws what a lane decided under it on the board, pointed at in the lead's me
   const w = await t.showBoard(lead, { window: true, extensions: [decisionsWindow] })
   await w.dispatch('pane.open', { thread: lead.id, kind: PANE })
   const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
-  const below = () => $(`[data-key="lane:${lane.id}"] .decision`)
-  await w.until(() => below()?.querySelector('.decision__name')?.textContent === 'D1', "the lane's decision under it", 10_000)
+  const below = () => $('.lead-board .decisions-board .decision')
+  await w.until(() => below()?.querySelector('.decision__name')?.textContent === 'D1', "the lane's decision in the section", 10_000)
   expect(below()!.textContent).toContain('Pull requests come from the botD1instead of you')
+  expect(below()!.className).toContain('is-new')
+  // Not under the lane: once, in its section.
+  expect($(`[data-key="lane:${lane.id}"] .decision`)).toBeNull()
   expect($('.lead-board__row.is-loose .lead-board__number')).toBeNull()
-  // Its number, pressed: a chip in the lead's message box, the lane's row not opened by it.
+  // Its number, pressed: a chip in the lead's message box, its row not opened by it.
   below()!.querySelector<HTMLElement>('.decision__name')!.click()
   await w.until(() => $('.composer-item')?.textContent?.includes('D1 · Pull requests come from the bot') ?? false, 'the chip')
   const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
@@ -119,7 +122,7 @@ it("draws what a lane decided under it on the board, pointed at in the lead's me
 
 it('shows what stands by now where an answer kept as a decision was changed; a board cleared keeps the decision', async () => {
   await t.up({ tickMs: 100 }, [
-    callTool('board_plan', { waves: [{ lanes: ['Save'] }] }), callTool('board_ask', { question: 'Who lands?', options: ['Me', 'Lead'], about: ['Save'], decision: { weight: 'notable' } }), say('Asked.'), say('Holding.'), say('Landing.'),
+    callTool('board_plan', { waves: [{ lanes: ['Save'] }] }), callTool('board_ask', { question: 'Who lands?', options: ['Me', 'Lead'], about: ['Save'], decision: true }), say('Asked.'), say('Holding.'), say('Landing.'),
   ])
   const lead = await t.daemon!.thread('Plan', { title: 'Lead' })
   const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
@@ -157,7 +160,7 @@ it('tells an answer once that waited for a paused lead, though the daemon stoppe
 }, 30_000)
 
 it('says in the thread what stands now, through every change since, and points at it by its number', async () => {
-  await t.up({ tickMs: 100 }, [callTool('board_ask', { question: 'Who lands?', options: ['Me', 'Lead'], decision: { weight: 'notable' } }), say('Asked.'), say('Ok.'), say('Ok.'), say('Ok.')])
+  await t.up({ tickMs: 100 }, [callTool('board_ask', { question: 'Who lands?', options: ['Me', 'Lead'], decision: true }), say('Asked.'), say('Ok.'), say('Ok.'), say('Ok.')])
   const lead = await t.daemon!.thread('Ask', { title: 'Lead' })
   const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
   await watched.until((b) => b.asks.length === 1, 'asked')
@@ -207,22 +210,8 @@ it('tells an answer once, a restart after it too', async () => {
   expect(await t.said(lead.id, '→ Yes')).toBe(1)
 }, 30_000)
 
-it('draws under a lane what its lead recorded about it, by the lane’s name or id', async () => {
-  await t.up({ tickMs: 100 }, [
-    callTool('board_plan', { waves: [{ lanes: ['GitHub'] }] }), say('Planned.'), say('Done.'),
-    callTool('decide', { choice: 'Pull requests come from the bot', instead: 'you', why: 'Narrower.', weight: 'notable', about: ['GitHub'] }), say('Noted.'),
-  ])
-  const lead = await t.daemon!.thread('Plan', { title: 'Lead' })
-  const lane = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'GitHub', prompt: 'Go' })
-  await t.daemon!.idle(lane)
-  await t.daemon!.send(lead, 'Note it')
-  const w = await t.showBoard(lead, { window: true, extensions: [decisionsWindow] })
-  await w.dispatch('pane.open', { thread: lead.id, kind: PANE })
-  await w.until(() => document.querySelector(`[data-key="lane:${lane.id}"] .decision__name`)?.textContent === 'D1', 'the lead’s record under the lane', 10_000)
-}, 30_000)
-
 it('never tells a held answer as if it stood once its decision changed', async () => {
-  await t.upWithBox({ tickMs: 100 }, [callTool('board_ask', { question: 'Who lands?', options: ['Me'], decision: { weight: 'notable' } }), say('Asked.'), say('Holding.'), say('Holding on.')], [], [], from({}))
+  await t.upWithBox({ tickMs: 100 }, [callTool('board_ask', { question: 'Who lands?', options: ['Me'], decision: true }), say('Asked.'), say('Holding.'), say('Holding on.')], [], [], from({}))
   const lead = await t.daemon!.thread('Ask', { title: 'Lead' })
   const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
   await watched.until((b) => b.asks.length === 1, 'asked')
@@ -265,7 +254,7 @@ it('drops an answer half written as its question is answered elsewhere, and asks
 
 it('shows on the board and in the thread what an answer would replace, as it stands now', async () => {
   await t.up({ tickMs: 100 }, [
-    callTool('decide', { choice: 'Saves are kept', instead: 'deleted', why: 'Safer.', weight: 'notable' }), callTool('board_ask', { question: 'Delete old saves?', options: ['Yes', 'No'], decision: { weight: 'notable', replaces: 'D1' } }), say('Asked.'), say('Ok.'), say('Ok.'),
+    callTool('decide', { choice: 'Saves are kept', instead: 'deleted', why: 'Safer.' }), callTool('board_ask', { question: 'Delete old saves?', options: ['Yes', 'No'], decision: true, replaces: 'D1' }), say('Asked.'), say('Ok.'), say('Ok.'),
   ])
   const lead = await t.daemon!.thread('Ask', { title: 'Lead' })
   await t.showBoard(lead, { window: true })

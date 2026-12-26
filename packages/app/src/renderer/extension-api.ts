@@ -77,14 +77,14 @@ export type BehaviourSlot =
   | 'project.settings'
   /**
    * (API ^5.99) On a project's row in the sidebar, at the end of its name's line: something about the project worth a look, counted in a
-   * few words ("2 decided"), or nothing. `conversation`: the thread its row opens, if it has one.
+   * few words ("2 for you"), or nothing. `conversation`: the thread its row opens, if it has one.
    */
   | 'project.badge'
   /**
-   * (API ^5.99) Under a lane on a board of them (Lead's draws it, with `Slot` from 'superego/unstable'): what you know of that
-   * lane. `thread` is the board's own; `lane`, the lane's thread, by its machine's daemon id.
+   * (API ^5.99) A section of a board of lanes, after its lanes (Lead's draws it, with `Slot` from 'superego/unstable'): what
+   * you keep of the work the board runs (Decisions': the project's standing decisions). `thread` is the board's own.
    */
-  | 'lane.below'
+  | 'board.section'
   /**
    * On first-run setup, among what was found on the machine: a `SetupRow` for what yours offers to run models with,
    * and `use` once it's ready (`{ label, detail, model }`: your kind of agent's model, made the machine's default).
@@ -125,7 +125,7 @@ export type SlotProps = {
   'home.section': { machines: MachineEntry[] }
   'project.settings': { machine: MachineEntry; project: ProjectInfo }
   'project.badge': { machine: MachineEntry; project: { id: string; name: string }; conversation?: { machine: string; thread: string } }
-  'lane.below': { machine: MachineEntry; thread: ThreadInfo; lane: { machine: string; thread: string; names?: string[] } }
+  'board.section': { machine: MachineEntry; thread: ThreadInfo }
   'onboarding': { machine: MachineEntry; use(found: SetupFound): Promise<void> }
   'welcome': { machine: MachineEntry }
 }

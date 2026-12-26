@@ -189,5 +189,5 @@ export function decidedIn(report: string): string[] {
 /** Those, for the lead to take one by one: its list and its board have nothing of them until it does. */
 export function decidedWords(report: string, lane: string): string {
   const items = decidedIn(report)
-  return items.length ? `\n\nIt decided ${items.length === 1 ? '1 thing' : `${items.length} things`}, on its own machine's list. It found each worth the user knowing: record each now with decide, from the words here, \`about: ["${lane}"]\`. Pass over one only if it's on record already or plainly too small, and name it in your reply.\n${items.map((item, i) => `${i + 1}. ${item}`).join('\n')}` : ''
+  return items.length ? `\n\nIt decided ${items.length === 1 ? '1 thing' : `${items.length} things`}, on its own machine's list. It found each worth the user knowing: record each now with decide, from the words here, \`about: ["${lane}"]\`. Pass over one only if it's on record already or no defining decision (an implementation detail), and name it in your reply.\n${items.map((item, i) => `${i + 1}. ${item}`).join('\n')}` : ''
 }

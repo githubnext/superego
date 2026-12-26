@@ -372,8 +372,8 @@ import type { ExtensionAbout } from './app.ts'
  * sign of that sleep (`Stopped`), `slept` says which one it's in, and `archive` works by the `pack` (`MachineArchive.pack`), or
  * answers `start`.
  * 5.99: decisions, a project's (`Decision`, `decisionName`): kept by the Decisions extension, drawn as one row wherever
- * they turn up. The slots `project.badge` (on a project's row in the sidebar) and `lane.below` (under a lane on a board of
- * them), a composer item's `words` (what its chip writes at the head of the message), `projects.onChange`, `Project.was`,
+ * they turn up. The slots `project.badge` (on a project's row in the sidebar) and `board.section` (a section of a board of
+ * lanes), a composer item's `words` (what its chip writes at the head of the message), `projects.onChange`, `Project.was`,
  * a `key` to say one thing once under (`threads.send`, `notice`, `sent`), `OutgoingMessage.requestId` and `threads.message`.
  * Minor: something added (an extension that uses it asks for `^5.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused

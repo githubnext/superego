@@ -39,6 +39,8 @@ import {
   type AskOption as Option, type DrawnAsk,
   type Board, type Finished, type HeldNote, type Lane, type Landed, type LeadPaused, type PushRule, type Question, type Receipt,
 } from './shared.ts'
+// The window's own: a board draws sections extensions give it (`board.section`), which the stable surface has no part for.
+import { Slot } from 'superego/unstable'
 import { shortOf } from './proof.ts'
 import { pushWords, whereTo } from './review.ts'
 import { finishedOf, graphOf, planDone, storedPlan, type LiveLane, type Mark, type Node, type Row } from './graph.ts'
@@ -1065,7 +1067,7 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
   // Every row's text in one column, clear of the outer track: history's, Now's, the lanes' and the plan's.
   const { tracks, col, gutter, beforeMerge } = layoutOf(graph.rows, graph.edges)
   const { rowOf, dot, titleOf, renderNode } = nodeRows({
-    machine, thread, labels, now, board: mine, lanes, nodes: graph.nodes, held, recovery, flags: flagsByLane,
+    machine, labels, now, board: mine, lanes, nodes: graph.nodes, held, recovery, flags: flagsByLane,
     cursor: at, opened, pending, failed, landing, col, nowBusy, beforeMerge,
     childFor, askingOf, folds, question, setCursor, toggle, open, dropNote, quietStall, stopLane, archive, dismiss, land,
     openPane: (kind, params) => act('pane.open', { thread: thread.id, kind, params }),
@@ -1221,6 +1223,8 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
           })}
         </div>
         {items.filter((i) => i.kind === 'section' || i.kind === 'answered').map(renderItem)}
+        {/* What extensions keep of the work (Decisions': the project's standing decisions). */}
+        <Slot name="board.section" props={{ machine, thread }} />
       </div>
       {looking && <Lightbox machine={machine} thread={thread.id} images={looking.images} start={looking.start} onClose={() => setLooking(undefined)} />}
       {help && (

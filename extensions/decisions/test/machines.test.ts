@@ -30,7 +30,7 @@ async function machine(model: NonNullable<Parameters<typeof testDaemon>[0]>['mod
 }
 
 it('keeps what a lane elsewhere decided on that machine alone, and has it say so in its report', async () => {
-  const box = await machine([callTool('decide', { choice: 'From the lane', instead: 'the other', why: 'Because.', weight: 'notable' }), say('Done.')])
+  const box = await machine([callTool('decide', { choice: 'From the lane', instead: 'the other', why: 'Because.' }), say('Done.')])
   const mac = await machine([say('Hi.')], [{ label: 'box', daemon: box.daemon }])
   const lead = await mac.daemon.thread('Hi', { cwd: mac.cwd, title: 'Lead' })
   const before = await mac.daemon.transcript(lead)

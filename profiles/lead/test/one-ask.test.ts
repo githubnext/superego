@@ -202,8 +202,8 @@ it('tells the lead to ask each question once, and to point to the board rather t
 it('keeps the answer to a question that asks for a standing choice as the user’s decision, and never a gate’s OK', async () => {
   await up({ tickMs: 100 }, [
     callTool('board_plan', { waves: [{ lanes: [{ ref: 'Ship', kind: 'gate' }] }] }),
-    callTool('board_ask', { question: 'Push it?', options: ['Yes'], about: ['Ship'], decision: { weight: 'notable' } }),
-    callTool('board_ask', { question: 'Whose name goes on pull requests?', options: ['Mine', 'The bot’s'], decision: { weight: 'direction' } }),
+    callTool('board_ask', { question: 'Push it?', options: ['Yes'], about: ['Ship'], decision: true }),
+    callTool('board_ask', { question: 'Whose name goes on pull requests?', options: ['Mine', 'The bot’s'], decision: true }),
     say('On the board.'), say('Noted.'),
   ])
   const lead = await t.daemon!.thread('Ask', { title: 'Lead' })
@@ -215,7 +215,7 @@ it('keeps the answer to a question that asks for a standing choice as the user�
   expect(await t.daemon!.dispatch('decisions.list', { thread: lead.id })).toEqual([])
   await t.daemon!.dispatch('lead.decide', { id: lead.id, decision: watched.value.asks[0]!.id, text: 'Mine', on: 'board' })
   await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, 'Answered: Whose name goes on pull requests?\\n→ Mine (kept as D1)')) === 1, 'the lead told')
-  expect(await t.daemon!.dispatch('decisions.list', { thread: lead.id })).toMatchObject([{ name: 'D1', by: 'user', weight: 'direction', choice: 'Whose name goes on pull requests?', answer: 'Mine', madeBy: 'Lead' }])
+  expect(await t.daemon!.dispatch('decisions.list', { thread: lead.id })).toMatchObject([{ name: 'D1', by: 'user', choice: 'Whose name goes on pull requests?', answer: 'Mine', madeBy: 'Lead' }])
   await watched.until((b) => b.asks[0]?.name === 'D1', 'drawn with its number')
   // Changed since: the board says what stands instead.
   await t.daemon!.dispatch('decisions.change', { id: 'D1', text: 'The bot’s after all' })

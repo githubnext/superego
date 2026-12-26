@@ -9,7 +9,7 @@
 // The blocks are described once, in a prompt section the tools' descriptions point to.
 import { randomUUID } from 'node:crypto'
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
-import { arr, lit, obj, opt, str, union, unknown } from '@earendil-works/pi-schema'
+import { arr, bool, obj, opt, str, union, unknown } from '@earendil-works/pi-schema'
 import { defineAction, defineDaemonExtension } from '@superegotools/daemon'
 import { answerOf, BLOCKS_GUIDE, blocksParameter, checkBlocks, decisionName, RpcError, type BlocksUse, type Decision, type Reply, type Value } from '@superegotools/protocol'
 import {
@@ -33,9 +33,10 @@ const GUIDE = `${SHOW}, ${ASK}, ${OPEN} and ${UPDATE} draw the blocks you write,
 const ASK_USER_DESCRIPTION = 'Ask the user a question and wait for the answer: for decisions and facts only they have, not '
   + 'permission to do what was asked. The question is Markdown: any context first, the question itself as the last '
   + 'paragraph. Offer options when the likely answers are known (a short label each, a description where it needs '
-  + 'one); they can still answer freely. `decision`: only when it asks for a standing choice, how things are from here '
-  + 'on (what the `decide` tool would record, were it yours to make): the answer is kept as the user\'s decision. Never '
-  + 'for a go-ahead ("Push now?") or a fact.'
+  + 'one); they can still answer freely. `decision`: only when it asks for a staying, defining product decision or rule '
+  + '(what the `decide` tool would record, were it yours to make): the answer is kept as the user\'s decision, shown in '
+  + 'the thread and on the project\'s board; `replaces`, one their answer would replace. Never for a go-ahead ("Push '
+  + 'now?"), a fact, or an implementation detail (which port, which library).'
 
 const SHOW_DESCRIPTION = `Show UI in the transcript and return at once. A button pressed or choice picked later arrives as the user's next message ("→ Option B", with any inputs' values); don't wait for it.
 For what's clearer seen than read: options side by side with previews, a comparison table, a small dashboard or chart, next steps as buttons. Not for ordinary answers, explanations, summaries or code: most replies need no UI. To wait for the answer, use ${ASK}. ${BLOCKS}`
@@ -120,10 +121,10 @@ export default defineDaemonExtension({
 
     // ── A question that asks for a standing choice: its answer kept as the user's decision (the Decisions extension's;
     // without it, the answer comes all the same, and says it wasn't kept) ─────────────────────────────────────────────────
-    async function kept(thread: string, { id, question }: QuestionDetails, answer: string, { weight, replaces }: Keep, from: From | undefined): Promise<{ id?: string; said: string }> {
+    async function kept(thread: string, { id, question }: QuestionDetails, answer: string, { replaces }: Keep, from: From | undefined): Promise<{ id?: string; said: string }> {
       if (!superego.extensions().some((e) => e.name === 'decisions' && e.on)) return { said: 'It isn’t kept as a decision: Decisions isn’t running here.' }
       try {
-        const d = await superego.dispatch('decisions.keep', { thread, call: id, question, answer, weight, on: from ? 'board' : 'thread', ...(replaces ? { replaces } : {}) }) as Decision
+        const d = await superego.dispatch('decisions.keep', { thread, call: id, question, answer, on: from ? 'board' : 'thread', ...(replaces ? { replaces } : {}) }) as Decision
         const over = replaces && !d.replaces?.length ? ` Nothing stands where ${replaces} was, so it replaces nothing.` : ''
         return { id: d.id, said: `(kept as ${decisionName(d) ?? 'a decision'})${over}` }
       } catch (error) {
@@ -152,10 +153,8 @@ export default defineDaemonExtension({
           parameters: obj({
             question: str({ minLength: 1 }),
             options: opt(arr(union([str(), obj({ label: str({ minLength: 1 }), description: opt(str()) })]))),
-            decision: opt(obj({
-              weight: union([lit('direction'), lit('notable')]),
-              replaces: opt(str({ minLength: 1, description: 'The one their answer would replace: D9.' })),
-            })),
+            decision: opt(bool()),
+            replaces: opt(str({ minLength: 1, description: 'With `decision`: the one their answer would replace, D9.' })),
           }),
           // A restart while waiting asks again rather than giving up: the question still needs an answer.
           replay: 'safe',
@@ -163,8 +162,10 @@ export default defineDaemonExtension({
             const details: QuestionDetails = { id: api.callId, question: args.question, options: (args.options ?? []).map(optionOf) }
             await api.details(details, context)
             const thread = threadOf(api.conversationId)
-            const { reply: { text = '' }, from } = await wait({ id: details.id, question: details.question, options: details.options, tool: ASK_USER, thread, at: api.now(), ...(args.decision ? { decision: args.decision } : {}) }, context.abortSignal)
-            const record = args.decision && await kept(thread, details, text, args.decision, from)
+            if (args.replaces && !args.decision) throw new Error('`replaces` is for a question that asks for a decision: give `decision: true` too.')
+            const decision: Keep | undefined = args.decision ? { ...(args.replaces ? { replaces: args.replaces } : {}) } : undefined
+            const { reply: { text = '' }, from } = await wait({ id: details.id, question: details.question, options: details.options, tool: ASK_USER, thread, at: api.now(), ...(decision ? { decision } : {}) }, context.abortSignal)
+            const record = decision && await kept(thread, details, text, decision, from)
             return { output: [{ type: 'text', text: `The user answered: ${text}${record ? ` ${record.said}` : ''}` }], details: { ...details, answer: text, ...(record && record.id ? { decision: record.id } : {}), ...(from ? { from } : {}) } }
           },
         }),

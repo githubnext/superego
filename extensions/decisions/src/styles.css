@@ -24,19 +24,15 @@
 .decision__by { font-size: var(--superego-text-sm); color: var(--superego-faint); }
 .decision__acts { display: flex; flex-wrap: wrap; gap: var(--superego-space-2); margin-top: var(--superego-space-2); }
 .decision__problem { margin-top: var(--superego-space-1); color: var(--superego-status-error-text); }
-/* What the dial folds, where it was made: a line. */
-.decision.is-quiet > summary { padding-block: 2px; }
-.decision.is-quiet:not([open]) :is(.decision__choice, .decision__mark) { color: var(--superego-faint); font-weight: 400; }
-.decision.is-quiet:not([open]) .decision__choice { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.decision.is-quiet:not([open]) .decision__aside { display: none; }
-.decision.is-lit > summary { animation: decisions-lit 1.4s; }
-@keyframes decisions-lit { from { background: color-mix(in srgb, var(--superego-accent) 22%, transparent); } }
-@media (prefers-reduced-motion: reduce) { .decision.is-lit > summary { animation: none; } }
 .decision__say { display: flex; gap: var(--superego-space-2); align-items: center; margin-top: var(--superego-space-2); }
 .decision__say > :first-child { flex: 1; min-width: 0; }
 .decision-note { padding: 2px 0; font-size: var(--superego-text-sm); color: var(--superego-muted); }
 
-/* In a conversation the marks and words line up with the steps'. */
+/* In a conversation: a small card of its own as it goes by, more than words, never in the way; its marks and words
+   line up with the steps'. */
+.transcript .decision:not(.is-bare) { background: color-mix(in srgb, var(--superego-link) 6%, transparent); box-shadow: inset 2px 0 0 color-mix(in srgb, var(--superego-link) 55%, transparent); }
+.transcript .decision.is-changed { background: none; box-shadow: inset 2px 0 0 var(--superego-border); }
+.transcript .decisions-rows { display: flex; flex-direction: column; gap: 4px; }
 .transcript .decision > :is(summary, .decision__line) { grid-template-columns: 14px minmax(0, 1fr) auto; }
 .transcript .decision__mark { width: 14px; height: 14px; }
 .transcript .decision__more { padding-left: calc(14px + var(--superego-space-2) * 2); }
@@ -47,11 +43,9 @@
 .decisions-rows__more:hover { color: var(--superego-text); background: var(--superego-hover); }
 .decisions-rows__more:focus-visible { outline: 2px solid var(--superego-accent); }
 
-.decisions-pane { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--superego-space-4); padding: var(--superego-space-3) var(--superego-space-2) var(--superego-space-5); }
-/* The log: one not yet seen stands out where it falls. */
-.decisions-pane .decision.is-new .decision__choice { font-weight: 650; }
-
-.decisions-count { all: unset; flex: none; color: var(--superego-link); cursor: default; }
-.decisions-count:not(:disabled):hover { text-decoration: underline; }
+/* On a board: what stands, one not yet seen standing out. */
+.decisions-board { margin-top: var(--superego-space-4); }
+.decisions-board h3 { margin: 0 var(--superego-space-2) var(--superego-space-1); font-size: var(--superego-text-sm); font-weight: 600; color: var(--superego-muted); }
+.decisions-board .decision.is-new .decision__choice { font-weight: 650; }
 .decisions-icon { display: inline-grid; place-items: center; }
 .decisions-icon svg { width: 100%; height: 100%; }

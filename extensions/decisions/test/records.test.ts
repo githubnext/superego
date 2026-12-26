@@ -3,13 +3,13 @@
 import { expect, it } from 'vitest'
 import { currentDecision, decisionName, type Decision } from '@superegotools/protocol'
 import { decide, fix, join, keep, lineOf, NONE, prepare, problemOf, see, settle, standing, STANDING, takeBack, upgrade, type Truth } from '../src/records.ts'
-import { aside, isNew, isShown, leadingRefs, named, refsIn, withoutLeadingRefs } from '../src/shared.ts'
+import { aside, isNew, leadingRefs, named, refsIn, withoutLeadingRefs } from '../src/shared.ts'
 
 let clock = 1_000
 const made = (id: string, more: Partial<Decision> = {}): Decision =>
-  ({ id, state: 'decided', weight: 'notable', choice: `Choice ${id}`, instead: 'the other', about: [], by: 'agent', at: clock++, rev: 1, words: 1, ...more })
+  ({ id, state: 'decided', choice: `Choice ${id}`, instead: 'the other', about: [], by: 'agent', at: clock++, rev: 1, words: 1, ...more })
 const at = (id = '1', machine = 'mac') => ({ machine, id, title: `Thread ${id}` })
-const base = (id: string, more: object = {}) => ({ id, at: clock++, thread: at(), weight: 'notable' as const, about: [], ...more })
+const base = (id: string, more: object = {}) => ({ id, at: clock++, thread: at(), about: [], ...more })
 const chose = (t: Truth, id: string, more: object = {}, choice = `Choice ${id}.`) => decide(t, base(id, more), { choice, instead: 'the other', why: 'Because.' })
 const kept = (t: Truth, id: string, text: string, more: object = {}) => keep(t, { ...base(id, more), question: 'Context.\n\n**Which?**', answer: text })
 const by = (t: Truth, id: string) => t.decisions.find((d) => d.id === id)!
@@ -110,16 +110,17 @@ it('keeps the answer and whose it is, however long the question', () => {
   expect(said).toMatch(/^D4: w+… → Never on a Friday \[the user’s\]$/)
 })
 
-it('tells a new thread a bounded list: direction first, then the newest, nothing that changed', () => {
-  const notable = Array.from({ length: 20 }, (_, i) => made(`n${i}`, { number: i + 1 }))
-  const direction = made('dir', { number: 40, weight: 'direction', at: 1 })
-  const list = standing([...notable, direction, made('old', { state: 'changed' })])
+it('tells a new thread a bounded list: the newest first, nothing that changed', () => {
+  const many = Array.from({ length: 20 }, (_, i) => made(`n${i}`, { number: i + 1 }))
+  // What the first version weighed one by counts for nothing now.
+  const weighed = made('dir', { number: 40, weight: 'direction', at: 1 } as Partial<Decision>)
+  const list = standing([...many, weighed, made('old', { state: 'changed' })])
   expect(list).toHaveLength(STANDING.most)
-  expect(list.map((d) => d.id).slice(0, 3)).toEqual(['dir', 'n19', 'n18'])
+  expect(list.map((d) => d.id).slice(0, 3)).toEqual(['n19', 'n18', 'n17'])
   const long = Array.from({ length: 12 }, (_, i) => made(`l${i}`, { choice: 'x'.repeat(300) }))
   expect(standing(long).length).toBeLessThan(7)
   // One too long to fit is cut, not everything after it.
-  expect(standing([made('huge', { weight: 'direction', choice: 'x'.repeat(3_000) }), made('short')]).map((d) => d.id)).toEqual(['huge', 'short'])
+  expect(standing([made('short'), made('huge', { choice: 'x'.repeat(3_000) })]).map((d) => d.id)).toEqual(['huge', 'short'])
 })
 
 it('reads what a message points at, and what a row says beside the choice', () => {
@@ -133,11 +134,10 @@ it('reads what a message points at, and what a row says beside the choice', () =
   expect(aside({ ...nine, state: 'changed', to: 'ten' }, [nine, ten])).toBe('now D10')
 })
 
-it('counts one as new until it’s been on screen, and again once reworded; Few shows direction', () => {
+it('counts one as new until it’s been on screen, and again once reworded', () => {
   const d = made('one')
   expect(isNew(d)).toBe(true)
   expect(isNew({ ...d, seen: 1 })).toBe(false)
   expect(isNew({ ...d, seen: 1, words: 2 })).toBe(true)
   expect(isNew({ ...d, by: 'user' })).toBe(false)
-  expect([isShown(d, 'balanced'), isShown(d, 'few'), isShown({ ...d, weight: 'direction' }, 'few')]).toEqual([true, false, true])
 })

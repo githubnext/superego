@@ -7,10 +7,8 @@ import {
   ArchiveIcon, CaretDownIcon, DiffStat, factsOf, Glyph, IconButton, keyLabel, Lightbox, Markdown, Menu, TextField, Tooltip, useImageSource, useValue, XIcon,
   type AnsweredFrom, type ImageItem, type MachineEntry, type ThreadAsk, type ThreadInfo,
 } from 'superego/ui'
-// The window's own: a board draws what extensions say of its lanes (`lane.below`), which the stable surface has no part for.
-import { Slot } from 'superego/unstable'
 import type { Worktree, WorktreeChanges } from 'superego'
-import { describe, laneParams, proofFlag, type Board, type DrawnAsk, type HeldNote, type Lane, type LaneActivity, type LaneReview, type Proof } from './shared.ts'
+import { describe, proofFlag, type Board, type DrawnAsk, type HeldNote, type Lane, type LaneActivity, type LaneReview, type Proof } from './shared.ts'
 import { shortOf } from './proof.ts'
 import { reviewName, reviewPane, reviewTone, reviewWords, waitsOnReview } from './review.ts'
 import { INTENT_LABEL, laneIntent, type LaneIntent, type ProcessLike } from './intent.ts'
@@ -407,7 +405,7 @@ export const landable = (node: Node | undefined, child: Child | undefined) =>
  * what's open, an answer pending, a lane landing) and what a row does (its actions, the board's).
  */
 type NodeView = {
-  machine: MachineEntry; thread: ThreadInfo; labels: readonly string[]; now: number
+  machine: MachineEntry; labels: readonly string[]; now: number
   board: Board | undefined; lanes: Record<string, Lane>; nodes: ReadonlyMap<string, Node>
   held: Record<string, HeldNote>; recovery: ReadonlySet<string>; flags: ReadonlyMap<string, LaneFlag[]>
   cursor: Item | undefined; opened: Record<string, boolean>; pending: Pending | undefined; failed: Record<string, string>; landing: string | undefined
@@ -448,7 +446,7 @@ function ReviewLine({ review, openPane }: { review: LaneReview; openPane: NodeVi
  * drawn as its state has it (`renderNode`): asking, working or stalled, failed, away, ready, past, or planned.
  */
 export function nodeRows({
-  machine, thread, labels, now, board: mine, lanes, nodes, held, recovery, flags: flagsByLane,
+  machine, labels, now, board: mine, lanes, nodes, held, recovery, flags: flagsByLane,
   cursor: at, opened, pending, failed, landing, col, nowBusy, beforeMerge,
   childFor, askingOf, folds, question, setCursor, toggle, open, dropNote, quietStall, stopLane, archive, dismiss, land, openPane,
 }: NodeView) {
@@ -511,17 +509,8 @@ export function nodeRows({
       }}>
       {mark && dot(row.key, row.track, mark)}
       {inner}
-      {row.type === 'node' && onLane(row.node)}
     </div>
   )
-
-  /** What extensions know of a lane (what it decided), under it. */
-  function onLane(node: Node): ReactNode {
-    const child = childFor(node)
-    const { lane, there } = node.thread ? laneParams(child?.key ?? node.thread) : {}
-    const on = there ?? machine.machine?.id
-    return lane && on ? <div className="lead-board__below"><Slot name="lane.below" props={{ machine, thread, lane: { machine: on, thread: lane, names: [node.key, node.ref, node.title, lane, ...(child ? [child.key] : [])].filter((name) => name !== undefined) } }} /></div> : null
-  }
 
   const renderAskingNode = ({ item, row, node, child, note, changes, cls, extra, review }: NodeContext, asking: Asking) => {
     const chip = asking.kind !== 'board' ? `asks · ${ago(now - asking.ask.at)}` : node.kind === 'gate' ? 'your OK' : `asks · ${ago(now - asking.asked.at)}`

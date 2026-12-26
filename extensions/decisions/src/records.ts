@@ -1,8 +1,8 @@
 // A project's decisions as the machine that has them keeps them (`Truth`), and everything that may happen to one: each a
 // function from one truth to the next that checks what it's done to as it stands then, so kept.ts can run them one at a
 // time in the write itself. Pure. Whatever can't be done is a `Refused`, in words for whoever asked.
-import { currentDecision, DECISION_WEIGHTS, decisionName, questionLine, standingFor, type Decision, type DecisionThread, type DecisionWeight } from '@superegotools/protocol'
-import { isLikeNumber } from './shared.ts'
+import { currentDecision, decisionName, questionLine, standingFor, type Decision, type DecisionThread } from '@superegotools/protocol'
+import { isLikeNumber, newestFirst } from './shared.ts'
 
 export class Refused extends Error {}
 const refuse = (why: string): never => { throw new Refused(why) }
@@ -15,7 +15,7 @@ export const NONE: Truth = { rev: 0, last: 0, decisions: [], prepared: {} }
 
 export type Words = { choice: string; instead?: string; why?: string }
 /** One as it's made: its number, revision and state are for here to say. */
-export type Made = Pick<Decision, 'id' | 'at' | 'weight' | 'about'> & Partial<Pick<Decision, 'thread' | 'parent'>> & { replaces?: string }
+export type Made = Pick<Decision, 'id' | 'at' | 'about'> & Partial<Pick<Decision, 'thread' | 'parent'>> & { replaces?: string }
 /** The user's answer to a question that asked for a standing choice. `replaces`: what it was to replace (an id or a number). */
 export type Answered = Made & { question: string; answer: string; on?: 'board' | 'thread' }
 
@@ -58,9 +58,11 @@ function wrongIn(v: unknown, must: Record<string, Check>, may: Record<string, Ch
 }
 const isThread = shape({ machine: isId, id: isId, title: isString })
 const MUST = {
-  id: isOwnId, choice: isText, state: among('decided', 'changed'), weight: among(...DECISION_WEIGHTS), by: among('agent', 'user'), at: isTime, rev: isTime, words: isCount, about: listOf(isString),
+  id: isOwnId, choice: isText, state: among('decided', 'changed'), by: among('agent', 'user'), at: isTime, rev: isTime, words: isCount, about: listOf(isString),
 }
 const MAY = {
+  // What the first version weighed one by, kept as it was: every decision weighs the same now.
+  weight: among('direction', 'notable'),
   number: isCount, names: listOf(isText), instead: isText, why: isString, thread: isThread, parent: shape({ machine: isId, id: isId }), opened: isTrue,
   question: isText, answer: shape({ text: isText, at: isTime }, { on: among('board', 'thread') }),
   replaces: listOf(isId), to: isId, changedBy: among('agent', 'user'), taken: isString, seen: isTime, ended: isTime,
@@ -131,10 +133,10 @@ export function keep(t: Truth, { replaces, question, answer, on, ...made }: Answ
     answer: { text: said(answer, MOST.answer, 'An answer'), at: made.at, ...(on ? { on } : {}) }, ...(old ? { replaces: [old.id] } : {}),
   }])
 }
-export function fix(t: Truth, id: string, w: Partial<Words>, weight?: DecisionWeight): Truth {
+export function fix(t: Truth, id: string, w: Partial<Words>): Truth {
   const d = own(t, id, 'reword it')
   const next = wordsOf(w)
-  return edit(t, (o) => o === d ? { ...o, ...next, ...(weight ? { weight } : {}), words: o.words + 1 } : o)
+  return edit(t, (o) => o === d ? { ...o, ...next, words: o.words + 1 } : o)
 }
 export function takeBack(t: Truth, id: string, why: string): Truth {
   const d = own(t, id, 'take it back')
@@ -155,7 +157,7 @@ export function change(t: Truth, id: string, ids: readonly string[], text: strin
   if (t.decisions.some((d) => d.id === id)) return t
   const { targets, choice } = changing(t, ids, text)
   return edit(t, (d) => targets.includes(d) ? replaced(d, id, 'user') : d, [{
-    id, state: 'decided', weight: targets.some((d) => d.weight === 'direction') ? 'direction' : 'notable', choice: choice.charAt(0).toUpperCase() + choice.slice(1),
+    id, state: 'decided', choice: choice.charAt(0).toUpperCase() + choice.slice(1),
     why: `You changed ${targets.map((d) => `${nameOf(d)} (“${d.choice}”)`).join(' and ')}.`, about: [...new Set(targets.flatMap((d) => d.about))].slice(0, 8), by: 'user', at: now, words: 1, seen: 1,
     replaces: targets.map((d) => d.id), ...(thread ? { thread } : {}),
   }])
@@ -220,12 +222,12 @@ export function lineOf(d: Decision): string {
   const rest = saidOf({ ...d, choice: '', answer: { ...d.answer, text: answer } })
   return saidOf({ ...d, choice: short(line(d.choice), STANDING.line - rest.length), answer: { ...d.answer, text: answer } })
 }
-/** The standing ones a new thread is told: `direction` first, then the newest. */
+/** The standing ones a new thread is told: the newest first. */
 export function standing(decisions: readonly Decision[]): Decision[] {
   let left = STANDING.chars
   const kept: Decision[] = []
   for (const d of decisions.filter((o) => o.state === 'decided')
-    .sort((a, b) => DECISION_WEIGHTS.indexOf(a.weight) - DECISION_WEIGHTS.indexOf(b.weight) || (b.answer?.at ?? b.at) - (a.answer?.at ?? a.at))) {
+    .sort(newestFirst)) {
     const long = lineOf(d).length + 3
     if (long > left) continue
     left -= long

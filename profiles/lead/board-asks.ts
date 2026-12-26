@@ -33,7 +33,7 @@ function fromRecord(d: Record<string, Json> & { kept?: boolean }): BoardAsk | un
     options: (Array.isArray(d.options) ? d.options : []) as BoardAsk['options'],
     ...(typeof d.call === 'string' ? { call: d.call } : {}), ...(Array.isArray(d.images) ? { images: d.images as string[] } : {}), ...(d.open ? { open: d.open as BoardAsk['open'] } : {}),
     // Asked for a standing choice: not a go-ahead, and kept as one once answered.
-    ...(!d.once && (d.state === 'asked' || d.kept) ? { decision: { weight: d.weight === 'direction' ? 'direction' : 'notable', ...(Array.isArray(d.replaces) && typeof d.replaces[0] === 'string' ? { replaces: d.replaces[0] } : {}) } } : {}),
+    ...(!d.once && (d.state === 'asked' || d.kept) ? { decision: { ...(Array.isArray(d.replaces) && typeof d.replaces[0] === 'string' ? { replaces: d.replaces[0] } : {}) } } : {}),
     ...(answer && typeof answer.text === 'string' && typeof answer.at === 'number'
       ? { answer: { text: answer.text, at: answer.at, by: answer.by === 'user' ? 'user' : 'lead', ...(answer.on === 'board' || answer.on === 'thread' ? { on: answer.on } : {}) } } : {}),
     ...(d.kept ? { kept: d.id } : {}),
@@ -113,7 +113,7 @@ export function createBoardAsks<S extends BoardAsksState>({ superego, state, cha
     if (!decisionsOn()) return { said: ' It isn’t kept as a decision: Decisions isn’t running here.' }
     try {
       const d = await superego.dispatch('decisions.keep', {
-        thread: leadId, call: a.call ?? a.id, question: a.question, answer: text, weight: a.decision.weight, about: a.about, on,
+        thread: leadId, call: a.call ?? a.id, question: a.question, answer: text, about: a.about, on,
         ...(a.decision.replaces ? { replaces: a.decision.replaces } : {}),
       }) as Decision
       return { id: d.id, said: ` (kept as ${decisionName(d) ?? 'a decision'})` }

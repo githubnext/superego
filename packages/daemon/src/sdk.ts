@@ -29,5 +29,5 @@ export type { AdoptedExit, AdoptedGroup, GroupExit, ProcessEntry, ProcessTable, 
 export type {
   Teardown, TeardownReason, ModelCatalog, ActionDef, ActionInfo, PageCapture, PageCaptureRequest, Project, ProjectSettingInfo, ProjectSettingSpec, AuthEvent, AuthPrompt, DataIcon, DataPlace, DataView, ExtensionAbout, Exposure, PaneKindAbout, PaneSelection, PaneView, Json, JsonSchema, MachineEntry, MessageOrigin, Note, NoticeAction, Static, ThreadAt, ThreadInfo,
   Block, BlocksUse, Button, ListItem, Value,
-  Decision, DecisionThread, DecisionWeight,
+  Decision, DecisionThread,
 } from '@superegotools/protocol'

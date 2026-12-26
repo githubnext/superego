@@ -1,15 +1,12 @@
-// A project's decisions wherever they turn up (run by `test/look.sh <dir> decisions`), the mockup's states in the app: a
-// lane's thread, a decision between its tasks (`decisions-lane`); the project's conversation with its lane's and the
-// Decisions pane (`decisions-pane`), a row opened (`decisions-open`), one pointed at with Change… (`decisions-change`) and
-// after it's sent (`decisions-changed`); the board, under the lane (`decisions-board`); the count on the project
-// (`decisions-count`); Few (`decisions-few`); and a phone's: the count in its drawer, the pane it opens, and one pointed at
-// from there (`decisions-phone-count`, `-pane`, `-chip`). Light and dark, into $SUPEREGO_SHOWCASE_OUT. With SUPEREGO_MOCKUP (the
+// A project's decisions where they turn up (run by `test/look.sh <dir> decisions`): a lane's thread, a decision between
+// its tasks, a card of its own (`decisions-lane`); Lead's board, its Decisions section (`decisions-board`), and the lead's
+// thread beside it (`decisions-thread`); one on the board pointed at with Change… (`decisions-change`) and, sent, folded
+// under what stands (`decisions-changed`). Light and dark, into $SUPEREGO_SHOWCASE_OUT. With SUPEREGO_MOCKUP (the
 // mockup's path), those it has are also put beside it (`beside-…`). The turns are test/showcase/decisions.mjs's.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { BrowserWindow } from 'electron'
 import { openApp } from './harness.mjs'
-import { openPhone } from './phone.mjs'
 import { before, BRIEF, FIRST, REQUEST } from './showcase/decisions.mjs'
 
 const project = process.env.SUPEREGO_SHOWCASE_PROJECT
@@ -64,10 +61,6 @@ await openApp({ name: 'decisions', timeout: 300_000 }, async (t) => {
   await quiet(lead.id)
   const lane = await t.call('thread.start', { cwd: project, parent: lead.id, title: 'GitHub for VMs', prompt: BRIEF })
   await quiet(lane.id)
-  // The count on the project, before anything's looked at.
-  await until(`Boolean(document.querySelector('.decisions-count'))`, 'the count')
-  await both('decisions-count', `document.querySelector('.app__sidebar')`, ['.side'])
-
   await run(`[...document.querySelectorAll('.app__sidebar .psb-other')].find((li) => li.textContent.includes('GitHub for VMs')).click()`)
   await until(`document.querySelectorAll('.transcript .decision').length === 2`, 'the lane’s two', 30_000)
   await run(`document.activeElement?.blur()`)
@@ -79,47 +72,26 @@ await openApp({ name: 'decisions', timeout: 300_000 }, async (t) => {
   await pause(500)
   await run(`[...document.querySelectorAll('.thread-draft button, .app__main button')].find((b) => b.textContent === 'Open')?.click()`)
   await t.call('action.run', { id: 'pane.open', params: { thread: lead.id, kind: 'lead-board' } })
-  await until(`Boolean(document.querySelector('.lead-board .decision'))`, 'the board, the lane’s under it', 30_000)
-  await run(`document.activeElement?.blur()`)
+  await until(`document.querySelectorAll('.lead-board .decisions-board .decision').length >= 7`, 'the board, its Decisions', 30_000)
+  // The section in view, at the board's foot.
+  await run(`(() => { document.activeElement?.blur(); document.querySelector('.lead-board .decisions-board').scrollIntoView({ block: 'end' }) })()`)
   await both('decisions-board', `document.querySelector('.lead-board')`, ['.places > div:nth-child(2) .frame'])
+  // The whole window: the lead's thread, the decisions it was told of as cards, the board beside it.
+  await both('decisions-thread')
 
-  await t.call('action.run', { id: 'pane.open', params: { thread: lead.id, kind: 'decisions' } })
-  await until(`document.querySelectorAll('.decisions-pane .decision').length >= 7`, 'the pane', 30_000)
-  const board = (await t.call('thread.list', {})).find((x) => x.id === lead.id).panes.find((p) => p.kind === 'lead-board')
-  if (board) await t.call('action.run', { id: 'pane.close', params: { thread: lead.id, pane: board.id } })
-  await until(`!document.querySelector('.lead-board')`, 'the board closed')
-  await run(`document.activeElement?.blur()`)
-  await both('decisions-pane', undefined, ['#app'])
-  const row = (name) => `[...document.querySelectorAll('.decisions-pane .decision')].find((d) => d.querySelector('.decision__name')?.textContent === '${name}')`
-  for (const name of ['D10', 'D9']) await run(`${row(name)}.querySelector('summary').click()`)
-  await until(`document.querySelectorAll('.decisions-pane .decision__acts').length === 2`, 'two opened')
-  await both('decisions-open', `document.querySelector('.decisions-pane')`, ['.sheet.pane', `for (const id of ['D10', 'D9']) document.querySelector('#pane [data-id=' + id + ']').open = true`])
-
+  // One opened on the board, and changed from there (Change… starts the message), then folded under what stands.
+  const row = (name) => `[...document.querySelectorAll('.lead-board .decision')].find((d) => d.querySelector('.decision__name')?.textContent === '${name}')`
+  await run(`${row('D9')}.querySelector('summary').click()`)
+  await until(`Boolean(${row('D9')}.querySelector('.decision__acts'))`, 'D9 opened')
   await run(`[...${row('D9')}.querySelectorAll('button')].find((b) => b.textContent === 'Change…').click()`)
   await until(`document.querySelector('.composer textarea').value === 'Do this instead: '`, 'the message started')
-  await both('decisions-change', undefined, ['#app', `document.querySelector('#pane [data-change=D9]').click()`])
+  await both('decisions-change')
   await run(`(() => { const box = document.querySelector('.composer textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, 'Do this instead: pull requests come from me'); box.dispatchEvent(new Event('input', { bubbles: true })) })()`)
   await run(`document.querySelector('.composer__send').click()`)
-  await until(`${row('D9')}?.className.includes('is-changed')`, 'D9 crossed out', 30_000)
+  await until(`Boolean(document.querySelector('.lead-board .decisions-board .decisions-rows__more'))`, 'D9 changed', 30_000)
   await quiet(lead.id)
-  await run(`(() => { document.activeElement?.blur(); const s = document.querySelector('.thread__scroll'); s.scrollTop = s.scrollHeight })()`)
-  await both('decisions-changed', undefined, ['#app', `document.querySelector('#pane [data-change=D9]').click(); document.querySelector('#box').value = 'Do this instead: pull requests come from me'; document.querySelector('#send').click()`])
-
-  await run(`window.superego.call('app', 'app.settings.set', { key: 'decisions.show', value: 'few' })`)
-  await until(`Boolean(document.querySelector('.decisions-rows__more'))`, 'the rest folded')
-  await both('decisions-few')
-  await run(`window.superego.call('app', 'app.settings.set', { key: 'decisions.show', value: 'balanced' })`)
-
-  // A phone: the count in the drawer, tapped, opens the pane; a number there goes back to the conversation, its chip in the box.
-  const { p, both: phone } = await openPhone(t)
-  await p.run(`document.querySelector('.app__mobilebar button').click()`)
-  await p.until(`Boolean(document.querySelector('.decisions-count'))`, 'the count in the drawer')
-  await phone('decisions-phone-count')
-  await p.run(`document.querySelector('.decisions-count').click()`)
-  await p.until(`(() => { const r = ${row('D10')}?.getBoundingClientRect(); return Boolean(r && document.elementFromPoint(r.x + 40, r.y + 12)?.closest('.decision')) })()`, 'the pane in front on the phone', 30_000)
-  await phone('decisions-phone-pane')
-  await p.run(`${row('D10')}.querySelector('.decision__name').click()`)
-  await p.until(`Boolean(document.querySelector('.composer-item')?.offsetParent)`, 'the chip in the message box', 30_000)
-  await phone('decisions-phone-chip')
+  await run(`document.querySelector('.lead-board .decisions-board .decisions-rows__more').click()`)
+  await run(`(() => { document.activeElement?.blur(); document.querySelector('.lead-board .decisions-board').scrollIntoView({ block: 'end' }) })()`)
+  await both('decisions-changed', `document.querySelector('.lead-board')`)
   console.log(`decisions: done in ${out}`)
 })

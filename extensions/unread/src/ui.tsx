@@ -4,11 +4,12 @@
 // where something else waits on you, seen or not (`facts.waiting`: a decision put to you, a stalled lane), said
 // "Needs you". On Home (Superego's page), Needs you: the threads waiting on you (a question, a permission, sign-in) or
 // whose run failed, then those, to go straight to. The counts are the sidebar's: each row's word, and the Superego
-// row's. On a phone, in a thread: under the composer, at its footer's right end, a count of what ⌘. goes through, a tap
-// going to the next.
+// row's. On a project's row, "3 for you": what its threads ask of you, pressed, the project as its row opens it (its
+// conversation, Lead's board in front). On a phone, in a thread: under the composer, at its footer's right end, a count
+// of what ⌘. goes through, a tap going to the next.
 import { useEffect } from 'react'
-import { defineAction, defineUiExtension, HomeRow, keyLabel, HomeSection, Picker, useAllThreads, useAppSetting, useMachines, useNarrow, useProjects, useSelection, type MachineEntry, type SlotProps, type Store } from '@superegotools/app/ui'
-import { isShared, unread, waitingIn, type ThreadInfo } from '@superegotools/protocol'
+import { defineAction, defineUiExtension, HomeRow, keyLabel, HomeSection, Picker, useAllThreads, useAppSetting, useDispatch, useMachines, useNarrow, useProjects, useSelection, type MachineEntry, type SlotProps, type Store } from '@superegotools/app/ui'
+import { asksIn, isShared, unread, waitingIn, type ThreadInfo } from '@superegotools/protocol'
 import { ArrowRightIcon, Button, HandIcon, StatusGlyph, StatusWord } from '@superegotools/ui'
 import { about, SCOPE, type Scope } from './shared.ts'
 import { filterUnread, needsYou, nextUnread, shorten, unreadInScope, unreadList, type Unread } from './unread.ts'
@@ -26,6 +27,7 @@ export default defineUiExtension({
     superego.slot('overlay', UnreadOverlay)
     superego.slot('home.section', NeedsYou, { order: 10 })
     superego.slot('composer.footer', NextUnread)
+    superego.slot('project.badge', ForYou)
     superego.appSettings({
       id: 'unread', title: 'Unread', order: 61, tab: 'workspace',
       settings: [{ key: SCOPE, title: `Next unread thread (${keyLabel('mod+.')})`, default: 'all', type: 'choice', options: [
@@ -144,5 +146,22 @@ function NextUnread(_props: SlotProps['composer.footer']) {
     <Button variant="ghost" className="dock__action unread-next" onClick={go}>
       <span className="unread-next__dot" aria-hidden />{count} unread<ArrowRightIcon size={13} aria-hidden />
     </Button>
+  )
+}
+
+/**
+ * "3 for you" on a project's row: what its threads ask of the user (`asksIn`), on every machine the window reaches.
+ * Pressed, the project as its row opens it, its conversation's own panes (Lead's board) in front.
+ */
+function ForYou({ project }: SlotProps['project.badge']) {
+  const machines = useMachines()
+  const threads = useAllThreads()
+  const dispatch = useDispatch()
+  const count = machines.reduce((n, machine) => n + (threads[machine.id] ?? []).reduce((m, thread) =>
+    m + (thread.project.id === project.id && !thread.archived && !thread.hidden ? asksIn(thread) : 0), 0), 0)
+  if (!count) return null
+  return (
+    <button type="button" tabIndex={-1} className="unread-for-you" title={`${count} waiting on you`}
+      onClick={(e) => { e.stopPropagation(); void dispatch('project.goto', { project: project.id, front: true }).catch((error: unknown) => console.error('unread: opening what waits on you failed:', error)) }}>{count} for you</button>
   )
 }

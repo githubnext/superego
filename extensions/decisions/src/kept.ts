@@ -8,7 +8,7 @@ import { join as pathTo } from 'node:path'
 import type { DaemonApi } from '@superegotools/daemon'
 import type { Decision, Json, ThreadInfo } from '@superegotools/protocol'
 import { isPrepared, join, NONE, problemOf, Refused, upgrade, type Truth } from './records.ts'
-import { conversationScope, FRESH, isConversation, isLikeNumber, isNew, RECORDS, type Fresh } from './shared.ts'
+import { conversationScope, isConversation, isLikeNumber, RECORDS } from './shared.ts'
 
 /**
  * A scope's file. `told`: what's been passed on already. `was`: the projects it was before, and whose records it took along. `aside`: records
@@ -54,7 +54,6 @@ function distinct(given: readonly Decision[], told: readonly string[], there: re
 
 export function createStore(superego: DaemonApi) {
   const records = superego.scopedValue<Decision[]>(RECORDS, [])
-  const fresh = superego.value<Fresh>(FRESH, {})
   const held = new Map<string, Kept>()
   const listeners = new Set<Listener>()
   const failed = (what: string) => (error: unknown) => { if (!superego.signal.aborted) superego.problem(`${what} failed: ${message(error)}`) }
@@ -144,15 +143,7 @@ export function createStore(superego: DaemonApi) {
   }
   const change = (scope: string, edit: (kept: Kept) => Kept) => inTurn(() => write(placeOf(scope), edit))
 
-  function publish(scope: string) {
-    const { decisions } = held.get(scope)!.truth
-    records.set(scope, decisions)
-    if (isConversation(scope)) return
-    const news = decisions.filter(isNew)
-    const count = { direction: news.filter((d) => d.weight === 'direction').length, notable: news.filter((d) => d.weight === 'notable').length }
-    const { [scope]: before, ...rest } = fresh.get()
-    if ((before?.direction ?? 0) !== count.direction || (before?.notable ?? 0) !== count.notable) fresh.set(news.length ? { ...rest, [scope]: count } : rest)
-  }
+  const publish = (scope: string) => records.set(scope, held.get(scope)!.truth.decisions)
 
   // ── Moves ───────────────────────────────────────────────────────────────────────────────────────────────────────────
   /**
@@ -176,8 +167,6 @@ export function createStore(superego: DaemonApi) {
     files.delete(from)
     held.delete(from)
     records.delete(from)
-    const { [from]: _, ...rest } = fresh.get()
-    fresh.set(rest)
   }
   /** Projects as their service has them by now: one that's another's (`was`) takes its records along, and back as it's itself again. */
   const settle = () => inTurn(async () => {

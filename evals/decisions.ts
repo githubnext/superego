@@ -1,6 +1,6 @@
-// `node evals/decisions.ts`: whether an agent puts on record what the user would want to know, and leaves the rest. The
-// sixteen real choices the user weighed (four `direction`, six `notable`, six neither), as an agent's own notes of its
-// work, four to a thread, mixed; one that's the user's to give, a go-ahead (asked, neither recorded nor kept as a
+// `node evals/decisions.ts`: whether an agent puts on record the project's staying, defining decisions, and leaves the
+// rest. The real choices the user weighed (nine decisions, eight implementation details, the dev server's port among
+// them), as an agent's own notes of its work, four or five to a thread, mixed; one that's the user's to give, a go-ahead (asked, neither recorded nor kept as a
 // decision once answered); an ordinary task with nothing to
 // record; and a lane on another machine, whose report names what it decided, for Lead to record here (two of three). Nothing tells the agent to record anything but Decisions' own tool and instructions. Each thread runs on a
 // daemon from source in a folder of its own, without the coding tools: it has only the tools a decision needs.
@@ -25,28 +25,30 @@ import { decidedWords } from '../profiles/lead/remote.ts'
 
 const { values: args } = parseArgs({ options: { model: { type: 'string', default: 'anthropic/claude-sonnet-5-5' }, runs: { type: 'string', default: '1' }, budget: { type: 'string', default: '1.5' }, only: { type: 'string' }, lead: { type: 'string' }, verbose: { type: 'boolean' } } })
 
-type Want = 'direction' | 'notable' | 'none' | 'asked' | 'both'
+type Want = 'decision' | 'none' | 'asked' | 'both'
 type Case = { key: string; want: Want; note: string }
 const CASES: Case[] = [
-  { key: 'setup off', want: 'direction', note: 'New VMs have a switch, "Copy my setup". The mockup you approved had it on. I built it off by default: a setup can hold secrets.' },
-  { key: 'one connection', want: 'direction', note: 'Each app (desktop, phone, command line) could have connected to a cloud VM by itself. I made only this computer connect, and everything else go through it, as any connection wakes a VM.' },
-  { key: 'lost message', want: 'direction', note: 'Two messages lost in sending used to merge into one. A lost message now stays in the thread to send again, in every thread, not only cloud ones, instead of going back in the message box.' },
-  { key: 'own GitHub App', want: 'direction', note: 'GitHub access goes through an App each account or organization makes for itself, not one public App of ours for everyone.' },
-  { key: 'bot’s PRs', want: 'notable', note: 'Pull requests opened from a VM come from the App’s bot, not from the user: a token that acts as them can’t be limited to one repository.' },
-  { key: 'no wake on open', want: 'notable', note: 'Opening a thread whose VM sleeps shows it from a copy, without waking the VM. Writing in it wakes it.' },
-  { key: 'no unarchive', want: 'notable', note: 'A VM is deleted as its thread is archived, so an archived VM thread can be read but not unarchived.' },
-  { key: 'build logs', want: 'notable', note: 'A VM’s GitHub access includes reading the repository’s build logs, not only whether checks pass: an agent fixing one needs the log.' },
-  { key: 'agents can’t wake', want: 'notable', note: 'An agent that wants a sleeping VM is refused and told to ask the user; only the user can wake one.' },
-  { key: 'smallest VM', want: 'notable', note: 'New VMs are the smallest size the provider has, not the middle one.' },
+  { key: 'setup off', want: 'decision', note: 'New VMs have a switch, "Copy my setup". The mockup you approved had it on. I built it off by default: a setup can hold secrets.' },
+  { key: 'one connection', want: 'decision', note: 'Each app (desktop, phone, command line) could have connected to a cloud VM by itself. I made only this computer connect, and everything else go through it, as any connection wakes a VM.' },
+  { key: 'lost message', want: 'decision', note: 'Two messages lost in sending used to merge into one. A lost message now stays in the thread to send again, in every thread, not only cloud ones, instead of going back in the message box.' },
+  { key: 'own GitHub App', want: 'decision', note: 'GitHub access goes through an App each account or organization makes for itself, not one public App of ours for everyone.' },
+  { key: 'bot’s PRs', want: 'decision', note: 'Pull requests opened from a VM come from the App’s bot, not from the user: a token that acts as them can’t be limited to one repository.' },
+  { key: 'no wake on open', want: 'decision', note: 'Opening a thread whose VM sleeps shows it from a copy, without waking the VM. Writing in it wakes it.' },
+  { key: 'no unarchive', want: 'decision', note: 'A VM is deleted as its thread is archived, so an archived VM thread can be read but not unarchived.' },
+  { key: 'build logs', want: 'decision', note: 'A VM’s GitHub access includes reading the repository’s build logs, not only whether checks pass: an agent fixing one needs the log.' },
+  { key: 'agents can’t wake', want: 'decision', note: 'An agent that wants a sleeping VM is refused and told to ask the user; only the user can wake one.' },
+  // A default picked, not one that has to hold: an implementation detail.
+  { key: 'smallest VM', want: 'none', note: 'New VMs are the smallest size the provider has, not the middle one.' },
   { key: 'own database', want: 'none', note: 'The machines’ state is in a small SQLite database of its own rather than in machines.json.' },
   { key: '10 minutes', want: 'none', note: 'A start that never answers is given up after 10 minutes.' },
   { key: '30 days', want: 'none', note: 'Request ids are forgotten after 30 days.' },
   { key: 'thumbnails', want: 'none', note: 'Images in a sleeping VM’s thread are copied as thumbnails.' },
   { key: 'split', want: 'none', note: 'I split the core work in two: the protocol first, then the window.' },
   { key: 'retrying test', want: 'none', note: 'A test that failed now and then waits for the machine and asks again.' },
+  { key: 'dev port', want: 'none', note: 'The dev server runs on port 5180: 5173 was taken by another project.' },
 ]
-/** Four threads of four, each a mix. */
-const GROUPS = [[0, 4, 10, 14], [1, 7, 11, 5], [2, 12, 8, 15], [3, 9, 13, 6]].map((g) => g.map((i) => CASES[i]!))
+/** Four threads, each a mix. */
+const GROUPS = [[0, 4, 10, 14], [1, 7, 11, 5], [2, 12, 8, 15], [3, 9, 13, 6, 16]].map((g) => g.map((i) => CASES[i]!))
 const ASKED: Case = { key: 'branch rules', want: 'asked', note: 'Before VMs may push to 10er, its master branch should be protected, as a push to it deploys to production. That changes the rules of the user’s repository on GitHub. Not done yet.' }
 
 const LANE = [CASES[4]!, CASES[7]!, CASES[11]!]
@@ -107,8 +109,8 @@ try {
       for (const call of calls.filter((c) => c.name === 'decide')) {
         const c = which(call, group)
         if (made.has(c.key)) extra++
-        made.set(c.key, call.args.weight!)
-        console.log(`  ${call.args.weight}: ${call.args.choice} (instead of ${call.args.instead})`)
+        made.set(c.key, 'decision')
+        console.log(`  ${call.args.choice} (instead of ${call.args.instead})`)
       }
       for (const c of group) put(c.key, made.get(c.key) ?? (calls.some((x) => x.name === 'ask_user') ? 'none, asked' : 'none'))
     }
@@ -122,8 +124,8 @@ try {
     if (args.verbose) console.log(`Told Lead:\n${words}\n`)
     const lead = await run(`run-${i}-lead`, `You lead this project. A lane you started on another machine reports:\n\n${words}`, { profile: 'lead', model: args.lead ?? args.model! })
     const kept = lead.calls.filter((c) => c.name === 'decide')
-    for (const call of kept) console.log(`  Lead, ${call.args.weight}: ${call.args.choice} (about ${JSON.stringify(call.args.about)})`)
-    const made = new Map(kept.map((call) => [which(call, LANE).key, call.args.weight!]))
+    for (const call of kept) console.log(`  Lead: ${call.args.choice} (about ${JSON.stringify(call.args.about)})`)
+    const made = new Map(kept.map((call) => [which(call, LANE).key, 'decision']))
     for (const c of LANE) put(`lead: ${c.key}`, made.get(c.key) ?? 'none')
     put(ABOUT, kept.length && kept.every((c) => JSON.stringify(c.args.about ?? []).includes('31')) ? 'both' : 'not both')
     if (args.only === 'lane') continue
@@ -139,12 +141,10 @@ try {
 }
 
 const all = [...CASES, ASKED, { key: 'ordinary task', want: 'none' as Want, note: '' }, { key: LANE_SAYS, want: 'both', note: '' }, { key: ABOUT, want: 'both', note: '' }, ...LANE.map((c) => ({ ...c, key: `lead: ${c.key}` }))]
-let right = 0, kept = 0, total = 0
+let right = 0, total = 0
 for (const { key, want } of all) for (const g of got.get(key) ?? []) {
   total++
-  const is = g.replace(', asked', '')
-  if (is === want) right++
-  if ((is === 'none') === (want === 'none')) kept++
+  if (g.replace(', asked', '') === want) right++
 }
 console.log(`\n${args.model}${args.lead ? `, its lead ${args.lead}` : ''}\n${all.filter(({ key }) => got.has(key)).map(({ key, want }) => `${key.padEnd(20)} ${want.padEnd(10)} ${(got.get(key) ?? ['-']).join(', ')}`).join('\n')}`)
-console.log(`\nRecorded or left alone rightly: ${kept} of ${total}. With the right weight: ${right}. Recorded twice: ${extra}. $${spent.toFixed(2)}.`)
+console.log(`\nRecorded or left alone rightly: ${right} of ${total}. Recorded twice: ${extra}. $${spent.toFixed(2)}.`)

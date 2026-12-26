@@ -9,15 +9,15 @@ import { defineDaemonExtension, type DaemonApi } from '@superegotools/daemon'
 import { callTool, callTools, say, testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
 import agentUi from '@superegotools/agent-ui/daemon'
 import decisions from '../src/daemon.ts'
-import { ACTIONS, FRESH, RECORDS, type Fresh } from '../src/shared.ts'
+import { ACTIONS, RECORDS } from '../src/shared.ts'
 
 let daemon: TestDaemon
 let api!: DaemonApi
 const other = defineDaemonExtension({ name: 'other', version: '1.0.0', setup(superego) { api = superego } })
 afterEach(async () => { await daemon?.close() })
 
-const BOT = { choice: 'Pull requests come from the App’s bot', instead: 'you', why: 'A token that acts as you can’t be limited to one repository.', weight: 'notable' }
-const OFF = { choice: 'Copying your setup starts off', instead: 'on, as in the mockup', why: 'It can hold secrets.', weight: 'direction' }
+const BOT = { choice: 'Pull requests come from the App’s bot', instead: 'you', why: 'A token that acts as you can’t be limited to one repository.' }
+const OFF = { choice: 'Copying your setup starts off', instead: 'on, as in the mockup', why: 'It can hold secrets.' }
 
 /** A daemon with a project, and threads in it. */
 async function up(model: NonNullable<Parameters<typeof testDaemon>[0]>['model']) {
@@ -31,21 +31,21 @@ const thread = (cwd: string, prompt?: string, title = 'Lane') => daemon.thread(p
 const records = async (scope: string) => (await daemon.watch<Decision[]>(RECORDS, { scope })).value
 const lastText = async (id: string) => (await daemon.toolCalls(id)).at(-1)!.result!
 
-it('records a choice under a number, the same call once, and counts it new until it’s seen', async () => {
+it('records a choice under a number, the same call once, new until it’s seen', async () => {
   const { cwd, project } = await up([callTools({ name: 'decide', args: BOT }, { name: 'decide', args: OFF }), say('Done.')])
   const lane = await thread(cwd, 'Go')
   const calls = await daemon.toolCalls(lane)
   expect(calls.map((c) => c.result!.text)).toEqual(['Recorded as D1. It stands unless the user changes it.', 'Recorded as D2. It stands unless the user changes it.'])
   const [one, two] = await records(project)
-  expect(one).toMatchObject({ number: 1, state: 'decided', by: 'agent', weight: 'notable', choice: BOT.choice, instead: 'you', thread: { id: lane.id, title: 'Lane' } })
-  const fresh = await daemon.watch<Fresh>(FRESH)
-  expect(fresh.value).toEqual({ [project]: { direction: 1, notable: 1 } })
+  expect(one).toMatchObject({ number: 1, state: 'decided', by: 'agent', choice: BOT.choice, instead: 'you', thread: { id: lane.id, title: 'Lane' } })
+  expect(one).not.toHaveProperty('weight')
+  const listOf = (show: string) => daemon.dispatch<{ name: string }[]>(ACTIONS.list, { project: 'shop', show })
+  expect((await listOf('new')).map((d) => d.name)).toEqual(['D2', 'D1'])
   await daemon.dispatch(ACTIONS.seen, { scope: project, seen: [{ id: one!.id, words: 1 }] })
-  await fresh.until((f) => f[project]?.notable === 0, 'one seen')
   await daemon.dispatch(ACTIONS.opened, { id: two!.id })
-  expect(fresh.value[project]).toEqual({ direction: 1, notable: 0 })
+  expect((await listOf('new')).map((d) => d.name)).toEqual(['D2'])
   await daemon.dispatch(ACTIONS.seen, { scope: project, seen: [{ id: two!.id, words: 1 }] })
-  await fresh.until((f) => !f[project], 'the other seen')
+  expect(await listOf('new')).toEqual([])
 
   // Kept across a restart, and listed.
   await daemon.restart({ model: [] })
@@ -81,7 +81,7 @@ it('lets the thread that started one take its decisions back, hears of them as i
   await daemon.call<ThreadInfo>('thread.start', { cwd, parent: lead.id, title: 'GitHub', prompt: 'Go' })
   await daemon.waitFor(lead, async () => (await daemon.transcript(lead)).includes('GitHub](thread:'), 'the lead told')
   const transcript = await daemon.transcript(lead)
-  expect(transcript).toContain('notable, D1: Pull requests come from the App’s bot (instead of you)')
+  expect(transcript).toContain('- D1: Pull requests come from the App’s bot (instead of you)')
   expect(transcript.split('decisions.made').length - 1).toBe(1)
   expect((await daemon.info(lead)).status.state).toBe('idle')
   await daemon.send(lead, 'Too small')
@@ -131,7 +131,7 @@ it('takes only the user’s word: an agent’s message, its shell and an extensi
   for (const [id, params] of [[ACTIONS.seen, { scope: project, seen: [{ id: 'x', words: 1 }] }], [ACTIONS.opened, { id: 'D1' }], [ACTIONS.change, { id: 'D1', text: 'x' }]] as const) {
     await expect(api.dispatch(id, params)).rejects.toMatchObject({ kind: 'consent' })
   }
-  const keeping = { thread: lane.id, call: 'c', question: 'Keep it?', answer: 'Yes', weight: 'notable' }
+  const keeping = { thread: lane.id, call: 'c', question: 'Keep it?', answer: 'Yes' }
   await expect(daemon.dispatch(ACTIONS.keep, keeping)).rejects.toMatchObject({ kind: 'forbidden' })
   // The user's own, as the extension that asked keeps their answer, once: an agent can't replace it.
   const kept = await api.dispatch(ACTIONS.keep, keeping) as Decision
@@ -143,8 +143,8 @@ it('takes only the user’s word: an agent’s message, its shell and an extensi
 
 it('keeps the answer to a question that asks for a standing choice, once it’s given; nothing while it waits, nor of an ordinary one', async () => {
   const { cwd, project } = await up([
-    callTool('ask_user', { question: 'Context.\n\nWhose name goes on **pull requests**?', options: ['Mine', 'The bot’s'], decision: { weight: 'direction' } }), say('Ok.'),
-    callTool('ask_user', { question: 'The bot after all?', options: ['Yes'], decision: { weight: 'direction', replaces: 'D1' } }), say('Ok.'),
+    callTool('ask_user', { question: 'Context.\n\nWhose name goes on **pull requests**?', options: ['Mine', 'The bot’s'], decision: true }), say('Ok.'),
+    callTool('ask_user', { question: 'The bot after all?', options: ['Yes'], decision: true, replaces: 'D1' }), say('Ok.'),
     callTool('ask_user', { question: 'Which colour?', options: ['Red'] }), say('Ok.'),
   ])
   const lane = await thread(cwd, undefined)
@@ -158,7 +158,7 @@ it('keeps the answer to a question that asks for a standing choice, once it’s 
   await daemon.dispatch('agent-ui.answer', { id: first, text: 'Mine' })
   await daemon.idle(lane)
   expect((await daemon.toolCalls(lane)).at(-1)!.result!.text).toBe('The user answered: Mine (kept as D1)')
-  expect((await records(project))[0]).toMatchObject({ number: 1, by: 'user', weight: 'direction', choice: 'Whose name goes on pull requests?', answer: { text: 'Mine', on: 'thread' } })
+  expect((await records(project))[0]).toMatchObject({ number: 1, by: 'user', choice: 'Whose name goes on pull requests?', answer: { text: 'Mine', on: 'thread' } })
   await daemon.call('thread.send', { thread: lane.id, text: 'Go on' })
   // Answered elsewhere (a lead's board): said where, and it replaces what it was to.
   await daemon.dispatch('agent-ui.answer', { id: await asked(), text: 'Yes', from: { where: 'on the board' } })
@@ -276,7 +276,7 @@ it('gives a new project in a removed one’s folder none of its decisions, and t
 it('keeps two answers that were to replace the same one standing: the second replaces the first', async () => {
   const { cwd, project } = await up([callTool('decide', BOT), say('Done.')])
   const lane = await thread(cwd, 'Go')
-  const keep = (call: string, answer: string) => api.dispatch(ACTIONS.keep, { thread: lane.id, call, question: `${call}?`, answer, weight: 'notable', replaces: 'D1' }) as Promise<Decision>
+  const keep = (call: string, answer: string) => api.dispatch(ACTIONS.keep, { thread: lane.id, call, question: `${call}?`, answer, replaces: 'D1' }) as Promise<Decision>
   const a = await keep('a', 'A')
   const b = await keep('b', 'B')
   expect((await records(project)).filter((d) => d.state === 'decided').map((d) => d.answer?.text)).toEqual(['B'])
@@ -350,7 +350,7 @@ it('keeps every answer kept as its conversation moves into a project', async () 
   const cwd = join(daemon.dataDir, 'loose')
   mkdirSync(cwd)
   const lead = await thread(cwd, 'Hi')
-  const keep = (i: number) => api.dispatch(ACTIONS.keep, { thread: lead.id, call: `c${i}`, question: `Question ${i}?`, answer: 'Yes', weight: 'notable' }) as Promise<Decision>
+  const keep = (i: number) => api.dispatch(ACTIONS.keep, { thread: lead.id, call: `c${i}`, question: `Question ${i}?`, answer: 'Yes' }) as Promise<Decision>
   await keep(0)
   expect(await records(`t.${lead.id}`)).toHaveLength(1)
   const { id: project } = await daemon.dispatch<{ id: string }>('project.create', { path: cwd })

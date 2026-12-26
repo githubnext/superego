@@ -25,3 +25,7 @@
 .unread-next svg { color: var(--superego-muted); }
 .unread-next__dot { width: 6px; height: 6px; border-radius: 50%; background: var(--superego-accent); }
 @keyframes unread-next { from { opacity: 0; } }
+
+/* On a project's row: what its threads ask of you. */
+.unread-for-you { all: unset; flex: none; color: var(--superego-link); cursor: default; }
+.unread-for-you:hover { text-decoration: underline; }

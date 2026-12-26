@@ -13,14 +13,14 @@ import tasks from '../../tasks/src/daemon.ts'
 import tasksUi from '../../tasks/src/ui.tsx'
 import decisions from '../src/daemon.ts'
 import ui from '../src/ui.tsx'
-import { RECORDS, SHOW } from '../src/shared.ts'
+import { RECORDS } from '../src/shared.ts'
 
 let daemon: TestDaemon | undefined, w: TestWindow | undefined
 afterEach(async () => { await w?.unmount(); await daemon?.close(); w = daemon = undefined })
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
 const texts = (selector: string) => [...document.querySelectorAll(selector)].map((e) => e.textContent)
 
-const BOT = { choice: 'Pull requests come from the bot', instead: 'you', why: 'Narrower.', weight: 'notable' }
+const BOT = { choice: 'Pull requests come from the bot', instead: 'you', why: 'Narrower.' }
 
 it('draws one between the tasks it was made in, as it stands now, and in the thread that started that one', async () => {
   daemon = await testDaemon({ extensions: [tasks, decisions], model: [
@@ -54,25 +54,20 @@ it('draws one between the tasks it was made in, as it stands now, and in the thr
   expect($('.transcript .notice .decision__aside')!.textContent).toBe('now D2')
 }, 30_000)
 
-it('is a quiet line where it was made, when the dial folds it', async () => {
+it('goes to the thread it was made in when a link to it is followed, and says one made here', async () => {
   daemon = await testDaemon({ extensions: [decisions], model: [callTool('decide', BOT), say('Done.')] })
-  const thread = await daemon.thread('Go')
-  w = await mountUi({ window: true, machines: [daemon], extensions: [ui], select: { thread: thread.id } })
-  await w.dispatch('app.settings.set', { key: SHOW, value: 'few' }, { machine: 'app' })
-  await w.until(() => $('.transcript .decision')?.className.includes('is-quiet') ?? false, 'the quiet line')
-}, 20_000)
-
-it('shows the one a link names each time it’s followed, whoever’s the pane was narrowed to since', async () => {
-  daemon = await testDaemon({ extensions: [decisions], model: [callTool('decide', BOT), say('Done.')] })
-  const thread = await daemon.thread('Go')
-  w = await mountUi({ window: true, machines: [daemon], extensions: [ui], select: { thread: thread.id } })
-  const follow = () => { void w!.linkHandler('decision:D1', 'link', { thread })!.open('decision:D1', { machine: 'local', thread, beside: false, kind: 'link' } as never) }
-  follow()
-  await w.until(() => Boolean($('.decisions-pane .decision[open]')), 'shown')
-  ;[...document.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent === 'Yours')!.click()
-  await w.until(() => !$('.decisions-pane .decision'), 'none of the user’s')
-  follow()
-  await w.until(() => Boolean($('.decisions-pane .decision[open]')), 'shown again')
+  const cwd = join(daemon.dataDir, 'shop')
+  mkdirSync(cwd)
+  await daemon.dispatch('project.create', { path: cwd })
+  const lead = await daemon.thread(undefined, { cwd, title: 'Lead' })
+  const lane = await daemon.call<ThreadInfo>('thread.start', { cwd, parent: lead.id, title: 'GitHub', prompt: 'Go' })
+  await daemon.idle(lane)
+  w = await mountUi({ window: true, machines: [daemon], extensions: [ui], select: { thread: lead.id } })
+  const follow = (from: ThreadInfo) => w!.linkHandler('decision:D1', 'link', { thread: from })!.open('decision:D1', { machine: 'local', thread: from, beside: false, kind: 'link' } as never)
+  expect(await follow(lead)).toBeUndefined()
+  await w.until(() => $('.app__titlebar .thread__title')?.textContent === 'GitHub', 'the lane shown')
+  expect(await follow(lane)).toBe(`D1: ${BOT.choice}`)
+  expect($('.decisions-pane')).toBeNull()
 }, 20_000)
 
 it('completes @ with a decision’s id, its number to pick it by', async () => {
@@ -115,7 +110,7 @@ it('shows a transcript read from a copy in its own words: what it names is no re
 }, 30_000)
 
 it('says beside an agent’s question what its answer replaces, before it can be answered', async () => {
-  daemon = await testDaemon({ extensions: [decisions, agentUi], model: [callTool('decide', BOT), callTool('ask_user', { question: 'From you after all?', options: ['Yes', 'No'], decision: { weight: 'notable', replaces: 'D1' } }), say('Ok.')] })
+  daemon = await testDaemon({ extensions: [decisions, agentUi], model: [callTool('decide', BOT), callTool('ask_user', { question: 'From you after all?', options: ['Yes', 'No'], decision: true, replaces: 'D1' }), say('Ok.')] })
   const cwd = join(daemon.dataDir, 'shop')
   mkdirSync(cwd)
   await daemon.dispatch('project.create', { path: cwd })

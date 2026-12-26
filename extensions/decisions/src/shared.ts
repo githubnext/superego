@@ -1,16 +1,12 @@
-// What both halves agree on: the tools' names, the live values, the actions, the setting, and what a project's records
+// What both halves agree on: the tools' names, the live value, the actions, and what a project's records
 // say about themselves (what's new, what stands, how one is named in a message).
 import { currentDecision, decisionName, type Decision, type ExtensionAbout } from '@superegotools/protocol'
 
 export const DECIDE = 'decide'
 export const FIX = 'decision_fix'
-export const PANE = 'decisions'
 
 /** Each scope's records (`Decision[]`), by scope: a project's id, or the conversation's outside one (`scopeOfThread`). */
 export const RECORDS = 'decisions.records'
-/** What the user hasn't seen, counted by weight, by project (`Fresh`): the count on a project's row. */
-export const FRESH = 'decisions.fresh'
-export type Fresh = Record<string, { direction: number; notable: number }>
 /** A notice in the thread that started another: what that one decided (`Made`). */
 export const MADE = 'decisions.made'
 /** `said`: each as it was then, for where the records aren't at hand. */
@@ -24,10 +20,6 @@ export const ACTIONS = {
   keep: 'decisions.keep',
 } as const
 
-/** Which decisions get the user's attention (an app setting): both weights, or `direction` alone, the rest folded. */
-export const SHOW = 'decisions.show'
-export type Show = 'balanced' | 'few'
-
 /** How a message names one: `@decision:D9`. */
 export const MENTION = 'decision'
 /** What Change… starts a message with: sent with a decision pointed at, it's changed to what follows. */
@@ -35,13 +27,7 @@ export const INSTEAD = 'Do this instead: '
 
 export const about = {
   name: 'decisions', version: '1.0.0', api: '^5.99', title: 'Decisions', group: 'agent', required: true, core: true, load: 'always',
-  description: 'Keep the few choices worth knowing: agents record them, you see each as a small row, and change one by pointing at it.',
-  panes: {
-    [PANE]: {
-      about: "the project's decisions as a log, newest first: what was decided, new ones marked, changed ones crossed out. Params: { id? }, one to show",
-      shares: ['id'], key: [], instead: '`superego do decisions.list` lists what it shows',
-    },
-  },
+  description: 'Keep the few defining decisions of a project: each shows in the thread as it’s made and on Lead’s board, and you change one by pointing at it.',
 } satisfies ExtensionAbout
 
 /** The scope of a thread in no project: the conversation's, by its top thread. A project's id has no dot. */
@@ -50,9 +36,6 @@ export const isConversation = (scope: string) => scope.startsWith('t.')
 
 /** Made by an agent and not on the user's screen since it was made or reworded. */
 export const isNew = (d: Decision) => d.state === 'decided' && d.by === 'agent' && (d.seen ?? 0) < d.words
-
-/** Whether it's shown open, or folded with the rest. */
-export const isShown = (d: Decision, show: Show) => show === 'balanced' || d.weight === 'direction'
 
 /** How it's written in a message: by its id, whatever it's called by then. */
 export const refOf = (d: Decision) => `@${MENTION}:${d.id}`

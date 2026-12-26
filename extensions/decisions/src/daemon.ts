@@ -9,17 +9,16 @@ import { randomUUID } from 'node:crypto'
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
 import { arr, int, lit, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema'
 import { defineAction, defineDaemonExtension } from '@superegotools/daemon'
-import { currentDecision, decisionName, DECISION_WEIGHTS, linkTo, RpcError, type Decision, type DecisionThread, type Json, type ThreadInfo } from '@superegotools/protocol'
+import { currentDecision, decisionName, linkTo, RpcError, type Decision, type DecisionThread, type Json, type ThreadInfo } from '@superegotools/protocol'
 import { createStore } from './kept.ts'
 import * as records from './records.ts'
 import { lineOf, nameOf, Refused, saidOf, standing, type Truth } from './records.ts'
 import { about, ACTIONS, DECIDE, FIX, INSTEAD, isNew, leadingRefs, MADE, MENTION, named, newestFirst, refsIn, withoutLeadingRefs, type Made } from './shared.ts'
 
-const DECIDE_DESCRIPTION = `Put a choice you made on record, for the user to see and later agents to follow. The test: would the user be surprised to find this out later, or might they have chosen the other way? If neither, don't. Most work has none.
-- direction: it changes where the project goes, changes something for everyone beyond the task, or goes against something the user said or approved. ("Copying the user's setup starts off, though the approved mockup had it on.")
-- notable: the user or others will notice it, it costs to undo, or it could well have gone the other way. ("Pull requests come from the app's bot, not the user." "An archived one can't be brought back.")
-Not: how you built it (where data is kept, limits and numbers you picked, tests, how work was split), or what you were told to do.
-What can't be undone, costs money or touches the user's accounts is asked (ask_user with \`decision\`), never just recorded.
+const DECIDE_DESCRIPTION = `Put a defining decision you made on record: a staying product decision, or a rule that has to hold for a reason, that the user and every later agent should know. It shows in the thread as you make it and on the project's board.
+- A decision: "Pull requests from a VM come from the App's bot, not the user" (a token acting as them can't be limited to one repository).
+- Not one: "The dev server runs on port 5180." Implementation details (ports, file names, which library does what, limits and numbers you picked, tests, how work was split) aren't decisions, nor is what you were told to do.
+Most work has none. A choice that's the user's to make (it can't be undone, costs money or touches their accounts) is asked, with ask_user's \`decision\`, never just recorded.
 Record it as you make it. It stands unless the user changes it: don't wait, and don't ask for approval.`
 
 const FIX_DESCRIPTION = 'Reword a decision you or a thread you started recorded, or take it back (`take_back`: why). To choose differently, ' +
@@ -66,7 +65,7 @@ export default defineDaemonExtension({
     }
     async function ownOrRefuse(thread: ThreadInfo, d: Decision, what: string) {
       if (d.by === 'user') {
-        throw new Error(`${nameOf(d)} is the user's: you can't ${what}. Ask them (ask_user with \`decision: { weight, replaces: "${decisionName(d) ?? d.id}" }\`).`)
+        throw new Error(`${nameOf(d)} is the user's: you can't ${what}. Ask them (ask_user with \`decision: true, replaces: "${decisionName(d) ?? d.id}"\`).`)
       }
       if (!await answersFor(thread.id, d)) throw new Error(`${nameOf(d)} was made by ${d.thread ? `"${d.thread.title}"` : 'another thread'}, not by you or a thread you started: you can't ${what}. Tell the user, or that thread.`)
     }
@@ -97,13 +96,12 @@ export default defineDaemonExtension({
           choice: { ...words.choice, description: 'What holds now, as a sentence the user would understand.' },
           instead: { ...words.instead, description: 'What it was instead of, a few words.' },
           why: { ...words.why, description: 'A line or two.' },
-          weight: oneOf(DECISION_WEIGHTS),
           about: opt(arr(str({ minLength: 1 }), { maxItems: 8, description: 'Lanes it is about, if not your own.' })),
           replaces: opt(str({ minLength: 1, description: 'One of yours it replaces: D9.' })),
         }),
         // Asked again after a restart, the same call is the same record.
         replay: 'safe',
-        async execute({ choice, instead, why, weight, about: lanes, replaces }, api) {
+        async execute({ choice, instead, why, about: lanes, replaces }, api) {
           await opened
           const thread = await threadOf(api.conversationId)
           const scope = await store.scopeOf(thread)
@@ -112,7 +110,7 @@ export default defineDaemonExtension({
           if (!all.some((d) => d.id === id)) {
             const old = replaces ? find(all, replaces, scope) : undefined
             if (old) await ownOrRefuse(thread, old, 'replace it')
-            await store.edit(scope, (t) => records.decide(t, { id, at: Date.now(), weight, about: lanes ?? [], ...makerOf(thread), ...(old ? { replaces: old.id } : {}) }, { choice, instead, why }))
+            await store.edit(scope, (t) => records.decide(t, { id, at: Date.now(), about: lanes ?? [], ...makerOf(thread), ...(old ? { replaces: old.id } : {}) }, { choice, instead, why }))
           }
           const d = await recordOf(scope, id)
           // The thread that started it keeps a list of its own, on its own machine: it goes by the report.
@@ -124,17 +122,17 @@ export default defineDaemonExtension({
         name: FIX,
         description: FIX_DESCRIPTION,
         parameters: obj({
-          id: str({ minLength: 1, description: 'D9' }), choice: opt(words.choice), instead: opt(words.instead), why: opt(words.why), weight: opt(oneOf(DECISION_WEIGHTS)),
+          id: str({ minLength: 1, description: 'D9' }), choice: opt(words.choice), instead: opt(words.instead), why: opt(words.why),
           take_back: opt(str({ minLength: 1, maxLength: 200 })),
         }),
-        async execute({ id: ref, choice, instead, why, weight, take_back: taken }, api) {
+        async execute({ id: ref, choice, instead, why, take_back: taken }, api) {
           await opened
           const thread = await threadOf(api.conversationId)
           const scope = await store.scopeOf(thread)
           const d = find(await store.all(scope), ref, scope)
           await ownOrRefuse(thread, d, taken ? 'take it back' : 'reword it')
-          if (!taken && !choice && !instead && !why && !weight) throw new Error('Nothing to change: give new words, a weight, or `take_back`.')
-          await store.edit(scope, (t) => taken ? records.takeBack(t, d.id, taken) : records.fix(t, d.id, { ...(choice ? { choice } : {}), ...(instead ? { instead } : {}), ...(why ? { why } : {}) }, weight))
+          if (!taken && !choice && !instead && !why) throw new Error('Nothing to change: give new words, or `take_back`.')
+          await store.edit(scope, (t) => taken ? records.takeBack(t, d.id, taken) : records.fix(t, d.id, { ...(choice ? { choice } : {}), ...(instead ? { instead } : {}), ...(why ? { why } : {}) }))
           return { ...text(taken ? `${nameOf(d)} is taken back.` : `${nameOf(d)} is reworded.`), details: { scope, id: d.id } }
         },
       }),
@@ -196,7 +194,7 @@ export default defineDaemonExtension({
         ...(d.question && sentence(d.question) !== d.choice ? [`  asked: ${sentence(d.question).slice(0, 2_000)}`] : []),
         ...(d.about.length ? [`  about: ${d.about.join(', ')}`] : []),
         `  link: [${decisionName(d) ?? 'it'}](${MENTION}:${d.id})`,
-        `  ${d.weight}, decided by ${d.by === 'user' ? 'the user' : madeBy(d.thread, here)}${d.by === 'user' && d.thread ? `, asked by ${madeBy(d.thread, here)}` : ''}, ${at(d.answer?.at ?? d.at)}, ${state}`,
+        `  decided by ${d.by === 'user' ? 'the user' : madeBy(d.thread, here)}${d.by === 'user' && d.thread ? `, asked by ${madeBy(d.thread, here)}` : ''}, ${at(d.answer?.at ?? d.at)}, ${state}`,
       ].join('\n')
     }
 
@@ -363,7 +361,7 @@ export default defineDaemonExtension({
           await superego.threads.notice(to, {
             kind: MADE, data: { scope, ids: group.map((d) => d.id), said: group.map(({ choice, instead }) => ({ choice, ...(instead ? { instead } : {}) })) } satisfies Made as Json, quiet: true, key,
             text: `${who} decided ${group.map(nameOf).join(', ')}`,
-            agent: `${who} decided:\n${group.map((d) => `- ${d.weight}, ${lineOf(d)}. ${d.why ?? ''}`).join('\n')}\nThey stand. Take back or reword what doesn't belong (${FIX}). When you report to the user, name the rest in a line, linked: ${group.slice(0, 2).map((d) => `[${nameOf(d)}](${MENTION}:${d.id})`).join(', ')}.`,
+            agent: `${who} decided:\n${group.map((d) => `- ${lineOf(d)}. ${d.why ?? ''}`).join('\n')}\nThey stand. Take back what's no defining decision (an implementation detail: a port, a file name, a library), reword what's unclear (${FIX}). When you report to the user, name the rest in a line, linked: ${group.slice(0, 2).map((d) => `[${nameOf(d)}](${MENTION}:${d.id})`).join(', ')}.`,
           })
         })
       }
@@ -432,8 +430,8 @@ export default defineDaemonExtension({
     superego.action(defineAction({
       id: ACTIONS.list, title: "List a project's decisions", expose: ['cli'],
       description: 'Newest first. `show`: all, new, standing, changed, unseen (never on screen) or unopened (an agent’s, never opened by the user). `project`: its id or name; `thread`: the project of that thread. Neither: every project.',
-      params: obj({ project: opt(str()), thread: opt(str()), show: opt(oneOf(['all', 'new', 'standing', 'changed', 'unseen', 'unopened'] as const)), weight: opt(oneOf(DECISION_WEIGHTS)) }),
-      async run({ project, thread, show = 'all', weight }) {
+      params: obj({ project: opt(str()), thread: opt(str()), show: opt(oneOf(['all', 'new', 'standing', 'changed', 'unseen', 'unopened'] as const)) }),
+      async run({ project, thread, show = 'all' }) {
         await opened
         const found = project && superego.projects.list().find((p) => p.id === project || p.name.toLowerCase() === project.toLowerCase())
         if (project && !found) throw new RpcError('not_found', `No project ${project}`, { hint: 'See superego project list.' })
@@ -442,10 +440,10 @@ export default defineDaemonExtension({
           : d.by === 'agent' && !(show === 'unseen' ? d.seen : d.opened))
         const lists = await Promise.all(scopes.map(async (scope) => {
           const all = await store.all(scope)
-          return all.filter((d) => shown(d) && (!weight || d.weight === weight)).sort(newestFirst).map((d) => {
+          return all.filter(shown).sort(newestFirst).map((d) => {
             const to = all.find((o) => o.id === d.to)
             return {
-              name: decisionName(d) ?? null, id: d.id, in: store.nameOf(scope), state: d.state, weight: d.weight, by: d.by, choice: d.choice,
+              name: decisionName(d) ?? null, id: d.id, in: store.nameOf(scope), state: d.state, by: d.by, choice: d.choice,
               ...(d.answer ? { answer: d.answer.text } : {}), ...(d.instead ? { instead: d.instead } : {}), ...(d.why ? { why: d.why } : {}),
               ...(to ? { now: nameOf(to), changedBy: d.changedBy ?? 'agent' } : {}), ...(d.taken ? { takenBack: d.taken } : {}),
               ...(d.thread ? { madeBy: d.thread.title } : {}), at: at(d.at), seen: Boolean(d.seen), opened: Boolean(d.opened),
@@ -466,16 +464,16 @@ export default defineDaemonExtension({
     superego.action(defineAction({
       id: ACTIONS.keep, title: 'Keep an answer as a decision', expose: [], quiet: true,
       params: obj({
-        thread: str(), call: str({ minLength: 1 }), question: str({ minLength: 1 }), answer: str({ minLength: 1 }), weight: oneOf(DECISION_WEIGHTS),
+        thread: str(), call: str({ minLength: 1 }), question: str({ minLength: 1 }), answer: str({ minLength: 1 }),
         about: opt(arr(str())), replaces: opt(str({ minLength: 1 })), on: opt(union([lit('board'), lit('thread')])),
       }),
-      async run({ thread: id, call, question, answer, weight, about: lanes, replaces, on }, context) {
+      async run({ thread: id, call, question, answer, about: lanes, replaces, on }, context) {
         byExtension(context, 'keep an answer as a decision')
         await opened
         const thread = await superego.threads.get(id)
         const scope = await store.scopeOf(thread)
         const made = `${thread.id}-${call}`.replace(/[^A-Za-z0-9-]/g, '-') + `-${me.slice(0, 8)}`
-        await act(scope, (t) => records.keep(t, { id: made, at: Date.now(), weight, about: lanes ?? [], ...makerOf(thread), question, answer, ...(replaces ? { replaces } : {}), ...(on ? { on } : {}) }))
+        await act(scope, (t) => records.keep(t, { id: made, at: Date.now(), about: lanes ?? [], ...makerOf(thread), question, answer, ...(replaces ? { replaces } : {}), ...(on ? { on } : {}) }))
         return recordOf(scope, made)
       },
     }))

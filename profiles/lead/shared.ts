@@ -1,5 +1,5 @@
 // What Lead is, for both halves (spread into each), and what they share: the board's value and its shapes.
-import type { DecisionWeight, Json, ThreadActivity, WorktreeChanges, WorktreeStatus } from 'superego'
+import type { Json, ThreadActivity, WorktreeChanges, WorktreeStatus } from 'superego'
 import type { Intent } from './intent.ts'
 
 export const about = {
@@ -102,13 +102,13 @@ export type AskOpen = { label: string; kind: string; params?: { [key: string]: J
  * titles), what it's about to look at (`images`, screenshots' whole paths on the lead's machine; each option's own;
  * `open`, a pane: the mockup), the lead's tool call that asked it (`call`), and its answer once given: by the user (`on`
  * the board, or in the lead's thread: one ask, drawn in both), or by the lead closing it (board_close). `decision`: it
- * asks for a standing choice, so the user's answer is kept as their decision (`kept`, its id), weighing `weight`, in
+ * asks for a defining decision, so the user's answer is kept as theirs (`kept`, its id), in
  * place of what `replaces` names.
  */
 export type BoardAsk = {
   id: string; question: string; options: AskOption[]; about: string[]; at: number; call?: string
   images?: string[]; open?: AskOpen
-  decision?: { weight: DecisionWeight; replaces?: string }
+  decision?: { replaces?: string }
   answer?: { text: string; at: number; by: 'user' | 'lead'; on?: 'board' | 'thread' }
   kept?: string
 }

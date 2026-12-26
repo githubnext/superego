@@ -1,11 +1,11 @@
-// decisions, UI half: the row (row.tsx) where a decision was made, in the thread that started that one, on a board under
-// its lane, and in the Decisions pane, the project's log of them, newest first; the count on a project, of what's for
-// the user there (what its threads ask, and what's newly decided); and what points at one in a message, as a chip.
-import { useEffect, useMemo, useState } from 'react'
-import { call, Chip, defineUiExtension, has, PaneHeader, PaneMessage, PaneTabs, useAllThreads, useDispatch, useMachines, usePaneScroll, useValue, type Dispatch, type EntryProps, type MachineEntry, type PaneProps, type SlotProps, type ToolCallProps } from '@superegotools/app/ui'
-import { asksIn, decisionName, type Decision, type ThreadInfo } from '@superegotools/protocol'
-import { DecisionRow, Mark, Rows, useDecisions, useShow } from './row.tsx'
-import { about, DECIDE, FRESH, isNew, isShown, MADE, MENTION, named, newestFirst, PANE, SHOW, withoutLeadingRefs, type Fresh, type Made } from './shared.ts'
+// decisions, UI half: the row (row.tsx), drawn where a decision was made (a small card between the steps, never in
+// the way), in the thread that started that one, and in a section of its own on a board (Lead's): the project's
+// standing decisions, new ones marked, those changed folded under them. And what points at one in a message, as a chip.
+import { useState } from 'react'
+import { call, Chip, defineUiExtension, has, type EntryProps, type SlotProps, type ToolCallProps } from '@superegotools/app/ui'
+import { decisionName, type Decision } from '@superegotools/protocol'
+import { DecisionRow, Mark, Rows, useDecisions } from './row.tsx'
+import { about, DECIDE, isNew, MADE, MENTION, named, newestFirst, withoutLeadingRefs, type Made } from './shared.ts'
 import './styles.css'
 
 /** One as it was said, where its record isn't at hand: no number to press, nothing to do about it. */
@@ -19,10 +19,9 @@ const AsSaid = ({ choice, instead }: { choice: string; instead?: string }) => (
 /** A `decide` call, where the agent made it: the record as it is now; without one here, as it was given. */
 function Decided({ machine, thread, call, result }: ToolCallProps) {
   const { scope, all } = useDecisions({ machine, thread })
-  const show = useShow()
   const id = (result?.details as { id?: string } | undefined)?.id
   const d = id && all?.find((x) => x.id === id)
-  if (d) return <DecisionRow machine={machine} thread={thread} scope={scope} d={d} all={all!} quiet={!isShown(d, show)} />
+  if (d) return <DecisionRow machine={machine} thread={thread} scope={scope} d={d} all={all!} />
   const { choice, instead } = call.arguments
   if (result?.isError) return <div className="decision-note superego-selectable">Not recorded: {result.text}</div>
   return <AsSaid choice={String(choice ?? '')} {...(typeof instead === 'string' ? { instead } : {})} />
@@ -37,78 +36,25 @@ function MadeThere({ machine, thread, entry }: EntryProps) {
   return list.length ? <Rows machine={machine} thread={thread} list={list} scope={scope} all={all!} /> : null
 }
 
-/** What a lane decided, or what's on record about it (its lead's word of a lane on another machine), under it on a board; the user's answers about it the board draws itself. */
-function OnLane({ machine, thread, lane }: SlotProps['lane.below']) {
-  const { scope, all } = useDecisions({ machine, thread })
-  const list = all?.filter((d) => ((d.thread?.machine === lane.machine && d.thread.id === lane.thread) || d.about.some((name) => lane.names?.includes(name))) && !d.question && !d.taken) ?? []
-  return list.length ? <Rows machine={machine} thread={thread} list={list} scope={scope} all={all!} /> : null
-}
-
-const WHOSE = [{ value: 'all', label: 'All' }, { value: 'agent', label: 'Agents’' }, { value: 'user', label: 'Yours' }]
-
-/** The threads of a project that ask something of the user now, on every machine the window reaches, each with how many (`asksIn`). */
-function useAsking(project: string | undefined): { machine: MachineEntry; thread: ThreadInfo; asks: number }[] {
-  const machines = useMachines()
-  const threads = useAllThreads()
-  if (!project) return []
-  return machines.flatMap((machine) => (threads[machine.id] ?? []).flatMap((thread) => {
-    const asks = thread.project.id === project && !thread.archived && !thread.hidden ? asksIn(thread) : 0
-    return asks ? [{ machine, thread, asks }] : []
-  }))
-}
-
-function DecisionsPane({ machine, thread, pane }: PaneProps) {
-  const { scope, all } = useDecisions({ machine, thread })
-  const [whose, setWhose] = useState('all')
-  const { id, at } = (pane.params ?? {}) as { id?: string; at?: number }
-  // Opened at one: shown, whoever's it is, and again each time a link to it is followed.
-  useEffect(() => { if (id) setWhose('all') }, [id, at])
-  const scroll = usePaneScroll<HTMLDivElement>()
-  // What was new as the pane was opened, or came since, stays marked new until it's left: nothing changes while it's read.
-  const [kept] = useState(() => new Set<string>())
-  for (const d of all ?? []) if (isNew(d)) kept.add(d.id)
-  // One log, newest first: a changed one where it was made, crossed out, pointing at what stands.
-  const list = useMemo(() => [...all ?? []].sort(newestFirst).filter((d) => whose === 'all' || d.by === whose), [all, whose])
-  if (!has(machine, `ext:${about.name}`) && !all) return <PaneMessage>{about.title} is off on {machine.label}.</PaneMessage>
-  if (!all) return <PaneMessage>{machine.state === 'connected' ? 'Loading…' : `${machine.label} isn’t connected.`}</PaneMessage>
-  const shown = id ? named(all, id)?.id : undefined
-  return (
-    <div className="decisions-pane" ref={scroll}>
-      <PaneHeader><PaneTabs label="Whose decisions" options={WHOSE} value={whose} onChange={setWhose} /></PaneHeader>
-      {list.length ? <Rows machine={machine} thread={thread} list={list} scope={scope} all={all} fresh={kept} {...(shown ? { shown, at } : {})} /> : <PaneMessage>None</PaneMessage>}
-    </div>
-  )
-}
-
-/** The pane opened beside a thread (at `id`, if given), or brought forward where it's open. */
-async function showPane(dispatch: Dispatch, { machine, thread }: { machine: string; thread: string }, id?: string) {
-  const pane = await dispatch('pane.open', { thread, kind: PANE, ...(id ? { params: { id, at: Date.now() } } : {}) }, { machine }) as { id: string }
-  await dispatch('pane.focus', { thread, pane: pane.id }, { machine })
-}
-
 /**
- * "3 for you" on a project's row: what its threads ask of the user (`asksIn`), and what was decided that they haven't
- * seen, as the dial has it. Pressed, what it counts: with anything asked, the project as its row opens it (its
- * conversation, Lead's board in front); else its conversation with this pane.
+ * On a board, a section of its own: what stands in the project, newest first, what's new marked (and kept so while the
+ * board's open), and what was changed folded under it. Nothing while there's none.
  */
-function Count({ machine, project, conversation }: SlotProps['project.badge']) {
-  const fresh = useValue<Fresh>(machine, FRESH)?.[project.id]
-  const asks = useAsking(project.id).reduce((n, a) => n + a.asks, 0)
-  const show = useShow()
-  const dispatch = useDispatch()
-  const news = fresh ? fresh.direction + (show === 'few' ? 0 : fresh.notable) : 0
-  const count = asks + news
-  if (!count) return null
-  const title = [asks && `${asks} waiting on you`, news && `${news} newly decided`].filter(Boolean).join(', ')
-  const open = async () => {
-    if (asks) return dispatch('project.goto', { project: project.id, front: true })
-    if (!conversation) return
-    await dispatch('thread.select', conversation)
-    await showPane(dispatch, conversation)
-  }
+function OnBoard({ machine, thread }: SlotProps['board.section']) {
+  const { scope, all } = useDecisions({ machine, thread })
+  const [kept] = useState(() => new Set<string>())
+  const [changed, setChanged] = useState(false)
+  for (const d of all ?? []) if (isNew(d)) kept.add(d.id)
+  const sorted = [...all ?? []].sort(newestFirst)
+  const [standing, gone] = [sorted.filter((d) => d.state === 'decided'), sorted.filter((d) => d.state === 'changed')]
+  if (!standing.length && !gone.length) return null
   return (
-    <button type="button" tabIndex={-1} className="decisions-count" title={title} disabled={!asks && !conversation}
-      onClick={(e) => { e.stopPropagation(); void open().catch((error: unknown) => console.error('decisions: opening what’s counted failed:', error)) }}>{count} for you</button>
+    <section className="decisions-board" aria-label="Decisions">
+      <h3>Decisions</h3>
+      <Rows machine={machine} thread={thread} list={standing} scope={scope} all={all!} fresh={kept} />
+      {gone.length > 0 && <button type="button" className="decisions-rows__more" aria-expanded={changed} onClick={(e) => { e.stopPropagation(); setChanged(!changed) }}>{changed ? 'Hide changed' : `${gone.length} changed`}</button>}
+      {changed && <Rows machine={machine} thread={thread} list={gone} scope={scope} all={all!} />}
+    </section>
   )
 }
 
@@ -118,27 +64,22 @@ const FIRST_LINE = /^(\S+) · (.+)$/gm
 export default defineUiExtension({
   ...about,
   setup(superego) {
-    superego.appSettings({
-      id: 'decisions', title: 'Decisions', order: 60, tab: 'workspace',
-      settings: [{
-        key: SHOW, title: 'Show', default: 'balanced', type: 'choice',
-        description: 'Few: only those that change where a project goes, or go against something you said. The rest are folded.',
-        options: [{ value: 'balanced', label: 'Balanced' }, { value: 'few', label: 'Few' }],
-      }],
-    })
-    superego.pane(PANE, { title: 'Decisions', icon: PaneIcon, component: DecisionsPane, menu: true })
     superego.tool(DECIDE, Decided, { fold: false })
     superego.entry(MADE, MadeThere)
-    superego.slot('lane.below', OnLane)
-    superego.slot('project.badge', Count)
+    superego.slot('board.section', OnBoard)
 
-    // `[D9](decision:D9)`, as an agent names one in its report: the pane, at it.
+    // `[D9](decision:<id>)`, as an agent names one in its report: the thread it was made in.
     superego.link({
       match: `${MENTION}:`,
-      open: (href, { machine, thread, openPane }) => {
-        if (thread?.copy) return 'It’s kept on that thread’s own machine'
-        const id = decodeURIComponent(href.slice(MENTION.length + 1))
-        return thread && machine ? showPane(superego.dispatch, { machine, thread: thread.id }, id).then(() => undefined, (error: Error) => error.message) : openPane?.(PANE)
+      open: async (href, { machine, thread }) => {
+        if (!machine || !thread) return 'Open it from a thread of its project'
+        if (thread.copy) return 'It’s kept on that thread’s own machine'
+        const ref = decodeURIComponent(href.slice(MENTION.length + 1))
+        const d = named(await call<Decision[]>(machine, 'decisions.all', { thread: thread.id }), ref)
+        if (!d) return `No decision ${ref} in ${thread.project.name}`
+        if (!d.thread || d.thread.id === thread.id) return `${decisionName(d) ?? 'It'}: ${d.choice}`
+        await superego.dispatch('thread.select', { machine, thread: d.thread.id })
+        return undefined
       },
       target: (href) => decodeURIComponent(href.slice(MENTION.length + 1)),
     })
@@ -155,7 +96,7 @@ export default defineUiExtension({
       words: (text) => withoutLeadingRefs(text),
     })
     superego.composer.mention({
-      kind: MENTION, title: 'Decisions', icon: PaneIcon, href: (id) => `${MENTION}:${id}`,
+      kind: MENTION, title: 'Decisions', icon: Icon, href: (id) => `${MENTION}:${id}`,
       async list({ machine, thread }) {
         if (!thread || !has(machine, `ext:${about.name}`)) return []
         const all = await call<Decision[]>(machine.id, 'decisions.all', { thread: thread.id })
@@ -165,6 +106,6 @@ export default defineUiExtension({
   },
 })
 
-function PaneIcon({ size = 14 }: { size?: number }) {
+function Icon({ size = 14 }: { size?: number }) {
   return <span className="decisions-icon" style={{ width: size, height: size }}><Mark /></span>
 }

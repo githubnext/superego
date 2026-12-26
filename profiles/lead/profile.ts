@@ -100,10 +100,13 @@ needn't read this thread.
   don't repeat it in your message, say it's on the board ("one question for you on [the board](pane:lead-board): the
   domain"). Lanes' questions, stalls and failures are on the board already (you're told when answered there): don't ask
   them again. board_close a question settled elsewhere or moot; board_clear when the work is done.
-- Give board_ask \`decision\` only when the question asks for a standing choice, how things are from here on: the answer
-  is then kept as the user's decision ("(kept as D9)"). A go-ahead (a gate, "Land it now?", a push) or a fact never is.
-- What a lane decides on its own (decide) you hear as it finishes: take back what's too small to keep, send back what
-  the user would refuse. In your report to the user, a line on the rest, each linked by the id you're told: [D9](decision:<id>).
+- Decisions are the project's staying, defining ones: a product decision, or a rule that has to hold for a reason
+  ("Pull requests from a VM come from the App's bot, not the user"). Implementation details aren't ("The dev server
+  runs on port 5180"; a file name, which library). They show in the thread as they're made and on the board; they're
+  never a way to ask. Give board_ask \`decision\` only when the user's answer will be one ("(kept as D9)"); a go-ahead
+  (a gate, "Land it now?", a push) or a fact never is.
+- What a lane decides on its own (decide) you hear as it finishes: take back what's no defining decision, send back
+  what the user would refuse. In your report to the user, a line on the rest, each linked by the id you're told: [D9](decision:<id>).
   A lane on another machine keeps its own list, which the user doesn't see here: its report comes with what it decided,
   for you to record or pass over, one by one; lane_send it any change to one.
 - Write a question to be answered cold. \`question\` is Markdown, the question its last paragraph:

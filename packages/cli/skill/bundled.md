@@ -181,7 +181,6 @@ row (`docs.test.ts` checks every one has), and conforms to what it declares (`ch
 | `browser` | no: `browser_snapshot` and the browser tools, with the page's site rules and the user's takeover (`instead`) | the browser tools | the address (`url` or `path`); sign-ins stay in the app that has them |
 | `thread` (core) | no: thread-tools' `thread_read` reads a thread | no | the thread (`thread`, `machine`) |
 | `canvas` | no: `canvas_read` reads the canvas | no | its rounds and notes, kept by canvas; where it was looking isn't |
-| `decisions` (decisions) | no: `superego do decisions.list` (`instead`) | no | the one it was opened at (`id`) |
 | `github-activity`, `pull-request` (github) | no: the github tools read the same | no | the address (`url`, `job`); the pull request's tab, per window |
 | `ui` (agent-ui) | no: the agent drew it (`open_ui`), and redraws it by id (`update_ui`) | no | its blocks; what was typed into them isn't kept |
 | `profile-source` (core) | no: the agent reads the file | no | the file |

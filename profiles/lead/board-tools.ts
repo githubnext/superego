@@ -5,7 +5,7 @@ import { realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { relative, resolve, sep } from 'node:path'
 import {
-  arr, defineTool, lit, obj, opt, standingFor, str, union,
+  arr, bool, defineTool, lit, obj, opt, standingFor, str, union,
   type DaemonApi, type Decision, type ThreadInfo,
 } from 'superego'
 import { isGo, type BoardAsks } from './board-asks.ts'
@@ -240,9 +240,9 @@ export function createBoardTools<S extends BoardToolsState>({
         'it looks; `open`: a pane opened from it, as show_ui\'s open block (kind "browser" for a mockup page, "editor" ' +
         'for a file). Paths are files on this machine, relative to your folder or whole (lane_read lists a lane\'s); a ' +
         'browser page must be in your folder or a lane\'s. A missing file is refused. `decision`: only when it asks for ' +
-        'a standing choice, how things are from here on (what decide would record, were it yours): the answer is kept as ' +
-        'the user\'s decision, said "(kept as D9)"; `weight` direction if it changes where the project goes, `replaces` a ' +
-        'decision the answer would replace. Never for a go-ahead ("Land it now?"), a gate\'s OK or a fact.',
+        'a staying, defining product decision or rule (what decide would record, were it yours): the answer is kept as the ' +
+        'user\'s decision, said "(kept as D9)"; `replaces`, a decision the answer would replace. Never for a go-ahead ' +
+        '("Land it now?"), a gate\'s OK, a fact, or an implementation detail (which port, which library).',
       parameters: obj({
         question: str({ minLength: 1 }),
         options: arr(union([str({ minLength: 1 }), obj({
@@ -250,24 +250,23 @@ export function createBoardTools<S extends BoardToolsState>({
           image: opt(str({ minLength: 1, description: "This option's screenshot: a path." })),
         })]), { maxItems: OPTIONS }),
         about: opt(arr(str())),
-        decision: opt(obj({
-          weight: union([lit('direction'), lit('notable')]),
-          replaces: opt(str({ minLength: 1, description: 'The decision their answer would replace: D9.' })),
-        })),
+        decision: opt(bool()),
+        replaces: opt(str({ minLength: 1, description: 'With `decision`: the decision their answer would replace, D9.' })),
         images: opt(arr(str({ minLength: 1 }), { maxItems: ASK_IMAGES, description: 'Screenshots of what it is about: paths.' })),
         open: opt(obj({
           label: str({ minLength: 1 }), kind: str({ minLength: 1 }),
           params: opt(obj({}, { open: true, description: "That kind's params, as pane_open takes them ({ path } for browser or editor)." })),
         })),
       }),
-      async execute({ question, options, about: concerns, decision, images, open: opening }, api) {
+      async execute({ question, options, about: concerns, decision, replaces, images, open: opening }, api) {
         const leadId = leadOf(api.conversationId)
         if (decision && isGo((await state.get(leadId))?.plan, concerns ?? [])) {
           throw new Error("A gate's OK is a go-ahead for this once, never a standing choice: ask it without `decision`.")
         }
-        if (decision?.replaces) {
+        if (replaces && !decision) throw new Error('`replaces` is for a question that asks for a decision: give `decision: true` too.')
+        if (replaces) {
           const all = await superego.call('decisions.all', { thread: leadId }) as unknown as Decision[]
-          if (!standingFor(all, decision.replaces)) throw new Error(`No decision ${decision.replaces} stands in this project: leave out \`replaces\`, or name one that does.`)
+          if (!standingFor(all, replaces)) throw new Error(`No decision ${replaces} stands in this project: leave out \`replaces\`, or name one that does.`)
         }
         const look = await lookOf(leadId, images ?? [], options.map((o) => typeof o === 'string' ? undefined : o.image), opening as AskOpen | undefined)
         // A lane asking the user itself is asked on the board already: one question, answered once.
@@ -283,7 +282,7 @@ export function createBoardTools<S extends BoardToolsState>({
           options: options.map((o, i) => typeof o === 'string' ? { label: o } : {
             label: o.label, ...(o.description ? { description: o.description } : {}), ...(look.options[i] ? { image: look.options[i] } : {}),
           }),
-          ...(decision ? { decision: { weight: decision.weight, ...(decision.replaces ? { replaces: decision.replaces } : {}) } } : {}),
+          ...(decision ? { decision: { ...(replaces ? { replaces } : {}) } } : {}),
           ...(look.images.length ? { images: look.images } : {}), ...(look.open ? { open: look.open } : {}),
         }
         const { id } = await asks.ask(leadId, asked)
