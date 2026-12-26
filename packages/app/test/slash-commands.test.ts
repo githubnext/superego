@@ -1,4 +1,4 @@
-// The composer's own commands: a message that is one (`/clear`, `/new`, `/compact`, `/archive`, with what follows), what a `/` opening the
+// The composer's own commands: a message that is one (`/clear`, `/new`, `/compact`, `/archive`, `/reload`, with what follows), what a `/` opening the
 // message offers, where they're taken; and what a thread started in another's place takes after it.
 import { describe, expect, it } from 'vitest'
 import { defineApp, type ThreadInfo } from '@superegotools/protocol'
@@ -31,11 +31,19 @@ describe('commands', () => {
     expect(commandIn('/clear', undefined)).toBeUndefined()
     expect([takes('clear', thread()), takes('clear', agent), takes('compact', agent)]).toEqual([true, false, true])
   })
+  it('reloads only a thread with a profile, the Superego agent\'s too, not an archived one', () => {
+    const profile = { name: 'helper', scope: 'user' as const, dir: '/home/me/.superego/profiles/helper' }
+    expect(commandIn('/reload', thread({ profile }))).toEqual({ command: 'reload', rest: '' })
+    expect(commandIn('/reload', thread({ profile, hidden: true, owner: 'superego-agent' }))).toEqual({ command: 'reload', rest: '' })
+    expect(commandIn('/reload', thread())).toBeUndefined()
+    expect(commandIn('/reload', thread({ profile, archived: true }))).toBeUndefined()
+  })
   it('offers those a name starts, the alias only where it is what is typed, each run as it is taken', () => {
     expect(commandsFor('')).toEqual([
       expect.objectContaining({ label: '/clear', insert: '/clear ', submit: true }),
       expect.objectContaining({ label: '/compact', insert: '/compact ', submit: true }),
       expect.objectContaining({ label: '/archive', insert: '/archive ', submit: true }),
+      expect.objectContaining({ label: '/reload', insert: '/reload ', submit: true }),
     ])
     expect(commandsFor('a').map((c) => c.label)).toEqual(['/archive'])
     expect(commandsFor('CL').map((c) => c.label)).toEqual(['/clear'])

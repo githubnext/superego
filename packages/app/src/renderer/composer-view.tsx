@@ -3,7 +3,7 @@
 // can take what's typed (`useComposerClaim`) or put words in it (`useComposer`).
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { InboxState } from '@earendil-works/pi-durable'
-import { MESSAGE_ENTRY, type Json, type MessageOrigin, type Result, type ThreadInfo } from '@superegotools/protocol'
+import { MESSAGE_ENTRY, type Json, type MessageOrigin, type ProfileRef, type Result, type ThreadInfo } from '@superegotools/protocol'
 import { autoFocusOnOpen, ArrowDownIcon, ArrowElbowRightIcon, Button, ContextMenu, IconButton, ListIcon, Menu, useUnderFinger, XIcon } from '@superegotools/ui'
 import { awake, keepWorking, useJob, useMachineJob } from './away.tsx'
 import { isCancelled } from './away-threads.ts'
@@ -29,7 +29,7 @@ import { dismissSent, dismissTarget, restoreTarget, selectionsNow, useComposerTa
 import { localFocus } from './pane-focus.ts'
 import { givenBackSelection } from './pane-reference.tsx'
 import { afterTyped, composerItems, focusTaken, insertWords, takeInserted, hasStart, takeStart, takeWritten, setComposerItems, useComposerItems, useFocusAsked, withWords } from './composer-items.ts'
-import { commandIn } from './slash-commands.ts'
+import { commandIn, type CommandName } from './slash-commands.ts'
 import type { ComposerCommand } from './composer.ts'
 import { ArchiveFailed } from './clear-thread.ts'
 import { giveBack, onGivenBack, takeBack } from './returned.ts'
@@ -220,7 +220,9 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
   const [error, setError] = useState<{ kind?: string; message: string }>()
   // Kept apart from `error` so background model-catalog refreshes never overwrite or clear send/drop errors.
   const [modelError, setModelError] = useState<string>()
-  useEffect(() => { setModelError(undefined) }, [machine.id, thread.id])
+  /** What `/reload` said it did, in the empty box until the next message. */
+  const [reloaded, setReloaded] = useState<string>()
+  useEffect(() => { setModelError(undefined); setReloaded(undefined) }, [machine.id, thread.id])
   const input = useRef<HTMLTextAreaElement>(null)
   /** The box takes the keyboard, the caret at `caret` (else after what it holds), once what was just put in it is drawn. */
   const focusAt = (caret?: number) => requestAnimationFrame(() => {
@@ -343,12 +345,14 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
     const attachments = [...sending, ...sendingItems.flatMap((item) => item.files)]
     if (!value && !attachments.length && !sendingItems.some((item) => item.words)) return
     // A command runs instead: `/clear` with what's typed after it and what goes with it, `/compact` with what's typed,
-    // `/archive`, an extension's with what's typed.
+    // `/archive`, `/reload`, an extension's with what's typed.
     const found = claim || plain ? undefined : commandIn(value, thread, extensionCommands(registry, machine.id, thread))
     if (found && typeof found.command === 'object') return runCommand(found.command, found.rest, value, whenBusy)
-    const command = found as { command: 'clear' | 'compact' | 'archive'; rest: string } | undefined
+    setReloaded(undefined)
+    const command = found as { command: CommandName; rest: string } | undefined
     if (command?.command === 'compact') return compact(value, command.rest)
     if (command?.command === 'archive') return archive(value, command.rest)
+    if (command?.command === 'reload') return reload(value, command.rest)
     setText('')
     if (!claim) setFiles([])
     if (sendingItems.length) setComposerItems(where, [])
@@ -435,6 +439,26 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
       setError(error as { kind?: string; message: string })
     }
   }
+  /**
+   * Load the thread's profile again (`/reload`), on its machine, as `superego extension reload` does; the window loads its
+   * UI again with it (useProfileUi). Done, the box says so until the next message; what loaded with problems says them.
+   */
+  const reload = async (typed: string, rest: string) => {
+    if (rest) { setError({ message: '/reload takes nothing after it: send the rest first, or take it out.' }); return }
+    const profile = thread.profile!
+    setText('')
+    setError(undefined)
+    try {
+      await awake(dispatch, machine, 'composer')
+      const { name, problems } = await dispatch('profile.reload', { cwd: profile.dir, name: profile.name }, { machine: machine.id, source: 'composer' }) as ProfileRef & { problems?: string[] }
+      if (problems?.length) setError({ message: `Reloaded ${name}, with problems: ${problems.join('; ')}` })
+      else setReloaded(`Reloaded ${name}`)
+    } catch (error) {
+      console.error('Reloading the profile failed', error)
+      setText((now) => now || typed)
+      setError(error as { kind?: string; message: string })
+    }
+  }
   sendRef.current = send
   // ⌃1–⌃9 (Alt+1–9 off macOS: choiceKeys) send that offer, wherever the focus is in this thread's view (its column and the panes beside it).
   const numbered = offering ? offers.messages : undefined
@@ -496,7 +520,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
       {...(paneTarget && withView && !claim ? { target: { selection: paneTarget, onRemove: () => dismissTarget(where, thread.panes) } } : {})}
       open={!claim} disabled={disabled} inputRef={input} onKeyDown={onKeyDown} onSubmit={(typed) => void send('steer', typed)}
       onError={(message) => setError({ message })}
-      placeholder={archived ? 'Archived: read only' : givenUp ? 'Not started' : archiving ? `${archiving.state === 'running' ? archiving.title : archiving.what === 'archive' ? 'Archiving' : 'Deleting'}…` : machine.state === 'needs-login' ? 'Sign in to reply' : disabled ? `${machine.label} is ${machine.state}` : claim ? claim.placeholder : busy ? 'Steer the agent…' : suggested ? (finger ? suggested : `${suggested}  ${keyLabel('enter')}`) : 'Reply…'}
+      placeholder={archived ? 'Archived: read only' : givenUp ? 'Not started' : archiving ? `${archiving.state === 'running' ? archiving.title : archiving.what === 'archive' ? 'Archiving' : 'Deleting'}…` : machine.state === 'needs-login' ? 'Sign in to reply' : disabled ? `${machine.label} is ${machine.state}` : claim ? claim.placeholder : reloaded ?? (busy ? 'Steer the agent…' : suggested ? (finger ? suggested : `${suggested}  ${keyLabel('enter')}`) : 'Reply…')}
       error={(composerError || modelError) && (
         composerError && modelError
           ? <span className="composer__errors"><span>{composerError}</span><span>{modelError}</span></span>

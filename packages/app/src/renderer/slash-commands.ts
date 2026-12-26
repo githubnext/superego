@@ -1,12 +1,13 @@
 // The composer's commands, typed to open a message: its own, `/clear` (or `/new`) starts the thread over, a new one like
 // it with what follows the command as its first message, and this one archived; `/compact` summarizes its conversation
-// so far, what follows saying what to keep; `/archive` puts the thread away. And extensions' (`superego.composer.command`: `/schedule in 30m …`), run
+// so far, what follows saying what to keep; `/archive` puts the thread away; `/reload` loads its profile again, as
+// `superego extension reload` does. And extensions' (`superego.composer.command`: `/schedule in 30m …`), run
 // by the extension with what follows. Completed as they're typed, beside the skills a `/` opening the message also
 // names; ⏎ on one runs it (see ComposerBox).
 import type { ThreadInfo } from '@superegotools/protocol'
 import type { Completion, CompletionProvider, ComposerCommand } from './composer.ts'
 
-export type CommandName = 'clear' | 'compact' | 'archive'
+export type CommandName = 'clear' | 'compact' | 'archive' | 'reload'
 
 /** A command: its name, others it answers to, what it does (beside it in the menu), and the threads it's for. */
 type Command = { name: CommandName; aliases: string[]; detail: string; takes(thread: ThreadInfo): boolean }
@@ -20,6 +21,8 @@ export const COMMANDS: readonly Command[] = [
   { name: 'compact', aliases: [], detail: 'Summarize the conversation so far, to free its context', takes: open },
   // As /clear: the Superego agent's (hidden) is never archived.
   { name: 'archive', aliases: [], detail: 'Archive this thread', takes: (thread) => open(thread) && !thread.hidden },
+  // Only one with a profile: without, there's nothing of its own to load.
+  { name: 'reload', aliases: [], detail: "Reload this thread's profile and its extensions", takes: (thread) => open(thread) && Boolean(thread.profile) },
 ]
 
 /** The names the composer's own commands answer to: no extension's command may take one. */
