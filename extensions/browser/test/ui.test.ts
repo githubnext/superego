@@ -4,7 +4,8 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { defineUiExtension, fileKind, type SitePermission, type WebViewEvent } from '@superegotools/app/ui'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
-import { act } from 'react'
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
 import browser from '../src/ui.tsx'
 import { FINISH, SHOW_AFTER } from '../src/toolbar.tsx'
 import { BROWSER } from '../src/shared.ts'
@@ -545,4 +546,33 @@ it("draws the page's dialogs over it in place of native ones, answered by the us
   expect(ops).toContainEqual(['answerDialog', 5, { accept: false }])
   listener!({ type: 'state', state })
   await vi.waitFor(() => expect(sheet()).toBeFalsy())
+})
+
+it('keeps a filmstrip scrolled to its newest frame as steps arrive, unless scrolled back', async () => {
+  ui = await mountUi({ extensions: [browser] })
+  const Strip = ui.registry.tools.find((t) => t.name === 'browser_click')!.group!.component
+  const machine = { id: 'local', label: 'This Mac', state: 'connected' } as never
+  const call = (i: number) => ({ machine, thread: testThread(), state: 'done' as const, call: { id: `c${i}`, name: 'browser_click', arguments: {} }, result: { text: 'Clicked', isError: false } })
+  const host = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(host)
+  const show = (n: number) => act(async () => { root.render(createElement(Strip, { machine, thread: testThread(), calls: Array.from({ length: n }, (_, i) => call(i)) as never })) })
+  await show(4)
+  const frames = host.querySelector<HTMLOListElement>('.browser-strip__frames')!
+  // happy-dom lays nothing out: the row's widths, as a narrow strip of wide frames would have them.
+  Object.defineProperty(frames, 'clientWidth', { value: 300 })
+  Object.defineProperty(frames, 'scrollWidth', { get: () => frames.children.length * 112 })
+  await show(5)
+  expect(frames.scrollLeft).toBe(560)
+  // Scrolled back to the start: left there as more arrive.
+  frames.scrollLeft = 0
+  act(() => { frames.dispatchEvent(new frames.ownerDocument.defaultView!.Event('scroll')) })
+  await show(6)
+  expect(frames.scrollLeft).toBe(0)
+  // Back at the end: followed again.
+  frames.scrollLeft = 6 * 112 - 300
+  act(() => { frames.dispatchEvent(new frames.ownerDocument.defaultView!.Event('scroll')) })
+  await show(7)
+  expect(frames.scrollLeft).toBe(7 * 112)
+  await act(async () => root.unmount())
+  host.remove()
 })

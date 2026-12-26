@@ -3,7 +3,7 @@
 // tool's (`Clicked button "Continue"`, with a crop of the element as it was; `Read the page · 58 elements`, opening to
 // what it read; a screenshot shown inline), kept out of the run's fold; a run of more than three becomes a filmstrip of
 // the page after each step (Filmstrip), its rows a click away.
-import { useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ImageFrame, Lightbox, Output, ToolSteps, useImageSource, type Driving, type ImageItem, type MachineEntry, type ToolCallProps, type ToolGroupProps, type ToolRow, type ToolRowCall, type UiApi } from '@superegotools/app/ui'
 import {
   ArrowsDownUpIcon, Button, CameraIcon, CaretRightIcon, ChatTextIcon, ClockIcon, CodeIcon, CursorClickIcon, CursorIcon, GlobeIcon, HandIcon,
@@ -209,6 +209,13 @@ function Filmstrip({ machine, thread, calls }: ToolGroupProps) {
   const stills = all.flatMap(({ details }, index) => details?.still ? [{ index, image: asItem(details.still, `${FRAME_LABELS[calls[index]!.call.name]} · ${details.url}`) }] : [])
   const working = calls.some((c) => !c.result)
   const results = Object.fromEntries(calls.flatMap((c) => c.result ? [[c.call.id, c.result]] : []))
+  // Kept scrolled to its newest frame as steps arrive, unless scrolled back to an earlier one.
+  const frames = useRef<HTMLOListElement>(null)
+  const atEnd = useRef(true)
+  useLayoutEffect(() => {
+    const el = frames.current
+    if (el && atEnd.current) el.scrollLeft = el.scrollWidth
+  }, [calls.length])
   return (
     <div className="browser-strip">
       <button type="button" className="row browser-strip__head" aria-expanded={rowsShown} onClick={() => setRowsShown(!rowsShown)}>
@@ -218,7 +225,7 @@ function Filmstrip({ machine, thread, calls }: ToolGroupProps) {
         <CaretRightIcon className="row__chevron" size={10} weight="bold" aria-hidden />
         <span className="row__meta">{stripCount(calls)}</span>
       </button>
-      <ol className="browser-strip__frames">
+      <ol ref={frames} className="browser-strip__frames" onScroll={(e) => { const el = e.currentTarget; atEnd.current = el.scrollLeft + el.clientWidth >= el.scrollWidth - 8 }}>
         {all.map(({ call, details }, index) => {
           const still = stills.find((s) => s.index === index)
           const failed = call.result?.isError
