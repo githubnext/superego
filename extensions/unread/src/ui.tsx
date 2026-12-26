@@ -4,8 +4,8 @@
 // where something else waits on you, seen or not (`facts.waiting`: a decision put to you, a stalled lane), said
 // "Needs you". On Home (Superego's page), Needs you: the threads waiting on you (a question, a permission, sign-in) or
 // whose run failed, then those, to go straight to. The counts are the sidebar's: each row's word, and the Superego
-// row's. On a project's row, "3 for you": what its threads ask of you, pressed, the project as its row opens it (its
-// conversation, Lead's board in front). On a phone, in a thread: under the composer, at its footer's right end, a count
+// row's. On a project's row, "3 for you": what its threads ask of you, pressed, where it's answered (the conversation
+// with Lead's board in front, or the thread that asks). On a phone, in a thread: under the composer, at its footer's right end, a count
 // of what ⌘. goes through, a tap going to the next.
 import { useEffect } from 'react'
 import { defineAction, defineUiExtension, HomeRow, keyLabel, HomeSection, Picker, useAllThreads, useAppSetting, useDispatch, useMachines, useNarrow, useProjects, useSelection, type MachineEntry, type SlotProps, type Store } from '@superegotools/app/ui'
@@ -151,17 +151,23 @@ function NextUnread(_props: SlotProps['composer.footer']) {
 
 /**
  * "3 for you" on a project's row: what its threads ask of the user (`asksIn`), on every machine the window reaches.
- * Pressed, the project as its row opens it, its conversation's own panes (Lead's board) in front.
+ * Pressed, where that's answered: with any on its board (its conversation's own, or a lane's), the project as its row
+ * opens it, its conversation's own panes (Lead's board) in front; else the first thread that asks.
  */
-function ForYou({ project }: SlotProps['project.badge']) {
+function ForYou({ project, conversation }: SlotProps['project.badge']) {
   const machines = useMachines()
   const threads = useAllThreads()
   const dispatch = useDispatch()
-  const count = machines.reduce((n, machine) => n + (threads[machine.id] ?? []).reduce((m, thread) =>
-    m + (thread.project.id === project.id && !thread.archived && !thread.hidden ? asksIn(thread) : 0), 0), 0)
+  const asking = machines.flatMap((machine) => (threads[machine.id] ?? []).flatMap((thread) =>
+    thread.project.id === project.id && !thread.archived && !thread.hidden && asksIn(thread) ? [{ machine: machine.id, thread }] : []))
+  const count = asking.reduce((n, { thread }) => n + asksIn(thread), 0)
   if (!count) return null
+  const onBoard = ({ machine, thread }: (typeof asking)[number]) => machine === conversation?.machine && (thread.id === conversation.thread || thread.parent === conversation.thread)
+  const open = () => asking.some(onBoard) || !asking[0]
+    ? dispatch('project.goto', { project: project.id, front: true })
+    : dispatch('thread.select', { machine: asking[0].machine, thread: asking[0].thread.id })
   return (
     <button type="button" tabIndex={-1} className="unread-for-you" title={`${count} waiting on you`}
-      onClick={(e) => { e.stopPropagation(); void dispatch('project.goto', { project: project.id, front: true }).catch((error: unknown) => console.error('unread: opening what waits on you failed:', error)) }}>{count} for you</button>
+      onClick={(e) => { e.stopPropagation(); void open().catch((error: unknown) => console.error('unread: opening what waits on you failed:', error)) }}>{count} for you</button>
   )
 }

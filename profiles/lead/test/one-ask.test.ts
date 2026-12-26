@@ -119,7 +119,7 @@ it("answers a gate's question in the lead's thread: the board shows it answered 
   expect($('[data-key="lane:Ship"] .lead-board__options')).toBeNull()
   await t.window!.until(() => !ask(), 'the ask gone')
   await t.window!.until(() => asked()?.querySelector('.lead-ask__answer')?.textContent === 'Answered here: Hold', 'where it was asked, answered')
-  await expect(t.daemon!.dispatch('lead.decide', { id: lead.id, decision: id, text: 'Yes' })).rejects.toThrow('answered already')
+  await expect(t.daemon!.dispatch('lead.answer', { id: lead.id, ask: id, text: 'Yes' })).rejects.toThrow('answered already')
   expect(await t.daemon!.dispatch('decisions.list', { thread: lead.id })).toEqual([])
 }, 30_000)
 
@@ -213,7 +213,7 @@ it('keeps the answer to a question that asks for a standing choice as the userâ€
   expect(gate.result).toMatchObject({ isError: true, text: expect.stringContaining("A gate's OK is a go-ahead") })
   // Nothing's numbered while it waits.
   expect(await t.daemon!.dispatch('decisions.list', { thread: lead.id })).toEqual([])
-  await t.daemon!.dispatch('lead.decide', { id: lead.id, decision: watched.value.asks[0]!.id, text: 'Mine', on: 'board' })
+  await t.daemon!.dispatch('lead.answer', { id: lead.id, ask: watched.value.asks[0]!.id, text: 'Mine', on: 'board' })
   await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, 'Answered: Whose name goes on pull requests?\\nâ†’ Mine (kept as D1)')) === 1, 'the lead told')
   expect(await t.daemon!.dispatch('decisions.list', { thread: lead.id })).toMatchObject([{ name: 'D1', by: 'user', choice: 'Whose name goes on pull requests?', answer: 'Mine', madeBy: 'Lead' }])
   await watched.until((b) => b.asks[0]?.name === 'D1', 'drawn with its number')

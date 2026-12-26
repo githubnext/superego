@@ -30,3 +30,32 @@ it('answers an older Lead’s question by its own action, on the board and in it
   await pane.click('[data-key="section:answered"]')
   await w.until(() => pane.text().includes('→ Moot (closed in'), 'how one was settled')
 }, 20_000)
+
+it('answers a Lead’s from when its questions were the project’s records by Decisions’ own action, and dismisses by its param', async () => {
+  const profile = { scope: 'app', name: 'lead', dir: '/lead' } as const
+  const thread = testThread({ id: '1', title: 'Lead', profile } as never)
+  // Its board as it published it then: its questions numbered records, under `decisions`.
+  const record = (id: string, number: number, answer?: object) => ({
+    id, number, state: answer ? 'decided' : 'asked', weight: 'notable', choice: `Which ${id}?`, question: `Which ${id}?`, options: [{ label: 'This' }, { label: 'That' }],
+    about: [], by: answer ? 'user' : 'agent', at: Date.now() - 1_000, rev: number, words: 1, call: `c-${id}`, via: 'lead', ...(answer ? { answer } : {}),
+  })
+  const { asks: _, ...before } = EMPTY_BOARD
+  const board = { ...before, decisions: [record('aa11', 1), record('bb22', 2, { text: 'This', at: Date.now(), by: 'user', on: 'board' })] }
+  const calls: { method: string; params: unknown }[] = []
+  const took = (method: string) => (params: unknown) => { calls.push({ method, params }); return null }
+  const machine = fakeMachine({
+    threads: [thread], extensions: [{ name: 'lead', version: '1.0.0' }, { name: 'decisions', version: '1.0.0' }], values: { [BOARD]: { 1: board } as never },
+    methods: { 'lead.lanes': () => [], 'decisions.answer': took('decisions.answer'), 'lead.dismiss': took('lead.dismiss') },
+  })
+  w = await mountUi({ window: true, machines: [machine], profile: { ref: profile as never, extensions: [leadBoard({ later: (send) => { send(); return () => {} } })] }, select: { thread: '1' } })
+  const pane = await w.render({ pane: { kind: PANE }, thread: '1' })
+  await w.until(() => pane.text().includes('Which aa11?'), 'the board')
+  ;[...pane.container.querySelectorAll<HTMLElement>('.lead-board__options button')].find((b) => b.textContent?.includes('That'))!.click()
+  await w.until(() => calls.length === 1, 'answered on the board')
+  expect(calls[0]).toEqual({ method: 'decisions.answer', params: { id: 'aa11', text: 'That', on: 'board' } })
+  await pane.click('[data-key="section:answered"]')
+  await w.until(() => Boolean(pane.find('[data-key="answered:bb22"]')), 'the answered one')
+  await pane.click('[data-key="answered:bb22"] button')
+  await w.until(() => calls.length === 2, 'dismissed')
+  expect(calls[1]).toEqual({ method: 'lead.dismiss', params: { id: '1', decision: 'bb22' } })
+}, 20_000)

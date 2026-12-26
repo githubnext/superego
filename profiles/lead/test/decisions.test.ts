@@ -86,7 +86,7 @@ it('draws the plan as a graph, a question on the lane it is about, answered by n
 
   // Nothing needs you now; Answered unfolds, x dismisses.
   await t.window!.until(() => !pane.find('.lead-board__needs'), 'nothing open')
-  await expect(t.daemon!.dispatch('lead.decide', { id: lead.id, decision: sprite!.id, text: 'Own sprite' })).rejects.toThrow('answered already')
+  await expect(t.daemon!.dispatch('lead.answer', { id: lead.id, ask: sprite!.id, text: 'Own sprite' })).rejects.toThrow('answered already')
   await pane.click('[data-key="section:answered"]')
   await t.window!.until(() => pane.text().includes('→ Keep the pill') && pane.text().includes('→ Not yet'), 'unfolded')
   await t.window!.key('j')
@@ -268,13 +268,13 @@ it("reaches only its own leads' boards, and answers its questions for the user o
   await watched.until((b) => b.asks.length === 1, 'the question')
   const other = await t.daemon!.call<ThreadInfo>('thread.start', { noProfile: true, title: 'Other' })
   await expect(t.daemon!.call(LANES, { id: other.id })).rejects.toMatchObject({ kind: 'not_found' })
-  for (const [action, params] of [['lead.decide', { decision: 'x', text: 'Yes' }], ['lead.dismiss', {}], ['lead.clear', {}], ['lead.clearLanded', { lanes: [{ title: 'x' }] }], ['lead.dropNote', { lane: 'x', revision: 'old' }], ['lead.relay', { lane: 'x', question: 'q', text: 'a' }]] as const) {
+  for (const [action, params] of [['lead.answer', { ask: 'x', text: 'Yes' }], ['lead.dismiss', {}], ['lead.clear', {}], ['lead.clearLanded', { lanes: [{ title: 'x' }] }], ['lead.dropNote', { lane: 'x', revision: 'old' }], ['lead.relay', { lane: 'x', question: 'q', text: 'a' }]] as const) {
     await expect(t.daemon!.dispatch(action, { id: other.id, ...params })).rejects.toMatchObject({ kind: 'not_found' })
   }
   const decision = watched.value.asks[0]!.id
   // The user's to give: an extension is refused it.
-  await expect(api.dispatch('lead.decide', { id: lead.id, decision, text: 'Yes' })).rejects.toMatchObject({ kind: 'forbidden' })
-  await t.daemon!.dispatch('lead.decide', { id: lead.id, decision, text: 'Yes' })
+  await expect(api.dispatch('lead.answer', { id: lead.id, ask: decision, text: 'Yes' })).rejects.toMatchObject({ kind: 'forbidden' })
+  await t.daemon!.dispatch('lead.answer', { id: lead.id, ask: decision, text: 'Yes' })
   await watched.until((b) => b.asks[0]?.answer?.text === 'Yes', 'answered')
 }, 20_000)
 

@@ -175,15 +175,15 @@ export function registerActions<S extends ActionsState>({
     },
   }))
 
-  // A report or an answered question off the board (with neither: every report and answered question). `decision`: the question's id.
+  // A report or an answered question off the board (with neither: every report and answered question).
   superego.action(defineAction({
     id: 'lead.dismiss', title: 'Dismiss a report or an answered question', expose: ['ui'],
-    params: obj({ id: str(), lane: opt(str()), decision: opt(str()) }),
-    async run({ id, lane, decision }, context) {
+    params: obj({ id: str(), lane: opt(str()), ask: opt(str()) }),
+    async run({ id, lane, ask }, context) {
       byUser(context, 'dismiss what the board shows')
       await ownLead(id)
-      const all = lane === undefined && decision === undefined
-      if (all || decision !== undefined) await asks.clear(id, (a) => all || a.id === decision)
+      const all = lane === undefined && ask === undefined
+      if (all || ask !== undefined) await asks.clear(id, (a) => all || a.id === ask)
       await keep(id, (s) => ({
         ...s,
         reports: (s.reports ?? []).filter((r) => !all && r.id !== lane),

@@ -111,6 +111,8 @@ export type BoardAsk = {
   decision?: { replaces?: string }
   answer?: { text: string; at: number; by: 'user' | 'lead'; on?: 'board' | 'thread' }
   kept?: string
+  /** Answered, and the lead not yet told (nor the answer kept): done once it is. */
+  pending?: true
 }
 /**
  * One as the board draws it: answered, the number its decision goes by (`name`) and what stands instead where that
@@ -261,6 +263,8 @@ export type Board = {
   own?: LaneActivity
   /** What the lead asked with board_ask, open or answered, until cleared off. */
   asks: DrawnAsk[]
+  /** The same, as a window from before they were called asks reads them: for a release, then gone. */
+  decisions?: DrawnAsk[]
   /**
    * Its lanes on other machines by key, when each was last reported (its proof read then): `lead.lanes` has it from
    * then, so the board reads that again as this changes.

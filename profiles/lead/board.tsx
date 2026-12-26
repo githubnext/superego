@@ -78,10 +78,11 @@ function formatResetTime(resetsAt: number, now: number): string {
   return resetsAt <= now ? `Reset time (${day}${time}) has passed.` : `Resets ${day}${time}.`
 }
 
-/** A lead's board, as its machine publishes it: an older one's questions are under `decisions`. */
-function useBoard(machine: MachineEntry, thread: ThreadInfo): Board | undefined {
-  const board = useValue<Board & { decisions?: Board['asks'] }>(machine, BOARD, { scope: thread.id })
-  return useMemo(() => board && !board.asks ? { ...board, asks: board.decisions ?? [] } : board ?? undefined, [board])
+/** A lead's board as its machine publishes it; an older one's (`older`) has its questions under `decisions`, answered its way. */
+type Shown = Board & { older?: true }
+function useBoard(machine: MachineEntry, thread: ThreadInfo): Shown | undefined {
+  const board = useValue<Board>(machine, BOARD, { scope: thread.id })
+  return useMemo(() => board && !board.asks ? { ...board, asks: board.decisions ?? [], older: true } : board ?? undefined, [board])
 }
 
 /** The lead's own question answered on its board, as its thread says it ("Answered on the board: …"). */
@@ -832,7 +833,7 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
     if (!asking) return
     let send: () => Promise<unknown>
     if (asking.kind === 'board') {
-      send = () => answerAsked(dispatch, machine, thread, asking.asked.id, text, 'board')
+      send = () => answerAsked(dispatch, machine, thread, mine?.older, asking.asked.id, text, 'board')
     } else if (asking.kind === 'own') {
       // The lead's own question: answered here, as in its thread, its thread saying so.
       const { ask } = asking
@@ -896,7 +897,7 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
 
   const dismiss = (item: Item | undefined) => {
     const node = nodeOf(item)
-    if (item?.kind === 'answered') act('lead.dismiss', { id: thread.id, decision: item.asked.id })
+    if (item?.kind === 'answered') act('lead.dismiss', dismissed(thread, mine?.older, item.asked.id))
     else if (node?.report && !(childFor(node)?.info && working(childFor(node)!.info!))) act('lead.dismiss', { id: thread.id, lane: node.report.id })
   }
 
@@ -1079,7 +1080,7 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
       renderQuestion={question} renderNode={renderNode} renderRef={ref} renderTitle={titleOf} renderRow={rowOf}
       onSelect={() => setCursor(item.key)}
       onToggle={() => toggle(item)}
-      onDismissAnswered={(id) => act('lead.dismiss', { id: thread.id, decision: id })}
+      onDismissAnswered={(id) => act('lead.dismiss', dismissed(thread, mine?.older, id))}
     />
   )
 
@@ -1356,7 +1357,7 @@ function useLeadAsks({ machine, thread }: { machine: MachineEntry; thread: Threa
     return board.asks.filter((d) => !d.answer).map((d): Ask => {
       // In its thread, `on` the thread; from elsewhere (the board), the board's.
       const answer = (text: string, from?: AnsweredFrom) =>
-        answerAsked(dispatch, machine, thread, d.id, text, from ? 'board' : 'thread')
+        answerAsked(dispatch, machine, thread, board.older, d.id, text, from ? 'board' : 'thread')
       const { context, question } = partsOf(d.question)
       return {
         key: boardAsk(d.id), at: d.at, kind: 'Question', tone: 'ask', aside: true,
@@ -1430,8 +1431,16 @@ function useLaneFlags(machine: MachineEntry, thread: ThreadInfo, board: Board | 
 }
 
 /** The user's answer to what the board asks, by Lead's own action on its machine. */
-const answerAsked = (dispatch: ReturnType<typeof useDispatch>, machine: MachineEntry, thread: ThreadInfo, id: string, text: string, on: 'board' | 'thread') =>
-  dispatch('lead.decide', { id: thread.id, decision: id, text, on }, { machine: machine.id })
+/**
+ * The user's answer to what the board asks, by Lead's own action on its machine; an older one's (`older`) its way: by
+ * Decisions where that kept them, else by Lead's from before.
+ */
+const answerAsked = (dispatch: ReturnType<typeof useDispatch>, machine: MachineEntry, thread: ThreadInfo, older: boolean | undefined, id: string, text: string, on: 'board' | 'thread') =>
+  !older ? dispatch('lead.answer', { id: thread.id, ask: id, text, on }, { machine: machine.id })
+    : has(machine, 'ext:decisions') ? dispatch('decisions.answer', { id, text, on }, { machine: machine.id })
+    : dispatch('lead.decide', { id: thread.id, decision: id, text, on }, { machine: machine.id })
+/** An answered question off the board, as its Lead names the param: an older one's `decision`. */
+const dismissed = (thread: ThreadInfo, older: boolean | undefined, id: string) => ({ id: thread.id, [older ? 'decision' : 'ask']: id })
 
 /**
  * A board_ask call in the lead's thread, never folded away (as the agent's questions aren't): while it's open, a line

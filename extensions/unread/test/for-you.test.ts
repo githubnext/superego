@@ -41,3 +41,17 @@ it('counts what the project’s threads ask of you, on its row, and goes to it: 
   machine.setThreads([lead(0)])
   await ui.until(() => !count(), 'gone')
 })
+
+it('goes to the thread that asks where nothing asked is on the board', async () => {
+  const other = testThread({ id: '5', title: 'Docs', project: where, status: { state: 'blocked', msg: 'Which?' } } as never)
+  const machine = fakeMachine({
+    threads: [lead(0), other], features: [...FEATURES], values: { projects: [project] as never },
+    methods: { 'pane.focus': () => null, 'pane.open': () => null, 'thread.watch': () => new Promise(() => {}), 'profile.ui': () => ({ hash: 'none', entries: [] }) },
+  })
+  ui = await mountUi({ window: true, machines: [machine], extensions: [unread, board], select: { thread: '1' } })
+  const count = () => document.querySelector<HTMLButtonElement>('.unread-for-you')
+  await ui.until(() => count()?.textContent === '1 for you', 'the count')
+  count()!.click()
+  await ui.until(() => document.querySelector('.app__titlebar .thread__title')?.textContent === 'Docs', 'the thread that asks')
+  expect(machine.calls.some((c) => c.method === 'action.run' && (c.params as { id: string }).id === 'pane.focus')).toBe(false)
+})

@@ -384,7 +384,7 @@ it('reads a first version’s list as this one keeps it, once: what was asked ke
   await daemon.restart({ model: [say('Hi.')], whileStopped: () => writeFileSync(file, JSON.stringify({ version: 1, truth: { rev: 6, last: 6, decisions: v1, prepared: {} }, told: ['answer:push:4'] })) })
   const now = await records(project)
   expect(now.map((d) => [d.id, d.number, d.state, d.by])).toEqual([[mine.id, 1, 'decided', 'agent'], ['name', 5, 'decided', 'user']])
-  expect(now[1]).toEqual({ ...v1[4], options: undefined, call: undefined, via: undefined, answer: { text: 'Mine', at: 6 } } as never)
+  expect(now[1]).toEqual({ ...v1[4], options: undefined, call: undefined, via: undefined, answer: { text: 'Mine', at: 6, by: 'user' } } as never)
   // Its asker's own, as they were, and which are decisions still.
   const back = await api.call('decisions.asked', { thread: lead.id }) as unknown as (Decision & { kept: boolean })[]
   expect(back.map((d) => [d.id, d.kept])).toEqual([['open', false], ['push', false], ['moot', false], ['name', true]])
@@ -392,11 +392,25 @@ it('reads a first version’s list as this one keeps it, once: what was asked ke
   // Numbers go on from the last; saved with the next write, as this version keeps it; read so again, nothing twice.
   await daemon.dispatch(ACTIONS.change, { id: 'D1', text: 'From me' })
   expect((await records(project)).at(-1)!.number).toBe(7)
-  const saved = JSON.parse(readFileSync(file, 'utf8')) as { version: number; asked: unknown[] }
-  expect(saved.version).toBe(2)
+  // Still a first version's file to an earlier daemon: its version, and what it wants of each (a weight, who answered).
+  const saved = JSON.parse(readFileSync(file, 'utf8')) as { version: number; asked: unknown[]; truth: { decisions: Record<string, unknown>[] } }
+  expect(saved.version).toBe(1)
   expect(saved.asked).toHaveLength(5)
+  expect(saved.truth.decisions.map((d) => [d.weight, (d.answer as { by?: string } | undefined)?.by ?? null])).toEqual([['notable', null], ['direction', 'user'], ['notable', null]])
+  expect((await records(project)).at(-1)).not.toHaveProperty('weight')
   await daemon.restart({ model: [] })
   expect((await records(project)).map((d) => d.id)).toEqual([mine.id, 'name', expect.any(String)])
   expect(await api.call('decisions.asked', { thread: lead.id })).toHaveLength(4)
   expect(existsSync(file)).toBe(true)
+})
+
+it('reads a file a build of this version wrote as version 2, and writes it as 1', async () => {
+  const { cwd, project } = await up([callTool('decide', BOT), say('Done.')])
+  await thread(cwd, 'Go')
+  const file = join(daemon.dataDir, 'extensions', 'decisions', `${project}.json`)
+  await daemon.restart({ model: [], whileStopped: () => writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')) as object, version: 2 })) })
+  expect((await records(project)).map((d) => d.number)).toEqual([1])
+  await daemon.dispatch(ACTIONS.change, { id: 'D1', text: 'From me' })
+  expect((JSON.parse(readFileSync(file, 'utf8')) as { version: number }).version).toBe(1)
+  expect(readdirSync(join(daemon.dataDir, 'extensions', 'decisions')).filter((f) => f.includes('.bad'))).toEqual([])
 })

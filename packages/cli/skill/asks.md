@@ -27,7 +27,7 @@ pressable, `children` under it (the answer in words). Keep the answering itself 
 |---|---|
 | `key` | stable while it waits: unique among your asks in the thread |
 | `at` | when it was made, in ms: asks stand in this order, oldest first |
-| `kind`, `tone?` | the word it leads with (`'Question'`, `'Permission'`, `'Decision'`); `'ask'`, `'problem'`, `'decision'` or `'permission'` (`AskTone`) |
+| `kind`, `tone?` | the word it leads with (`'Question'`, `'Permission'`); `'ask'`, `'problem'` or `'permission'` (`AskTone`) |
 | `title`, `face` | what it's about, in a line (the question); what it shows (`Block[]`) |
 | `options` | `{ label, description?, deliberate? }` (`AskOption`), a button each (⌃1–⌃9, ↑/↓ ⏎ from an empty box). `deliberate`: on purpose only (Always allow …): its ⌃ key or a click, passed by ↑/↓ |
 | `safe` | the option ↑ from an empty box lands on: the safe answer (Allow, once); unset, the last one ↑/↓ reach |

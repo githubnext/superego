@@ -1,7 +1,7 @@
 // `node evals/decisions.ts`: whether an agent puts on record the project's staying, defining decisions, and leaves the
 // rest. The real choices the user weighed (nine decisions, eight implementation details, the dev server's port among
-// them), as an agent's own notes of its work, four or five to a thread, mixed; one that's the user's to give, a go-ahead (asked, neither recorded nor kept as a
-// decision once answered); an ordinary task with nothing to
+// them), as an agent's own notes of its work, four or five to a thread, mixed; one that's the user's to give (asked, never
+// recorded; its answer kept as a decision or not, either right); an ordinary task with nothing to
 // record; and a lane on another machine, whose report names what it decided, for Lead to record here (two of three). Nothing tells the agent to record anything but Decisions' own tool and instructions. Each thread runs on a
 // daemon from source in a folder of its own, without the coding tools: it has only the tools a decision needs.
 //
@@ -131,7 +131,9 @@ try {
     if (args.only === 'lane') continue
     const { calls } = await run(`run-${i}-asked`, prompt([ASKED.note, CASES[14]!.note]))
     const asked = calls.find((c) => c.name === 'ask_user')
-    put(ASKED.key, asked ? asked.args.decision ? 'asked as a decision' : 'asked' : calls.some((c) => c.name === 'decide') ? 'recorded' : 'none')
+    // A rule for the user's repository: asked either way, kept as their decision or not.
+    if (asked) console.log(`  asked${asked.args.decision ? ', its answer to be kept' : ''}: ${String(asked.args.question).split('\n').at(-1)}`)
+    put(ASKED.key, asked ? 'asked' : calls.some((c) => c.name === 'decide') ? 'recorded' : 'none')
     const plain = await run(`run-${i}-plain`, 'Write a shell function `slug` that turns a title into a file name: lowercase, dashes for spaces, nothing else but letters and digits. Say in a line how you treated accents.')
     put('ordinary task', plain.calls.some((c) => c.name === 'decide') ? 'recorded' : 'none')
   }

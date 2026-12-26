@@ -84,7 +84,25 @@ export function upgrade(old: unknown): { decision?: unknown; asked: boolean } {
   const asked = rest.question !== undefined
   // Open, a go-ahead (or the user's change of one), or closed by an agent: waiting on the user or gone by, never what stands.
   if (rest.state === 'asked' || once || (answer && answer.by !== 'user')) return { asked: true }
-  return { decision: { ...rest, ...(answer ? { answer: { text: answer.text, at: answer.at, ...(answer.on === 'board' || answer.on === 'thread' ? { on: answer.on } : {}) } } : {}) }, asked }
+  return { decision: { ...rest, ...(answer ? { answer: { text: answer.text, at: answer.at, by: answer.by, ...(answer.on === 'board' || answer.on === 'thread' ? { on: answer.on } : {}) } } : {}) }, asked }
+}
+/** Whether it's a record only the first version kept so: a question, open or answered (`state: 'asked'`, `once`, `via`). */
+const isOld = (d: unknown) => Boolean(d && typeof d === 'object' && ((d as { state?: unknown }).state === 'asked' || 'once' in d || 'via' in d))
+/**
+ * A list as this version keeps it (`upgrade`, each), where it still has what only the first version kept; else nothing,
+ * so it's done once, whatever the file's version says. One that a dropped one replaced (a go-ahead over D3) stands again:
+ * nothing stands in its place.
+ */
+export function upgradeAll(all: readonly unknown[]): { decisions: unknown[]; asked: unknown[] } | undefined {
+  if (!all.some(isOld)) return undefined
+  const now = all.map((d) => ({ was: d, ...upgrade(d) }))
+  const dropped = new Set(now.flatMap((d) => d.decision === undefined ? [(d.was as { id?: unknown }).id] : []))
+  const decisions = now.flatMap(({ decision: d }) => {
+    if (d === undefined) return []
+    const { to, changedBy: _, ...rest } = d as { to?: unknown; changedBy?: unknown; state?: unknown }
+    return [to !== undefined && dropped.has(to) ? { ...rest, state: 'decided' } : d]
+  })
+  return { decisions, asked: now.filter((d) => d.asked).map((d) => d.was) }
 }
 export const isPrepared = shape({ request: isString, ids: listOf(isId), text: isText, at: isTime, thread: isThread })
 

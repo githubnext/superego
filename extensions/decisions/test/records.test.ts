@@ -2,7 +2,7 @@
 // numbers, what one list makes of another's, and what the first version's records are now.
 import { expect, it } from 'vitest'
 import { currentDecision, decisionName, type Decision } from '@superegotools/protocol'
-import { decide, fix, join, keep, lineOf, NONE, prepare, problemOf, see, settle, standing, STANDING, takeBack, upgrade, type Truth } from '../src/records.ts'
+import { decide, fix, join, keep, lineOf, NONE, prepare, problemOf, see, settle, standing, STANDING, takeBack, upgrade, upgradeAll, type Truth } from '../src/records.ts'
 import { aside, isNew, leadingRefs, named, refsIn, withoutLeadingRefs } from '../src/shared.ts'
 
 let clock = 1_000
@@ -80,12 +80,25 @@ it('makes the first version’s questions what they are: open ones, go-aheads an
   expect(upgrade({ ...made('c', { by: 'user' }), once: true })).toEqual({ asked: true })
   const { decision, asked } = upgrade({ ...q, state: 'decided', by: 'user', over: { id: 'x', words: 1 }, answer: { text: 'A', at: 2, by: 'user', on: 'pane' } })
   expect(asked).toBe(true)
-  expect(decision).toEqual({ id: 'q', number: 3, weight: 'notable', choice: 'Which?', question: 'Which?', about: [], at: 1, rev: 1, words: 1, thread: at(), state: 'decided', by: 'user', answer: { text: 'A', at: 2 } })
+  expect(decision).toEqual({ id: 'q', number: 3, weight: 'notable', choice: 'Which?', question: 'Which?', about: [], at: 1, rev: 1, words: 1, thread: at(), state: 'decided', by: 'user', answer: { text: 'A', at: 2, by: 'user' } })
   expect(problemOf(decision)).toBeUndefined()
   // An agent's, and anything that isn't one, as it is.
   const one = made('one')
   expect(upgrade(one)).toEqual({ decision: one, asked: false })
   expect(upgrade('x')).toEqual({ decision: 'x', asked: false })
+})
+
+it('upgrades a list by what’s in it, once: none that has nothing of the first version’s, and one a dropped go-ahead replaced stands again', () => {
+  expect(upgradeAll([made('one'), made('two', { state: 'changed', to: 'one', changedBy: 'user' })])).toBeUndefined()
+  const d3 = made('d3', { number: 3, state: 'changed', to: 'go', changedBy: 'user' })
+  const go = { ...made('go', { number: 4, by: 'user', answer: { text: 'Push', at: 2 } }), question: 'Push?', once: true, via: 'lead', replaces: ['d3'] }
+  const now = upgradeAll([d3, go, made('mine', { state: 'changed', to: 'd3', changedBy: 'agent' })])!
+  expect(now.asked).toEqual([go])
+  const [stands, still] = now.decisions as Decision[]
+  expect(stands).toEqual({ ...d3, state: 'decided', to: undefined, changedBy: undefined })
+  expect(stands).not.toHaveProperty('to')
+  expect(still).toMatchObject({ id: 'mine', state: 'changed', to: 'd3' })
+  expect(upgradeAll(now.decisions)).toBeUndefined()
 })
 
 it('takes another list whole into an empty one, else with new numbers, the old ones its names; again is nothing', () => {

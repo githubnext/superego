@@ -1,5 +1,5 @@
 // The board's questions: what the lead asked the user with board_ask, kept in its state (`State.asks`) and answered on
-// the board or in its thread (`lead.decide`), each once. One that asked for a standing choice (`decision`) has its answer
+// the board or in its thread (`lead.answer`), each once: saved, kept, told, each step done again after a stop between. One that asked for a standing choice (`decision`) has its answer
 // kept as the user's decision by the Decisions extension (`decisions.keep`), numbered there; a go-ahead, a gate's OK or
 // a fact never is. The lead is told "Answered: <question> → <answer>", "(kept as D9)" when a decision came of it.
 // What an earlier Lead kept elsewhere comes along once (`carry`): its own list from before decisions (`decisions`), and
@@ -50,29 +50,33 @@ export function createBoardAsks<S extends BoardAsksState>({ superego, state, cha
   ownLead(id: string): Promise<string>
 }) {
   const decisionsOn = () => superego.extensions().some((e) => e.name === 'decisions' && e.on)
-  /** The decisions of a lead's project, for what its answers were kept as: none where they can't be read (said once, logged). */
+  /** The decisions of a lead's project, for what its answers were kept as: none where they can't be read (said). */
   async function records(leadId: string): Promise<readonly Decision[]> {
     if (!decisionsOn()) return []
     try { return await superego.call('decisions.all', { thread: leadId }) as unknown as Decision[] } catch (error) {
-      console.error(`lead: reading ${leadId}'s decisions failed:`, error)
+      if (!superego.signal.aborted) superego.problem(`Reading what the board's answers were kept as failed: ${message(error)}`)
       return []
     }
   }
 
   const carrying = new Map<string, Promise<void>>()
-  /** What an earlier Lead kept elsewhere, made this one's: once, the same again after a stop between. */
+  /**
+   * What an earlier Lead kept elsewhere, made this one's: once, the same again after a stop between. With Decisions off,
+   * its own list alone, `off` kept as the mark that what it put on record there is still to come.
+   */
   function carry(leadId: string): Promise<void> {
     let now = carrying.get(leadId)
     if (!now) {
       now = (async () => {
         const s = await state.get(leadId)
-        if (s?.asks && !s.decisions && !s.off) return
-        const recorded = decisionsOn() ? await superego.call('decisions.asked', { thread: leadId }) as unknown as (Record<string, Json> & { kept?: boolean })[] : []
+        const on = decisionsOn()
+        if (s?.asks && !s.decisions && (!s.off || !on)) return
+        const recorded = on ? await superego.call('decisions.asked', { thread: leadId }) as unknown as (Record<string, Json> & { kept?: boolean })[] : []
         await state.update(leadId, (was) => {
           const { decisions: before = [], off = [], ...rest } = was ?? {} as S
           const had = new Set([...rest.asks ?? [], ...before].map((a) => a.id))
           const brought = recorded.flatMap((d) => { const a = fromRecord(d); return a && !had.has(a.id) && !off.includes(a.id) ? [a] : [] })
-          return { ...rest, asks: [...rest.asks ?? [], ...before, ...brought] } as S
+          return { ...rest, asks: [...rest.asks ?? [], ...before, ...brought], ...(on ? {} : { off }) } as S
         })
         console.log(`lead: ${leadId}'s board questions are its own again`)
       })().finally(() => carrying.delete(leadId))
@@ -108,7 +112,7 @@ export function createBoardAsks<S extends BoardAsksState>({ superego, state, cha
   }
 
   /** The user's answer kept as their decision, where the question asked for one: what the lead is told of that. */
-  async function keep(leadId: string, a: BoardAsk, text: string, on: 'board' | 'thread'): Promise<{ id?: string; said: string }> {
+  async function keep(leadId: string, a: BoardAsk, { text, on = 'board' }: NonNullable<BoardAsk['answer']>): Promise<{ id?: string; said: string }> {
     if (!a.decision) return { said: '' }
     if (!decisionsOn()) return { said: ' It isn’t kept as a decision: Decisions isn’t running here.' }
     try {
@@ -123,36 +127,60 @@ export function createBoardAsks<S extends BoardAsksState>({ superego, state, cha
     }
   }
 
+  /**
+   * An answer saved (`pending`), then kept as a decision where its question asked for one, then told the lead, and only
+   * then no longer pending: run again (`settle`) after a stop between, each step is the same once more (kept by its
+   * call, told under its key).
+   */
+  const settling = new Map<string, Promise<void>>()
+  function finish(leadId: string, id: string): Promise<void> {
+    const key = `${leadId} ${id}`
+    let now = settling.get(key)
+    if (!now) {
+      now = (async () => {
+        const a = (await state.get(leadId))?.asks?.find((o) => o.id === id)
+        if (!a?.pending || !a.answer) return
+        const kept = await keep(leadId, a, a.answer)
+        if (kept.id && kept.id !== a.kept) await state.update(leadId, (s) => ({ ...s, asks: (s?.asks ?? []).map((o) => o.id === id ? { ...o, kept: kept.id } : o) }) as S)
+        await changed(leadId)
+        await relay(leadId, `Answered: ${a.question}\n→ ${a.answer.text}${kept.said}`, `answer:${id}:${a.answer.at}`, kept.id)
+        await state.update(leadId, (s) => ({ ...s, asks: (s?.asks ?? []).map((o) => o.id === id ? (({ pending: _, ...rest }) => rest)(o) : o) }) as S)
+      })().finally(() => settling.delete(key))
+      settling.set(key, now)
+    }
+    return now
+  }
+
   // The user answers a question on the board, there or in the lead's thread (`on`, the board unless said): kept as
   // answered, as their decision where it asked for one, and the lead told. The window's alone: no thread answers as the user.
   superego.action(defineAction({
-    id: 'lead.decide', title: 'Answer a question on the board', expose: ['ui'],
-    params: obj({ id: str(), decision: str(), text: str({ minLength: 1 }), on: opt(union([lit('board'), lit('thread')])) }),
-    async run({ id: leadId, decision: id, text: given, on = 'board' }, context) {
+    id: 'lead.answer', title: 'Answer a question on the board', expose: ['ui'],
+    params: obj({ id: str(), ask: str(), text: str({ minLength: 1 }), on: opt(union([lit('board'), lit('thread')])) }),
+    async run({ id: leadId, ask: id, text: given, on = 'board' }, context) {
       if (context.by || context.from) throw new RpcError('forbidden', 'Only the user answers the board’s questions')
       await ownLead(leadId)
       await carry(leadId)
       const text = given.trim()
       if (text.length > ANSWER_MOST) throw new RpcError('invalid', `An answer is too long: ${ANSWER_MOST} characters at most`)
-      const at = Date.now()
       // The first answer is kept: one given meanwhile (another window) is refused, saying what it was.
       let asked: BoardAsk | undefined
       await state.update(leadId, (s) => {
         asked = s?.asks?.find((a) => a.id === id)
-        return asked && !asked.answer ? { ...s, asks: s!.asks!.map((a) => a === asked ? { ...a, answer: { text, at, by: 'user', on } } : a) } as S : s
+        return asked && !asked.answer ? { ...s, asks: s!.asks!.map((a) => a === asked ? { ...a, answer: { text, at: Date.now(), by: 'user', on }, pending: true } : a) } as S : s
       })
       if (!asked) throw new RpcError('not_found', 'That question is no longer on the board')
       if (asked.answer) throw new RpcError('invalid', `That question is answered already: ${asked.answer.text}`)
-      const kept = await keep(leadId, asked, text, on)
-      if (kept.id) await state.update(leadId, (s) => ({ ...s, asks: (s?.asks ?? []).map((a) => a.id === id ? { ...a, kept: kept.id } : a) }) as S)
-      await changed(leadId)
-      await relay(leadId, `Answered: ${asked.question}\n→ ${text}${kept.said}`, `answer:${id}:${at}`, kept.id)
+      await finish(leadId, id)
       return null
     },
   }))
 
   return {
     of, carry, supersededBy,
+    /** What was answered and not yet told, after a stop between: told now. */
+    async settle(leadId: string) {
+      for (const a of (await state.get(leadId))?.asks ?? []) if (a.pending) await finish(leadId, a.id)
+    },
     /** Put a question on the board: the one its call put there already, asked again after a restart. */
     async ask(leadId: string, a: BoardAsk): Promise<BoardAsk> {
       await carry(leadId)

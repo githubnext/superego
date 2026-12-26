@@ -123,9 +123,9 @@ it('titles its thread after its plan (not once the user titled it), and counts w
   expect((await read()).title).toBe('My site')
   const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
   const [domain, ship] = watched.value.asks
-  await t.daemon!.dispatch('lead.decide', { id: lead.id, decision: domain!.id, text: '.dev' })
+  await t.daemon!.dispatch('lead.answer', { id: lead.id, ask: domain!.id, text: '.dev' })
   await t.daemon!.waitFor(lead.id, (info) => info.facts?.waiting === 1, 'one answered')
-  await t.daemon!.dispatch('lead.decide', { id: lead.id, decision: ship!.id, text: 'Yes' })
+  await t.daemon!.dispatch('lead.answer', { id: lead.id, ask: ship!.id, text: 'Yes' })
   await t.daemon!.waitFor(lead.id, (info) => info.facts?.waiting === undefined, 'nothing waiting')
   // A thread that isn't a lead's has nothing waiting.
   expect((await t.daemon!.call<ThreadInfo[]>('thread.list', {})).filter((x) => x.facts?.waiting)).toEqual([])

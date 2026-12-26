@@ -29,7 +29,7 @@ export default { ...shipped, setup(api) {
   return shipped.setup({ ...api, state: () => ({ ...stored, get: async (id) => { await seed(id); return stored.get(id) }, update: async (id, edit) => { await seed(id); return stored.update(id, (was) => { const next = edit(was); if (!cut.done && cut.at(was, next)) { cut.done = true; throw new Error('Stopped here') } return next }) } }) })
 } }`,
 })
-const answer = (lead: ThreadInfo, id: string, text: string) => t.daemon!.dispatch('lead.decide', { id: lead.id, decision: id, text })
+const answer = (lead: ThreadInfo, id: string, text: string) => t.daemon!.dispatch('lead.answer', { id: lead.id, ask: id, text })
 
 it('brings back what the lead kept itself before decisions: open and answered, their ids and pictures, once, none told again', async () => {
   const kept = [
@@ -267,4 +267,19 @@ it('shows on the board and in the thread what an answer would replace, as it sta
   // The board reads it again as its lead's tick comes round.
   await w.until(() => board().includes('Your answer replaces D2: Saves are kept for a year'), 'as it stands now, on the board', 5_000)
   await w.until(() => thread().includes('Your answer replaces D2: Saves are kept for a year'), 'and in the thread')
+}, 30_000)
+
+it('keeps and tells an answer the daemon stopped in the middle of, once', async () => {
+  // Stopped as what it was kept as is written: saved, kept by Decisions, not told.
+  await t.upWithBox({ tickMs: 100 }, [callTool('board_ask', { question: 'Who lands?', options: ['Me'], decision: true }), say('Asked.'), say('Noted.')], [], [],
+    from({}, '!was?.asks?.some((a) => a.kept) && next?.asks?.some((a) => a.kept)'))
+  const lead = await t.daemon!.thread('Ask', { title: 'Lead' })
+  const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
+  await watched.until((b) => b.asks.length === 1, 'asked')
+  await expect(answer(lead, watched.value.asks[0]!.id, 'Me')).rejects.toThrow('Stopped here')
+  // The next tick sees to the rest.
+  await t.daemon!.until(async () => !(await t.daemon!.call<{ asks: Board['asks'] }>('lead.saved', { id: lead.id })).asks[0]!.pending, 'settled', 10_000)
+  await t.daemon!.idle(lead)
+  expect(await t.said(lead.id, '→ Me (kept as D1)')).toBe(1)
+  expect(await t.daemon!.dispatch('decisions.list', { thread: lead.id })).toHaveLength(1)
 }, 30_000)

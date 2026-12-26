@@ -1,5 +1,5 @@
 // What a thread waits on the user for: its extensions' asks (`superego.asks`: an agent's questions and forms, Claude
-// Agent's approvals, the browser's site and upload asks, a lead's decisions). Every extension's, oldest first, drawn in
+// Agent's approvals, the browser's site and upload asks, a lead's board questions). Every extension's, oldest first, drawn in
 // full at the end of the thread's transcript, where the agent asked, their context scrolling with the rest
 // (`WaitingList`); and above the composer, one line saying which one the composer answers, by default the oldest, and
 // taking you back to it (`Answering`). The line holds the composer: what's typed there answers (`reply`), ⌃1–⌃9 pick an

@@ -7,27 +7,31 @@ import { mkdir, readdir, rename } from 'node:fs/promises'
 import { join as pathTo } from 'node:path'
 import type { DaemonApi } from '@superegotools/daemon'
 import type { Decision, Json, ThreadInfo } from '@superegotools/protocol'
-import { isPrepared, join, NONE, problemOf, Refused, upgrade, type Truth } from './records.ts'
+import { isPrepared, join, NONE, problemOf, Refused, upgradeAll, type Truth } from './records.ts'
 import { conversationScope, isConversation, isLikeNumber, RECORDS } from './shared.ts'
 
 /**
  * A scope's file. `told`: what's been passed on already. `was`: the projects it was before, and whose records it took along. `aside`: records
- * this version can't read, as they were. `asked`: what was asked of the user when that was a record too (version 1), as
- * it was: those answered with a standing choice are decisions still, under the same ids.
+ * this version can't read, as they were. `asked`: what was asked of the user when that was a record too, as it was:
+ * those answered with a standing choice are decisions still, under the same ids. Version 1 still, so an earlier
+ * daemon reads it as its own (a build of this one wrote 2 for a while: read the same).
  */
-type Kept = { version: 2; truth: Truth; told: string[]; was?: string[]; aside?: Json[]; asked?: Json[] }
-const EMPTY: Kept = { version: 2, truth: NONE, told: [] }
+type Kept = { version: 1; truth: Truth; told: string[]; was?: string[]; aside?: Json[]; asked?: Json[] }
+const EMPTY: Kept = { version: 1, truth: NONE, told: [] }
 
-/** A first version's file as this one keeps it: what was asked kept apart, the decisions without what only a question had. Once. */
+/** A file as this version keeps it: what was asked kept apart, the decisions without what only a question had (`upgradeAll`). */
 function upgraded(kept: Omit<Kept, 'version'> & { version: number }): Kept {
-  if (kept.version === 2) return kept as Kept
-  const now = kept.truth.decisions.map((d) => ({ was: d as unknown as Json, ...upgrade(d) }))
-  const asked = now.filter((d) => d.asked).map((d) => d.was)
+  const now = upgradeAll(kept.truth.decisions)
   return {
-    ...kept, version: 2, truth: { ...kept.truth, decisions: now.flatMap((d) => d.decision === undefined ? [] : [d.decision as Decision]) },
-    ...(asked.length ? { asked: [...kept.asked ?? [], ...asked] } : {}),
+    ...kept, version: 1,
+    ...(now ? { truth: { ...kept.truth, decisions: now.decisions as Decision[] }, asked: [...kept.asked ?? [], ...now.asked as Json[]] } : {}),
   }
 }
+/**
+ * A record as it's saved, for an earlier daemon to read too: that one wants a weight, and who gave an answer. Both
+ * ignored here.
+ */
+const forEarlier = (d: Decision): Decision => ({ weight: 'notable', ...d, ...(d.answer ? { answer: { by: 'user', ...d.answer } } : {}) }) as Decision
 
 export type Store = ReturnType<typeof createStore>
 type Listener = (scope: string, now: readonly Decision[], before: readonly Decision[]) => void
@@ -135,7 +139,7 @@ export function createStore(superego: DaemonApi) {
     const was = superego.projects.list().find((p) => p.id === scope)?.was
     if (was && !next.was?.includes(was)) next = { ...next, was: [...next.was ?? [], was] }
     if (next.truth !== before.truth) for (const d of next.truth.decisions) if (d.rev > before.truth.rev) { const problem = problemOf(d); if (problem) throw new Refused(`That can’t be kept: ${problem}`) }
-    await fileOf(scope).save(next as unknown as Json)
+    await fileOf(scope).save({ ...next, truth: { ...next.truth, decisions: next.truth.decisions.map(forEarlier) } } as unknown as Json)
     held.set(scope, next)
     if (next.truth.decisions === before.truth.decisions || superego.signal.aborted) return
     publish(scope)

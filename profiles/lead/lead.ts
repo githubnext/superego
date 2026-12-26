@@ -486,7 +486,8 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         unconfirmed: delivery.unconfirmedOf(s),
         unavailable: delivery.unavailableOf(s),
         reports: s?.reports ?? [],
-        asks: asked,
+        // `decisions`: the same, for a window from before they were called asks, for a release.
+        asks: asked, decisions: asked,
         ...(s?.plan ? { plan: s.plan } : {}),
         ...(s?.paused ? { paused: s.paused } : {}),
         ...(s?.asleep ? { asleep: s.asleep } : {}),
@@ -856,6 +857,8 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
 
       async function tickLeadNow(leadThread: ThreadInfo, all: ThreadInfo[]) {
         const at = Date.now()
+        // An answer the user gave as an earlier daemon stopped: kept and told now.
+        await asks.settle(leadThread.id).catch((error: unknown) => { if (!superego.signal.aborted) superego.problem(`Telling the lead an answer from its board failed: ${message(error)}`) })
         const lanes = all.filter((t) => t.parent === leadThread.id && !t.archived)
 
         const isPaused = await slots.checkQuotaPause(leadThread, lanes)

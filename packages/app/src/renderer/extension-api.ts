@@ -451,7 +451,10 @@ export type AnsweredFrom = { where: string }
  */
 export type AskOption = { label: string; description?: string; deliberate?: boolean }
 
-/** (API ^5.87) What an ask is about, for how it looks: the colour and glyph it leads with. */
+/**
+ * (API ^5.87) What an ask is about, for how it looks: the colour and glyph it leads with. `decision` is drawn as `ask`
+ * (a question is never a decision until it's answered), and stays only so an extension from 5.87 on still builds.
+ */
 export type AskTone = 'ask' | 'problem' | 'decision' | 'permission'
 
 /**

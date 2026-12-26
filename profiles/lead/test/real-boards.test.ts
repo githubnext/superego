@@ -66,6 +66,6 @@ it.skipIf(!dir)('brings every real board along whole, once, wherever it stops, a
   }
   // The user answers what's open: each told once, and only those.
   const open = all.filter((d) => !d.answer)
-  for (const d of open) await daemon.dispatch('lead.decide', { id: leads.find((l) => l.title === d.title)!.id, decision: d.id, text: 'Answered meanwhile' })
+  for (const d of open) await daemon.dispatch('lead.answer', { id: leads.find((l) => l.title === d.title)!.id, ask: d.id, text: 'Answered meanwhile' })
   await daemon.until(async () => (await Promise.all(leads.map(({ id }) => daemon.transcript(id)))).join('\n').split('→ Answered meanwhile').length - 1 === open.length, 'told', 20_000)
 }, 240_000)

@@ -99,7 +99,7 @@ over `extends`.
 - `commands`: which of the composer's commands a suggestion may be, each allowed unless `false`: `archive`, `clear`
   (start over), `schedule`. A finished thread is offered `/archive`, else `/clear`, else nothing.
 - `guidance`: a line or two (600 characters at most) on what kind of thread it is, for the model that suggests: "This
-  thread leads a project: its work is ongoing; suggest the next step or decision, never wrapping up."
+  thread leads a project: its work is ongoing; suggest the next step or question, never wrapping up."
 - With `extends`, its own fields over the base's, `commands` merged by command; `false` either side is the own
   value's. Read each turn. Lead sets `commands: { archive: false, clear: false }` and guidance saying its work goes on.
 
