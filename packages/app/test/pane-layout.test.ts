@@ -1,7 +1,7 @@
 // The pane row's arithmetic: where columns start, as dragged, kept in view, scrolled and stacked, and which pane a
 // stack shows.
 import { describe, expect, it } from 'vitest'
-import { arranged, besideThread, columnVisibility, columnWidths, MAP_GAP, MAP_LEAST, MAP_WIDTH, mapBars, rowMap, draggedWidth, dropIndex, EDGE, EDGE_SPEED, edgeScroll, END, FLOOR, frontOf, GAP, keepInWindow, keptPx, keptWidths, MAT_END, matFits, MIN_COLUMN, moved, nearestScroll, paneDefault, phoneRestingAt, phoneStep, placeAmong, REST_MAT, roomOf, rowLength, rowMode, rowTail, scrollWidths, settledScroll, sideDefault, slideOf, SNAP, stackWidths, tailWidth, thumbAt, WIDE, wholeOf, windowFactor, type DefaultWidth } from '../src/renderer/pane-layout.ts'
+import { arranged, besideThread, columnVisibility, columnWidths, MAP_GAP, MAP_LEAST, MAP_WIDTH, mapBars, rowMap, draggedWidth, dropIndex, EDGE, EDGE_SPEED, edgeScroll, END, FLOOR, frontOf, GAP, keepInWindow, keptPx, keptWidths, MAT_END, matFits, MIN_COLUMN, moved, nearestScroll, paneDefault, phoneRestingAt, phoneRests, phoneStep, placeAmong, REST_MAT, roomOf, rowLength, rowMode, rowTail, scrollWidths, settledScroll, sideDefault, slideOf, SNAP, stackWidths, tailWidth, thumbAt, WIDE, wholeOf, windowFactor, type DefaultWidth } from '../src/renderer/pane-layout.ts'
 
 /**
  * The pane row in a window `width` wide: the window less the side (the rail, 48, and with the sidebar shown its 232)
@@ -308,27 +308,30 @@ describe('moving a pane', () => {
   })
 })
 
-describe("the phone's segmented control", () => {
-  // Thread, a.md and longer-name.md: tabs of different widths, each column 400 wide.
+describe("the phone's tabs", () => {
+  // Thread, a.md and longer-name.md: tabs of different widths; their cards in a 400 row rest at 0, 350 (in the middle)
+  // and 700 (the row's end).
   const slots = [{ left: 2, width: 60 }, { left: 62, width: 40 }, { left: 102, width: 140 }]
+  const rests = phoneRests(400, 700, 3)
 
-  it('sits on the tab of the column in view', () => {
-    expect(thumbAt(slots, 0, 400)).toEqual(slots[0])
-    expect(thumbAt(slots, 400, 400)).toEqual(slots[1])
-    expect(thumbAt(slots, 800, 400)).toEqual(slots[2])
+  it('sits on the tab of the card the row rests on', () => {
+    expect(rests).toEqual([0, 350, 700])
+    expect(thumbAt(slots, 0, rests)).toEqual(slots[0])
+    expect(thumbAt(slots, 350, rests)).toEqual(slots[1])
+    expect(thumbAt(slots, 700, rests)).toEqual(slots[2])
   })
 
-  it('glides between two tabs as the row scrolls between their columns, taking on the next one’s width', () => {
-    expect(thumbAt(slots, 200, 400)).toEqual({ left: 32, width: 50 })
-    expect(thumbAt(slots, 100, 400)).toEqual({ left: 17, width: 55 })
-    expect(thumbAt(slots, 600, 400)).toEqual({ left: 82, width: 90 })
+  it('glides between two tabs as the row scrolls between their cards, taking on the next one’s width', () => {
+    expect(thumbAt(slots, 175, rests)).toEqual({ left: 32, width: 50 })
+    expect(thumbAt(slots, 87.5, rests)).toEqual({ left: 17, width: 55 })
+    expect(thumbAt(slots, 525, rests)).toEqual({ left: 82, width: 90 })
   })
 
   it('stays on the end tabs past either end (a rubber band), and on the first before the row is measured', () => {
-    expect(thumbAt(slots, -80, 400)).toEqual(slots[0])
-    expect(thumbAt(slots, 1100, 400)).toEqual(slots[2])
-    expect(thumbAt(slots, 300, 0)).toEqual(slots[0])
-    expect(thumbAt([], 300, 400)).toBeUndefined()
+    expect(thumbAt(slots, -80, rests)).toEqual(slots[0])
+    expect(thumbAt(slots, 1100, rests)).toEqual(slots[2])
+    expect(thumbAt(slots, 0, phoneRests(0, 0, 3))).toEqual(slots[0])
+    expect(thumbAt([], 300, rests)).toBeUndefined()
   })
 })
 
@@ -465,20 +468,24 @@ describe('row mode, column visibility and tail', () => {
     expect(columnWidths('narrow', 400, [undefined], [640])).toEqual([384])
     expect(columnWidths('narrow', 400, [undefined, undefined], [640, 640])).toEqual([356, 356])
     expect(phoneStep(400)).toBe(364)
-  })
-
-  it("finds the card a phone's row rests on, and none between two", () => {
-    // Three cards 356 wide in a 400 row: 1100 long, scrolling 700; the middle one centred at 350, the last at the end.
-    expect(phoneRestingAt(0, 400, 700, 3)).toBe(0)
-    expect(phoneRestingAt(350, 400, 700, 3)).toBe(1)
-    expect(phoneRestingAt(700, 400, 700, 3)).toBe(2)
-    expect(phoneRestingAt(12, 400, 700, 3)).toBeUndefined()
-    expect(phoneRestingAt(520, 400, 700, 3)).toBeUndefined()
     expect(columnWidths('stack', 1236, [480, undefined, undefined], [640, 640, 640])).toEqual([480, 720, 720])
     expect(columnWidths('mat', 1436, [undefined], [700])).toEqual([700])
     expect(columnWidths('alone', 1000, [undefined], [wholeOf(1000)])).toEqual([wholeOf(1000)])
     expect(columnWidths('kept', 1236, [600, undefined], [640, 640])).toEqual([600, 600])
     expect(columnWidths('scroll', 1236, [600, undefined], [640, 640])).toEqual([600, 640])
+  })
+
+  it("finds the card a phone's row rests on, and none between two", () => {
+    // Three cards 356 wide in a 400 row: 1100 long, scrolling 700; the middle one centred at 350, the last at the end.
+    const rests = phoneRests(400, 700, 3)
+    expect(rests).toEqual([0, 350, 700])
+    expect(phoneRestingAt(0, rests)).toBe(0)
+    expect(phoneRestingAt(350, rests)).toBe(1)
+    expect(phoneRestingAt(700, rests)).toBe(2)
+    expect(phoneRestingAt(12, rests)).toBeUndefined()
+    expect(phoneRestingAt(520, rests)).toBeUndefined()
+    // Alone, the card fills the row less the ground: it rests at the start.
+    expect(phoneRests(400, 0, 1)).toEqual([0])
   })
 
   it('computes each column visibility for maximized, stacked, kept and scrolling modes', () => {

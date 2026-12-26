@@ -49,7 +49,7 @@ import { besideWaking, isWaking, useWaking, withWaking, type WakingPane } from '
 import { BRING_FORWARD, focusRegion, passFocusOn } from './focus.ts'
 import { bringColumnIntoView } from './column-view.ts'
 import { scrollBehavior } from './scroll.ts'
-import { arranged, columnVisibility, columnWidths, draggedWidth, edgeScroll, frontOf, GAP, keepInWindow, keptPx, MAT_END, moved, paneDefault, placeAmong, roomOf, rowLength, rowMode, rowTail, settledScroll, sideDefault, tailWidth, thumbAt, phoneRestingAt, phoneStep, wholeOf, windowFactor, type DefaultWidth, type SavedWidth, type WindowWidths } from './pane-layout.ts'
+import { arranged, columnVisibility, columnWidths, draggedWidth, edgeScroll, frontOf, GAP, keepInWindow, keptPx, MAT_END, moved, paneDefault, placeAmong, roomOf, rowLength, rowMode, rowTail, settledScroll, sideDefault, tailWidth, thumbAt, phoneRestingAt, phoneRests, wholeOf, windowFactor, type DefaultWidth, type SavedWidth, type WindowWidths } from './pane-layout.ts'
 import { PaneStrip, StripSlot, UnsavedDot, type StripTab } from './pane-strip.tsx'
 import { maximizedColumn, maximizedStore, restored as withoutMaximized, restoresOn, THREAD_COLUMN } from './maximized.ts'
 import { useShortcut } from './keys.ts'
@@ -121,7 +121,7 @@ function useRowScrollMemory(row: RefObject<HTMLDivElement | null>, { threadKey, 
 }
 
 /**
- * On a phone, the segmented control's thumb follows the row as it scrolls (see thumbAt): under the finger as it swipes,
+ * On a phone, the tabs' thumb follows the row as it scrolls (see thumbAt): under the finger as it swipes,
  * gliding as a tab tapped scrolls it smoothly. Placed straight on the page, not drawn: as the row scrolls, after each
  * drawing (tabs come and go, a tab's note changes its width), and as a tab or the row is resized. A swipe that settles
  * on a column says which (`onSettle`, its index). Wide, nothing.
@@ -137,7 +137,8 @@ function usePhoneRow(row: RefObject<HTMLDivElement | null>, { narrow, ids, rowWi
     const track = pill?.parentElement
     if (!el || !pill || !track) return
     const tabs = [...track.querySelectorAll<HTMLElement>(':scope > .strip__tab:not([data-out])')]
-    const at = thumbAt(tabs.map((tab) => ({ left: tab.offsetLeft, width: tab.offsetWidth })), el.scrollLeft, phoneStep(el.clientWidth))
+    const rests = phoneRests(el.clientWidth, el.scrollWidth - el.clientWidth, tabs.length)
+    const at = thumbAt(tabs.map((tab) => ({ left: tab.offsetLeft, width: tab.offsetWidth })), el.scrollLeft, rests)
     if (!at) return
     pill.style.width = `${at.width}px`
     pill.style.transform = `translate3d(${at.left}px, 0, 0)`
@@ -162,7 +163,7 @@ function usePhoneRow(row: RefObject<HTMLDivElement | null>, { narrow, ids, rowWi
     // Only once it's at a card: a scroll still on its way (a pane opened, scrolled to smoothly) that stalls a moment
     // isn't a swipe settling where it is.
     settled.current = setTimeout(() => {
-      const at = rowWidth ? phoneRestingAt(el.scrollLeft, rowWidth, el.scrollWidth - el.clientWidth, ids.length + 1) : undefined
+      const at = rowWidth ? phoneRestingAt(el.scrollLeft, phoneRests(rowWidth, el.scrollWidth - el.clientWidth, ids.length + 1)) : undefined
       if (at !== undefined) onSettle(at)
     }, 120)
   }

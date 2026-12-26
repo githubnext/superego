@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // A file's header: in a pane, in its tab beside its title (one head, not a bar under the tab), saying only the folder
-// the tab's file name is in; drawn outside a pane, a bar of its own with the whole path. On a phone, the segmented
-// control's thumb follows the row of columns as it scrolls.
+// the tab's file name is in; drawn outside a pane, a bar of its own with the whole path. On a phone, the tabs'
+// thumb follows the row of columns as it scrolls.
 import { afterEach, expect, it, vi } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
 
@@ -46,10 +46,12 @@ it('draws a bar with the whole path outside a pane', async () => {
   expect(image.find('.image-file .pane-bar .pane-header__note')?.textContent).toBe('shots/wide.png')
 })
 
-it('glides the phone’s segmented control thumb with the row as it scrolls, each tab’s width as it gets there', async () => {
-  // Laid out as a phone would: each column 400 wide, a tab 10px a letter, the track's 2px padding before the first.
+it('glides the phone’s tabs’ thumb with the row as it scrolls, each tab’s width as it gets there', async () => {
+  // Laid out as a phone would: three cards in a 400 row, 1100 long (pane-layout.ts's phoneWidths), resting at 0, 350
+  // (the middle one centred) and 700 (the row's end); a tab 10px a letter, the track's 2px padding before the first.
   const tabWidth = (el: HTMLElement) => (el.textContent ?? '').length * 10
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) { return this.matches('.panes') ? 400 : 0 })
+  vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) { return this.matches('.panes') ? 1100 : 0 })
   vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) { return this.matches('.strip__tab') ? tabWidth(this) : 0 })
   vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (this: HTMLElement) {
     if (!this.matches('.strip__tab')) return 0
@@ -58,22 +60,25 @@ it('glides the phone’s segmented control thumb with the row as it scrolls, eac
   })
   ui = await mountUi({ window: true, narrow: true, select: { thread: 'paned' },
     machines: [paned([{ id: 'a', kind: 'editor', params: { path: 'a.md' } }, { id: 'b', kind: 'editor', params: { path: 'longer-name.md' } }])] })
-  await ui.until(() => Boolean($('.strip--narrow .strip__thumb')) && $('.panes')!.clientWidth === 400, 'the segmented control')
+  await ui.until(() => Boolean($('.strip--narrow .strip__thumb')) && $('.panes')!.clientWidth === 400, 'the tabs')
   const thumb = () => ({ left: Number(/translate3d\(([-\d.]+)px/.exec($('.strip__thumb')!.style.transform)?.[1]), width: parseFloat($('.strip__thumb')!.style.width) })
   const row = $('.panes--narrow')!
   let left = 0
   Object.defineProperty(row, 'scrollLeft', { configurable: true, get: () => left, set: (to: number) => { left = to } })
   const scrollTo = async (to: number) => { left = to; row.dispatchEvent(new Event('scroll')); await ui!.settle() }
 
-  // Thread (60 wide, at 2), a.md (40, at 62), longer-name.md (140, at 102).
+  // Thread (60 wide, at 2), a.md (40, at 62), longer-name.md (140, at 102): on each as the row rests on its card,
+  // halfway between two halfway between their rests.
   await scrollTo(0)
   expect(thumb()).toEqual({ left: 2, width: 60 })
-  await scrollTo(200)
+  await scrollTo(175)
   expect(thumb()).toEqual({ left: 32, width: 50 })
-  await scrollTo(400)
+  await scrollTo(350)
   expect(thumb()).toEqual({ left: 62, width: 40 })
+  await scrollTo(525)
+  expect(thumb()).toEqual({ left: 82, width: 90 })
   await scrollTo(700)
-  expect(thumb()).toEqual({ left: 92, width: 115 })
+  expect(thumb()).toEqual({ left: 102, width: 140 })
   // A rubber band past either end: it stays in the track.
   await scrollTo(950)
   expect(thumb()).toEqual({ left: 102, width: 140 })

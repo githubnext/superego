@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The row of columns as it scrolls: shown again, a thread's row comes back scrolled as it was left; on a phone, a swipe
-// that settles on a column gives it the focus; a handle dragged to the row's edge scrolls the row on, the column
+// that settles on a card gives its column the focus; a handle dragged to the row's edge scrolls the row on, the column
 // growing with it.
 import { afterEach, expect, it, vi } from 'vitest'
 import { FEATURES } from '@superegotools/protocol'
@@ -63,14 +63,20 @@ it("comes back scrolled as it was left, once another thread's been shown", async
   expect(row().scrollLeft).toBe(500)
 })
 
-it('gives the focus to the column a swipe settles on, on a phone', async () => {
-  scrollableRows(400, 1200)
+it('gives the focus to the card a swipe settles on, on a phone, not where it stalls between two', async () => {
+  // Three cards in a 400 row, 1100 long (pane-layout.ts's phoneWidths): the middle one, p1's, rests at 350.
+  scrollableRows(400, 1100)
   const machine = fakeMachine({ threads: threads(), features: [...FEATURES], methods: { 'pane.focus': () => null } })
   ui = await mountUi({ window: true, narrow: true, machines: [machine], select: { thread: 'paned' } })
-  await ui.until(() => Boolean($('.strip--narrow .strip__thumb')), 'the segmented control')
+  await ui.until(() => Boolean($('.strip--narrow .strip__thumb')), 'the tabs')
   const focused = () => machine.calls.filter((c) => c.params?.id === 'pane.focus').map((c) => c.params!.params)
 
-  await scrollRowTo(400)
+  // Between the thread's card and p1's, still a while (past the 120ms a swipe is given to settle): nothing.
+  await scrollRowTo(200)
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  expect(focused()).toEqual([])
+
+  await scrollRowTo(350)
   await ui.until(() => focused().length > 0, 'the swipe settled')
   // The window's own (quiet): kept as where the user last was, not followed by another window showing the thread.
   expect(focused()).toEqual([{ thread: 'paned', pane: 'p1', quiet: true }])

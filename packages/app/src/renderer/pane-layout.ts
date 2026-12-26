@@ -231,14 +231,21 @@ export function phoneStep(rowWidth: number): number {
 }
 
 /**
- * On a phone, the card the row has come to rest on (its index), if it's at one: the first and last at the row's ends,
- * each between them in the middle. None while it's between two (a swipe or a scroll to a card still on its way).
+ * On a phone, where the row rests on each of `count` cards (its scrollLeft, the row scrolling up to `maxScroll`): each
+ * card in the middle, its neighbours' edges either side, but the first and last at the row's ends.
  */
-export function phoneRestingAt(scrollLeft: number, rowWidth: number, maxScroll: number, count: number): number | undefined {
+export function phoneRests(rowWidth: number, maxScroll: number, count: number): number[] {
   const step = phoneStep(rowWidth)
-  const index = Math.min(count - 1, Math.max(0, Math.round(scrollLeft / step)))
-  const at = Math.min(maxScroll, Math.max(0, index * step - PHONE_PEEK))
-  return Math.abs(scrollLeft - at) <= 1 ? index : undefined
+  return Array.from({ length: count }, (_, i) => Math.max(0, Math.min(maxScroll, i * step - PHONE_PEEK)))
+}
+
+/**
+ * On a phone, the card the row has come to rest on (its index in `rests`, phoneRests), if it's at one. None while
+ * it's between two (a swipe or a scroll to a card still on its way).
+ */
+export function phoneRestingAt(scrollLeft: number, rests: number[]): number | undefined {
+  const index = rests.findIndex((at) => Math.abs(scrollLeft - at) <= 1)
+  return index < 0 ? undefined : index
 }
 
 /** Each column's width in px for `mode`, from each column's dragged width (`px`, undefined: default) and `defaults`. */
@@ -346,18 +353,21 @@ export function dropIndex(slots: { left: number; width: number }[], from: number
 }
 
 /**
- * On a phone, where the segmented control's thumb is (`left`, `width`) with the row of columns scrolled `scrollLeft`,
- * each column `step` wide: between the tabs (`slots`, left to right) of the two columns in view, as far along as the row
- * is between them, so it glides with the finger and takes each tab's width as it gets there. Past either end (iOS's
- * rubber band) it stays on the end tab.
+ * On a phone, where the tabs' thumb is (`left`, `width`) with the row of columns scrolled `scrollLeft`, each column's
+ * card resting at `rests` (phoneRests): between the tabs (`slots`, left to right) of the two cards it's between, as far
+ * along as the row is from one's rest to the other's, so it glides with the finger, takes each tab's width as it gets
+ * there, and sits on a card's tab as the row rests on it. Past either end (iOS's rubber band) it stays on the end tab.
  */
-export function thumbAt(slots: { left: number; width: number }[], scrollLeft: number, step: number): { left: number; width: number } | undefined {
+export function thumbAt(slots: { left: number; width: number }[], scrollLeft: number, rests: number[]): { left: number; width: number } | undefined {
   if (!slots.length) return undefined
-  const progress = step > 0 ? Math.min(slots.length - 1, Math.max(0, scrollLeft / step)) : 0
-  const lo = Math.floor(progress)
-  const hi = Math.min(slots.length - 1, lo + 1)
-  const t = progress - lo
-  const a = slots[lo]!, b = slots[hi]!
+  const last = Math.min(slots.length, rests.length) - 1
+  if (last <= 0 || scrollLeft <= rests[0]!) return slots[0]
+  if (scrollLeft >= rests[last]!) return slots[last]
+  // The card it's past and the next, which it's short of (so the two rest apart).
+  let lo = 0
+  while (scrollLeft >= rests[lo + 1]!) lo++
+  const t = (scrollLeft - rests[lo]!) / (rests[lo + 1]! - rests[lo]!)
+  const a = slots[lo]!, b = slots[lo + 1]!
   return { left: a.left + (b.left - a.left) * t, width: a.width + (b.width - a.width) * t }
 }
 
