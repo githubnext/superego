@@ -45,7 +45,7 @@ import { memo, useCallback, useEffect, useState, type CSSProperties, type Keyboa
 import { isStart, statusShape, unread, type ThreadInfo } from '@superegotools/protocol'
 import {
   ArchiveIcon, Button, CaretRightIcon, ContextMenu, Dialog, DotsThreeIcon, FolderSimpleIcon, Glyph, HoverCard, IconButton, List, ListItem, machineStyle,
-  MagnifyingGlassIcon, Menu, PlusIcon, PushPinIcon, PushPinSlashIcon, shortcutAttributes, StatusGlyph, XIcon, type GlyphShape,
+  MagnifyingGlassIcon, Menu, NotePencilIcon, PlusIcon, PushPinIcon, PushPinSlashIcon, shortcutAttributes, StatusGlyph, XIcon, type GlyphShape,
 } from '@superegotools/ui'
 import { has, useAppSetting } from '../client.ts'
 import { useNarrow } from '../media.ts'
@@ -267,8 +267,11 @@ export function useOpenProject() {
   }
 }
 
-/** The sidebar. `onCommands`: on a phone, ⌘ at the Settings row's end opens Commands (there's no ⌘K to press). */
-export function Sidebar({ model, onCommands }: { model: SidebarModel; onCommands?: () => void }) {
+/**
+ * The sidebar. On a phone: `onCommands`, ⌘ at the Settings row's end opens Commands (there's no ⌘K to press);
+ * `onNewThread`, New thread at the end of its head (the bar's trailing button opens a pane there).
+ */
+export function Sidebar({ model, onCommands, onNewThread }: { model: SidebarModel; onCommands?: () => void; onNewThread?: () => void }) {
   const { sources, ready, all, rows, pinned, outside, outsideUnder, folded, focus } = model
   // Inactive projects under a heading of their own that folds them (`INACTIVE`); none to hold, or focused, no heading.
   const sectioned = model.inactive > 0
@@ -300,7 +303,7 @@ export function Sidebar({ model, onCommands }: { model: SidebarModel; onCommands
       event.preventDefault()
       setFocus(null)
     }}>
-      <Head sort={sort} onSort={(next) => sortStore.set(next)} failed={failed} title={narrowing?.by.find((n) => n.title)?.title} />
+      <Head sort={sort} onSort={(next) => sortStore.set(next)} failed={failed} title={narrowing?.by.find((n) => n.title)?.title} onNewThread={onNewThread} />
       <div className="psb__body">
       <ProblemNote problem={problem} onDismiss={dismiss} />
       {focusing && <FocusBar row={focus} />}
@@ -350,8 +353,11 @@ function FocusBar({ row }: { row: ProjectRow | undefined }) {
   )
 }
 
-/** "Projects" (or what narrows it), extensions' buttons, ⌕ (All threads), the ··· menu (the order, Show pinned) and + (New project). */
-function Head({ sort, onSort, failed, title }: { sort: Sort; onSort(sort: Sort): void; failed: Failed; title?: string | undefined }) {
+/**
+ * "Projects" (or what narrows it), extensions' buttons, ⌕ (All threads), the ··· menu (the order, Show pinned), + (New
+ * project) and, on a phone, New thread (`onNewThread`).
+ */
+function Head({ sort, onSort, failed, title, onNewThread }: { sort: Sort; onSort(sort: Sort): void; failed: Failed; title?: string | undefined; onNewThread?: (() => void) | undefined }) {
   const { newProject } = useShell()
   const dispatch = useRegistry().router.dispatch
   const findKeys = useShortcut('app.navigator')
@@ -383,6 +389,11 @@ function Head({ sort, onSort, failed, title }: { sort: Sort; onSort(sort: Sort):
         <IconButton label="New project…" className="psb__new" onClick={() => newProject()}>
           <PlusIcon size={14} aria-hidden />
         </IconButton>
+        {onNewThread && (
+          <IconButton label="New thread" className="psb__new-thread" onClick={onNewThread}>
+            <NotePencilIcon size={14} aria-hidden />
+          </IconButton>
+        )}
       </span>
     </div>
   )

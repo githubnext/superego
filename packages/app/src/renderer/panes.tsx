@@ -49,7 +49,7 @@ import { besideWaking, isWaking, useWaking, withWaking, type WakingPane } from '
 import { BRING_FORWARD, focusRegion, passFocusOn } from './focus.ts'
 import { bringColumnIntoView } from './column-view.ts'
 import { scrollBehavior } from './scroll.ts'
-import { arranged, columnVisibility, columnWidths, draggedWidth, edgeScroll, frontOf, GAP, keepInWindow, keptPx, MAT_END, moved, paneDefault, placeAmong, roomOf, rowLength, rowMode, rowTail, settledScroll, sideDefault, tailWidth, thumbAt, wholeOf, windowFactor, type DefaultWidth, type SavedWidth, type WindowWidths } from './pane-layout.ts'
+import { arranged, columnVisibility, columnWidths, draggedWidth, edgeScroll, frontOf, GAP, keepInWindow, keptPx, MAT_END, moved, paneDefault, placeAmong, roomOf, rowLength, rowMode, rowTail, settledScroll, sideDefault, tailWidth, thumbAt, phoneRestingAt, phoneStep, wholeOf, windowFactor, type DefaultWidth, type SavedWidth, type WindowWidths } from './pane-layout.ts'
 import { PaneStrip, StripSlot, UnsavedDot, type StripTab } from './pane-strip.tsx'
 import { maximizedColumn, maximizedStore, restored as withoutMaximized, restoresOn, THREAD_COLUMN } from './maximized.ts'
 import { useShortcut } from './keys.ts'
@@ -137,7 +137,7 @@ function usePhoneRow(row: RefObject<HTMLDivElement | null>, { narrow, ids, rowWi
     const track = pill?.parentElement
     if (!el || !pill || !track) return
     const tabs = [...track.querySelectorAll<HTMLElement>(':scope > .strip__tab:not([data-out])')]
-    const at = thumbAt(tabs.map((tab) => ({ left: tab.offsetLeft, width: tab.offsetWidth })), el.scrollLeft, el.clientWidth)
+    const at = thumbAt(tabs.map((tab) => ({ left: tab.offsetLeft, width: tab.offsetWidth })), el.scrollLeft, phoneStep(el.clientWidth))
     if (!at) return
     pill.style.width = `${at.width}px`
     pill.style.transform = `translate3d(${at.left}px, 0, 0)`
@@ -159,8 +159,11 @@ function usePhoneRow(row: RefObject<HTMLDivElement | null>, { narrow, ids, rowWi
     if (!narrow || !el) return
     placeThumb()
     clearTimeout(settled.current)
+    // Only once it's at a card: a scroll still on its way (a pane opened, scrolled to smoothly) that stalls a moment
+    // isn't a swipe settling where it is.
     settled.current = setTimeout(() => {
-      if (rowWidth) onSettle(Math.round(el.scrollLeft / rowWidth))
+      const at = rowWidth ? phoneRestingAt(el.scrollLeft, rowWidth, el.scrollWidth - el.clientWidth, ids.length + 1) : undefined
+      if (at !== undefined) onSettle(at)
     }, 120)
   }
   return { thumb, scrolled }
@@ -496,7 +499,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
  * paneDefault); the thread alone, the whole row (its `lastWidth` once dragged so). Nothing fills the rest: what the
  * columns leave of the row is the room past the last (the tail, the mat's: see restMat). With the thread kept in view
  * (`kept`), default panes fit beside it while dragged panes can still grow up to the row's width (see keptWidths). Stacked, the thread's is the only one: its
- * panes' column takes the rest. On a phone each is the row's width.
+ * panes' column takes the rest. On a phone each is a card (phoneWidths).
  *
  * A drag is shown as it goes and handed to `save` as it ends (a factor of the window's width; none: the default
  * again), shown so until `saved` has it (or saving fails). `scope` names the thread: a drag shows only on its own.

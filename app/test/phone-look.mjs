@@ -9,7 +9,7 @@
 // scroll, ends at the keyboard); the Diff pane's tab; Settings' list and a page of it (checked to keep its page, scroll
 // and controls as the window widens and narrows again); the thread as a home-screen web app and in the iPhone app, each
 // with its quirks (phone.mjs's `host`), checked to fill the screen and pad the bar's top once. In light and dark, into
-// $SUPEREGO_SHOWCASE_OUT as drawer- (checked not to spill sideways), swipe- (a line swiped open), swipe-pin-, swipe-full- (held most of the way across), all-threads-, all-threads-search-, all-threads-none-, thread-, answer-, keyboard-, menu-, new-thread-, new-thread-advanced-, new-thread-swiping-, new-thread-discard-, pane-, settings-, settings-page-, host-standalone- and host-wrapper-<light|dark>.png.
+// $SUPEREGO_SHOWCASE_OUT as drawer- (checked not to spill sideways), swipe- (a line swiped open), swipe-pin-, swipe-full- (held most of the way across), all-threads-, all-threads-search-, all-threads-none-, thread-, answer-, keyboard-, menu-, new-thread-, new-thread-advanced-, new-thread-swiping-, new-thread-discard-, pane-, pane-open- (the bar's Open pane), pane-opened- (its card scrolled to), settings-, settings-page-, host-standalone- and host-wrapper-<light|dark>.png.
 import { openApp } from './harness.mjs'
 import { KEYBOARD, openPhone, PHONE } from './phone.mjs'
 import { threads } from './showcase/threads.mjs'
@@ -328,8 +328,10 @@ await openApp({ name: 'phone-look', timeout: 420_000 }, async (t) => {
   await both('menu')
   await p.run(`document.querySelector('.app__scrim--sheet').click()`)
   await p.until(`!document.querySelector('.thread-sheet')`, 'the menu closed')
-  // New thread.
-  await p.run(`document.querySelector('.app__mobilebar [aria-label="New thread"]').click()`)
+  // New thread: from the drawer's head (the bar's trailing button opens a pane while a thread's shown).
+  await p.run(`document.querySelector('.app__mobilebar button').click()`)
+  await p.until(`Boolean(document.querySelector('.app__drawer .psb__new-thread'))`, 'the drawer, its New thread')
+  await p.run(`document.querySelector('.app__drawer .psb__new-thread').click()`)
   await p.until(`Boolean(document.querySelector('.new-thread .composer textarea'))`, 'the New thread sheet')
   await both('new-thread', `document.activeElement?.blur()`)
   await p.run(`document.querySelector('.new-thread__disclosure').click()`)
@@ -342,6 +344,25 @@ await openApp({ name: 'phone-look', timeout: 420_000 }, async (t) => {
   await p.run(`[...document.querySelectorAll('.strip__tab')].find((tab) => tab.dataset.pane)?.click()`)
   await p.until(`!!document.querySelector('.git-changes, .diffs-file')`, 'the Diff pane')
   await both('pane')
+  await p.run(`document.querySelector('.strip__tab:not([data-pane])')?.click()`)
+  // Open pane, from the bar: the pane menu; a pane picked from it opens as a card in the row, scrolled to, in the middle.
+  // Focus as a phone in use has it (a hidden window's page never has it): the pane opened takes it, which scrolls to it.
+  await cdp.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true })
+  await p.until(`!document.querySelector('.app__drawer')`, 'the drawer shut')
+  await tap('.app__mobilebar [aria-label="Open pane"]')
+  await p.until(`Boolean(document.querySelector('.pane-open-menu [data-view]'))`, 'the pane menu')
+  await both('pane-open')
+  const columns = await p.run(`document.querySelectorAll('.panes--narrow > .panes__column').length`)
+  await p.mouse('.pane-open-menu [data-view]:not([data-view="diff"])')
+  await p.until(`document.querySelectorAll('.panes--narrow > .panes__column').length > ${columns}`, 'the pane opened')
+  const last = `[...document.querySelectorAll('.panes--narrow > .panes__column')].sort((a, b) => a.offsetLeft - b.offsetLeft).at(-1)`
+  await p.until(`(() => { const box = ${last}.getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth })()`, 'its card scrolled to')
+  await both('pane-opened')
+  // The cards: the ground showing around the one in view, and its neighbour's edge.
+  const cards = await p.run(`[...document.querySelectorAll('.panes--narrow > .panes__column')].map((c) => { const b = c.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.right)] })`)
+  if (!cards.some(([left, right]) => left > 0 && right < PHONE.width)) t.fail(`no card in view inset from the screen's edges: ${JSON.stringify(cards)}`)
+  if (!cards.some(([left, right]) => (left < 0 && right > 0) || (left < PHONE.width && right > PHONE.width))) t.fail(`no neighbouring card's edge peeking in: ${JSON.stringify(cards)}`)
+  await cdp.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: false })
   await p.run(`document.querySelector('.strip__tab:not([data-pane])')?.click()`)
   // Settings: from the drawer's foot.
   await p.run(`document.querySelector('.app__mobilebar button').click()`)

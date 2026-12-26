@@ -8,7 +8,7 @@ import { UnsavedFiles } from './unsaved-files.tsx'
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import type { SettingsSnapshot } from '@superegotools/protocol'
-import { ArrowLeftIcon, ArrowRightIcon, BaseUI, Button, CaretDownIcon, IconButton, ListIcon, NotePencilIcon, popupFocus, SidebarSimpleIcon, StatusGlyph } from '@superegotools/ui'
+import { ArrowLeftIcon, ArrowRightIcon, BaseUI, Button, CaretDownIcon, IconButton, ListIcon, NotePencilIcon, PanePlusIcon, popupFocus, SidebarSimpleIcon, StatusGlyph } from '@superegotools/ui'
 import { APP, INTERFACE_FONT, KEYMAP, MONO_FONT, TEXT_SIZE, textScale } from '../shared/app-settings.ts'
 import { useThemeStyle } from './themes.tsx'
 import { useStartsGivenUp } from './away.tsx'
@@ -24,7 +24,7 @@ import { withContextMenu, withMenuButton } from './view-menu.tsx'
 import { refreshFontsSoon } from './fonts.ts'
 import { ThreadConnection } from './MachineAuthNotice.tsx'
 import { ThreadView } from './ThreadView.tsx'
-import { ThreadTitle, ThreadTools } from './thread-header.tsx'
+import { PaneOpenMenu, ThreadTitle, ThreadTools } from './thread-header.tsx'
 import { Overflow, OverflowMenu, OverflowProvider, titlebarSlack } from './overflow.tsx'
 import { ThreadSheet } from './thread-sheet.tsx'
 import { StripSlot, SwipeEdgeRef } from './panes.tsx'
@@ -195,7 +195,7 @@ export function Shell() {
   const collapsed = !narrow && shownAs === 'collapsed'
   const sidebarBody = <>
     {narrow && <div className="app__drag" />}
-    <Sidebar model={model} {...(narrow ? { onCommands: openCommands } : {})} />
+    <Sidebar model={model} {...(narrow ? { onCommands: openCommands, onNewThread: () => { setDrawer(false); openNewThread() } } : {})} />
   </>
   // Wide: across the top a title bar (the window's buttons, or the app menu's where the system draws its own at the
   // end, and the sidebar's, then where you are, the thread's columns
@@ -235,9 +235,8 @@ export function Shell() {
           {narrow && (
             <BaseUI.Drawer.Root open={drawer} onOpenChange={setDrawer} swipeDirection="left">
             {/* As iOS draws a navigation bar: the drawer's button at the leading edge, the title in the middle (a menu:
-                the thread's sheet), compose at the trailing edge, each button a circle of glass; no ground of its own,
-                what's under it scrolling up beneath, fading out (app.css). Hidden while the drawer's open: it would sit
-                over the drawer's edge. */}
+                the thread's sheet), Open pane at the trailing edge, each button a ghost, on the ground the thread's
+                cards sit on (app.css). Hidden while the drawer's open: it would sit over the drawer's edge. */}
             <div className={`app__mobilebar ${drawer ? 'is-covered' : ''}`}>
               <BaseUI.Drawer.Trigger render={<Button className="app__barbutton" aria-label="Projects" />}><ListIcon size={20} aria-hidden /></BaseUI.Drawer.Trigger>
               {active ? (
@@ -251,7 +250,16 @@ export function Shell() {
                   </BaseUI.Drawer.Trigger>
                 )
                 : <span className="app__mobiletitle">{registry.app.name}</span>}
-              <Button className="app__barbutton" onClick={() => openNewThread()} aria-label="New thread"><NotePencilIcon size={20} aria-hidden /></Button>
+              {/* With a thread: its panes to open, each a card in the row, scrolled to as it opens; New thread is in
+                  the drawer's head. Without one, New thread. */}
+              {!active && thread && machine
+                ? (
+                  <PaneOpenMenu machine={machine} thread={thread} source="bar" trigger={<Button className="app__barbutton" aria-label="Open pane" />}
+                    disabled={<Button className="app__barbutton" aria-label="Open pane" disabled><PanePlusIcon size={20} aria-hidden /></Button>}>
+                    <PanePlusIcon size={20} aria-hidden />
+                  </PaneOpenMenu>
+                )
+                : <Button className="app__barbutton" onClick={() => openNewThread()} aria-label="New thread"><NotePencilIcon size={20} aria-hidden /></Button>}
               {overlay && <AppMenuButton narrow />}
             </div>
             {/* The edge to swipe it out from: the thread's, not a pane's (the terminal's first column, the editor's

@@ -2,7 +2,8 @@
 // window, its controls don't. A long thread scrolled to its end (what's scrolled out of sight above the thread still has
 // its box up there), alone, with a pane beside it scrolled too, the sidebar collapsed, focus mode on, at a narrow
 // window's width and zoomed to a phone's (the bar of its own). At each, checks points of the bar's empty room are drag and every
-// control on it is no-drag, then a screenshot of the window's top with the region painted (green: drag, red: no-drag).
+// control on it is no-drag, then a screenshot of the window's top with the region painted (green: drag, red: no-drag),
+// and of the whole window as it is (window-<name>-<light|dark>.png).
 // Into $SUPEREGO_SHOWCASE_OUT.
 //
 // The region is worked out as Electron builds it (shell/browser/native_window.cc, from what Blink sends): every
@@ -47,16 +48,20 @@ const CHECK = (bar) => `(() => {
   const y = Math.round(b.top + b.height / 2)
   const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden' && !el.closest('[data-out]') }
   const name = (el) => (el.getAttribute('aria-label') || el.title || el.textContent || el.className).trim().replace(/\\s+/g, ' ').slice(0, 40)
-  const controls = [...bar.querySelectorAll('button, a, input, select, textarea, [role="button"], [role="combobox"], [role="tab"], .thread__title, .strip__map')].filter(shown)
+  // On a phone's layout, the tabs under its bar (the strip, down to the cards) are the bar's too.
+  const controls = [...bar.querySelectorAll('button, a, input, select, textarea, [role="button"], [role="combobox"], [role="tab"], .thread__title, .strip__map'), ...document.querySelectorAll('.strip--narrow [role="tab"]')].filter(shown)
   const covered = (x, y) => controls.some((el) => { const r = el.getBoundingClientRect(); return x >= r.left - 2 && x < r.right + 2 && y >= r.top - 2 && y < r.bottom + 2 })
   const problems = []
   const empty = []
   // Every few px along the bar's middle and near its top, where nothing's drawn.
   for (let x = Math.round(b.left) + 4; x < b.right - 4; x += 6) for (const at of [y, Math.round(b.top) + 3]) if (!covered(x, at)) empty.push([x, at, 'the bar'])
-  // The gutter between the bar and the sheets under it.
+  // The gutter between the bar and the sheets under it (in the window: a phone's next card runs off its edge), where no
+  // control is (a phone's tabs).
   for (const sheet of document.querySelectorAll('.panes > .panes__column')) {
     const r = sheet.getBoundingClientRect()
-    if (r.top - b.bottom >= 2 && r.right > r.left) empty.push([Math.round(r.left + r.width / 2), Math.round((b.bottom + r.top) / 2), 'the gutter over a column'])
+    const x = Math.round(Math.max(r.left, 0) + (Math.min(r.right, innerWidth) - Math.max(r.left, 0)) / 2)
+    const at = Math.round((b.bottom + r.top) / 2)
+    if (r.top - b.bottom >= 2 && r.right > r.left && r.left < innerWidth && !covered(x, at)) empty.push([x, at, 'the gutter over a column'])
   }
   const gaps = new Set()
   for (const [x, at, where] of empty) {
@@ -126,6 +131,7 @@ await openApp({ name: 'titlebar-drag', timeout: 300_000 }, async (t) => {
       const zoom = win().webContents.getZoomFactor()
       writeFileSync(`${OUT}/drag-${name}-${theme}.png`, (await capture(win().webContents, { x: 0, y: 0, width: Math.floor(await run('innerWidth') * zoom), height: Math.round(height * zoom) })).toPNG())
       await run(`document.getElementById('drag-region').remove()`)
+      writeFileSync(`${OUT}/window-${name}-${theme}.png`, (await capture(win().webContents)).toPNG())
     }
     if (problems.length) t.fail(`${name}: ${problems.join('; ')}`)
   }

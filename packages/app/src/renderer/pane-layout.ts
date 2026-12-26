@@ -3,7 +3,7 @@ import type { PaneLayout } from '../shared/app-settings.ts'
 
 /**
  * How the pane row lays out its columns:
- * - `narrow`: phone — every column is the row's width, scrolled one at a time.
+ * - `narrow`: phone — every column a card (phoneWidths), scrolled one at a time.
  * - `alone`: wide, no panes, no mat — the thread fills the row and keeps `lastWidth`.
  * - `mat`: wide, no panes, mat fits and is on — the thread sits beside the mat.
  * - `stack`: wide, panes stacked — the thread and one shared column for its panes.
@@ -212,10 +212,39 @@ export function stackWidths(rowWidth: number, kept: number | undefined, unset: n
   return [thread, room - thread]
 }
 
+/** On a phone, the ground showing around each card (app.css's --phone-inset), and how much of the next card peeks in. */
+export const PHONE_INSET = 8
+export const PHONE_PEEK = 14
+
+/**
+ * On a phone, each column is a card on the ground: alone, the row less the ground either side; beside others, less the
+ * next card's edge peeking in too, so the one shown sits in the middle with its neighbours' edges either side of it.
+ */
+export function phoneWidths(rowWidth: number, count: number): number[] {
+  const width = count > 1 ? rowWidth - 2 * (PHONE_INSET + PHONE_PEEK) : rowWidth - 2 * PHONE_INSET
+  return Array.from({ length: count }, () => Math.max(0, width))
+}
+
+/** On a phone, how far the row scrolls from one card to the next: a card and the ground after it. */
+export function phoneStep(rowWidth: number): number {
+  return phoneWidths(rowWidth, 2)[0]! + PHONE_INSET
+}
+
+/**
+ * On a phone, the card the row has come to rest on (its index), if it's at one: the first and last at the row's ends,
+ * each between them in the middle. None while it's between two (a swipe or a scroll to a card still on its way).
+ */
+export function phoneRestingAt(scrollLeft: number, rowWidth: number, maxScroll: number, count: number): number | undefined {
+  const step = phoneStep(rowWidth)
+  const index = Math.min(count - 1, Math.max(0, Math.round(scrollLeft / step)))
+  const at = Math.min(maxScroll, Math.max(0, index * step - PHONE_PEEK))
+  return Math.abs(scrollLeft - at) <= 1 ? index : undefined
+}
+
 /** Each column's width in px for `mode`, from each column's dragged width (`px`, undefined: default) and `defaults`. */
 export function columnWidths(mode: RowMode, rowWidth: number, px: (number | undefined)[], defaults: number[]): number[] {
   switch (mode) {
-    case 'narrow': return defaults.map(() => rowWidth)
+    case 'narrow': return phoneWidths(rowWidth, defaults.length)
     case 'stack': {
       const [thread, stack] = stackWidths(rowWidth, px[0], defaults[0]!)
       return [thread, ...defaults.slice(1).map(() => stack)]

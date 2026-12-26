@@ -1187,14 +1187,14 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 /* On a phone (the narrow layout's width, media.ts's NARROW, under a finger) text reads 15% bigger, on top of the Text
    size setting; not in a narrow window on a desktop. Set on the root, where the type tokens are worked out. */
 @media (max-width: 599px) and (pointer: coarse) { :root { --superego-text-device: 1.15; } }
-/* The bar, as iOS 26 draws a navigation bar: no hairline, on the sheet's colour; what's under it scrolls up beneath
-   it and fades out at its foot (the thread's own mask: iOS's scroll edge effect). Its buttons are circles of glass, 44 across; the title in the
-   middle, Headline (17, semibold). Fixed at the top, running up under the status bar (index.html's black-translucent):
+/* The bar, as iOS 26 draws a navigation bar: no hairline, on the phone's ground (--phone-ground: the window's grey
+   behind a thread's cards, else the sheet's colour). Its buttons are ghosts, as the desktop title bar's, 44 across; the
+   title in the middle, Headline (17, semibold). Fixed at the top, running up under the status bar (index.html's black-translucent):
    Safari (iOS 26) samples a fixed bar at the top edge for the page's colour there and leaves out the blur it otherwise
    draws under the status bar, over whatever's at the page's top. It samples the bar's own background, so the ground is
    the bar's, not a pseudo-element's: without one Safari blurs over the bar's title and buttons. Under it, the thread's
-   and its panes' segmented control (.strip--narrow) on the same ground, run on from the bar's foot: --phone-top is
-   where what's under them starts. */
+   and its panes' tabs (.strip--narrow) on the same ground, run on from the bar's foot: --phone-top is where the cards
+   under them start. The ground is solid either way, so what Safari samples is a colour, never a blur. */
 /* iOS's roles for the phone, from the theme's tokens: the grouped lists' grey ground (systemGroupedBackground: the
    side's grey in the light, the sheet's near-black in the dark), a group's card on it (secondarySystemGroupedBackground),
    the hairline between rows (separator), a row pressed, a search field's fill (tertiarySystemFill), and a card's and the screen's corners (iOS 26's inset groups;
@@ -1208,7 +1208,16 @@ code { font-family: var(--superego-mono); font-size: .92em; }
   --phone-fill: light-dark(rgb(118 118 128 / .12), rgb(118 118 128 / .24));
   --phone-card-radius: 22px;
   --phone-radius: 56px;
+  /* A thread's and its panes' cards (panes.tsx, pane-layout.ts's PHONE_INSET and PHONE_PEEK): the ground showing around
+     them, their top corners, and their bottom ones, concentric with the screen's where the page runs down to its corners
+     (a safe area at the foot: a home-screen app, the iPhone app), else the top's (a browser's toolbar under the page, a
+     narrow window). `env() * 100` makes any inset at all reach the concentric radius, none leave it at the top's. With
+     the keyboard up, the foot is the keyboard's straight edge: the top's again. */
+  --phone-inset: 8px;
+  --phone-card-top: 20px;
+  --phone-card-bottom: max(var(--phone-card-top), min(var(--phone-radius) - var(--phone-inset), env(safe-area-inset-bottom) * 100));
 }
+:root[data-keyboard] { --phone-card-bottom: var(--phone-card-top); }
 /* `data-status-blur`: the system blurs the page under the status bar, past its inset. iOS 26 does in a home-screen
    web app, so viewport.ts sets it from `navigator.standalone` only (Android's installed web apps are untouched): a top
    blur that fades out below `env(safe-area-inset-top)` (~y81–95pt on iPhone 16 Pro). Not in the iPhone app: its web
@@ -1220,7 +1229,7 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .app { --phone-top-extra: 0px; --mobilebar: calc(env(safe-area-inset-top) + var(--phone-top-extra) + 52px); --phone-strip: 0px; --phone-top: calc(var(--mobilebar) + var(--phone-strip)); }
 :root[data-status-blur] .app.is-narrow { --phone-top-extra: clamp(0px, env(safe-area-inset-top) - 24px, 12px); }
 .app.is-narrow:has(.strip--narrow) { --phone-strip: 44px; }
-.app__mobilebar { position: fixed; z-index: 10; top: 0; left: 0; right: 0; height: var(--mobilebar); display: flex; align-items: center; gap: var(--superego-space-2); padding: calc(env(safe-area-inset-top) + var(--phone-top-extra)) max(var(--superego-space-4), env(safe-area-inset-right)) 0 max(var(--superego-space-4), env(safe-area-inset-left)); background: var(--superego-bg); }
+.app__mobilebar { position: fixed; z-index: 10; top: 0; left: 0; right: 0; height: var(--mobilebar); display: flex; align-items: center; gap: var(--superego-space-2); padding: calc(env(safe-area-inset-top) + var(--phone-top-extra)) max(var(--superego-space-2), env(safe-area-inset-right)) 0 max(var(--superego-space-2), env(safe-area-inset-left)); background: var(--phone-ground); }
 .app__mobilebar > * { transition: opacity var(--superego-duration); }
 /* In the desktop app's window it's the window's title bar: it drags, and keeps the window's buttons' room: macOS's at
    its start (--lights, the system centring them on it: useWindowControls), or, where the system draws them over its
@@ -1233,16 +1242,7 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .app__mobilebar.is-covered > * { opacity: 0; pointer-events: none; }
 .app__mobilebar::before {
   content: ''; position: absolute; z-index: -1; top: 100%; left: 0; right: 0; height: var(--phone-strip); pointer-events: none;
-  background: var(--superego-bg);
-}
-/* The ground ends at --phone-top, where a pane's tab starts. The thread's text, scrolled up under the bar, is itself
-   faded out on the way there rather than covered: masked from clear at --phone-top to whole a column's top padding
-   below, where its first message starts, unscrolled. No overlay laid on it, so no edge where two meet; and the fade
-   goes with the thread as a swipe takes it away. */
-.app.is-narrow .thread::before { content: none; }
-.app.is-narrow .thread__scroll {
-  --fade: linear-gradient(to bottom, transparent var(--phone-top), #000 calc(var(--phone-top) + var(--superego-space-4)));
-  -webkit-mask-image: var(--fade); mask-image: var(--fade);
+  background: var(--phone-ground);
 }
 .app.is-narrow .app__main { padding-top: 0; }
 .app__mobiletitle { flex: 1; min-width: 0; text-align: center; font-size: calc(17px * var(--superego-text-size)); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1252,13 +1252,11 @@ button.app__mobiletitle:active, button.app__mobiletitle[aria-expanded="true"] { 
 .app__mobiletitle-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 button.app__mobiletitle > svg { flex: none; color: var(--superego-muted); }
 button.app__mobiletitle > .superego-status { font-size: 12px; }
-/* Bar buttons: raised circles a finger wide, an icon in the text's colour; pressed, they swell a little and brighten.
-   No backdrop-filter here: the bar carries an opaque ground (`--superego-bg`), so blurring behind them is wasted GPU
-   work and avoids extra backdrop layers inside the fixed top bar. */
-.app__mobilebar .app__barbutton { flex: none; width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 50%; color: var(--superego-text);
-  background: var(--superego-glass);
-  box-shadow: var(--superego-glass-edge), 0 2px 10px light-dark(rgb(0 0 0 / .06), rgb(0 0 0 / .35)); -webkit-tap-highlight-color: transparent; transition: transform var(--superego-duration) cubic-bezier(.3, 1.6, .5, 1), background-color var(--superego-duration); }
-.app__mobilebar .app__barbutton:active:not(:disabled) { transform: scale(1.08); background: color-mix(in srgb, var(--superego-glass) 70%, var(--superego-bg)); transition-duration: .08s; }
+/* Bar buttons: ghosts, as the desktop title bar's: an icon in the text's colour a finger wide, no fill nor edge; pressed
+   (a finger has no hover), a tint, at once, fading as it's let go. */
+.app__mobilebar .app__barbutton { flex: none; width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 12px; color: var(--superego-text);
+  background: none; box-shadow: none; -webkit-tap-highlight-color: transparent; transition: background-color var(--superego-duration); }
+.app__mobilebar .app__barbutton:is(:active, [aria-expanded="true"]):not(:disabled) { background: var(--phone-pressed); transition-duration: 0s; }
 /* A phone's thread sheet: the title bar's and what's beside the thread, up from the foot over the thread. */
 /* The thread's sheet (Base UI's Drawer, see Shell.tsx): up from the foot over a scrim. Under a finger it follows the
    swipe down (`--drawer-swipe-movement-y`, the scrim `--drawer-swipe-progress`); let go, it slides the rest of the way,
@@ -1330,7 +1328,9 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 /* Sized to `--superego-viewport-height` rather than `inset: 0` alone: on iOS standalone PWAs, WebKit's fixed containing
    block omits `env(safe-area-inset-top)` (~62px), which otherwise leaves an undimmed strip at the screen's foot. */
 .app__scrim { position: fixed; inset: 0 0 auto; height: var(--superego-viewport-height, 100%); z-index: 20; background: rgb(0 0 0 / .3); }
-.app.is-narrow { background: var(--superego-bg); }
+/* The phone's ground: the sheet's colour, but behind a thread's cards the window's grey, as on the desktop. */
+.app.is-narrow { --phone-ground: var(--superego-bg); background: var(--phone-ground); }
+.app.is-narrow:has(.panes--narrow) { --phone-ground: var(--superego-ground); }
 .app.is-narrow .app__main { border-radius: 0; box-shadow: none; }
 .app.is-narrow .app__sidebar .app__drag { height: 12px; }
 /* The drawer (Base UI's, see Shell.tsx): the sidebar out from the left over a scrim. Under a finger it follows the
@@ -1352,21 +1352,20 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 /* In it, the desktop sidebar itself (its head, rows and foot), on the side's ground, a touch bigger (its rows 32
    high, sidebar/styles.css), 86% of the screen's width: the thread peeks out beside it. */
 .app__drawer > .app__sidebar { width: 86%; padding: calc(env(safe-area-inset-top) + var(--phone-top-extra)) 12px 0 max(12px, env(safe-area-inset-left)); background: var(--superego-ground); }
+/* On the same grey as the cards' ground it slides over: a hairline at its edge, over the scrim and its shadow. */
+.app__drawer > .app__sidebar { box-shadow: .5px 0 0 var(--superego-border), var(--superego-shadow-float); }
 .app__drawer > .app__sidebar .app__drag { height: 8px; }
 /* Where a swipe from the left edge pulls it out: a strip down the thread's margin (at the start of the row of columns,
    Shell.tsx), under the composer; on a finger-sized device only (with a mouse it would only eat clicks). */
 .app__swipe-edge { display: none; position: absolute; z-index: 1; top: 0; bottom: 0; left: 0; width: var(--superego-space-4); }
 .app__main > .app__swipe-edge { top: var(--phone-top); }
 @media (pointer: coarse) { .app__swipe-edge { display: block; } }
-.app.is-narrow .thread__scroll { scroll-padding-top: var(--phone-top); scrollbar-gutter: auto; }
+.app.is-narrow .thread__scroll { scrollbar-gutter: auto; }
 @media (pointer: coarse) {
   .app.is-narrow .thread__scroll { scrollbar-width: none; }
   .app.is-narrow .thread__scroll::-webkit-scrollbar { display: none; }
 }
-.app.is-narrow .thread__column { width: auto; max-width: none; padding: calc(var(--phone-top) + var(--superego-space-4)) var(--superego-space-4) calc(var(--dock, 100px) + var(--superego-space-5)); }
-/* A pane starts under the bar and the segmented control: it doesn't scroll under them as the thread does (its head
-   is its own bar). */
-.panes--narrow > .panes__column:not(.panes__column--thread) { padding-top: var(--phone-top); }
+.app.is-narrow .thread__column { width: auto; max-width: none; padding: var(--superego-space-4) var(--superego-space-4) calc(var(--dock, 100px) + var(--superego-space-5)); }
 .app.is-narrow .app__empty { padding-top: var(--phone-top); }
 /* A draft thread on a phone: clear of the top bar, its heading centred in the space above the composer (`margin-block:
    auto` pushes the composer to the foot when there's room, and collapses to 0 when a long prompt overflows, so
@@ -1379,16 +1378,17 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 .app.is-narrow .thread-draft__handoff { width: 100%; }
 .app.is-narrow .thread-draft__composer { width: 100%; }
 .app.is-narrow .thread-draft__composer .completions { --completions-direction: up; top: auto; bottom: calc(100% + 8px); max-height: min(50vh, var(--completions-max-height, 50vh)); }
-.app.is-narrow .dock { isolation: isolate; left: var(--superego-space-2); right: var(--superego-space-2); bottom: calc(env(safe-area-inset-bottom) + var(--superego-space-1)); width: auto; max-width: none; transform: none; }
+/* In the thread's card, at its foot: clear of the home indicator over the card's (the safe area, less the ground under
+   the card), else a step up from the card's edge. */
+.app.is-narrow .dock { isolation: isolate; left: var(--superego-space-2); right: var(--superego-space-2); bottom: max(var(--superego-space-2), env(safe-area-inset-bottom) - var(--phone-inset)); width: auto; max-width: none; transform: none; }
 /* Over the keyboard (viewport.ts), the home indicator is under it: the composer sits on the keyboard. */
-:root[data-keyboard] .app.is-narrow .dock { bottom: var(--superego-space-1); }
+:root[data-keyboard] .app.is-narrow .dock { bottom: var(--superego-space-2); }
 /* The composer, as Messages has it: a + of glass at the leading edge (Attach), then the box, a capsule of glass with
    the words in Body size (17) and send, a filled circle, inside at its trailing edge; growing into a rounded box as
    the words run onto more lines. The quiet bar under it only while there's something in it (Queue, Stop). */
-/* At the foot, the same edge effect as under the bar: what scrolls down under the composer fades out toward the screen's
-   edge. */
-.app.is-narrow .dock::before { content: ''; position: absolute; z-index: -1; left: calc(-1 * var(--superego-space-2)); right: calc(-1 * var(--superego-space-2)); top: -28px; bottom: calc(-1 * env(safe-area-inset-bottom) - var(--superego-space-1)); pointer-events: none;
-  background: linear-gradient(to top, var(--superego-bg) env(safe-area-inset-bottom), color-mix(in srgb, var(--superego-bg) 72%, transparent) 60%, transparent); }
+/* At the foot, an edge effect: what scrolls down under the composer fades out toward the card's edge (the card clips it). */
+.app.is-narrow .dock::before { content: ''; position: absolute; z-index: -1; left: calc(-1 * var(--superego-space-2)); right: calc(-1 * var(--superego-space-2)); top: -28px; bottom: calc(-1 * var(--superego-space-6)); pointer-events: none;
+  background: linear-gradient(to top, var(--superego-bg) var(--superego-space-6), color-mix(in srgb, var(--superego-bg) 72%, transparent) 60%, transparent); }
 .dock__row { display: flex; align-items: flex-end; gap: var(--superego-space-2); }
 .dock__row > .dock__box { flex: 1; min-width: 0; }
 .composer__plus { width: 44px; height: 44px; min-height: 44px; border-radius: 50%; color: var(--superego-text); background: var(--superego-glass); -webkit-backdrop-filter: var(--superego-glass-blur); backdrop-filter: var(--superego-glass-blur);
@@ -1698,8 +1698,16 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 .panes__mention[aria-disabled] { opacity: .4; }
 .panes__mention-problem { max-width: 280px; padding: 8px 10px; }
 .panes__body { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
-.panes--narrow { position: relative; scroll-snap-type: x mandatory; scrollbar-width: none; }
-.panes--narrow .panes__column { scroll-snap-align: start; scroll-snap-stop: always; }
+/* On a phone, the thread and each pane are cards on the ground, under the bar and the tabs, the ground showing around
+   them (--phone-inset: between them a gap, and before the first and after the last an empty item, as a scroller's end
+   padding isn't kept everywhere). Each card snaps to the middle, its neighbours' edges either side (pane-layout.ts's
+   phoneWidths); the first and last, to the row's ends. */
+.panes--narrow { position: relative; scroll-snap-type: x mandatory; scrollbar-width: none; column-gap: var(--phone-inset); padding: var(--phone-top) 0 var(--phone-inset); }
+.panes--narrow::before, .panes--narrow::after { content: ''; flex: none; width: 0; }
+.panes--narrow::before { order: -1; }
+.panes--narrow::after { order: 99999; }
+.panes--narrow .panes__column { scroll-snap-align: center; scroll-snap-stop: always; box-shadow: 0 0 0 .5px var(--superego-line);
+  border-radius: var(--phone-card-top) var(--phone-card-top) var(--phone-card-bottom) var(--phone-card-bottom); }
 /* Stacked: the thread, its handle, the panes in one cell on top of each other (the one in front shown), room at the end. */
 .panes--stack { display: grid; grid-template-rows: minmax(0, 1fr); overflow: hidden; }
 .panes--stack > .panes__column { grid-area: 1 / 3; }
@@ -2305,19 +2313,23 @@ a.pane-header__url:hover { color: var(--superego-link); }
   .strip__tab.is-failed { animation: none; }
 }
 /* Narrow: a switcher, one column at a time. */
-/* Narrow, the strip is iOS's segmented control, under the bar's title on its ground: a capsule track, the chosen
-   segment a raised capsule; the segments share the width, and with more than fit, it scrolls sideways. */
-.strip--narrow { position: fixed; z-index: 10; top: var(--mobilebar); left: 0; right: 0; height: var(--phone-strip); border-bottom: 0; padding: 0 max(var(--superego-space-4), env(safe-area-inset-right)) 8px max(var(--superego-space-4), env(safe-area-inset-left)); }
-.strip--narrow .strip__tabs { position: relative; height: 36px; padding: 2px; gap: 0; border-radius: 999px; overflow-x: auto; scrollbar-width: none; background: light-dark(rgb(118 118 128 / .12), rgb(118 118 128 / .24)); -webkit-backdrop-filter: var(--superego-glass-blur); backdrop-filter: var(--superego-glass-blur); }
+/* Narrow, the strip is the desktop's quiet tabs, under the bar's title on its ground: no track, each tab its glyph and
+   label, the chosen one raised on a segment; with more than fit, it scrolls sideways. */
+.strip--narrow { position: fixed; z-index: 10; top: var(--mobilebar); left: 0; right: 0; height: var(--phone-strip); border-bottom: 0; padding: 0 max(var(--superego-space-3), env(safe-area-inset-right)) 8px max(var(--superego-space-3), env(safe-area-inset-left)); }
+.strip--narrow .strip__tabs { position: relative; height: 36px; padding: 2px; gap: 2px; overflow-x: auto; scrollbar-width: none; }
 .strip--narrow .strip__tabs::-webkit-scrollbar { display: none; }
-.strip--narrow .strip__tab { position: relative; z-index: 1; flex: 1 0 auto; justify-content: center; height: 32px; padding: 0 12px; border-radius: 999px; font-size: calc(14px * var(--superego-text-size)); font-weight: 500; color: var(--superego-text); -webkit-tap-highlight-color: transparent; }
+/* In the desktop app's narrow window, the tabs' row is the bar's too, down to the cards: it drags, its tabs don't. */
+.app:not(.is-web) .strip--narrow { -webkit-app-region: drag; }
+.app:not(.is-web) .strip--narrow .strip__tab { -webkit-app-region: no-drag; }
+.strip--narrow .strip__tab { position: relative; z-index: 1; flex: none; justify-content: center; gap: 6px; height: 32px; padding: 0 11px; border-radius: var(--superego-radius); font-size: var(--superego-text-ui); font-weight: 500; color: var(--superego-muted); -webkit-tap-highlight-color: transparent; transition: color var(--superego-duration-fast); }
 .strip--narrow .strip__tab:hover { background: none; }
-.strip--narrow .strip__tab svg, .strip--narrow .strip__away { display: none; }
-/* The raised capsule is a thumb of its own under the labels, placed as the row of columns scrolls (panes.tsx): it glides
+.strip--narrow .strip__away { display: none; }
+.strip--narrow .strip__tab.is-focused { color: var(--superego-text); }
+/* The raised segment is a thumb of its own under the labels, placed as the row of columns scrolls (panes.tsx): it glides
    with a swipe, from one tab to the next, taking each one's width. The labels keep one weight, so none changes width
    under it. */
-.strip--narrow .strip__thumb { position: absolute; top: 2px; left: 0; width: 0; height: 32px; border-radius: 999px; pointer-events: none; will-change: transform, width;
-  background: light-dark(#fff, #636366); box-shadow: 0 3px 8px rgb(0 0 0 / .12), 0 3px 1px rgb(0 0 0 / .04); }
+.strip--narrow .strip__thumb { position: absolute; top: 2px; left: 0; width: 0; height: 32px; border-radius: var(--superego-radius); pointer-events: none; will-change: transform, width;
+  background: var(--superego-segment); box-shadow: var(--superego-segment-edge); }
 .strip--narrow .strip__tab.is-focused { background: none; }
 
 /* What the agent said along the way, inside the fold with its work. */

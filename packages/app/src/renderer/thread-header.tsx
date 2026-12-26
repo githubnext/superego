@@ -2,7 +2,7 @@
 // copy ref, pin, snooze and archive buttons (thread-actions.tsx, snooze.tsx), and what's said about it at the right (where it runs, extensions' chips, the
 // pane menu). A project's conversation is the project ("🐹 Hamster Farm · Question": its icon and name, no profile), and
 // Superego's own is Superego (its mark and name).
-import { useLayoutEffect, useRef, type ComponentType } from 'react'
+import { useLayoutEffect, useRef, type ComponentType, type ReactElement, type ReactNode } from 'react'
 import { isShared, isStart, type ThreadInfo } from '@superegotools/protocol'
 import { ArchiveIcon, ArrowElbowDownRightIcon, AtIcon, ClockIcon, Glyph, IconButton, IdentificationBadgeIcon, MachineName, Menu, PencilSimpleIcon, PanePlusIcon, PushPinIcon, SquareSplitHorizontalIcon, StatusGlyph, StatusWord, SuperegoMark, Tooltip } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
@@ -204,17 +204,31 @@ function ViewRow({ view, machine, thread }: { view: Registry['views'][number]; m
  * Each is a view the layout puts in the pane menu: a right-click on it moves it elsewhere or takes it out.
  */
 export function PaneMenu({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }) {
-  const registry = useRegistry()
-  const { kinds, thread: awake } = usePaneMenu(machine, thread)
   const keys = useShortcut('pane.pick')
-  if (!kinds.length) return null
-  const open = (kind: string) => void registry.router.dispatch('pane.open', { thread: thread.id, kind }, { machine: machine.id, source: 'header' }).catch((error) => console.error(error))
   return (
     <OverflowBox id="panes" priority={PRIORITY.panes} row={<OverflowRow icon={PanePlusIcon}>Open in pane…</OverflowRow>}>
-    <Menu.Root>
-      <Menu.Trigger render={<IconButton label="Open in pane" keys={keys} className="thread__panes" />}>
+      <PaneOpenMenu machine={machine} thread={thread} source="header" trigger={<IconButton label="Open in pane" keys={keys} className="thread__panes" />}>
         <PanePlusIcon size={18} aria-hidden />
-      </Menu.Trigger>
+      </PaneOpenMenu>
+    </OverflowBox>
+  )
+}
+
+/**
+ * The menu of panes to open beside the thread, from `trigger` (the title bar's button; on a phone, the bar's). A pane
+ * opened from it takes the focus, so the row brings it into view (on a phone, scrolls to its card). Nothing to open:
+ * no menu, the trigger disabled (`disabled`), or nothing at all.
+ */
+export function PaneOpenMenu({ machine, thread, source, trigger, disabled, children }: {
+  machine: MachineEntry; thread: ThreadInfo; source: string; trigger: ReactElement; disabled?: ReactNode; children: ReactNode
+}) {
+  const registry = useRegistry()
+  const { kinds, thread: awake } = usePaneMenu(machine, thread)
+  if (!kinds.length) return disabled ?? null
+  const open = (kind: string) => void registry.router.dispatch('pane.open', { thread: thread.id, kind }, { machine: machine.id, source }).catch((error) => console.error(error))
+  return (
+    <Menu.Root>
+      <Menu.Trigger render={trigger}>{children}</Menu.Trigger>
       <Menu.Popup align="end" className="pane-open-menu">
         {kinds.map(({ kind, title, icon }) => {
           const Icon = icon ?? SquareSplitHorizontalIcon
@@ -227,6 +241,5 @@ export function PaneMenu({ machine, thread }: { machine: MachineEntry; thread: T
         })}
       </Menu.Popup>
     </Menu.Root>
-    </OverflowBox>
   )
 }
