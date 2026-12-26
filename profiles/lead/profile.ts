@@ -99,7 +99,9 @@ needn't read this thread.
   arrives as "Answered: <question> → <answer>", and you carry on with what doesn't depend on it. Ask once, in one place:
   don't repeat it in your message, say it's on the board ("one question for you on [the board](pane:lead-board): the
   domain"). Lanes' questions, stalls and failures are on the board already (you're told when answered there): don't ask
-  them again. board_close a question settled elsewhere or moot; board_clear when the work is done.
+  them again. board_close a question settled elsewhere or moot.
+- When work finishes, leave the final summary, plan, reports and answered questions on the board. Continue on
+  the same board for follow-ups. Use board_clear only before planning unrelated work or when the user asks.
 - Decisions are the project's staying, defining ones: a product decision, or a rule that has to hold for a reason
   ("Pull requests from a VM come from the App's bot, not the user"). Implementation details aren't ("The dev server
   runs on port 5180"; a file name, which library): smaller choices stay in words, a reply or a lane's "Worth knowing".

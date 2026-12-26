@@ -308,7 +308,8 @@ export function createBoardTools<S extends BoardToolsState>({
     }),
     defineTool({
       name: 'board_clear',
-      description: 'Clear settled reports, answered questions and the plan off the board (it keeps the plan as a line). ' +
+      description: 'Only before planning unrelated work or at the user’s request, not on completion. ' +
+        'Clear settled reports, answered questions and the plan off the board (it keeps the plan as a line). ' +
         'Running lanes and open questions stay. Empty, the board closes if it opened for your work, saying so in this thread.',
       parameters: obj({}),
       async execute(_, api) {

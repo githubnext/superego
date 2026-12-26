@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Lead keeps finished work on the board for review and follow-ups until you ask to clear it or Lead plans unrelated work.
 - The Superego agent's threads show under its row in the sidebar, as a project's do, and ⌘⇧[ and ⌘⇧] step through them in the order shown.
 - Lead pushes when you ask it to ("push", "ship") without asking you again.
 - A browser run's filmstrip stays scrolled to its newest step as steps arrive, unless you scroll back.
