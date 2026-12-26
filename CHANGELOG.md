@@ -2,93 +2,48 @@
 
 ## Unreleased
 
-- Decisions, notices and alerts in threads now share a light tint without a left border, with buttons below the text.
-- Lead keeps finished work on the board for review and follow-ups until you ask to clear it or Lead plans unrelated work.
-- The Superego agent's threads show under its row in the sidebar, as a project's do, and ⌘⇧[ and ⌘⇧] step through them in the order shown.
-- Lead pushes when you ask it to ("push", "ship") without asking you again.
-- A browser run's filmstrip stays scrolled to its newest step as steps arrive, unless you scroll back.
-- `/reload` in a thread's composer loads its profile and extensions again, as `superego extension reload` does.
-- On a phone, the thread and its panes are cards on the grey ground, as on the desktop: swipe between them, the next one's edge peeking in, the composer inside the thread's. The bar's buttons are quiet, its right one opens a pane (New thread is in the drawer's head), and the tabs under it are the desktop's.
-- A message one thread sends another at work (Lead's lane_send, a reply from Lead's board, thread_send) goes in after its current step, as your own steer does, rather than waiting for its turn to end; one waiting on your answer takes it in once you've answered. lane_send's `replace` and lane_drop_note are gone: a note is held only while Lead is paused or its one slot is taken.
-- Settings → Image compression is built in: large images go to the model as smaller copies (a screenshot as a JPEG), off unless turned on. Your settings from the image-compression extension carry over, and that extension, now left out, can be removed.
-- Archiving a cloud VM’s thread just as the VM falls asleep no longer tries to wake it twice.
-- A menu you open right after closing, opening or switching panes keeps the keyboard.
-- An agent's `git add` or commit no longer fails now and then because Superego was reading the same checkout.
-- Archiving a thread whose cloud VM sleeps no longer wakes the VM first, where it's certain nothing on it would be lost: its branches came here as it went to sleep. It's woken as before to commit files, or when it ran since. Extensions: API 5.98 (`pack` and `slept` in `superego.machines.own`).
-- Decisions: agents put a project's staying, defining decisions on record (a product decision, or a rule that has to hold for a reason; never an implementation detail like which port the dev server runs on), each a small card with a number (D9) in the thread as it's made, and listed under Direction on Lead's board, new ones marked. Smaller choices stay in the thread's words. Press the number to point at it in your message, or Change… to say what to do instead: the old one stays, crossed out, pointing at yours. New agents in the project are told what stands, Lead's lanes on other machines too.
-- A question waiting on you is never a decision: it becomes one, numbered, only once you answer it, and only if it asked for a defining decision, never a go-ahead like "Land it now?". A project's row counts what waits on you ("2 for you"); pressed, it goes where that's answered: the conversation with the board in front, or the thread that asks.
-- A machine keeps the decisions of its own threads: the same project worked on from two has a list on each, and a lane on another machine names what it decided in its report, for Lead to record here what you should know.
-- `superego do decisions.list` lists a project's decisions: `--show changed`, `unseen` or `unopened` for how well they fit.
-- Extensions: API 5.99 has a project's decisions as `Decision`, `projects.onChange`, a `key` that has `threads.send` and `notice` say one thing once (`threads.sent` tells), a message's `requestId` in `beforeSend` and `threads.message` for what the one sent under it says, the `project.badge` and `board.section` slots, and `words` on a composer chip.
-- A thread whose machine sleeps lists its panes as awake: picking one wakes the machine, says so where the pane will be, and opens it once it's up.
-- Nothing of your computer's ssh goes to a cloud VM with Superego's connections to it (your ssh agent, X11, ports), even where your ssh config forwards it everywhere.
-- Extensions: API 5.97 lets one that makes machines answer what a process on one asks of your computer (`superego ask-home` there, `asked` in `superego.machines.own`): only that machine, over the link there is, small, and never logged. `superego.secrets.set` keeps a secret an extension was given itself, and the `project.settings` slot adds rows to a project's settings.
-- Machines an extension makes (a cloud VM) may sleep: this computer's daemon alone reaches them, for the app, the browser and `superego`; asleep, their threads are read from copies here and writing in one wakes it, each message sent once. Out of reach (its provider is down), they are read and written to the same way, and what you wrote goes once it's back. Their terminals, localhost pages, driven pages and panes go through it too. `superego machines` lists them, `machines wake` wakes one and `machines rm` puts one away.
-- Lead runs lanes on a cloud machine you keep, as on any other you reach; asleep, it asks you to wake it, and where a project's lanes are set to run there its board has Wake.
-- Extensions: `secrets.move` (API 5.96) puts a secret of an extension's under another of its keys, so the user isn't asked for it again.
-- Extensions: one that owns machines (`superego.machines.own`) has its UI drawn in their threads too, from this computer (API 5.96).
-- After a machine's connection drops for a moment, its agent still knows which panes you have open beside the thread.
-- A message whose answer never came (the link dropped, the app closed as it was sent) stays at the end of its thread, to send again (never delivered twice), take back or dismiss, each by itself; so does a thread asked for, in New thread or its draft. Files attached to a message, or in New thread, survive a reload, as its words do.
-- Web access over plain HTTP from another computer: an element picked in a page goes in the composer, and GitHub's asks to the agent are sent, instead of failing.
-- In a browser, a terminal beside a thread on another machine works too, through the machine serving the page.
-- The window is ready for machines that sleep and places to start a thread: threads there stay listed and readable, writing wakes the machine (so do `/clear`, `/compact` and handing one off), and a start, an archive or a deletion says how it goes at the thread's end. Nothing offers one yet.
-- `superego do thread.start`, `thread.replace` and `thread.handoff` take a `requestId`: asked again with the same one (a lost connection, a restart), you get the thread made the first time, its first message sent once.
-- Extensions: API 5.96 lets one offer a place to start a thread and own the machines it makes there (`superego.place`, `superego.machines.own`): the thread is there at once and moves to the machine once it's ready, and archiving it brings its branches and conversation to this computer before the machine is deleted.
-- `superego project path add <dir> -m <machine>` adds this computer's project on another machine again, instead of refusing with "project.records can't be run from cli".
-- Lead's board: the plan's title and summary have room above them (under a held note, say) and below, where the rows scroll.
-- The agent knows which panes are open beside its thread (sent with your messages, and its new `pane_list` tool), from what they are, never what they show; and lines you select in an editor or Changes go with your next message as a chip in the composer, so "why this?" needs no file named: take it off with ×, and it says Stale once its pane closes or the diff changes under it. Extensions: a pane kind described as `{ about, shares, private }`, and `OutgoingMessage.view`.
-- The agent opening a pane you already have open no longer moves it (the line, the process selected): only its pane_act does, refused while you type or over unsaved edits; a thread's shell reads and acts in its own thread's panes alone; a long pane read is cut short, said, rather than lost.
-- With two desktop windows open, the agent's reads and reveals go to the one you're in and happen once; a slow reveal (a big diff, another file) is no longer reported as not done, and Changes on your phone comes back at the line you left on the desktop.
-- The agent can read a folder pane and the Processes pane too, and show you a file in the folder's tree (its folders opened, marked, with Back) or select a process and follow its output, without taking your keyboard; opening Processes for another process keeps the one pane. Browser and Terminal panes say what reads them instead (the browser tools; a terminal's output stays yours). Extensions: a pane kind's `instead` (API 5.94), and `checkPaneKind`, `askPane` and `paneKindProblems` in `superego/testing` to check a kind against what it declares.
-- An editor, Changes or a thread beside yours comes back where you left it on any device: reload, or pick the thread up on the web or your phone, and it's at the same line, hunk or message (found again by its text when the file changed, and said so); a window you're using never jumps when another device scrolls, swipes or comes back from sleep, and a closed pane stays closed. The agent's reads and reveals go to the window you're in. Extensions keep their own panes' place with `usePaneResume` (extension API 5.95).
-- The agent can read what an editor or Changes beside its thread shows (`pane_read`) and show you a place in it (`pane_act` reveal: lines, another file in the same editor, or a hunk), marked, with Back, in the pane you already have open: it never takes your keyboard or opens another, and it's refused, and says so, over unsaved edits, while you're working in the pane, when what it read has changed, or for another thread's pane. Opening a file that's already open keeps its pane. ⌘⌥G goes to a line in an editor, ⌥↓ ⌥↑ to the next and previous change in Changes. Extensions: a pane kind's `key`, `read` and `acts` (with `api: '^5.93'`), `usePaneActs` and `PaneMoved`, and the `pane.act` action.
-- The agent knows which panes are open beside its thread (sent with a message when they've changed, and its new `pane_list` tool), from what they are, never what they show; and lines you select in an editor or Changes go with your next message as a chip in the composer, so "why this?" needs no file named: take it off with × (another pane's selection takes its place), it says Stale once its pane closes or the lines change under it (the agent's edit doesn't make it new), and it comes back with a message you take back to edit or a stop gives back. Extensions: a pane kind described as `{ about, shares, private }` (with `api: '^5.92'`), and `OutgoingMessage.view`.
-- Lead's board follows a lane's pull request or Reforge Change on its row (draft or open, checks, review verdict; its name opens it beside), and a lane bound to one lands only when its own work merges into its base (the repository's default branch unless the plan names another), squash merges too, instead of by Land, archived or not; Lead keeps such a lane until it merges. In the board's ··· → Pushing and keys you can let Lead publish and update its review branches on one remote without asking each time, pinned to the URL it pushes to then: a remote pointed elsewhere since takes it back until you grant it again.
-- GitHub: a thread's branch no longer picks up a pull request opened before the thread started, from an earlier branch of the same name.
-- Lead's board: every row's text starts in one column, history and Now included, and every row's title is the same size.
+## 0.22.0
+
+Image compression is now built in. Your settings carry over from the image-compression extension, which you can remove from your profile.
+
+### Core
+
+- **Panes you can point to.** Select lines in an editor or Changes to attach them to your next message. Agents can read open editors, diffs, folder trees and Processes, and show you a line, hunk, file or process without taking the keyboard.
+- **Pick up where you left off.** Editors, Changes and thread panes return to the same place after a reload or when you switch devices.
+- **Phone layout.** Swipe between the thread and its panes as cards. The project drawer shows threads and lanes as a tree, and the thread menu puts Rename, Pin, Snooze and Archive at the top.
+- The iPhone app opens directly into Web access and hands external links to the system browser. To switch saved addresses, long-press the app icon and choose Change Address.
+- Desktop sidebars show project threads, lanes and Superego's own threads as a tree. ⌘⇧[ and ⌘⇧] follow the order shown.
+- **Image compression.** Turn it on in Settings → Image compression to send smaller copies of large images to models.
+- **Sleeping machines.** Read a cloud thread without waking its machine. Sending a message or opening a live pane wakes it; a message queued while the machine is out of reach is sent once it returns. Archiving can leave a machine asleep when its work is already saved.
+- One thread's message reaches another after its current step instead of waiting for the whole turn to finish.
+- Messages and new threads interrupted by a disconnect can be retried without duplicates. Drafts keep their attachments after reload.
+- Type `/reload` in the composer to reload the thread's profile and extensions.
 - Claude Opus 5.6 and Sonnet 5.6 are available with an Anthropic key.
-- New Anthropic sign-ins default to Claude Opus 5.6, with Sonnet 5.6 next.
-- A double-click anywhere on a pane's header maximizes or restores it, not only on its title; its buttons keep their own.
-- An HTML file named in a thread opens as a page in a Browser pane, with a button beside the link to open its source in the editor instead; so does any file that opens in a pane of its own kind. Extensions: `LinkWhere.openFile`'s `source` and `sourceKind`.
-- Quitting the app no longer leaves a `layout.json.<pid>.tmp` file in the data folder; those already there are removed as it starts.
-- New thread and New project's Folder lists the folders on the machine picked as you type a path (Tab or ⏎ goes into one), and Browse… works on another machine too, in that list; the `file.folders` action lists a folder's folders.
-- A thread started by one that isn't a lead (Ego's, a plain thread's) no longer says "Can't tell whether it's landed: No Lead thread …" above its composer.
-- Canvas's image models are brought up to date: GPT Image 2.6 Sunburst and Flare are recommended for an OpenAI key (GPT Image 2 stays for a ChatGPT plan), OpenRouter's FLUX 3.1 and GPT Image 2.6 Sunburst, Replicate's FLUX 3.1 and Nano Banana 3 (with Nano Banana Pro and 2.1, and GPT Image 2.6 with its quality, added); Replicate's Imagen 4 and models their providers shut down (GPT Image 1, the Nano Banana previews) move to their successors.
-- A shortcut set with ⌥ on a Mac records the key pressed (⌘⌃⌥P), not the character ⌥ types with it (⌘⌃⌥π), and ⌥ with a letter that starts an accent (⌥E) can be a shortcut.
-- Lead's board, empty, is its Now line alone with the last plan as a line under it (what landed, and pushed where a push gate passed); a plan whose final wave landed folds to that line, and the board the lead opened closes once it's empty again, leaving a line in the thread that opens it.
-- The desktop sidebar draws each project's threads as a tree under its row, with guide lines, as the phone's drawer does (a lead's lanes a level deeper, under its title); the Threads word over a project's other threads is gone.
-- The Lead profile asks you only what's yours to decide (a list in its instructions), and each decision says what changes, what's settled and how it was reviewed, with screenshots of the UI before and after, or a diagram of what changed.
-- On a phone, the Projects drawer draws each project's threads as a tree under its row, with guide lines (a lead's lanes a level deeper, under its title), every thread's line 36 high as Schedules and Settings are, and the selected row a fill instead of a card.
-- In a browser on Web access and in the iPhone app, Allow on another machine's profile or extension UI works (it failed with "profile.allowUi is part of the desktop app"), kept by the serving machine for that paired device; a thread or pane waiting on such UI says so there, with Allow.
-- On an iPhone's home screen, the page's root attribute for the status bar's blur is `data-status-blur`, named for what it does; it was `data-ios-standalone`.
-- The iPhone app fills the screen and opens straight into its one Web access address; other addresses are under Change Address, on a long press of its icon.
-- In `superego extension test`, a test daemon's `idle` and a watched value's `until` wait on what changes instead of checking on a timer, and the new `daemon.waitFor(thread, check)` waits for a thread to change, saying what it last saw when it times out.
-- Claude Agent starts even when its file of allowed folders or always-allowed rules is broken (set aside, and you're asked again), and keeps every allowance made at once.
-- A sign-in notice dismissed for a machine that's offline stays dismissed when you dismiss another machine's.
-- A canvas's view and its Generate more… mode are no longer shared with another machine's thread that has the same id.
-- An MCP server's sign-in notice dismissed on one machine stays dismissed when you dismiss another machine's.
-- A live list or value that can't be watched on a machine says so on that machine's row in Settings → Manage machines until it goes through.
-- Canvas keeps each prompt's and frame's status as one `state` on `canvas.board` (a prompt's `running` and `error`, a frame's `capturing`, are gone; a failed frame still has its `error`), and brings canvases kept before to it as it starts.
-- The iPhone app remembers Web access addresses and opens external links in the system browser.
-- On a phone, the thread's sheet has tiles for Rename, Pin, Snooze and Archive at its top, rows that show their value under their name (Profile, Model, a pull request), what the thread has cost, and a chip's actions on a page of their own; destructive actions go apart at the end.
-- Extensions can name a header chip and give it an icon (`HeaderChip`'s `label` and `icon`), and mark a `ThreadMenuItem` as `danger` (extension API 5.90).
-- On a phone, a project's conversation is titled with the project's name, as it is on desktop.
-- On a phone, a button under the composer, at the right of its footer, counts unread threads elsewhere; tapping it goes to the next, as ⌘. does.
-- Extensions can put small buttons in the composer's footer row, at its right end, with the `composer.footer` slot (extension API 5.89).
-- A new window opens on a quiet skeleton of its layout in light or dark, as the system is, instead of black until the app has loaded.
-- Push buttons and pop-ups sit closer to their ground in dark mode, and press a notch lighter in light mode.
-- Superego's accent is a brighter blue (#0257cf).
-- The window's look is aligned: corners, durations, small headers, badges, shortcut hints and quiet icon buttons each follow one scale; menus and popovers share the glass edge; dialogs and alerts one shadow and backdrop; extensions get `--superego-radius-xs`, `-sm`, `-xl`, `--superego-duration-fast`, `--superego-duration`, `-slow`, `--superego-shadow-modal` and `--superego-backdrop`, and `--superego-radius-lg` is 14px; the unused `--superego-space`, `--superego-rail` and `--superego-column-margin` are gone.
-- New thread keeps Profile, Thinking and "In a worktree of its own" under an Advanced section (⌃5 and ⌃7 still open them); the model stays in view, what runs it and its sign-in beside it.
-- On supported mobile browsers, the page now resizes to fit above the on-screen keyboard.
-- Stacked vs scrolling pane layout is now remembered per thread; the Settings option sets the default for threads without their own.
-- Scrollable panes (file and Markdown editors, folder trees, diffs, and text panes) remember their scroll position across tab and thread switches, pane moves, and window reloads.
-- In Markdown editors, ⌘B / Ctrl+B toggles bold (`**…**`) and ⌘I / Ctrl+I toggles italic (`*…*`).
-- An agent's `thread_start` takes a `model` and `thinking`, so it can start a thread on another model without a profile for it.
-- Destination pages (like Schedules) now render their title centered in the narrow/mobile top bar instead of squished into a circular button.
-- On Lead's board, a failed or stalled lane that also has an open decision is no longer counted or listed twice in the needs-you bar.
-- Antigravity threads no longer show a duplicate tool row when a fast Superego tool finishes before Antigravity's tool-call update arrives.
-- `testDaemon`'s `daemon.idle(thread)` now also waits out a message still waiting its turn (a handoff's first message, another thread's), instead of returning before its run starts.
+- In New thread and New project, the folder picker browses and completes paths on the selected machine.
+- Double-click a pane header to maximize or restore it. HTML links open in Browser, with a separate button to read the source.
+- Markdown editors support ⌘B / Ctrl+B for bold and ⌘I / Ctrl+I for italic.
+- Mac shortcuts using ⌥ record the key pressed, not the character it types. Pane changes no longer steal keyboard focus from an open menu.
+- Web access supports remote terminals, sending picked page elements to the composer over plain HTTP, and allowing another machine's profile UI from the browser or iPhone.
+- An agent's Git commands no longer compete for the index lock with Superego's background reads.
+- Superego's links to cloud VMs no longer forward your SSH agent, ports or tunnels.
+- A provider sign-in notice dismissed on one machine stays dismissed when you act on another.
+
+### Lead
+
+- **Decisions.** Standing project choices get numbered cards and appear under Direction on the board. Questions are separate: an answer becomes a decision only if it sets a standing choice. Press a decision number to refer to it, or choose Change… to replace it.
+- A project's sidebar row counts questions waiting for you and opens where you can answer them.
+- Lanes can land through a GitHub pull request or Reforge Change. The board tracks review and checks, and marks the lane landed when its review merges.
+- Finished work stays on the board for follow-ups until you clear it or Lead plans unrelated work.
+- Lead can run lanes on a cloud machine you keep. Asking Lead to push or ship no longer prompts for the same approval twice.
+
+### Extensions
+
+- **Browser:** The filmstrip follows the newest step unless you scroll back.
+- **Canvas:** Updated image models for OpenAI, OpenRouter and Replicate. A canvas's view and Generate more mode stay separate across machines.
+- **GitHub:** A thread no longer picks up a pull request from an earlier branch with the same name.
+- **CLI:** `superego machines` lists cloud machines alongside your other machines; use `machines wake` to wake one. `superego do decisions.list` lists project decisions, and `superego do file.folders` lists a folder's children.
+- **Extension testing:** `daemon.idle` waits for queued messages too, and `daemon.waitFor(thread, check)` waits for a thread to change.
+- **API note:** 5.89–5.99 add composer and thread UI slots, pane metadata, read/reveal and cross-device resume, cloud machine ownership and sleep hooks, and project decisions; use `board.section` instead of `lane.below`, and `canvas.board`'s `state` instead of separate status flags. UI authors can use `Callout` for the same treatment as decisions, notices and alerts in threads.
 
 ## 0.21.0
 
