@@ -300,6 +300,20 @@ it('says a report that says the tests pass when it ran none', () => {
   expect(proofOf([...ran('edit', { path: 'a.ts' }), ...bash('pnpm typecheck')], 'Added a test for it.').unrun).toBeUndefined()
 })
 
+it('distinguishes changes to checks and explicit omissions from claims in the same report', () => {
+  const entries = [...ran('edit', { path: '.github/workflows/ci.yml' }), ...bash('pnpm test a.test.ts')]
+  for (const answer of [
+    'CI now runs the typecheck job alongside four test shards. Tests passed.',
+    'Tests passed. Narrowed smoke selection. Full `pnpm smoke:remote` (workbox only): **NOT run**.',
+    'I did not run the full remote smoke suite. Updated the lint script and look.sh.',
+  ]) expect(shortOf(proofOf(entries, answer)), answer).toEqual([])
+  expect(proofOf(entries, 'Typecheck passed and smoke was not run.').unrun).toEqual(['typecheck'])
+  expect(proofOf(entries, 'Moved the typecheck job. Smoke passed.').unrun).toEqual(['smoke'])
+  expect(proofOf(entries, 'Full smoke not run; `pnpm smoke panes` passed.').unrun).toEqual(['smoke'])
+  expect(proofOf(entries, 'Ran `pnpm typecheck`, lint and look.sh.').unrun).toEqual(['typecheck', 'look.sh', 'lint'])
+  expect(proofOf([], 'Typecheck, the tests and smoke pass.').unrun).toEqual(['typecheck', 'smoke', 'tests'])
+})
+
 it("doesn't take a check a report says wasn't run or needed for one it claims ran", () => {
   const unrun = (answer: string) => proofOf([...ran('edit', { path: 'a.ts' }), ...bash('pnpm test:related a.ts')], answer).unrun
   for (const answer of [

@@ -1,6 +1,6 @@
 // A lane's proof: what it did to show its work is done, read off its own transcript rather than taken from its report.
 // The checks it ran and how each last ended, and whether it edited a file after (then that check no longer speaks for
-// the work); the screenshots it showed or looked at; and a check its report names that it never ran here. By rule, as
+// the work); the screenshots it showed or looked at; and a check its report claims it ran but never did. By rule, as
 // intent.ts reads commands: no model, nothing the lane declares. Kept with its report on the board (`Report.proof`),
 // and lane_land won't land a lane whose proof falls short (`shortOf`) unless told to. So it says only what's so: a
 // shortfall the lead learns to wave through (`anyway`) is no gate at all.
@@ -60,19 +60,15 @@ const DOCS = /^(\.\/)?docs?\//
 export const isProse = (path: string): boolean =>
   (PROSE_EXT.test(path) && !NOT_PROSE.test(path)) || PROSE_NAME.test(path) || DOCS.test(path)
 
-/**
- * Checks a report may name, each with what in a command runs it: one named in the report that no command of the lane's
- * ran is said (`unrun`).
- */
+/** Check names in a report and the commands that count for each. */
 const NAMED: { name: string; said: RegExp; ran: RegExp }[] = [
-  // Each where the report claims it, not where it says it wasn't needed or didn't run (`negated`).
-  { name: 'typecheck', said: /\btype ?check(s|ed|ing)?\b|\btsc\b/gi, ran: /\btypecheck\b|\btsc\b/ },
-  { name: 'smoke', said: /\bsmoke\b/gi, ran: /\bsmoke\b/ },
-  { name: 'look.sh', said: /\blook\.sh\b/gi, ran: /\blook\.sh\b/ },
-  { name: 'lint', said: /\blint(s|ed|ing)?\b/gi, ran: /\blint\b|\beslint\b|\bbiome\b/ },
+  { name: 'typecheck', said: /\btype ?check(s|ed|ing)?\b|\btsc\b/i, ran: /\btypecheck\b|\btsc\b/ },
+  { name: 'smoke', said: /\bsmoke\b/i, ran: /\bsmoke\b/ },
+  { name: 'look.sh', said: /\blook\.sh\b/i, ran: /\blook\.sh\b/ },
+  { name: 'lint', said: /\blint(s|ed|ing)?\b/i, ran: /\blint\b|\beslint\b|\bbiome\b/ },
   {
     name: 'tests',
-    said: /\b(tests?|vitest|specs?)\b[^.\n]{0,24}\b(pass(es|ed|ing)?|green|succeed(s|ed)?)\b|\b(ran|run|running)\b[^.\n]{0,12}\btests\b/gi,
+    said: /\b(tests?|vitest|specs?)\b/i,
     ran: /\btest(s|:\S+)?\b|\bvitest\b|\bjest\b|\bpytest\b|\bspecs?\b/,
   },
 ]
@@ -457,18 +453,27 @@ function stepsOf(output: string): { command: string; ok: boolean; line: string }
 /** A step's line: its runner's name, pass or FAIL, the command, its exit status, how long it took. */
 const STEP = /^([\w.:-]+:\s+)(pass|FAIL)\s+(.+?)(\s+\(exit \d+[^)\n]*\))?(?:\s+\(\d+(?:\.\d+)?m?s\))?\s*$/gm
 
-/**
- * Where a report names a check only to say it wasn't run or needed (`lint isn't needed`, `didn't run smoke`, `no smoke:
- * nothing in the app changed`): a negation a few words before it, or after it, in the same clause.
- */
-function negated(text: string, at: number, length: number) {
-  const before = text.slice(0, at).split(/[.;!?\n,:(]|\bbut\b/).at(-1)!.trim().split(/\s+/).slice(-4).join(' ')
-  const after = text.slice(at + length).split(/[.;!?\n,(]|\bbut\b/)[0]!.trim().split(/\s+/).slice(0, 4).join(' ')
-  return NEGATION.test(before) || NEGATION.test(after)
+// Look for a run or result attached to a check or list of checks ("typecheck, tests and smoke passed").
+// A name alone may be what the lane changed, not what it ran.
+const ITEM = `(?:${NAMED.map(({ said }) => said.source).join('|')})`
+const LIST = new RegExp(`${ITEM}(?: *(?:, *(?:and )?|and |& |\\+ )(?:the |full |pnpm )*${ITEM})*`, 'gi')
+const BEFORE = /(?:\b(ran|reran|executed|passed|verified)\b:?|\b(checks|proof):|✅|✓) *(?:(?:the|full|focused|pnpm|npm|yarn) +)*$/i
+const AFTER = /^[: —-]*(?:(?:all|both|also|is|are|have|has|suite|checks?) +)*(?:\b(pass(es|ed|ing)?|green|clean|ok|succeed(s|ed)?|ran|failed|completed)\b|✅|✓)/i
+const NEGATION = /\b(no|not|never|without|nor|skip(s|ped|ping)?|unneeded|unnecessary|needless)\b|n['’]t\b/i
+
+function claimedChecks(answer: string) {
+  // Reduce a quoted command to its check, so arguments neither hide a result nor name another check.
+  const text = answer.replace(/`(?:pnpm|npm|yarn) (?:run |exec )?([\w-]+)[^`\n&;|]*`/gi, '$1').replace(/[*`]/g, '').replaceAll('&&', 'and')
+  const claimed = new Set<string>()
+  for (const { index, 0: list } of text.matchAll(LIST)) {
+    const before = text.slice(0, index).split(/[.;!?\n,(]|\b(?:but|and)\b/i).at(-1)!.trim().split(/\s+/).slice(-6).join(' ')
+    const after = text.slice(index + list.length).split(/[.;!?\n,(]|\b(?:but|and)\b/i)[0]!.trim().split(/\s+/).slice(0, 6).join(' ')
+    if (!BEFORE.test(before) && !AFTER.test(after) && !/\b(typechecked|linted)\b/i.test(list)) continue
+    if (NEGATION.test(before.split(':').at(-1)!) || NEGATION.test(after)) continue
+    for (const { name, said } of NAMED) if (said.test(list)) claimed.add(name)
+  }
+  return claimed
 }
-const NEGATION = /\b(no|not|never|without|nor|skip(s|ped|ping)?|unneeded|unnecessary|needless)\b|n't\b/i
-/** Whether a report claims a check, by its `said` (global): a mention that isn't `negated`. */
-const claims = (answer: string, said: RegExp) => [...answer.matchAll(said)].some((m) => !negated(answer, m.index, m[0].length))
 
 /** The exit status an `echo $?` after a check printed (`exit=0`, `EXIT 1`), where it printed one. */
 function echoedStatus(output: string) {
@@ -575,7 +580,8 @@ export function proofOf(entries: readonly EntryLike[], answer = ''): Proof {
   const passed = new Set(marked.filter((c) => c.ok && !c.stale && !c.unknown).flatMap((c) => [...kindsOf(c)]))
   const kept = marked.filter((c) => !c.stale || ![...kindsOf(c)].every((kind) => passed.has(kind)))
   const list = kept.map(({ key: _key, parts: _parts, failedFiles: _files, steps: _steps, ...check }): ProofCheck => check)
-  const unrun = NAMED.filter(({ said, ran }) => claims(answer, said) && !kept.some((c) => [c.command, ...c.steps ?? []].some((command) => ran.test(command))))
+  const claimed = claimedChecks(answer)
+  const unrun = NAMED.filter(({ name, ran }) => claimed.has(name) && !kept.some((c) => [c.command, ...c.steps ?? []].some((command) => ran.test(command))))
     .map(({ name }) => name)
   return {
     checks: list,
