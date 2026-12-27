@@ -3,7 +3,9 @@
 // set, else a light model of the thread's provider (recommended.ts's `LIGHT`), else the thread's own; `thread` work to
 // the thread's own model. Cut off by the caller's signal, its owner's (an extension torn down) or a timeout, each said
 // as such; a provider's failure is said in its words.
-import type { Models } from '@earendil-works/pi-ai/models'
+import { randomUUID } from 'node:crypto'
+import { cleanupSessionResources } from '@earendil-works/pi-ai'
+import { getSupportedThinkingLevels, type Models } from '@earendil-works/pi-ai/models'
 import type { ModelRef } from '@earendil-works/pi-durable'
 import { RpcError } from '@superegotools/protocol'
 import { authFailure, providerWords } from './provider-auth.ts'
@@ -62,6 +64,32 @@ export function pickModel({ tier, quick, base, offered, fallback = true }: {
 }
 
 /**
+ * Run one `completeSimple` call with a fresh session ID, releasing provider session resources afterwards. When a
+ * reasoning model cannot turn thinking off, use its lowest supported level without a `maxTokens` cap so thinking
+ * doesn't starve the answer.
+ */
+export async function completeOnce(
+  models: Pick<Models, 'completeSimple'>,
+  model: Parameters<Models['completeSimple']>[0],
+  context: Parameters<Models['completeSimple']>[1],
+  options: Parameters<Models['completeSimple']>[2],
+) {
+  const sessionId = randomUUID()
+  const lowest = model.reasoning ? getSupportedThinkingLevels(model)[0] : undefined
+  const minReasoning = lowest && lowest !== 'off' ? lowest : undefined
+  const { maxTokens, ...rest } = options ?? {}
+  try {
+    return await models.completeSimple(model, context, {
+      ...rest,
+      ...(minReasoning ? { reasoning: rest.reasoning ?? minReasoning } : maxTokens !== undefined ? { maxTokens } : {}),
+      sessionId,
+    })
+  } finally {
+    try { cleanupSessionResources(sessionId) } catch (error) { console.error('Cleaning up session resources:', error) }
+  }
+}
+
+/**
  * Ask `ref` once: `request.system` and `request.prompt`, answered as text. Rejects with an `RpcError`: `cancelled`
  * (the request's `signal`, or `owner`'s: the extension asking was torn down), `timeout`, `rejected` (the provider
  * refused its credentials), `model_failed` (anything else it said), `no_model` (no such model here).
@@ -87,7 +115,7 @@ export async function runCompletion(
   if (early) throw early
   let reply: Awaited<ReturnType<Models['completeSimple']>>
   try {
-    reply = await models.completeSimple(model, {
+    reply = await completeOnce(models, model, {
       systemPrompt: request.system, messages: [{ role: 'user', content: request.prompt, timestamp: Date.now() }],
     }, {
       maxTokens: request.maxTokens ?? MAX_TOKENS[tier], signal,
@@ -99,5 +127,6 @@ export async function runCompletion(
   if (reply.stopReason === 'aborted') throw stopped() ?? new RpcError('cancelled', `${name} stopped without answering`)
   if (reply.stopReason === 'error') throw stopped() ?? failed(reply.errorMessage ?? 'It failed without saying why')
   const text = reply.content.map((block) => block.type === 'text' ? block.text : '').join('').trim()
+  if (reply.stopReason === 'length' && !text) throw new RpcError('model_failed', `${name} ran out of tokens before answering`)
   return { text, model: `${ref.provider}/${ref.modelId}`, truncated: reply.stopReason === 'length' }
 }

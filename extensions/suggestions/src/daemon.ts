@@ -181,15 +181,16 @@ export default defineDaemonExtension({
             const prompts = suggestionsOf(reply.text, skills.map(({ skill }) => skill), around)
             if (prompts.length) next.set(thread, { prompts })
           })().catch((error: unknown) => {
-            if (asks.get(thread) === ask) asks.delete(thread)
+            if (asks.get(thread) !== ask) return
+            asks.delete(thread)
             // Expected, and nothing to tell: the thread moved on or we were torn down (cancelled), nothing is signed in
             // (no_model), or its model is a test's script (scripted), which a side call would throw off.
             if (error instanceof RpcError && ['cancelled', 'no_model', 'scripted'].includes(error.kind)) return
             // Torn down mid-way: whatever failed with it, nothing is waiting on these.
             if (superego.signal.aborted) return
-            // Else logged: suggestions are a nicety, so a failure is no suggestions in the window, and the thread's own
-            // turns say what's wrong with its provider.
+            const failed = error instanceof Error ? error.message : String(error)
             console.error(`suggestions: asking for thread ${thread}'s:`, error)
+            next.set(thread, { prompts: [], failed })
           })
           return undefined
         },

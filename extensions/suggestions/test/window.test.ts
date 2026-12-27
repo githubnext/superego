@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
 import { FEATURES, type Project, type ProfileRef } from '@superegotools/protocol'
 import suggestions from '../src/ui.tsx'
-import { OPENING, OTHER_MACHINES } from '../src/shared.ts'
+import { NEXT, OPENING, OTHER_MACHINES } from '../src/shared.ts'
 
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
 const chips = () => [...document.querySelectorAll<HTMLElement>('.thread-draft .suggestions__item')].map((el) => el.textContent)
@@ -120,4 +120,28 @@ it('says faintly when the ask fails, logged, shows nothing while it\'s asked, an
   await ui.type('.thread-draft textarea', 'Index the notes')
   await ui.key('enter')
   await ui.until(() => slow.local.calls.some((c) => c.params?.id === 'thread.start'), 'the thread started')
+})
+
+it('shows and logs when suggesting next prompts in a thread fails, and hides it while typing or once prompts arrive', async () => {
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const thread = testThread({ id: 't1', title: 'Work', cwd: '/dev/tuna' })
+  const local = fakeMachine({
+    extensions: ['suggestions'], features: [...FEATURES],
+    threads: [thread],
+    values: { [NEXT]: { t1: { prompts: [], failed: 'OpenCode Go: Request failed' } } },
+  })
+  ui = await mountUi({ window: true, extensions: [suggestions], machines: [local] })
+  await ui.select({ thread: 't1' })
+  await ui.until(() => Boolean($('.dock__above .suggestions__failed')), 'the thread suggestion failure')
+  expect($('.dock__above .suggestions__failed')?.textContent).toBe('Couldn’t suggest prompts: OpenCode Go: Request failed')
+  expect($('.dock__above .suggestions__failed')?.title).toBe('OpenCode Go: Request failed')
+  expect(logged).toHaveBeenCalledWith(expect.stringContaining('suggestions: asking for thread t1'), 'OpenCode Go: Request failed')
+
+  await ui.type('.dock textarea', 'Drafting')
+  await ui.until(() => !$('.dock__above .suggestions__failed'), 'hidden while typing')
+  await ui.type('.dock textarea', '')
+  await ui.until(() => Boolean($('.dock__above .suggestions__failed')), 'shown again')
+
+  local.setValue(NEXT, { prompts: [{ text: 'Run the tests' }] }, 't1')
+  await ui.until(() => !$('.dock__above .suggestions__failed') && Boolean($('.dock__above .suggestions__item')), 'replaced by prompts')
 })

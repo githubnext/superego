@@ -13,8 +13,8 @@ export const ARCHIVE = '/archive'
 /** The composer's command that starts the thread over, in a new one like it: as `ARCHIVE`, sent as it is, shown as a word. */
 export const CLEAR = '/clear'
 
-/** What a thread's user might send next, after its last answer. */
-export type Suggested = { prompts: Suggestion[] }
+/** What a thread's user might send next, after its last answer, or why asking failed. */
+export type Suggested = { prompts: Suggestion[]; failed?: string }
 
 /**
  * How a conversation not started yet might open (`OpeningParams` in, `Opened` out): asked of the draft's machine, which

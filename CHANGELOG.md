@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Quick completions and model tests now send a session ID so providers like OpenCode Go accept them, use the lowest reasoning level without a token cap when a model can't turn thinking off, and show failed prompt suggestions above the composer.
 - Antigravity shows a Superego tool it ran without reporting it right away, not only once the turn ends.
 - Lead's board no longer closes itself just after a Lead starts its first lane.
 - In iPad portrait, scrolling panes and Thread start nearly full width and scroll together unless you pin Thread.

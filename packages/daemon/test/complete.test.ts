@@ -1,6 +1,9 @@
 // One-off completions (complete.ts, `superego.complete`): which model a tier picks, and how a request is cut off and
 // fails, each said by its kind; then the API against a real daemon, its echo model and a replayed one.
-import { fauxAssistantMessage } from '@earendil-works/pi-ai'
+import { createServer } from 'node:http'
+import { fauxAssistantMessage, registerSessionResourceCleanup } from '@earendil-works/pi-ai'
+import { createModels } from '@earendil-works/pi-ai/models'
+import { builtinProviders } from '@earendil-works/pi-ai/providers/all'
 import type { ModelRef } from '@earendil-works/pi-durable'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -117,6 +120,89 @@ describe('runCompletion', () => {
     const thrown = modelsAnswering(() => { throw new Error('socket hang up') })
     await expect(runCompletion(thrown.models, ref('acme/small'), asked)).rejects.toMatchObject({ kind: 'model_failed', message: 'Acme: socket hang up' })
     await expect(runCompletion(failing.models, ref('nobody/x'), asked)).rejects.toMatchObject({ kind: 'no_model' })
+  })
+
+  it('uses the lowest reasoning level without a maxTokens cap for mandatory-reasoning models, and fails if length leaves no text', async () => {
+    const sent: { maxTokens?: number; reasoning?: string }[] = []
+    const catalog: Record<string, object> = {
+      lowOnly: { id: 'lowOnly', provider: 'acme', name: 'LowOnly', api: 'faux', reasoning: true, thinkingLevelMap: { off: null, minimal: null, low: 'low' } },
+      minOnly: { id: 'minOnly', provider: 'acme', name: 'MinOnly', api: 'faux', reasoning: true, thinkingLevelMap: { off: null, minimal: 'minimal', low: 'low' } },
+      toggleable: { id: 'toggleable', provider: 'acme', name: 'Toggleable', api: 'faux', reasoning: true, thinkingLevelMap: { off: 'none', low: 'low' } },
+    }
+    let reply = fauxAssistantMessage('["Next step"]')
+    const models = {
+      getModel: (_provider: string, id: string) => catalog[id],
+      getProvider: () => ({ id: 'acme', name: 'Acme' }),
+      completeSimple: vi.fn(async (_model: unknown, _context: unknown, options: { maxTokens?: number; reasoning?: string }) => {
+        sent.push({ maxTokens: options.maxTokens, reasoning: options.reasoning })
+        return reply
+      }),
+    } as unknown as Parameters<typeof runCompletion>[0]
+
+    expect(await runCompletion(models, ref('acme/lowOnly'), { ...asked, tier: 'quick', maxTokens: 200 })).toEqual({ text: '["Next step"]', model: 'acme/lowOnly', truncated: false })
+    expect(await runCompletion(models, ref('acme/minOnly'), { ...asked, tier: 'quick', maxTokens: 200 })).toEqual({ text: '["Next step"]', model: 'acme/minOnly', truncated: false })
+    expect(await runCompletion(models, ref('acme/toggleable'), { ...asked, tier: 'quick', maxTokens: 200 })).toEqual({ text: '["Next step"]', model: 'acme/toggleable', truncated: false })
+    expect(sent).toEqual([
+      { maxTokens: undefined, reasoning: 'low' },
+      { maxTokens: undefined, reasoning: 'minimal' },
+      { maxTokens: 200, reasoning: undefined },
+    ])
+
+    reply = fauxAssistantMessage([{ type: 'thinking', thinking: 'still thinking...' }], { stopReason: 'length' })
+    await expect(runCompletion(models, ref('acme/lowOnly'), { ...asked, tier: 'quick', maxTokens: 200 })).rejects.toMatchObject({ kind: 'model_failed', message: 'Acme ran out of tokens before answering' })
+  })
+
+  it('sends a session ID (x-opencode-session on OpenCode Go) and cleans up session resources when done', async () => {
+    const seenSessions: (string | undefined)[] = []
+    const cleaned: (string | undefined)[] = []
+    const offCleanup = registerSessionResourceCleanup((sessionId) => { cleaned.push(sessionId) })
+    let failNext = false
+    const server = createServer((request, response) => {
+      const header = request.headers['x-opencode-session']
+      seenSessions.push(typeof header === 'string' ? header : undefined)
+      request.resume()
+      request.on('end', () => {
+        if (!header) {
+          response.writeHead(400, { 'content-type': 'application/json' })
+          return response.end(JSON.stringify({ error: { message: 'Request is missing x-opencode-session and cannot be routed efficiently.' } }))
+        }
+        if (failNext) {
+          response.writeHead(500, { 'content-type': 'application/json' })
+          return response.end(JSON.stringify({ error: { message: 'Upstream exploded' } }))
+        }
+        response.writeHead(200, { 'content-type': 'text/event-stream' })
+        const chunk = (delta: object, finish: string | null) => `data: ${JSON.stringify({ id: 'c1', object: 'chat.completion.chunk', created: 0, model: 'glm-5.3-flash', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`
+        response.write(chunk({ role: 'assistant', content: 'Routed ok.' }, null))
+        response.write(chunk({}, 'stop'))
+        response.end('data: [DONE]\n\n')
+      })
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const { port } = server.address() as { port: number }
+      const baseUrl = `http://127.0.0.1:${port}/v1`
+      const opencodeGo = builtinProviders().find((p) => p.id === 'opencode-go')!
+      const model = opencodeGo.getModels().find((m) => m.api === 'openai-completions')!
+      const models = createModels()
+      models.setProvider({
+        ...opencodeGo,
+        auth: { apiKey: { ...opencodeGo.auth.apiKey!, resolve: async () => ({ auth: { apiKey: 'test-key', baseUrl } }) } },
+      })
+      const reply = await runCompletion(models, { provider: 'opencode-go', modelId: model.id }, asked)
+      expect(reply).toEqual({ text: 'Routed ok.', model: `opencode-go/${model.id}`, truncated: false })
+      expect(seenSessions).toHaveLength(1)
+      expect(seenSessions[0]).toMatch(/^[0-9a-f-]{36}$/i)
+      expect(cleaned).toContain(seenSessions[0])
+
+      failNext = true
+      await expect(runCompletion(models, { provider: 'opencode-go', modelId: model.id }, asked)).rejects.toMatchObject({ kind: 'model_failed', message: expect.stringContaining('Upstream exploded') })
+      expect(seenSessions).toHaveLength(2)
+      expect(seenSessions[1]).not.toBe(seenSessions[0])
+      expect(cleaned).toContain(seenSessions[1])
+    } finally {
+      offCleanup()
+      await new Promise((resolve) => server.close(resolve))
+    }
   })
 })
 

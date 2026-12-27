@@ -36,9 +36,14 @@ export default defineUiExtension({
 function Suggestions({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }) {
   const next = useValue<Suggested>(machine, NEXT, { scope: thread.id })
   const composer = useComposer()
-  const shown = !thread.archived && thread.status.state !== 'working' && !composer.text ? next?.prompts ?? [] : []
+  const active = !thread.archived && thread.status.state !== 'working' && !composer.text
+  const shown = active ? next?.prompts ?? [] : []
+  const failed = active ? next?.failed : undefined
   const offered = shown.map((prompt) => prompt.text).join('\n')
   useEffect(() => { composer.suggest(offered ? offered.split('\n') : undefined); return () => composer.suggest(undefined) }, [offered, composer.suggest])
+  useEffect(() => {
+    if (next?.failed) console.error(`suggestions: asking for thread ${thread.id} on ${machine.label}:`, next.failed)
+  }, [machine.label, thread.id, next?.failed])
   const row = useRef<HTMLDivElement>(null)
   // One row, scrolled sideways: by a trackpad, or by a mouse's wheel turned into sideways, and to the pill ←/→ pick.
   // Its ends fade where there's more past them.
@@ -65,6 +70,7 @@ function Suggestions({ machine, thread }: { machine: MachineEntry; thread: Threa
     if (composer.picked === undefined) return
     row.current?.querySelectorAll('.suggestions__item')[composer.picked]?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [composer.picked])
+  if (failed) return <div className="suggestions__failed" title={failed}>Couldn’t suggest prompts: {failed}</div>
   if (!shown.length) return null
   return (
     <div className="suggestions" aria-label="Suggestions" ref={row}>

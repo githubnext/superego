@@ -3,12 +3,17 @@
 // `check`), and a first message no model could answer refused before a thread is made.
 import { existsSync, readFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
-import { createServer, type Server } from 'node:http'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, expect, it } from 'vitest'
+import { registerSessionResourceCleanup } from '@earendil-works/pi-ai'
+import type { MutableModels } from '@earendil-works/pi-ai/models'
 import { defineApp, PROTOCOL_VERSION, type AuthEvent, type Notifications, type ModelCatalog, type RpcPeer, type SetupProbe } from '@superegotools/protocol'
+import { SettingsRegistry } from '@superegotools/settings'
+import { createAgentSettings } from '../src/agent-settings.ts'
+import { createAuthFlows } from '../src/auth-flows.ts'
 import { connectSocket, defineDaemonExtension, listen, openDaemon, type DaemonApi, type DaemonOptions } from '../src/index.ts'
 import { readLoginEnv } from '../src/login-env.ts'
 import { until } from './until.ts'
@@ -39,7 +44,7 @@ async function open(options: Partial<DaemonOptions> = {}) {
  * An OpenAI-compatible server, as Ollama is: it lists two models and answers every chat with one line; given `key`,
  * it refuses any other as OpenAI does (401, invalid_api_key).
  */
-async function mockServer(key?: string) {
+async function mockServer(key?: string, onChat?: (request: IncomingMessage, response: ServerResponse) => boolean | void) {
   const server: Server = createServer((request, response) => {
     const auth = request.headers.authorization
     if (key && auth !== `Bearer ${key}`) {
@@ -52,6 +57,7 @@ async function mockServer(key?: string) {
       return response.end(JSON.stringify({ object: 'list', data: [{ id: 'qwen3:32b', object: 'model' }, { id: 'nomic-embed-text:latest', object: 'model' }, { id: 'llama3.1:8b', object: 'model' }] }))
     }
     if (request.url === '/v1/chat/completions') {
+      if (onChat?.(request, response)) return
       request.resume()
       request.on('end', () => {
         response.writeHead(200, { 'content-type': 'text/event-stream' })
@@ -176,6 +182,35 @@ it("cancels a provider's unfinished sign-in when another starts, so the new one 
   expect(events.get(first.flow)!.at(-1)).toEqual({ type: 'failed', message: 'Signing in again elsewhere' })
   await until(() => Boolean(events.get(second.flow)?.some((e) => e.type === 'prompt')))
   await peer.call('auth.cancel', { flow: second.flow })
+})
+
+it('sends a session ID when testing an OpenCode Go model and cleans up session resources', async () => {
+  const seenSessions: (string | undefined)[] = []
+  const cleaned: (string | undefined)[] = []
+  const offCleanup = registerSessionResourceCleanup((sessionId) => { cleaned.push(sessionId) })
+  closing.push(async () => { offCleanup() })
+  const baseUrl = await mockServer('test-key', (request, response) => {
+    const header = request.headers['x-opencode-session']
+    seenSessions.push(typeof header === 'string' ? header : undefined)
+    if (header) return
+    request.resume()
+    response.writeHead(400, { 'content-type': 'application/json' })
+    response.end(JSON.stringify({ error: { message: 'Request is missing x-opencode-session and cannot be routed efficiently.' } }))
+    return true
+  })
+  const agent = await createAgentSettings(new SettingsRegistry(), dir, APP, createAuthFlows())
+  closing.push(() => agent.close())
+  const opencodeGo = agent.models.getProvider('opencode-go')!
+  const model = agent.models.getModels('opencode-go').find((m) => m.api === 'openai-completions')!
+  ;(agent.models as MutableModels).setProvider({
+    ...opencodeGo,
+    auth: { apiKey: { ...opencodeGo.auth.apiKey!, resolve: async () => ({ auth: { apiKey: 'test-key', baseUrl } }) } },
+  })
+  const tested = await agent.test(`opencode-go/${model.id}`)
+  expect(tested).toMatchObject({ model: `opencode-go/${model.id}`, text: 'Hi! Ready when you are.' })
+  expect(seenSessions).toHaveLength(1)
+  expect(seenSessions[0]).toMatch(/^[0-9a-f-]{36}$/i)
+  expect(cleaned).toContain(seenSessions[0])
 })
 
 it("doesn't ask Copilot's GitHub when the caller says which", async () => {

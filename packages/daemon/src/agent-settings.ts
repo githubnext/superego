@@ -17,6 +17,7 @@ import type { LoginEnv } from './login-env.ts'
 import { appEnv } from './paths.ts'
 import { sniff } from './image-kind.ts'
 import { COMPRESSION, createModelImages, OVER_KB, type ModelImages } from './model-images.ts'
+import { completeOnce } from './complete.ts'
 import { replayProvider, withRecording } from './replay.ts'
 import { authFailure, providerWords, Rejections, rejectionSummary, WAITING } from './provider-auth.ts'
 import { watchFiles } from './watch-files.ts'
@@ -623,7 +624,7 @@ export async function createAgentSettings(settings: SettingsRegistry, dataDir: s
     trying.set(ref.provider, (trying.get(ref.provider) ?? 0) + 1)
     let answer: Awaited<ReturnType<Models['completeSimple']>>
     try {
-      answer = await models.completeSimple(model, { messages: [{ role: 'user', content: SAY_HI, timestamp: started }] }, { maxTokens: 256, signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(TEST_TIMEOUT)]) : AbortSignal.timeout(TEST_TIMEOUT) })
+      answer = await completeOnce(models, model, { messages: [{ role: 'user', content: SAY_HI, timestamp: started }] }, { maxTokens: 256, signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(TEST_TIMEOUT)]) : AbortSignal.timeout(TEST_TIMEOUT) })
     } catch (error) {
       answer = { ...fauxAssistantMessage('', { stopReason: 'error', errorMessage: (error as Error).message }) } as typeof answer
     } finally {
