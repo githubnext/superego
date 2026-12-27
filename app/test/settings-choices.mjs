@@ -34,7 +34,18 @@ await openApp({ name: 'settings-choices', timeout: 240_000 }, async (t) => {
   await until(`Boolean(document.querySelector('[data-key="diff.intents"] [role="radio"]'))`, 'Workspace on a phone')
   await t.both('choices-phone', show('diff.intents'))
   await t.both('choices-phone-panes', show('app.panes.layout'))
-  // Nothing spills sideways.
-  const spill = await run(`(() => { const c = document.querySelector('.settings__content'); return c.scrollWidth - c.clientWidth })()`)
-  if (spill > 0) t.fail(`on a phone, Workspace spills ${spill}px sideways`)
+  // On no page does anything spill sideways.
+  await run(`document.querySelector('.superego-dialog__back')?.click()`)
+  await until(`Boolean(document.querySelector('.settings__row'))`, 'Settings’ list')
+  const pages = await run(`[...document.querySelectorAll('.settings__row:not(.settings__row--picker)')].map((r) => r.textContent.trim())`)
+  for (const page of pages) {
+    await t.click('.settings__row', page)
+    await until(`document.querySelector('.superego-dialog__back') && document.querySelector('.settings__content')?.childElementCount > 0`, `${page} on a phone`)
+    await t.settled()
+    const spill = await run(`(() => { const c = document.querySelector('.settings__content'); return c.scrollWidth - c.clientWidth })()`)
+    if (spill > 0) t.fail(`on a phone, ${page} spills ${spill}px sideways`)
+    await run(`document.querySelector('.superego-dialog__back').click()`)
+    await until(`Boolean(document.querySelector('.settings__row'))`, 'Settings’ list')
+  }
+  console.log(`settings-choices: no spill on a phone in ${pages.join(', ')}`)
 })

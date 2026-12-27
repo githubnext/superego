@@ -38,7 +38,7 @@
 #   memory), printed and kept in big-images.json; `SUPEREGO_BIG_IMAGES` names a folder of PNGs to paste instead;
 # - `mcp`: Settings → Extensions & MCP → MCP servers, a thread's MCP calls, its chip and details;
 # - `web`: Settings → Remote & Access → Web access, pairing and devices and each Tailscale state (a stub `tailscale` on PATH: the machine's
-#   own is never touched);
+#   own is never touched); serve failing with a long address, on a phone 390 and 430 wide, checked not to spill sideways;
 # - `terminal`: the terminal pane, reloaded, and in a browser;
 # - `terminal-machines`: terminals on this machine and a second one (reached `via` a command), switched between, two
 #   beside one thread and in two windows: each shows its own shell's output only, and its keys go to it only;

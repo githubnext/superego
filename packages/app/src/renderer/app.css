@@ -744,7 +744,7 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 /* The names sit under the stops: the first and last at the track's ends, the rest spaced evenly between. */
 .step-slider__stops { display: flex; justify-content: space-between; font-size: var(--superego-text-xs); color: var(--superego-faint); }
 .step-slider__stops .is-current { color: var(--superego-text); }
-.setting__error { color: var(--superego-status-error); font-size: var(--superego-text-sm); }
+.setting__error { color: var(--superego-status-error); font-size: var(--superego-text-sm); overflow-wrap: anywhere; }
 .theme-tools > .setting__error { margin: 8px 0 0; }
 /* Settings → Appearance's themes (themes.tsx): a picker with the chosen one's swatch, both themes as they look under
    the pickers, and importing. Each sample is drawn in its own colour-scheme, whatever the window's. */
@@ -1152,7 +1152,9 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .action-log__error { font-size: var(--superego-text-xs); }
 .action-log__none { color: var(--superego-muted); }
 
-.web-access { display: grid; gap: var(--superego-space-2); padding: var(--superego-space-2) 0; }
+/* One column, as wide as the page: an implicit one (auto) is as wide as its rows' min-content, the whole address and
+   both buttons beside it, which pushed a phone's page sideways. Then the address is cut short. */
+.web-access { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--superego-space-2); padding: var(--superego-space-2) 0; }
 .web-access p { margin: 0; }
 .web-access:empty { display: none; }
 .web-access__row { display: flex; align-items: center; gap: var(--superego-space-2); }

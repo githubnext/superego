@@ -1,6 +1,6 @@
 // Screenshots of Settings → Remote & Access → Web access (run by `test/look.sh <dir> web`): pairing a device, the devices paired, and each
 // state Tailscale can be in (serving: the owner's phone asking through serve, then let in), light and dark. A stub `tailscale` stands in for the real one (test/showcase/tailscale.sh).
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { openApp } from './harness.mjs'
 
@@ -76,6 +76,38 @@ await openApp({ name: 'web', timeout: 180_000 }, async (t) => {
   await run(`[...${phoneRow}.querySelectorAll('button')].find((b) => b.textContent === 'Approve').click()`)
   await until(`Boolean(${phoneRow}) && !${phoneRow}.textContent.includes('wants in')`, 'the owner’s phone let in')
   await both('web-tailscale-serving')
+  // On a phone, at an iPhone's widths: a long address, serve's long error and the devices, nothing wider than the screen
+  // (the address cut short, the error wrapped, the buttons in reach).
+  writeFileSync(`${home}/tailscale-serve-fails`, 'Not Implemented: serving a path or Unix socket is not supported by this build of tailscaled; serve to a TCP port instead')
+  await set('web.host', 'https://workbox-with-a-long-name.tail1ffbc8.ts.net')
+  await tailscale('error', status)
+  // What reaches past the page's right edge, said by its classes.
+  const sideways = async (what) => {
+    const spill = await run(`(() => {
+      const c = document.querySelector('.settings__content')
+      const wide = [...c.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > innerWidth + 0.5).map((e) => e.className || e.tagName)
+      return { by: Math.max(c.scrollWidth - c.clientWidth, document.documentElement.scrollWidth - innerWidth), wide: wide.slice(0, 5) }
+    })()`)
+    if (spill.by > 0) t.fail(`on a phone, ${what} spills ${spill.by}px sideways: ${spill.wide.join(', ')}`)
+  }
+  await t.zoom(2)
+  for (const [width, height] of [[390, 844], [430, 932]]) {
+    await t.resize(width * 2, height * 2)
+    await until(`Boolean(document.querySelector('.settings--list'))`, 'Settings as a list')
+    if (!await run(`Boolean(document.querySelector('.web-access'))`)) await t.click('.settings__row', 'Remote & Access')
+    await until(`document.querySelectorAll('.web-device').length === 3`, 'the devices on a phone')
+    await both(`web-phone-${width}`)
+    await sideways(`Remote & Access ${width} wide`)
+    await run(`[...document.querySelectorAll('.web-access button')].find((b) => b.textContent === 'Pair a device').click()`)
+    await until(`Boolean(document.querySelector('.web-pair__qr svg'))`, 'the pairing QR code on a phone')
+    await both(`web-phone-pair-${width}`, `document.querySelector('.web-pair')?.scrollIntoView({ block: 'center' })`)
+    await sideways(`pairing ${width} wide`)
+    await run(`[...document.querySelectorAll('.web-pair button')].find((b) => b.textContent === 'Done').click()`)
+  }
+  await t.zoom(1)
+  await t.resize(1100, 760)
+  await set('web.host', '')
+  rmSync(`${home}/tailscale-serve-fails`)
   renameSync(`${home}/bin/tailscale`, `${home}/bin/tailscale-gone`)
   await tailscale('missing', status)
   await both('web-tailscale-missing')

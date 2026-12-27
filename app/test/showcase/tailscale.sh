@@ -14,6 +14,8 @@ case "$1 $2" in
   "whois --json") [ "$3" = 100.64.0.7 ] || { echo "peer not found" >&2; exit 1; }
     echo '{"Node":{"StableID":"nPhone1","Name":"iphone.tail1234.ts.net.","Hostinfo":{"OS":"iOS","Hostname":"iphone"}},"UserProfile":{"LoginName":"me@example.com"}}' ;;
   *) for last; do :; done
+     # Serve refusing, as it can (what $SUPEREGO_HOME/tailscale-serve-fails says, on stderr).
+     if [ "$last" != off ] && [ -e "$SUPEREGO_HOME/tailscale-serve-fails" ]; then cat "$SUPEREGO_HOME/tailscale-serve-fails" >&2; exit 1; fi
      if [ "$last" = off ]; then echo '{}' > "$serve"
      else printf '{"Web":{"studio.tail1234.ts.net:443":{"Handlers":{"/":{"Proxy":"%s"}}}}}' "$last" > "$serve"; fi ;;
 esac
