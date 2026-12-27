@@ -29,7 +29,9 @@ Actions, which runs `pnpm release 0.3.0 --no-publish` on an x64 runner and on an
 an artifact, unsigned: the [signing key](#the-update-signing-key) never goes to GitHub. `pnpm release` on the Mac:
 
 1. finds that run (by tag and commit) and watches it to the end (`gh run watch`);
-2. downloads its artifacts (`gh run download`);
+2. downloads its artifacts (`gh run download`) and checks **all** their `candidate.txt` files before signing any.
+   Each `--out` build records the tag, full commit of its clean packaging worktree and architecture. A dispatch's
+   own SHA identifies the workflow, not the package. For missing or mismatched receipts, rebuild with `--linux-only`;
 3. has each AppImage signed on the machine with the key: workbox by default (`SUPEREGO_SIGN_HOST`; the key at
    `SUPEREGO_SIGN_KEY` there, default `~/.config/superego/update-signing.key`). The AppImage goes there over ssh with
    this checkout's signing code ([sign-update.ts](../packages/app/src/sign-update.ts) and update-signature.ts, run by
@@ -284,7 +286,8 @@ changes: the daemon and the window give a profile's `import … from 'superego'`
   `@superegotools/sdk` too, as the source of this one: it's private, and npm.ts makes the published package apart from
   it, in `packages/sdk/.npm/superego` (npm.ts's `NAME` says how they never meet).
 - **Where:** [Release npm](../.github/workflows/release-npm.yml), started by publishing the release, as Release Linux
-  is: the tag's commit, `pnpm install`, then `node packages/sdk/npm.ts publish <version>`, which builds the package,
+  is: the tag's commit, verified against the release's `candidate.txt`, `pnpm install`, then
+  `node packages/sdk/npm.ts publish <version>`, which builds the package,
   packs it, installs it into an empty project outside the repo with npm exactly as an author does,
   `superego@npm:@superegotools/sdk@<version>` (from a registry of its own on 127.0.0.1 for the `@superegotools` scope,
   so before it's on npm; React, TypeScript and vitest from npm's), type-checks a profile with an extension of both
@@ -293,8 +296,10 @@ changes: the daemon and the window give a profile's `import … from 'superego'`
   token, `id-token: write`). A failed step fails the run, and `pnpm release` with it. A version on npm already is left
   alone (said so), so a run again is harmless.
 - **By hand:** Actions → Release npm → Run workflow, or `gh workflow run release-npm.yml -f version=0.18.0`, to publish
-  a release's package again; `-f dry_run=true` builds and tests it and runs `npm publish --dry-run`, publishing
-  nothing. Here: `node packages/sdk/npm.ts build <version>` makes it in `packages/sdk/.npm/superego`, `test <version>`
+  a release's package again. Both automatic and manual publication require the receipt attached by `pnpm release`
+  after the full checks: its tag and SHA must match the checkout. A tag alone (including an older release without a
+  receipt) isn't enough. `-f dry_run=true` needs only the tag; it builds, tests and runs `npm publish --dry-run`.
+  Here: `node packages/sdk/npm.ts build <version>` makes it in `packages/sdk/.npm/superego`, `test <version>`
   also installs and tests it as above (it needs npm's registry, for everything else the project installs),
   `publish <version> --dry-run` all but publishes it. `packages/sdk/test/npm.test.ts` checks what it makes on every
   `pnpm test` (its manifest and what its files import).
@@ -396,9 +401,9 @@ local `main` as it is when it starts, so merge first.
 1. Checks first, before minutes of building: the tag not taken (here or on GitHub; it fetches), `origin/main` not
    ahead of `main`, `gh` signed in, a Developer ID and notary credentials.
 2. Builds in a worktree of its own: `main`'s commit, detached, in a temporary folder, with a fresh `pnpm install`. The
-   main checkout, which every merge fast-forwards, is never touched, and what's built is exactly that commit. It runs
-   `pnpm typecheck` there. Before packaging for publication, it runs **`pnpm test --force` there and
-   `pnpm smoke:remote <commit> --force` on workbox concurrently**. Neither can reuse a previous pass. Both must
+   main checkout, which every merge fast-forwards, is never touched, and what's built is exactly that commit. For publication,
+   **`pnpm smoke:remote <commit> --force` on workbox starts alongside the local install**. The local worktree runs
+   `pnpm typecheck` then `pnpm test --force`. Neither suite can reuse a previous pass. Both must
    succeed and the worktree must still be clean at that commit. The log shows the SHA and stage times.
    Smoke sends the commit to a temporary ref on workbox over ssh, even with `--no-wait-linux`.
    `--no-publish` stops at the package without running either suite, including on the Linux Actions runners.
@@ -408,7 +413,7 @@ local `main` as it is when it starts, so merge first.
    zip's name, not into `app/package.json`. Nothing is committed for a release; the tag says which commit it was.
    If anything fails, nothing is published and the worktree is kept to look at.
 4. An annotated tag `v<version>` on that commit, then pushes it and that commit to `main` on GitHub.
-5. `gh release create v<version> --latest` with the zip and `update.json`, titled `Superego <version>`.
+5. `gh release create v<version> --latest` with the zip, `update.json` and `candidate.txt` (tag and SHA), titled `Superego <version>`.
    The generated Downloads section links the Apple Silicon ZIP directly and the tagged install guide for Linux
    and Windows (WSL), since those assets arrive later. What's new follows with the `## <version>` section of
    `CHANGELOG.md` on main. `update.json` contains only the changelog notes and points to the same ZIP
@@ -482,7 +487,7 @@ sg extension new foo && sg extension test foo && sg extension new bar --ui && sg
 - **Notarization Invalid**: the error prints Apple's log; it names each file and what was wrong with it (usually
   something unsigned, or signed without the hardened runtime or a timestamp).
 - **It failed publishing** (pushing, or at `gh release create`): the zip is notarized and the tag made. It prints the
-  commands that finish it by hand, with the zip's and `update.json`'s paths; run those rather than releasing again.
+  commands that finish it by hand, with the zip, feed and receipt paths; run those rather than releasing again.
 - **The Linux packages failed** (no run showed up, the run failed, signing on workbox failed, an upload failed, or
   files are missing): the Mac's release is out. Fix what it says (`gh run view <id> --log-failed` for a failed run),
   then `pnpm release <version> --linux-only` (with `--arch` for just the one that failed), or `--linux-run <id>` to

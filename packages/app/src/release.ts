@@ -305,13 +305,15 @@ export const readGhText = (gh: Pick<Gh, 'read'>, args: string[]): string => read
  * `downloads`, has `publish` sign, feed and upload each architecture's (`dir`: its artifact's folder, `files`: its
  * packages there, AppImage first), and checks the release has them all. Throws, saying what failed, when any of it does.
  */
-export async function driveLinuxRun({ gh, repo, tag, app, arch, start, wait, downloads, publish, sleep, log, findAttempts = 24, interval = 5000 }: {
+export async function driveLinuxRun({ gh, repo, tag, commit, readReceipt, app, arch, start, wait, downloads, publish, sleep, log, findAttempts = 24, interval = 5000 }: {
   gh: Gh
   repo: string
   tag: string
   app: AppConfig
   arch: LinuxArchChoice
-  start: { published: string } | 'dispatch' | { run: string }
+  commit: string
+  readReceipt(path: string): string
+  start: 'published' | 'dispatch' | { run: string }
   wait: boolean
   downloads: string
   publish(arch: LinuxArch, files: string[]): void
@@ -326,13 +328,13 @@ export async function driveLinuxRun({ gh, repo, tag, app, arch, start, wait, dow
   if (start === 'dispatch') {
     id = dispatchLinux(gh, repo, version, arch)
     log(`Started Release Linux for ${tag} (${arch}).`)
-  } else if ('run' in start) {
+  } else if (start !== 'published') {
     id = start.run
   } else {
     let run: WorkflowRun | undefined
     for (let attempt = 0; attempt < findAttempts && !run; attempt++) {
       if (attempt) await sleep(interval)
-      run = publishedRun(gh, repo, LINUX_WORKFLOW, tag, start.published)
+      run = publishedRun(gh, repo, LINUX_WORKFLOW, tag, commit)
     }
     if (!run) throw new Error(`No Release Linux run for ${tag} showed up in ${Math.round(findAttempts * interval / 1000)}s (gh run list --repo ${repo} --workflow ${LINUX_WORKFLOW}).`)
     id = String(run.databaseId)
@@ -354,11 +356,15 @@ export async function driveLinuxRun({ gh, repo, tag, app, arch, start, wait, dow
   // One artifact a download, each into its own folder: gh puts a lone artifact's files straight in --dir, several in a
   // folder each, so asking for them together would leave them where one arch's run can't find them.
   for (const a of arches) {
+    const dir = `${downloads}/${linuxArtifact(a)}`
     try {
-      gh.stream(['run', 'download', id, '--repo', repo, '--dir', `${downloads}/${linuxArtifact(a)}`, '--name', linuxArtifact(a)])
+      gh.stream(['run', 'download', id, '--repo', repo, '--dir', dir, '--name', linuxArtifact(a)])
     } catch {
       throw new Error(`Downloading Release Linux's ${a} packages failed (${linuxArtifact(a)} of ${url}).`)
     }
+    // A dispatch's head is the workflow, not the build. Check every artifact before signing any.
+    const built = readReceipt(`${dir}/candidate.txt`)
+    if (built !== `${tag} ${commit} ${a}`) throw new Error(`Expected ${tag} ${commit} ${a}, found ${built} in ${url}.`)
   }
   for (const a of arches) {
     const dir = `${downloads}/${linuxArtifact(a)}`

@@ -19,11 +19,18 @@ export function assertCandidate(tree: string, commit: string) {
 
 /** Force both full suites, not remembered passes on similar inputs. Drain both before returning the tree. */
 export async function checkRelease(tree: string, commit: string, publish: boolean, run = pnpm) {
-  await run(tree, 'install', '--frozen-lockfile')
-  await run(tree, 'typecheck')
-  if (!publish) return
+  async function local() {
+    await run(tree, 'install', '--frozen-lockfile')
+    await run(tree, 'typecheck')
+    if (publish) {
+      assertCandidate(tree, commit)
+      await run(tree, 'test', '--force')
+    }
+  }
+  if (!publish) return local()
+  // smoke-remote.ts sends the git commit and needs no installed dependencies here.
   assertCandidate(tree, commit)
-  const results = await Promise.allSettled([run(tree, 'test', '--force'), run(tree, 'smoke:remote', commit, '--force')])
+  const results = await Promise.allSettled([local(), run(tree, 'smoke:remote', commit, '--force')])
   const failures = results.flatMap(result => result.status === 'rejected' ? [result.reason] : [])
   if (failures.length) throw new Error(`Release checks failed on ${commit}: ${failures.join('; ')}`)
   assertCandidate(tree, commit)

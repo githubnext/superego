@@ -1,6 +1,6 @@
 // What `pnpm release` publishes where: one repository for every URL, and the Linux feed only after its packages.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -20,19 +20,36 @@ describe('release checks', () => {
   })
   afterAll(() => rmSync(tree, { recursive: true, force: true }))
 
-  it('starts both full checks together in the installed candidate and waits for both', async () => {
+  it('starts remote smoke alongside install', async () => {
     const calls: string[][] = []
-    let finished = 0
-    await checkRelease(tree, commit, true, async (cwd, ...args) => {
+    const checks = checkRelease(tree, commit, true, async (cwd, ...args) => {
       expect(cwd).toBe(tree)
       calls.push(args)
-      if (calls.length <= 2) return
-      await Promise.resolve()
-      expect(calls).toHaveLength(4)
-      finished++
     })
-    expect(finished).toBe(2)
-    expect(calls).toEqual([['install', '--frozen-lockfile'], ['typecheck'], ['test', '--force'], ['smoke:remote', commit, '--force']])
+    expect(calls).toEqual([['install', '--frozen-lockfile'], ['smoke:remote', commit, '--force']])
+    await checks
+    expect(calls.slice(2)).toEqual([['typecheck'], ['test', '--force']])
+  })
+
+  it('drains remote smoke on setup failure', async () => {
+    await expect(checkRelease(tree, commit, true, async (_, command) => {
+      if (command === 'smoke:remote') await Promise.resolve()
+      throw new Error(command)
+    })).rejects.toThrow(/install.*smoke:remote/)
+  })
+
+  it('requires the published tag and checked-out commit for npm, except on dry runs', () => {
+    const workflow = readFileSync(new URL('../../../.github/workflows/release-npm.yml', import.meta.url), 'utf8')
+    const gate = workflow.split('- name: Verify the gated release before publishing')[1]!.split('- uses:')[0]!
+    expect(gate).toContain('if: ${{ !inputs.dry_run }}')
+    const script = gate.split('run: |')[1]!
+    const verify = (receipt: string) => spawnSync('bash', ['-ec', `gh() { echo "$RECEIPT"; }\n${script}`], {
+      cwd: tree, env: { ...process.env, TAG: 'v1.0.0', RECEIPT: receipt },
+    }).status
+    expect(verify(`v1.0.0 ${commit}`)).toBe(0)
+    expect(verify(`v2.0.0 ${commit}`)).toBe(1)
+    expect(verify('v1.0.0 old')).toBe(1)
+    expect(verify('')).toBe(1)
   })
 
   it.each(['test', 'smoke:remote'])('blocks publication if %s fails', async failed => {
@@ -288,7 +305,7 @@ describe('gh reads', () => {
     const lines: string[] = []
     await driveLinuxRun({
       gh: { read: () => ++listed === 1 ? `\x1b[s${runs}` : runs, stream: () => {} },
-      repo: 'o/r', tag: 'v0.13.0', app, arch: 'both', start: { published: 'abc' }, wait: false, downloads: '/dl', publish: () => {}, sleep: async () => {}, log: (line) => lines.push(line),
+      repo: 'o/r', tag: 'v0.13.0', commit: 'abc', readReceipt: () => '', app, arch: 'both', start: 'published', wait: false, downloads: '/dl', publish: () => {}, sleep: async () => {}, log: (line) => lines.push(line),
     })
     expect(listed).toBe(2)
     expect(lines.at(-1)).toMatch(/--linux-run 42$/)
@@ -305,7 +322,10 @@ describe('driveLinuxRun', () => {
     }
     return { gh, calls }
   }
-  const options = { repo: 'o/r', tag: 'v0.13.0', app, downloads: '/dl', sleep: async () => {}, log: () => {}, interval: 0 }
+  const options = {
+    repo: 'o/r', tag: 'v0.13.0', commit: 'abc', app, downloads: '/dl', sleep: async () => {}, log: () => {}, interval: 0,
+    readReceipt: (path: string) => path.includes('arm64') ? 'v0.13.0 abc arm64' : 'v0.13.0 abc x64',
+  }
   const answer = (runs: () => WorkflowRun[], assets: string[] = [...x64, ...arm64]) => (args: string) => {
     if (args.startsWith('run list')) return JSON.stringify(runs())
     if (args.startsWith('release view')) return assets.join('\n')
@@ -316,7 +336,7 @@ describe('driveLinuxRun', () => {
     let listed = 0
     const { gh, calls } = mockGh(answer(() => ++listed < 3 ? stale('Linux') : [...stale('Linux'), run(42, { headSha: 'abc', url: 'https://run/42' })]))
     const published: [string, string[]][] = []
-    await driveLinuxRun({ ...options, gh, arch: 'both', start: { published: 'abc' }, wait: true, publish: (arch, files) => published.push([arch, files]) })
+    await driveLinuxRun({ ...options, gh, arch: 'both', start: 'published', wait: true, publish: (arch, files) => published.push([arch, files]) })
     expect(calls[0]).toMatch(/--workflow release-linux.yml --event release .*displayTitle/)
     expect(calls.filter((call) => !call.startsWith('run list'))).toEqual([
       'run watch 42 --repo o/r --exit-status',
@@ -332,8 +352,20 @@ describe('driveLinuxRun', () => {
 
   it('does not watch, download or publish if only other tags appear', async () => {
     const { gh, calls } = mockGh(answer(() => stale('Linux')))
-    await expect(driveLinuxRun({ ...options, gh, arch: 'both', start: { published: 'abc' }, wait: true, publish: () => { throw new Error('published') } })).rejects.toThrow('No Release Linux run')
+    await expect(driveLinuxRun({ ...options, gh, arch: 'both', start: 'published', wait: true, publish: () => { throw new Error('published') } })).rejects.toThrow('No Release Linux run')
     expect(calls.every(call => call.startsWith('run list'))).toBe(true)
+  })
+
+  it.each(['', 'v0.13.0 old arm64', 'v0.12.0 abc arm64', 'v0.13.0 abc x64'])('rejects a bad second artifact before signing either (%s)', async receipt => {
+    for (const start of ['dispatch', { run: '77' }] as const) {
+      const { gh } = mockGh(() => '{"workflow_run_id":77}')
+      const published: string[] = []
+      await expect(driveLinuxRun({ ...options, gh, arch: 'both', start, wait: true,
+        readReceipt: path => path.endsWith('arm64/candidate.txt') ? receipt : options.readReceipt(path),
+        publish: arch => published.push(arch),
+      })).rejects.toThrow('Expected v0.13.0 abc arm64')
+      expect(published).toEqual([])
+    }
   })
 
   it('uses the returned dispatch id even when another identical build starts later', async () => {
@@ -369,13 +401,13 @@ describe('driveLinuxRun', () => {
   it('leaves the run with --no-wait-linux', async () => {
     const lines: string[] = []
     const { gh, calls } = mockGh(answer(() => [run(42)]))
-    await driveLinuxRun({ ...options, gh, arch: 'both', start: { published: 'abc' }, wait: false, publish: () => { throw new Error('published') }, log: (line) => lines.push(line) })
+    await driveLinuxRun({ ...options, gh, arch: 'both', start: 'published', wait: false, publish: () => { throw new Error('published') }, log: (line) => lines.push(line) })
     expect(calls.every((call) => call.startsWith('run list'))).toBe(true)
     expect(lines.at(-1)).toMatch(/pnpm release 0.13.0 --linux-run 42$/)
   })
 
   it('says what failed: no run, a failed run, its download, publishing, or packages missing', async () => {
-    const drive = (gh: Gh, publish = () => {}) => driveLinuxRun({ ...options, gh, arch: 'both', start: { published: 'abc' }, wait: true, findAttempts: 3, publish })
+    const drive = (gh: Gh, publish = () => {}) => driveLinuxRun({ ...options, gh, arch: 'both', start: 'published', wait: true, findAttempts: 3, publish })
     const runs = () => [run(42, { url: 'https://run/42' })]
     await expect(drive(mockGh(answer(() => [])).gh)).rejects.toThrow('No Release Linux run for v0.13.0 showed up')
     await expect(drive(mockGh(answer(runs), ['watch']).gh)).rejects.toThrow('Release Linux failed for v0.13.0: https://run/42 (gh run view 42 --repo o/r --log-failed).')

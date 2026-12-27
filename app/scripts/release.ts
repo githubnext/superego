@@ -173,12 +173,13 @@ function signRemotely(appImage: string): string {
  * end (unless `--no-wait-linux`), its packages downloaded, each AppImage signed on the signing machine, its feed
  * written, all uploaded, and the release checked for them. Exits non-zero, saying what failed, if any of it does.
  */
-async function linuxPackages(start: { published: string } | 'dispatch' | { run: string }, commit: string) {
+async function linuxPackages(start: 'published' | 'dispatch' | { run: string }, commit: string) {
   const downloads = mkdtempSync(join(tmpdir(), `superego-release-${tag}-linux-`))
   try {
     const publicKey = appPublicKey(commit)
     await driveLinuxRun({
-      gh, repo, tag, app, arch: typeof start === 'object' && 'published' in start ? 'both' : arch, start, wait: linux !== 'no-wait', downloads,
+      gh, repo, tag, commit, app, arch: start === 'published' ? 'both' : arch, start, wait: linux !== 'no-wait', downloads,
+      readReceipt: path => readFileSync(path, 'utf8').trim(),
       publish: (linuxArch: LinuxArch, files: string[]) => {
         for (const file of files) if (!existsSync(file)) throw new Error(`The run's ${linuxArch} packages have no ${basename(file)}.`)
         const [appImage, ...rest] = files as [string, ...string[]]
@@ -189,7 +190,7 @@ async function linuxPackages(start: { published: string } | 'dispatch' | { run: 
     })
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    fail(`\n${typeof start === 'object' && 'published' in start ? `${tag} is released, but its Linux packages aren't: ` : ''}${message}\nThe packages downloaded, if any: ${downloads}\nOnce it's fixed: pnpm release ${version} --linux-only [--arch x64|arm64]`)
+    fail(`\n${start === 'published' ? `${tag} is released, but its Linux packages aren't: ` : ''}${message}\nThe packages downloaded, if any: ${downloads}\nOnce it's fixed: pnpm release ${version} --linux-only [--arch x64|arm64]`)
   }
   rmSync(downloads, { recursive: true, force: true })
 }
@@ -230,7 +231,7 @@ async function build(commit: string, packageArgs: string[], made: (dist: string)
   const appDir = join(tree, 'app')
   await stage('electron-vite build', () => run('pnpm', ['exec', 'electron-vite', 'build'], appDir))
   await stage('package', () => execFileSync('node', ['scripts/package.ts', '--version', version, ...packageArgs], { cwd: appDir, stdio: 'inherit', env }))
-  if (publish) assertCandidate(tree, commit)
+  if (publish || out) assertCandidate(tree, commit)
   return { tree, files: made(join(appDir, 'dist')) }
 }
 
@@ -276,6 +277,7 @@ if (process.platform === 'linux') {
     if (out) {
       mkdirSync(out, { recursive: true })
       for (const file of packages) copyFileSync(file, join(out, basename(file)))
+      writeFileSync(join(out, 'candidate.txt'), `${tag} ${commit} ${process.arch}\n`)
       run('git', ['worktree', 'remove', '--force', tree])
       console.log(`\nBuilt, not published, into ${out}:\n  ${packages.map((file) => basename(file)).join('\n  ')}`)
       process.exit(0)
@@ -325,14 +327,16 @@ writeFileSync(notesFile, release.github)
 // The feed, as the newest release's asset: the zip it names is this release's.
 const feed = join(tree, 'update.json')
 writeFileSync(feed, release.feed)
+const receipt = join(tree, 'candidate.txt')
+writeFileSync(receipt, `${tag} ${commit}\n`)
 try {
   run('git', ['push', 'origin', `${commit}:refs/heads/main`, `refs/tags/${tag}`])
-  run('gh', ['release', 'create', tag, zip, feed, '--verify-tag', '--latest', '--title', `Superego ${version}`, '--notes-file', notesFile])
+  run('gh', ['release', 'create', tag, zip, feed, receipt, '--verify-tag', '--latest', '--title', `Superego ${version}`, '--notes-file', notesFile])
 } catch (error) {
   console.error(`\nPublishing failed. The notarized zip is kept: ${zip}`)
   console.error(`Fix what's wrong above, then by hand (the tag is made${succeeds('git', ['ls-remote', '--exit-code', 'origin', `refs/tags/${tag}`]) ? ' and pushed' : ', not pushed'}):`)
   console.error(`  git push origin ${commit}:refs/heads/main refs/tags/${tag}`)
-  console.error(`  gh release create ${tag} ${zip} ${feed} --verify-tag --latest --title "Superego ${version}" --notes-file ${notesFile}`)
+  console.error(`  gh release create ${tag} ${zip} ${feed} ${receipt} --verify-tag --latest --title "Superego ${version}" --notes-file ${notesFile}`)
   console.error(`  git worktree remove --force ${tree}`)
   throw error
 }
@@ -347,5 +351,5 @@ try {
   npmFailed = (error as Error).message
   console.error(`\n${tag} isn't on npm: ${npmFailed}\n`)
 }
-await linuxPackages({ published: commit }, commit)
+await linuxPackages('published', commit)
 if (npmFailed) fail(`\n${tag} is released, but its npm package isn't: ${npmFailed}`)

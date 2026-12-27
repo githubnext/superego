@@ -59,6 +59,8 @@ jobs:
           pnpm release "$VERSION" --no-publish --out "$RUNNER_TEMP/packages"
         env:
           VERSION: ${{ inputs.version || github.event.release.tag_name }}
+      # --out records the actual packaging worktree, not the workflow's HEAD.
+      - run: test -s "$RUNNER_TEMP/packages/candidate.txt"
       - uses: actions/upload-artifact@v4
         with:
           name: superego-linux-${{ matrix.arch }}
