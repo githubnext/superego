@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Profiles can declare multiple compatible agents (for example `agent: ['superego', 'claude-agent', 'antigravity-agent']`), inherited through `extends` so custom Lead profiles keep runtime flexibility, and the model picker only offers runtimes compatible with the picked profile.
 - Antigravity shows a Superego tool it ran without reporting it right away, not only once the turn ends.
 - Lead's board no longer closes itself just after a Lead starts its first lane.
 - In iPad portrait, scrolling panes and Thread start nearly full width and scroll together unless you pin Thread.

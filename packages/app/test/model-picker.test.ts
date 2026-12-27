@@ -21,6 +21,26 @@ describe('the model menu', () => {
     ])
   })
 
+  it('filters groups strictly by allowed agent runtimes (none, allowlist with native, and external-only allowlist)', () => {
+    const withAgents: ModelCatalog = {
+      ...catalog,
+      agents: [
+        { kind: 'claude-agent', title: 'Claude Agent', description: 'Claude', profile: 'claude', models: [{ value: 'claude-agent/sonnet', label: 'Sonnet', thinking: [] }] },
+        { kind: 'antigravity-agent', title: 'Antigravity', description: 'Agy', profile: 'antigravity', models: [{ value: 'antigravity-agent/gemini', label: 'Gemini', thinking: [] }] },
+        { kind: 'other-agent', title: 'Other', description: 'Other', profile: 'other', models: [{ value: 'other-agent/big', label: 'Big', thinking: [] }] },
+      ],
+    }
+    expect(layout(modelGroups(withAgents, { nullLabel: 'Default', agents: 'none' }))).toEqual([
+      ['', ['null']], ['Favourites', ['a/two*']], ['A', ['a/one']], ['B', ['b/three']],
+    ])
+    expect(layout(modelGroups(withAgents, { nullLabel: 'Default', agents: { allow: ['claude-agent', 'antigravity-agent'], native: true } }))).toEqual([
+      ['', ['null']], ['Favourites', ['a/two*']], ['Claude Agent', ['claude-agent/sonnet']], ['Antigravity', ['antigravity-agent/gemini']], ['A', ['a/one']], ['B', ['b/three']],
+    ])
+    expect(layout(modelGroups(withAgents, { nullLabel: 'Default', agents: { allow: ['claude-agent', 'antigravity-agent'], native: false } }))).toEqual([
+      ['', ['null']], ['Claude Agent', ['claude-agent/sonnet']], ['Antigravity', ['antigravity-agent/gemini']],
+    ])
+  })
+
   it('keeps each row where it was as it opened, whatever is starred since', () => {
     const placed = catalog.favourites!
     // a/one starred, a/two unstarred: each keeps its place, its star saying how it stands now.

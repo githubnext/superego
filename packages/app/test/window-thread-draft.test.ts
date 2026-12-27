@@ -528,15 +528,15 @@ it('handles unavailable choices and stale-catalog rejections without misleading 
   await new Promise((r) => setTimeout(r, 30))
   expect($('.thread-draft__summary')?.textContent).toBe('Lead on Claude Agent · Sonnet · Claude Code sign-in')
 
-  // Custom native profile stays respected when picking a vendor model: daemon rejects the mismatch instead of overwriting profile.
+  // Custom native profile strictly hides vendor models from the picker instead of letting you click an incompatible model.
   await ui.window!.click('.thread-draft [aria-label="Profile"]')
   await pick('custom')
   await ui.until(() => chip('Profile') === 'custom', 'custom profile picked')
   await ui.window!.click('.thread-draft [aria-label="Model"]')
-  await ui.until(() => $$('.model-picker__item').some((el) => el.textContent === 'Sonnet'), 'Sonnet listed')
-  $$('.model-picker__item').find((el) => el.textContent === 'Sonnet')!.click()
-  await ui.until(() => Boolean($('.thread-draft__error')?.textContent?.includes('The custom profile runs on Superego, not Claude Agent')), 'custom profile mismatch surfaced')
+  await ui.until(() => $$('.model-picker__item').length > 0, 'model picker open')
+  expect($$('.model-picker__item').some((el) => el.textContent === 'Sonnet')).toBe(false)
   expect(chip('Profile')).toBe('custom')
+  await ui.key('escape')
 
   // Switch back to lead, type a draft, then simulate stale-catalog rejection on thread.start: draft preserved and refreshed.
   await ui.window!.click('.thread-draft [aria-label="Profile"]')

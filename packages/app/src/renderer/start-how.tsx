@@ -1,10 +1,11 @@
 // How a thread is to start: its profile, model and thinking, as New thread (NewThread.tsx) and a draft (thread-draft.tsx)
 // pick them. `useStartHow` asks the machine for its models, the folder's profiles, and the daemon's own `thread.resolve`
-// prediction for the current picks (falling back only on older daemons without `thread.resolve`). Bundled Lead
-// (`flexibleRole`) stays intact when picking compatible Claude Agent or Antigravity models; explicitly pinned custom
-// profiles are respected; unavailable combinations surface clearly without misleading fallback.
+// prediction for the current picks (falling back only on older daemons without `thread.resolve`). Multi-runtime
+// profiles (`ProfileInfo.agents` / `flexibleRole`) stay intact when picking compatible models; single-runtime profiles
+// strictly filter the model picker; unavailable combinations surface clearly without misleading fallback.
 import { useEffect, useRef, useState } from 'react'
 import {
+  NATIVE_AGENT,
   nearestThinking,
   shipsWithApp,
   PROJECTS,
@@ -21,7 +22,7 @@ import { CaretDownIcon, Menu } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { has, machine as client, useSettings, useValue } from './client.ts'
 import { isLive } from './machine-state.ts'
-import { ModelPicker, withFavourites } from './model-picker.tsx'
+import { ModelPicker, withFavourites, type ModelPickerAgents } from './model-picker.tsx'
 import type { Picked } from './places.ts'
 import { NO_PROFILE, profileOf, profileParams, ProfileMenu } from './profile-pick.tsx'
 import { useApp, useRegistry } from './registry.tsx'
@@ -34,7 +35,26 @@ const NO_CATALOG: ModelCatalog = { models: [], default: { thinking: null } }
 
 export const NO_PICKS: StartHow = { profile: null, model: null, thinking: null }
 
-const isBundledLead = (p: ProfileInfo | undefined) => Boolean(p && shipsWithApp(p) && p.name === 'lead' && !p.agent)
+const LEGACY_FLEXIBLE_AGENTS = [NATIVE_AGENT, 'claude-agent', 'antigravity-agent'] as const
+
+/** Allowed runtime names for a picked profile, or `undefined` when unrestricted (no profile or unallowed project profile). */
+function profileAllowedRuntimes(p: ProfileInfo | undefined): readonly string[] | undefined {
+  if (!p) return undefined
+  if (p.agents?.length) return p.agents
+  if (p.agent) return [p.agent]
+  if (p.flexibleRole || (shipsWithApp(p) && p.name === 'lead')) return LEGACY_FLEXIBLE_AGENTS
+  if (!p.allowed) return undefined
+  return [NATIVE_AGENT]
+}
+
+function modelPickerAgentsFor(runtimes: readonly string[] | undefined): ModelPickerAgents {
+  if (!runtimes) return 'all'
+  const native = runtimes.includes(NATIVE_AGENT)
+  const external = runtimes.filter((r) => r !== NATIVE_AGENT)
+  if (!external.length) return 'none'
+  if (!native && external.length === 1) return { only: external[0]! }
+  return { allow: external, native }
+}
 
 type Failure = { kind?: string; message: string; hint?: string }
 
@@ -283,10 +303,10 @@ export function useStartHow({ machine, cwd, how, setHow, source, conversation = 
   const legacyAgentModel = unresolved ? (agentOf(model) ?? (model === null && !legacyRuns ? legacyDefaultKind : undefined)) : undefined
 
   // Include a pending vendor kind profile (not yet created on disk) so ProfileSelect/ProfileMenu can display it.
-  const pendingProfile = resolution?.profile && !found?.some((p) => p.name === resolution.profile!.name)
+  const pendingProfile: ProfileInfo | undefined = resolution?.profile && !found?.some((p) => p.name === resolution.profile!.name)
     ? { name: resolution.profile.name, scope: resolution.profile.scope, dir: '', allowed: true, ...(resolution.agent ? { agent: resolution.agent } : {}) }
     : unresolved && legacyAgentModel && !found?.some((p) => p.name === legacyAgentModel.profile)
-      ? { name: legacyAgentModel.profile, scope: 'user' as const, dir: '', allowed: true, agent: legacyAgentModel.kind }
+      ? { name: legacyAgentModel.profile, scope: 'user', dir: '', allowed: true, agent: legacyAgentModel.kind }
       : undefined
   const profileList = found && pendingProfile ? [...found, pendingProfile] : found
 
@@ -299,16 +319,17 @@ export function useStartHow({ machine, cwd, how, setHow, source, conversation = 
 
   const pickedName = resolution?.profile?.name ?? profileOf(shownProfile, fallback)
   const picked = profileList?.find((p) => p.name === pickedName)
-  /** Whether the resolved profile is a runtime-flexible role (bundled Lead) rather than pinned to one runtime. */
-  const isFlexible = resolution
-    ? Boolean(resolution.flexibleRole)
-    : isBundledLead(picked)
   /** Whether the resolved profile is an implicit vendor-kind profile rather than an explicit or folder pin. */
   const implicitKindProfile = resolution
     ? resolution.profileFrom === 'kind'
     : Boolean(unresolved && !legacyRuns && legacyAgentModel)
-  /** The external agent kind an explicitly or folder-pinned profile is locked to; its models alone are offered. */
-  const pickedKind = implicitKindProfile ? undefined : picked?.agent
+  /** Allowed runtimes for an explicitly or folder-pinned profile; `undefined` when unrestricted. */
+  const pickedRuntimes = implicitKindProfile ? undefined : profileAllowedRuntimes(picked)
+  /** Whether the resolved profile is a multi-runtime flexible profile rather than pinned to one runtime. */
+  const isFlexible = resolution
+    ? Boolean(resolution.flexibleRole)
+    : Boolean(picked?.flexibleRole || (pickedRuntimes && pickedRuntimes.length > 1))
+  const modelPickerAgents = modelPickerAgentsFor(pickedRuntimes)
 
   // Effective model, thinking levels, and default labels from `thread.resolve` (or legacy fallback on older daemons).
   const effectiveModelValue = resolution
@@ -324,18 +345,19 @@ export function useStartHow({ machine, cwd, how, setHow, source, conversation = 
     : unresolved
       ? (legacyAgentModel
           ? (legacyAgentModel.models.find((m) => m.value === (model ?? models?.default.model))?.thinking ?? [])
-          : pickedKind
+          : pickedRuntimes && !pickedRuntimes.includes(NATIVE_AGENT)
             ? []
             : (models?.models.find((m) => m.value === (model ?? models?.default.model))?.thinking ?? []))
       : (effectiveFound?.entry.thinking ?? [])
 
   const machineDefaultFound = findCatalogModel(models, models?.default.model)
+  const machineDefaultRuntime = machineDefaultFound ? (machineDefaultFound.agent?.kind ?? NATIVE_AGENT) : undefined
   const defaultName = resolution
     ? (model === null
         ? (resolution.available ? effectiveModelLabel : undefined)
-        : (machineDefaultFound && (!pickedKind || machineDefaultFound.agent?.kind === pickedKind) ? machineDefaultFound.entry.label : undefined))
+        : (machineDefaultFound && (!pickedRuntimes || pickedRuntimes.includes(machineDefaultRuntime!)) ? machineDefaultFound.entry.label : undefined))
     : unresolved
-      ? (machineDefaultFound && (pickedKind ? machineDefaultFound.agent?.kind === pickedKind : !legacyDefaultKind || (model === null && !legacyRuns))
+      ? (machineDefaultFound && (pickedRuntimes ? pickedRuntimes.includes(machineDefaultRuntime!) : !legacyDefaultKind || (model === null && !legacyRuns))
           ? machineDefaultFound.entry.label
           : undefined)
       : undefined
@@ -381,7 +403,7 @@ export function useStartHow({ machine, cwd, how, setHow, source, conversation = 
     unknown: Boolean(place && (place.description ? !place.description.models : place.error)),
     shownProfile,
     picked,
-    pickedKind,
+    modelPickerAgents,
     levels,
     defaultLabel,
     defaultName,
@@ -391,22 +413,21 @@ export function useStartHow({ machine, cwd, how, setHow, source, conversation = 
     refresh() {
       setNonce((n) => n + 1)
     },
-    /** Pick a model: preserve bundled Lead and explicit profiles; only legacy daemons without `thread.resolve` need an explicit kind profile. */
+    /** Pick a model: preserve flexible and explicit profiles; only legacy daemons without `thread.resolve` need an explicit kind profile. */
     pickModel(value: string | null) {
       const kind = agentOf(value)
       setHow((was) => {
-        const keepProfile = !resolveUnsupported || !kind || isFlexible || pickedKind === kind.kind || (was.profile !== null && was.profile !== NO_PROFILE)
+        const keepProfile = !resolveUnsupported || !kind || isFlexible || pickedRuntimes?.includes(kind.kind) || (was.profile !== null && was.profile !== NO_PROFILE)
         return { ...was, model: value, thinking: null, ...(!keepProfile ? { profile: kind.profile } : {}) }
       })
     },
-    /** Pick a profile: clear an incompatible model unless moving to bundled Lead with a compatible vendor model. */
+    /** Pick a profile: keep the picked model only if its runtime is allowed by the next profile. */
     pickProfile(name: string | null) {
       const next = profileList?.find((p) => p.name === profileOf(name, fallback))
-      const kind = next?.agent
-      const nextFlexible = isBundledLead(next)
+      const nextRuntimes = profileAllowedRuntimes(next)
       setHow((was) => {
-        const modelKind = agentOf(was.model)?.kind
-        const compatible = !was.model || modelKind === kind || (nextFlexible && (!modelKind || modelKind === 'claude-agent' || modelKind === 'antigravity-agent'))
+        const modelRuntime = was.model ? (agentOf(was.model)?.kind ?? NATIVE_AGENT) : undefined
+        const compatible = !modelRuntime || !nextRuntimes || nextRuntimes.includes(modelRuntime)
         return { ...was, profile: name, ...(!compatible ? { model: null, thinking: null } : {}) }
       })
     },
@@ -480,7 +501,7 @@ export function StartChips({ machine, start, disabled, profile = true, place = f
       {profile && start.profiles && <ProfileMenu profiles={start.profiles} fallback={start.fallback} value={start.shownProfile} onChange={start.pickProfile} disabled={disabled} />}
       <ModelPicker chip label="Model" catalog={models} value={model}
         nullLabel={start.defaultLabel} nullShown={nullShown} placeholder={start.modelsAsked ? 'No models' : 'Loading…'}
-        agents={start.pickedKind ? { only: start.pickedKind } : 'all'} {...machine.id === 'local' ? {} : { where: `on ${machine.label}` }}
+        agents={start.modelPickerAgents} {...machine.id === 'local' ? {} : { where: `on ${machine.label}` }}
         disabled={disabled} onChange={start.pickModel} {...modelsOf(start, place)} />
       {models && levels.length > 0 && (
         <Menu.Root>
