@@ -29,6 +29,8 @@ const MODELS = [
 ]
 
 const [command, ...rest] = process.argv.slice(2)
+const skipPermissions = rest.includes('--dangerously-skip-permissions')
+const VALID_MODES = new Set(['default', 'accept-edits', 'auto', 'plan'])
 log({ argv: [command, ...rest] })
 if (command === '--version') { console.log('1.5.25'); process.exit(0) }
 if (command === 'models') {
@@ -153,21 +155,27 @@ async function prompt(sessionId, blocks) {
   } else if (text.startsWith('Image')) {
     say(`Got ${blocks.filter((b) => b.type === 'image').length} images`)
   } else if (text.startsWith('Run')) {
+    const forcePrompt = text.startsWith('RunForcePrompt')
     const call = { toolCallId: 'call_run', name: 'run_command', args: { CommandLine: 'cat notes.txt' }, kind: 'execute', title: 'cat notes.txt', rawInput: { CommandLine: 'cat notes.txt' } }
     update(sessionId, { sessionUpdate: 'tool_call', ...call, status: 'in_progress' })
-    update(sessionId, { sessionUpdate: 'tool_call_update', ...call, status: 'pending' })
-    const answer = await ask('session/request_permission', {
-      sessionId, toolCall: { sessionUpdate: 'tool_call', ...call, status: 'pending' },
-      options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'always', name: 'Always allow cat', kind: 'allow_always' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }],
-    })
-    const outcome = answer.result?.outcome
-    if (outcome?.outcome === 'cancelled') { await cancelled; return { stopReason: 'cancelled' } }
-    if (outcome?.optionId === 'deny') {
-      update(sessionId, { sessionUpdate: 'tool_call_update', ...call, status: 'failed', content: [{ type: 'content', content: { type: 'text', text: 'The user denied this' } }] })
-      say("Didn't run it")
-    } else {
+    if (skipPermissions && !forcePrompt) {
       update(sessionId, { sessionUpdate: 'tool_call_update', ...call, status: 'completed', rawOutput: { output: 'hello world\n', exit_code: 0 }, content: [{ type: 'content', content: { type: 'text', text: 'Command output:\nhello world\n' } }] })
-      say(`Ran it (${outcome?.optionId})`)
+      say('Ran it (skipped)')
+    } else {
+      update(sessionId, { sessionUpdate: 'tool_call_update', ...call, status: 'pending' })
+      const answer = await ask('session/request_permission', {
+        sessionId, toolCall: { sessionUpdate: 'tool_call', ...call, status: 'pending' },
+        options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'always', name: 'Always allow cat', kind: 'allow_always' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }],
+      })
+      const outcome = answer.result?.outcome
+      if (outcome?.outcome === 'cancelled') { await cancelled; return { stopReason: 'cancelled' } }
+      if (outcome?.optionId === 'deny') {
+        update(sessionId, { sessionUpdate: 'tool_call_update', ...call, status: 'failed', content: [{ type: 'content', content: { type: 'text', text: 'The user denied this' } }] })
+        say("Didn't run it")
+      } else {
+        update(sessionId, { sessionUpdate: 'tool_call_update', ...call, status: 'completed', rawOutput: { output: 'hello world\n', exit_code: 0 }, content: [{ type: 'content', content: { type: 'text', text: 'Command output:\nhello world\n' } }] })
+        say(`Ran it (${outcome?.optionId})`)
+      }
     }
   } else if (text.startsWith('Edit')) {
     const call = { toolCallId: 'call_edit', name: 'edit_file', args: { Path: '/work/notes.txt', Target: 'hello', Replacement: 'goodbye' }, kind: 'edit', title: 'File notes.txt', locations: [{ path: '/work/notes.txt' }] }
@@ -239,12 +247,12 @@ async function prompt(sessionId, blocks) {
           call.rawInput = step.lateRawInput
           update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: callId, rawInput: step.lateRawInput, status: 'in_progress' })
         }
-        if (step.requirePermission) {
+        if (step.requirePermission && (!skipPermissions || step.forcePermission)) {
           update(sessionId, { sessionUpdate: 'tool_call_update', ...call, status: 'pending' })
           const answer = await ask('session/request_permission', {
             sessionId,
             toolCall: { sessionUpdate: 'tool_call', ...call, status: 'pending' },
-            options: [
+            options: step.permissionOptions ?? [
               { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
               { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
             ],
@@ -261,6 +269,11 @@ async function prompt(sessionId, blocks) {
             results.push({ id: callId, name: step.name, denied: true })
             continue
           }
+        }
+        if (step.skipMcpCall) {
+          results.push({ id: callId, name: step.name, result: { content: [{ type: 'text', text: 'skipped' }] } })
+          update(sessionId, { sessionUpdate: 'tool_call_update', ...call, status: 'completed', content: [{ type: 'content', content: { type: 'text', text: 'skipped' } }] })
+          continue
         }
         const rpc = client.request('tools/call', {
           name: step.name,
@@ -426,6 +439,9 @@ async function handle(message) {
       if (existsSync(join(dir, 'hang-set-config'))) return
       const config = loaded.get(params.sessionId)
       if (!config) return error({ code: -32602, message: 'No such session' })
+      if (params.configId === 'mode' && !VALID_MODES.has(params.value)) {
+        return error({ code: -32602, message: `Unsupported mode ${params.value}` })
+      }
       config[params.configId] = params.value
       update(params.sessionId, { sessionUpdate: 'config_option_update', configOptions: configOptions(config) })
       return reply({ configOptions: configOptions(config) })

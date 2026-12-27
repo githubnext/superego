@@ -566,7 +566,38 @@ describe('setup', () => {
 
   it("refuses a profile's antigravityAgent it can't run with", async () => {
     await start({ profile: profileOf({ mode: 'yolo' }) })
-    await expect(d!.reload()).rejects.toThrow(/antigravityAgent.mode is one of default, accept-edits, auto, plan/)
+    await expect(d!.reload()).rejects.toThrow(/antigravityAgent.mode is one of default, accept-edits, auto, plan, bypass-permissions/)
+  })
+
+  it('runs bypass-permissions with --dangerously-skip-permissions without sending an invalid ACP mode and recycles across mode switches', async () => {
+    await start({ idleMs: 60_000 })
+    const thread = await d!.thread(undefined, { cwd })
+
+    // Turn 1 in default machine mode (`auto`): spawns without --dangerously-skip-permissions and sets ACP mode to auto.
+    expect((await d!.send(thread, 'Count')).status.msg).toBe('Turn 1 of this session')
+    expect(fake.spawns()).toBe(1)
+    expect(fake.log().filter((m) => Array.isArray(m.argv) && m.argv[0] === 'acp').at(-1)?.argv).toEqual(['acp'])
+    expect(fake.calls('session/set_config_option')).toContainEqual({ sessionId: expect.any(String), configId: 'mode', value: 'auto' })
+
+    // Switch machine setting to bypass-permissions: recycles process with --dangerously-skip-permissions, resumes session,
+    // never sends bypass-permissions to set_config_option, and runs commands without asking.
+    await d!.call('settings.set', { key: SETTINGS.mode, value: 'bypass-permissions' })
+    expect((await d!.send(thread, 'Run')).status.msg).toBe('Ran it (skipped)')
+    expect(fake.spawns()).toBe(2)
+    expect(fake.calls('session/resume')).toHaveLength(1)
+    expect(fake.log().filter((m) => Array.isArray(m.argv) && m.argv[0] === 'acp').at(-1)?.argv).toEqual(['acp', '--dangerously-skip-permissions'])
+    expect(fake.calls('session/set_config_option').some((c) => c.value === 'bypass-permissions')).toBe(false)
+
+    // Defense-in-depth: even if agy emits a residual session/request_permission while in bypass-permissions, auto-approve it.
+    expect((await d!.send(thread, 'RunForcePrompt')).status.msg).toBe('Ran it (allow)')
+    expect(fake.spawns()).toBe(2)
+
+    // Switch back to auto: recycles back without --dangerously-skip-permissions and resumes the same session.
+    await d!.call('settings.set', { key: SETTINGS.mode, value: 'auto' })
+    expect((await d!.send(thread, 'Count')).status.msg).toBe('Turn 4 of this session')
+    expect(fake.spawns()).toBe(3)
+    expect(fake.calls('session/resume')).toHaveLength(2)
+    expect(fake.log().filter((m) => Array.isArray(m.argv) && m.argv[0] === 'acp').at(-1)?.argv).toEqual(['acp'])
   })
 
   it('runs profile-free Antigravity threads via starting hook without creating or loading an antigravity profile', async () => {

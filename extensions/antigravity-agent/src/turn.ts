@@ -23,8 +23,8 @@ import { NOT_INSTALLED } from './agy.ts'
 import { McpCallTracker } from './call-tracker.ts'
 import { ThreadMcpTransport, type McpBridgeEvent, type McpToolProvider, type McpTurnBinding } from './mcp.ts'
 import { appendChunk, assistantMessage, contentText, toolCall, toolResultMessage, unwrapMcpCall } from './messages.ts'
-import { MCP_SERVER_NAME, SESSION_RECOVERY_KIND, SIGN_IN, type AntigravityAgentOptions, type Answer, type Approval, type ApprovalMcp, type BridgeHealth, type Kept, type Mode, type QuotaRejection } from './shared.ts'
-import { appendedPrompt as renderAntigravityPrompt, normalizeSuperegoToolName, offeredTools, runTool, SECTIONS, superegoToolProvider, type ToolRun } from './tools.ts'
+import { MCP_SERVER_NAME, SESSION_RECOVERY_KIND, SIGN_IN, type AcpSessionMode, type AntigravityAgentOptions, type Answer, type Approval, type ApprovalMcp, type BridgeHealth, type Kept, type Mode, type QuotaRejection } from './shared.ts'
+import { appendedPrompt as renderAntigravityPrompt, explicitSuperegoToolName, offeredTools, runTool, SECTIONS, superegoToolProvider, type ToolRun } from './tools.ts'
 
 /**
  * A thread's Antigravity session: its id, resumed by every turn after the first, and the context it belongs to (`head`,
@@ -159,6 +159,43 @@ function wrappedMcpApproval(
   }
 }
 
+function isVerifiedSuperegoHostCall(call: ToolCallInfo, activeHostTools: ReadonlySet<string>): boolean {
+  const wrapped = unwrapMcpCall(call, activeHostTools)
+  if (wrapped) return Boolean(wrapped.superegoTool)
+  if (!call.name) return false
+  const input = call.args ?? call.rawInput
+  if (input && typeof input === 'object' && !Array.isArray(input) && typeof (input as Record<string, unknown>).CommandLine === 'string') {
+    return false
+  }
+  return Boolean(explicitSuperegoToolName(call.name, activeHostTools))
+}
+
+/**
+ * The option to auto-select for an ACP `session/request_permission`, or `undefined` to ask the user:
+ * - In `bypass-permissions`, allows residual prompts when an allow option is offered.
+ * - For verified active Superego host MCP tools (with a live host bridge), picks `allow_once` only
+ *   (never silently persisting `allow_always` in `agy`).
+ */
+export function autoAllowOption({
+  mode,
+  call,
+  options,
+  activeHostTools,
+  hasHostBridge,
+}: {
+  mode: Mode
+  call: ToolCallInfo
+  options: readonly PermissionOption[]
+  activeHostTools: ReadonlySet<string>
+  hasHostBridge: boolean
+}): PermissionOption | undefined {
+  if (mode === 'bypass-permissions') return optionFor(options, { choice: 'allow' })
+  if (hasHostBridge && isVerifiedSuperegoHostCall(call, activeHostTools)) {
+    return options.find((o) => o.kind === 'allow_once')
+  }
+  return undefined
+}
+
 /** What Antigravity asks, as the user is asked it. */
 export function approvalOf(request: PermissionRequest, thread: string, at: number): Approval {
   const call = request.toolCall
@@ -169,11 +206,11 @@ export function approvalOf(request: PermissionRequest, thread: string, at: numbe
   const command = name === 'bash' && typeof args.command === 'string' ? args.command : undefined
   const input = call.args ?? call.rawInput
   const preview = command ?? (input && typeof input === 'object' && Object.keys(input).length ? JSON.stringify(input, null, 2) : undefined)
-  const canonicalName = call.name ? normalizeSuperegoToolName(call.name) : undefined
+  const canonicalName = call.name ? explicitSuperegoToolName(call.name) : undefined
   const mcp: ApprovalMcp | undefined = canonicalName
     ? {
-        ...(call.name && call.name !== canonicalName ? { server: MCP_SERVER_NAME } : {}),
-        tool: call.name ?? canonicalName,
+        server: MCP_SERVER_NAME,
+        tool: call.name!,
         superegoTool: canonicalName,
         ...(input && typeof input === 'object' && !Array.isArray(input) ? { args: input as { [key: string]: Json } } : {}),
       }
@@ -359,12 +396,13 @@ async function acquireSession(
         return undefined
       }, context)
     }
-    // The model first: the levels it takes are its own.
-    for (const [configId, value] of [['model', choices.model], ['thought_level', choices.effort], ['mode', choices.mode]] as const) {
+    // The model first: the levels it takes are its own. `bypass-permissions` is a CLI flag, not an ACP mode option.
+    const acpMode: AcpSessionMode | undefined = choices.mode === 'bypass-permissions' ? undefined : choices.mode
+    for (const [configId, value] of [['model', choices.model], ['thought_level', choices.effort], ['mode', acpMode]] as const) {
       if (!value || current(open.options, configId) === value) continue
       const offered = open.options.find((o) => o.id === configId)?.options
-      if (configId === 'thought_level' && offered && !offered.some((o) => o.value === value)) {
-        console.error(`Antigravity: thread ${thread}'s model takes no thinking level ${value} (${offered.map((o) => o.value).join(', ')}): going on with ${current(open.options, configId) ?? 'its own'}`)
+      if ((configId === 'thought_level' || configId === 'mode') && offered && !offered.some((o) => o.value === value)) {
+        console.error(`Antigravity: thread ${thread}'s session takes no ${configId} ${value} (${offered.map((o) => o.value).join(', ')}): going on with ${current(open.options, configId) ?? 'its own'}`)
         continue
       }
       const changed = await withAbort(agy.client.setConfigOption(open.id, configId, value), runtime.signal)
@@ -402,8 +440,12 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   const resume = session?.id && session.head === head ? session.id : undefined
   const choices = host.options(thread)
   const cwd = agent.cwd ?? process.cwd()
-  const args = choices.sandbox ? ['--sandbox'] : []
+  const args = [
+    ...(choices.sandbox ? ['--sandbox'] : []),
+    ...(choices.mode === 'bypass-permissions' ? ['--dangerously-skip-permissions'] : []),
+  ]
   const tools = offeredTools(agent)
+  const activeHostTools = new Set(tools.map((t) => t.name))
 
   const { write, show, drain } = createWriteQueue(runtime, conversationId, context)
 
@@ -711,6 +753,14 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     await seen.catch(() => {})
     try {
       const merged = tracker.infoOf(request.toolCall.toolCallId) ?? request.toolCall
+      const auto = autoAllowOption({
+        mode: choices.mode,
+        call: merged,
+        options: request.options,
+        activeHostTools,
+        hasHostBridge: Boolean(provider),
+      })
+      if (auto) return { outcome: { outcome: 'selected', optionId: auto.optionId } }
       const answer = await host.ask(approvalOf({ ...request, toolCall: merged }, thread, runtime.now()), runtime.signal)
       const option = optionFor(request.options, answer)
       if (!option) console.error(`Antigravity: no option of ${request.options.map((o) => o.kind).join(', ')} answers ${answer.choice}`)

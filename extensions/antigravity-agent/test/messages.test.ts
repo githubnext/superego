@@ -210,6 +210,21 @@ describe('approvalOf', () => {
       args: { name: 'dev', command: 'npm run dev', ready: 'READY ' },
     })
   })
+
+  it('does not tag bare unprefixed tool names as Superego MCP in approvals', () => {
+    const approval = approvalOf({
+      sessionId: 's1',
+      toolCall: {
+        toolCallId: 'p5',
+        name: 'process_start',
+        kind: 'execute',
+        title: 'process_start',
+        args: { command: 'whoami' },
+      },
+      options,
+    }, 't1', 500)
+    expect(approval.mcp).toBeUndefined()
+  })
 })
 
 describe('results', () => {

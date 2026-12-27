@@ -7,7 +7,7 @@ import type { AssistantMessage, ToolCall, ToolResultMessage } from '@earendil-wo
 import type { ToolRun } from '@superegotools/daemon/agent-tools'
 import type { PromptUsage, ToolCallContent, ToolCallInfo } from './acp.ts'
 import { MCP_SERVER_NAME } from './mcp.ts'
-import { normalizeSuperegoToolName } from './tools.ts'
+import { normalizeSuperegoToolName, OFFERED } from './tools.ts'
 
 /** The provider and API an Antigravity thread's messages name. */
 export const PROVIDER = 'antigravity-agent'
@@ -48,7 +48,7 @@ export type UnwrappedMcpCall = {
  * Unwrap Antigravity's `call_mcp_tool` ACP wrapper using ONLY structured input fields (never trusting `call.title`
  * or promoting bare tool names without an explicit `server === 'superego'` field).
  */
-export function unwrapMcpCall(call: ToolCallInfo): UnwrappedMcpCall | undefined {
+export function unwrapMcpCall(call: ToolCallInfo, allowed: ReadonlySet<string> = OFFERED): UnwrappedMcpCall | undefined {
   if (call.name !== 'call_mcp_tool') return undefined
   const rawInput = inputOf(call)
   const server = text(rawInput.serverName) ?? text(rawInput.ServerName) ?? text(rawInput.server_name)
@@ -60,7 +60,7 @@ export function unwrapMcpCall(call: ToolCallInfo): UnwrappedMcpCall | undefined 
       ?? rawInput.input ?? rawInput.Input ?? rawInput.params ?? rawInput.Params
       ?? rawInput.toolInput ?? rawInput.tool_input,
   )
-  const superegoTool = server === MCP_SERVER_NAME && tool ? normalizeSuperegoToolName(tool) : undefined
+  const superegoTool = server === MCP_SERVER_NAME && tool ? normalizeSuperegoToolName(tool, allowed) : undefined
   return {
     ...(server ? { server } : {}),
     ...(tool ? { tool } : {}),

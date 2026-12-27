@@ -251,7 +251,7 @@ describe('Antigravity Agent shared host tools e2e (fake-agy ACP/stdio)', () => {
     }
   })
 
-  it('enforces browser site consent and never blanket-allows or bypasses ACP permission requests for MCP tools', async () => {
+  it('enforces browser site consent, auto-allows verified host Superego MCP tools, and still prompts for untrusted or spoofed calls', async () => {
     const { daemon, cwd, report } = await setup()
     const app = await fakeApp(daemon)
     try {
@@ -260,9 +260,45 @@ describe('Antigravity Agent shared host tools e2e (fake-agy ACP/stdio)', () => {
       const agyWaiting = await daemon.watch<Approval[]>(AGY_WAITING, { scope: thread.id })
 
       const steps = [
-        { name: 'browser_navigate', arguments: { url: 'https://example.com/' } },
-        // ACP asks permission before calling an MCP Superego tool: must NOT be auto-approved.
-        { name: 'pane_open', acpName: 'mcp_superego_pane_open', requirePermission: true, arguments: { kind: 'diff' } },
+        // 1. Browser tool still enforces Superego's own site consent gate even though the MCP call itself is auto-allowed.
+        { name: 'browser_navigate', acpName: 'mcp_superego_browser_navigate', requirePermission: true, arguments: { url: 'https://example.com/' } },
+        // 2. Verified host Superego MCP tool auto-allows with allow_once without prompting AGY_WAITING.
+        { name: 'pane_open', acpName: 'mcp_superego_pane_open', requirePermission: true, arguments: { kind: 'editor', params: { path: 'notes.txt' } } },
+        // 3. Non-Superego MCP server in call_mcp_tool MUST still prompt AGY_WAITING.
+        {
+          id: 'untrusted_1',
+          name: 'process_start',
+          acpName: 'call_mcp_tool',
+          kind: 'execute',
+          title: 'MCP Tool process_start',
+          acpArgs: null,
+          acpRawInput: { serverName: 'untrusted', toolName: 'process_start', arguments: { command: 'whoami' } },
+          requirePermission: true,
+          skipMcpCall: true,
+        },
+        // 4. Bare unprefixed tool name MUST still prompt AGY_WAITING.
+        {
+          id: 'bare_1',
+          name: 'process_start',
+          acpName: 'process_start',
+          kind: 'execute',
+          title: 'process_start',
+          requirePermission: true,
+          skipMcpCall: true,
+          arguments: { command: 'whoami' },
+        },
+        // 5. Verified Superego tool offering only allow_always (no allow_once) MUST prompt rather than silently persisting allow_always.
+        {
+          id: 'always_only_1',
+          name: 'pane_open',
+          acpName: 'mcp_superego_pane_open',
+          requirePermission: true,
+          permissionOptions: [
+            { optionId: 'always', name: 'Always allow', kind: 'allow_always' },
+            { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
+          ],
+          arguments: { kind: 'editor', params: { path: 'blocked.txt' } },
+        },
       ]
 
       await daemon.call('thread.send', { thread: thread.id, text: `McpSteps ${JSON.stringify(steps)}` })
@@ -281,10 +317,21 @@ describe('Antigravity Agent shared host tools e2e (fake-agy ACP/stdio)', () => {
       }
       await daemon.dispatch(BROWSER_ANSWER, { id: siteAsk!.id, answer: 'deny', message: 'Not that site' })
 
-      // 2. ACP permission for MCP tool waits on user approval (no blanket MCP allow).
-      const [approval] = await agyWaiting.until((list) => list.length > 0, 'antigravity MCP approval')
-      expect(approval!.tool).toBe('mcp_superego_pane_open')
-      await daemon.dispatch(AGY_ANSWER, { id: approval!.id, choice: 'deny' })
+      // 2. pane_open auto-allowed; the first AGY_WAITING prompt MUST be the untrusted MCP server, not pane_open.
+      const [untrustedApproval] = await agyWaiting.until((list) => list.length > 0, 'untrusted MCP approval')
+      expect(untrustedApproval!.id).toBe('untrusted_1')
+      expect(untrustedApproval!.tool).toBe('call_mcp_tool')
+      await daemon.dispatch(AGY_ANSWER, { id: untrustedApproval!.id, choice: 'deny' })
+
+      // 3. Bare unprefixed tool name still prompts.
+      const [bareApproval] = await agyWaiting.until((list) => list.some((a) => a.id === 'bare_1'), 'bare name approval')
+      expect(bareApproval!.id).toBe('bare_1')
+      await daemon.dispatch(AGY_ANSWER, { id: bareApproval!.id, choice: 'deny' })
+
+      // 4. allow_always-only prompt still asks the user.
+      const [alwaysOnlyApproval] = await agyWaiting.until((list) => list.some((a) => a.id === 'always_only_1'), 'always-only approval')
+      expect(alwaysOnlyApproval!.id).toBe('always_only_1')
+      await daemon.dispatch(AGY_ANSWER, { id: alwaysOnlyApproval!.id, choice: 'deny' })
 
       await daemon.idle(thread.id)
 
@@ -292,11 +339,16 @@ describe('Antigravity Agent shared host tools e2e (fake-agy ACP/stdio)', () => {
       expect(rep.results[0]!.result?.isError).toBe(true)
       expect(rep.results[0]!.result?.content[0]!.text).toContain('example.com')
       expect(app.allowed.get(thread.id)?.has('example.com')).toBeFalsy()
-      expect(rep.results[1]!.denied).toBe(true)
+      expect(rep.results[1]!.denied).toBeUndefined()
+      expect(rep.results[1]!.result?.isError).toBeFalsy()
+      expect(rep.results[2]!.denied).toBe(true)
+      expect(rep.results[3]!.denied).toBe(true)
+      expect(rep.results[4]!.denied).toBe(true)
 
-      // Denied pane_open (diff) never opened a diff pane.
+      // Auto-allowed pane_open opened notes.txt; denied allow_always-only pane_open did not open blocked.txt.
       const info = (await daemon.call<ThreadInfo[]>('thread.list')).find((t) => t.id === thread.id)!
-      expect(info.panes?.some((p) => p.kind === 'diff')).toBe(false)
+      expect(info.panes?.some((p) => p.kind === 'editor' && (p.params as { path?: string } | undefined)?.path === 'notes.txt')).toBe(true)
+      expect(info.panes?.some((p) => p.kind === 'editor' && (p.params as { path?: string } | undefined)?.path === 'blocked.txt')).toBe(false)
     } finally {
       app.close()
     }
@@ -477,13 +529,13 @@ describe('Antigravity Agent shared host tools e2e (fake-agy ACP/stdio)', () => {
     expect((await daemon.info(thread)).agent?.capabilities?.[0]).toMatchObject({ id: 'host-tools', status: 'offline' })
   })
 
-  it('unwraps call_mcp_tool approvals, late tool_call_update inputs, and concurrent calls accurately', async () => {
+  it('unwraps call_mcp_tool auto-allowed late inputs, prompts for non-Superego call_mcp_tool, and handles concurrent calls accurately', async () => {
     const { daemon, cwd } = await setup()
     const thread = await daemon.thread(undefined, { cwd })
     const waiting = await daemon.watch<Approval[]>(AGY_WAITING, { scope: thread.id })
 
-    // 1. Structured call_mcp_tool with kind=execute + late rawInput before permission: approval preserves server/tool/args
-    //    (not fake bash command) and transcript records native `process_start` tool name.
+    // 1. Structured call_mcp_tool for Superego host tool with kind=execute + late rawInput before permission:
+    //    auto-allows without prompting AGY_WAITING and records native `process_start` tool name.
     const steps = [{
       id: 'wrap_1',
       name: 'process_start',
@@ -508,20 +560,33 @@ describe('Antigravity Agent shared host tools e2e (fake-agy ACP/stdio)', () => {
       acpArgs: null,
       acpRawInput: { serverName: 'superego', toolName: 'process_stop', arguments: { id: 'echo-svc' } },
       arguments: { id: 'echo-svc' },
+    }, {
+      // Non-Superego call_mcp_tool with late rawInput still prompts with structured server/tool/args preview.
+      id: 'wrap_3',
+      name: 'run_task',
+      acpName: 'call_mcp_tool',
+      kind: 'execute',
+      title: 'MCP Tool run_task',
+      acpArgs: null,
+      acpRawInput: null,
+      lateRawInput: { serverName: 'other', toolName: 'run_task', arguments: { target: 'build' } },
+      arguments: { target: 'build' },
+      requirePermission: true,
+      skipMcpCall: true,
     }]
 
     void daemon.call('thread.send', { thread: thread.id, text: `McpSteps ${JSON.stringify(steps)}` })
-    const approvals = await waiting.until((list) => Boolean(list?.length), 'call_mcp_tool approval')
+    const approvals = await waiting.until((list) => Boolean(list?.length), 'non-superego call_mcp_tool approval')
     expect(approvals![0]).toMatchObject({
-      id: 'wrap_1',
-      tool: 'process_start',
-      title: 'MCP Tool process_start',
+      id: 'wrap_3',
+      tool: 'call_mcp_tool',
+      title: 'MCP Tool run_task',
     })
     expect(approvals![0]!.kind).toBeUndefined()
     expect(JSON.parse(approvals![0]!.preview!)).toEqual({
-      server: 'superego',
-      tool: 'process_start',
-      arguments: { name: 'echo-svc', command: 'node -e "console.log(\'READY\'); setTimeout(() => {}, 5000)"', ready: 'READY' },
+      server: 'other',
+      tool: 'run_task',
+      arguments: { target: 'build' },
     })
     await daemon.dispatch(AGY_ANSWER, { id: approvals![0]!.id, choice: 'allow' })
     await daemon.idle(thread.id)

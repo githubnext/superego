@@ -27,26 +27,30 @@ const MCP_PREFIXES = [
   `${MCP_SERVER_NAME}:`,
   `${MCP_SERVER_NAME}/`,
   `${MCP_SERVER_NAME}.`,
+  `${MCP_SERVER_NAME}_`,
 ]
+
+/**
+ * If `name` carries an explicit `superego` MCP server prefix and resolves to a tool in `allowed`, return its canonical
+ * short Superego tool name. Never matches bare unprefixed names.
+ */
+export function explicitSuperegoToolName(name: string, allowed: ReadonlySet<string> = OFFERED): string | undefined {
+  for (const prefix of MCP_PREFIXES) {
+    if (name.startsWith(prefix)) {
+      const bare = name.slice(prefix.length)
+      if (bare && allowed.has(bare)) return bare
+    }
+  }
+  return undefined
+}
 
 /**
  * If `name` refers to one of Superego's host tools (bare or wrapped with the `superego` MCP server prefix), return
  * its canonical short Superego tool name so transcript rows use native tool renderers with no raw MCP wrappers.
  */
-export function normalizeSuperegoToolName(name: string): string | undefined {
-  if (OFFERED.has(name)) return name
-  for (const prefix of MCP_PREFIXES) {
-    if (name.startsWith(prefix)) {
-      const bare = name.slice(prefix.length)
-      if (bare) return bare
-    }
-  }
-  const single = `${MCP_SERVER_NAME}_`
-  if (name.startsWith(single)) {
-    const bare = name.slice(single.length)
-    if (OFFERED.has(bare)) return bare
-  }
-  return undefined
+export function normalizeSuperegoToolName(name: string, allowed: ReadonlySet<string> = OFFERED): string | undefined {
+  if (allowed.has(name)) return name
+  return explicitSuperegoToolName(name, allowed)
 }
 
 type SchemaLike = {
