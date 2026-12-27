@@ -300,6 +300,17 @@ it('says a report that says the tests pass when it ran none', () => {
   expect(proofOf([...ran('edit', { path: 'a.ts' }), ...bash('pnpm typecheck')], 'Added a test for it.').unrun).toBeUndefined()
 })
 
+it('requires smoke proof for smoke tests and commands with arguments', () => {
+  const entries = bash('pnpm test packages/cli')
+  for (const answer of ['Smoke tests passed.', 'pnpm smoke restart passed.', 'Tests and pnpm smoke panes restart passed.']) {
+    expect(shortOf(proofOf(entries, answer)), answer).toEqual(['its report names smoke, which it never ran'])
+  }
+  expect(shortOf(proofOf(bash('pnpm smoke restart'), 'Smoke tests passed.'))).toEqual([])
+  expect(proofOf([], 'pnpm smoke restart and pnpm test packages/cli passed.').unrun).toEqual(['smoke', 'tests'])
+  expect(proofOf([], 'pnpm test packages/cli/smoke.test.ts passed.').unrun).toEqual(['tests'])
+  expect(shortOf(proofOf(entries, 'Updated smoke tests. pnpm smoke restart was not run.'))).toEqual([])
+})
+
 it('distinguishes changes to checks and explicit omissions from claims in the same report', () => {
   const entries = [...ran('edit', { path: '.github/workflows/ci.yml' }), ...bash('pnpm test a.test.ts')]
   for (const answer of [

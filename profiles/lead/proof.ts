@@ -462,8 +462,17 @@ const AFTER = /^[: —-]*(?:(?:all|both|also|is|are|have|has|suite|checks?) +)*(
 const NEGATION = /\b(no|not|never|without|nor|skip(s|ped|ping)?|unneeded|unnecessary|needless)\b|n['’]t\b/i
 
 function claimedChecks(answer: string) {
-  // Reduce a quoted command to its check, so arguments neither hide a result nor name another check.
-  const text = answer.replace(/`(?:pnpm|npm|yarn) (?:run |exec )?([\w-]+)[^`\n&;|]*`/gi, '$1').replace(/[*`]/g, '').replaceAll('&&', 'and')
+  // Keep the check, not its arguments. Outside backticks, stop at a result or the next list item.
+  const text = answer
+    .replace(/`(?:pnpm|npm|yarn) (?:run |exec )?([\w-]+)[^`\n&;|]*`/gi, '$1')
+    .replace(/[*`]/g, '').replaceAll('&&', 'and')
+    .replace(/\b(?:pnpm|npm|yarn) (?:run |exec )?([\w-]+)((?: +(?!(?:and|but)\b)[\w./=:@'’-]*[\w/])*)/gi, (command, check, args: string) => {
+      if (!NAMED.some(({ said }) => said.test(check))) return command
+      const words = args.split(/ +/)
+      const end = words.findIndex((word) => AFTER.test(word) || NEGATION.test(word))
+      return end < 0 ? check : `${check} ${words.slice(end).join(' ')}`
+    })
+    .replace(/\bsmoke +tests?\b/gi, 'smoke')
   const claimed = new Set<string>()
   for (const { index, 0: list } of text.matchAll(LIST)) {
     const before = text.slice(0, index).split(/[.;!?\n,(]|\b(?:but|and)\b/i).at(-1)!.trim().split(/\s+/).slice(-6).join(' ')
