@@ -25,7 +25,7 @@ const selected = phase === 'first' || phase === 'reopen'
 const areas = Object.fromEntries(await Promise.all(selected.map(async (name) =>
   [name, (await import(`./smoke/${name}.mjs`)).default])))
 
-await openApp({ name: `smoke(${phase})`, timeout: 240_000, size: [1100, 760], shots: process.env.SUPEREGO_SMOKE_SHOTS, console: 'all', connected: phase !== 'generation' }, async (t) => {
+await openApp({ name: `smoke(${phase})`, timeout: 240_000, size: [1280, 760], shots: process.env.SUPEREGO_SMOKE_SHOTS, console: 'all', connected: phase !== 'generation' }, async (t) => {
   if (phase === 'generation') {
     // smoke.sh put a daemon of another protocol generation in place: it refuses the link, which gives up on it, so the
     // app can't ask it anything. It's restarted onto this build all the same, and the threads are there again.

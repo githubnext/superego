@@ -9,7 +9,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { capture, openApp, threadRow } from './harness.mjs'
 import { threads } from './showcase/threads.mjs'
 
-const [WIDTH, HEIGHT] = [1100, 760]
+const [WIDTH, HEIGHT] = [1280, 760]
 const built = new URL('../out/renderer/index.html', import.meta.url)
 // The page as it is before its module script has run: index.html less the app's scripts (Vite's module and preloads).
 const bareFile = new URL('../out/renderer/skeleton-look.html', import.meta.url)

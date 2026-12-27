@@ -1,6 +1,6 @@
 // The title bar short of room (run by `test/look.sh <dir> titlebar-fit`): three threads, from few things in the bar to
 // many (a long title, a long profile name by it, its MCP chip, an extension's chip and pill, a parent, panes stacked), each at
-// 700 to 1800 wide, light and dark. At each, checks that nothing in the bar overlaps anything else, spills out of it or
+// 900 (the narrowest a window has a title bar: media.ts) to 1800 wide, light and dark. At each, checks that nothing in the bar overlaps anything else, spills out of it or
 // wraps, and that the title and the focused tab stay; then the ··· menu, a row of it opening the chip's popover from
 // there, and a contact sheet of every screenshot. Into $SUPEREGO_SHOWCASE_OUT.
 import { BrowserWindow } from 'electron'
@@ -11,7 +11,7 @@ import { capture, openApp, threadRow } from './harness.mjs'
 import { threads } from './showcase/threads.mjs'
 
 const OUT = process.env.SUPEREGO_SHOWCASE_OUT
-const WIDTHS = [700, 900, 1100, 1400, 1800]
+const WIDTHS = [900, 1100, 1200, 1400, 1800]
 const home = process.env.SUPEREGO_HOME
 
 // A profile with a long name, bringing a chip and a pill of its own to the header, and MCP servers this machine hasn't.

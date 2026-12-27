@@ -294,6 +294,8 @@ export type MountOptions = {
   layout?: Layout
   /** Phone-narrow: the narrow layout, the sidebar a drawer. */
   narrow?: boolean
+  /** Too tight for the whole desktop (900–1199px wide): the sidebar collapsed to its column, panes stacked. */
+  tight?: boolean
   /** The thread shown, to start with. */
   select?: { machine?: string; thread: string }
   /** The app the window is: a test one unless given. */
@@ -510,10 +512,11 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
     return m.call(method, params)
   }
   window.superego = bridge
-  // Phone-narrow, or not, as the window's media query asks.
+  // Phone-narrow, tight, or neither, as the window's media query asks.
   const narrow = Boolean(options.narrow)
+  const tight = Boolean(options.tight)
   window.matchMedia = ((query: string) => ({
-    matches: narrow && /max-width/.test(query), media: query, onchange: null,
+    matches: (narrow && /max-width/.test(query)) || (tight && query.includes('(min-width: 900px)')), media: query, onchange: null,
     addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
   })) as unknown as typeof window.matchMedia
   localStorage.clear()

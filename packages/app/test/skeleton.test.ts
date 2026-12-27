@@ -91,7 +91,7 @@ describe("index.html's skeleton", () => {
 describe('skeleton.js', () => {
   beforeEach(() => { localStorage.clear(); document.documentElement.removeAttribute('style'); delete document.documentElement.dataset.skeletonSide })
   /** The skeleton's sidebar, for a window at `search` `innerWidth` wide. */
-  function run(search: string, width = 1100) {
+  function run(search: string, width = 1280) {
     history.replaceState(null, '', `/index.html${search}`)
     vi.stubGlobal('innerWidth', width)
     new Function(script)()
@@ -104,6 +104,13 @@ describe('skeleton.js', () => {
     expect(run('?window=a&sidebar=300')).toEqual({ shown: 'open', width: '300px' })
     expect(run('?window=a&sidebar=400', 700)).toEqual({ shown: 'open', width: '280px' })
     expect(run('?window=a&sidebar=90')).toEqual({ shown: 'open', width: '180px' })
+  })
+
+  it('is collapsed in a window too tight for the whole desktop, open again either side of it', () => {
+    expect(run('?window=a&sidebar=300', 1100)).toEqual({ shown: 'collapsed', width: '52px' })
+    expect(run('?window=a&sidebar=300', 900)).toEqual({ shown: 'collapsed', width: '52px' })
+    expect(run('?window=a&sidebar=300', 1200)).toEqual({ shown: 'open', width: '300px' })
+    expect(run('?window=a&sidebar=300', 899)).toEqual({ shown: 'open', width: '300px' })
   })
 
   it("is the app's default with nothing given: a browser's, a phone's", () => {

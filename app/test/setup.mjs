@@ -38,22 +38,22 @@ for (const name of Object.keys(process.env)) if (/_(API_KEY|TOKEN|ACCESS_KEY_ID|
 
 await openApp({ name: 'setup', timeout: 180_000, firstRun: true }, async (t) => {
   const { run, until } = t
-  await t.resize(1100, 760)
+  await t.resize(1280, 760)
   const row = (title) => `[...document.querySelectorAll('.setup__row')].find((r) => r.querySelector('.setup__what')?.firstElementChild?.textContent === ${JSON.stringify(title)})`
   const way = (title) => `${row(title)}.querySelector('button.setup__line').click()`
   await until(`Boolean(${row('Ollama')}) && Boolean(${row('Claude Code')}?.querySelector('button'))`, 'setup, with Ollama and Claude Code found', 30_000)
   await until(`Boolean(document.querySelector('.superego-agent__welcome')) && document.querySelectorAll('.presets__card').length > 0`, "Superego's welcome and the extensions")
   await t.both('setup')
   // The whole page: the model, Superego's welcome and the extensions.
-  await t.resize(1100, 1500)
+  await t.resize(1280, 1500)
   await t.both('setup-whole')
-  await t.resize(1100, 760)
+  await t.resize(1280, 760)
   // A phone's width: the window goes no narrower than 600, so zoomed, its page is a phone's 375.
   await t.resize(600, 1300)
   await t.zoom(1.6)
   await t.both('setup-phone')
   await t.zoom(1)
-  await t.resize(1100, 760)
+  await t.resize(1280, 760)
 
   // A key pasted: whose it is, told by its start.
   await run(way('Paste an API key'))
@@ -109,9 +109,9 @@ await openApp({ name: 'setup', timeout: 180_000, firstRun: true }, async (t) => 
   await until(`[...document.querySelectorAll('.palette__list [role=option]')].some((o) => o.textContent.includes('Set up models'))`, 'Set up models… found')
   await run(`[...document.querySelectorAll('.palette__list [role=option]')].find((o) => o.textContent.includes('Set up models')).click()`)
   await until(`Boolean(document.querySelector('.setup__models')) && Boolean(document.querySelector('.superego-agent__welcome'))`, 'setup, ready, with the welcome')
-  await t.resize(1100, 1300)
+  await t.resize(1280, 1300)
   await t.both('setup-ready-whole')
-  await t.resize(1100, 760)
+  await t.resize(1280, 760)
   ollama.close()
   console.log(`setup: done in ${process.env.SUPEREGO_SHOWCASE_OUT}`)
 })

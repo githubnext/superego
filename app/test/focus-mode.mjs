@@ -49,7 +49,7 @@ app.on('web-contents-created', (_event, contents) => {
 
 await openApp({ name: 'focus-mode', timeout: 240_000 }, async (t) => {
   const { run, until } = t
-  await t.resize(1100, 640)
+  await t.resize(1280, 640)
   const home = process.env.SUPEREGO_HOME
   const farm = process.env.SUPEREGO_SHOWCASE_PROJECT
   const site = join(home, 'site')

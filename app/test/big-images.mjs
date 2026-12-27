@@ -49,7 +49,7 @@ const IMAGES = `(() => {
   return { drawn: drawn.length, pixels: drawn.reduce((sum, img) => sum + img.naturalWidth * img.naturalHeight, 0) }
 })()`
 
-await openApp({ name: 'big-images', timeout: 300_000, size: [1100, 900] }, async (t) => {
+await openApp({ name: 'big-images', timeout: 300_000, size: [1280, 900] }, async (t) => {
   await t.call('thread.start', { title: 'Elsewhere' })
   const { id } = await t.call('thread.start', { title: 'Big screenshots' })
   const send = async (text, shot) => {

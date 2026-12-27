@@ -275,7 +275,7 @@ expect((await daemon.send(thread, 'Still there?')).status.msg).toBe('Still here.
 `isRunning(pid)` says whether a process is still there: the queue examples cancel a build that started a `sleep`, and
 check it's gone.
 
-### `mountUi({ extensions, profile, machines, layout, narrow, select, window, desktop })`
+### `mountUi({ extensions, profile, machines, layout, narrow, tight, select, window, desktop })`
 
 | Option | |
 |---|---|
@@ -284,7 +284,8 @@ check it's gone.
 | `machines` | test daemons (`daemonMachine(daemon, id)`) or fakes (below) |
 | `layout` | the user's layout (`app.layout`) |
 | `select` | `{ machine?, thread }`: the thread shown to start with |
-| `narrow` | a phone: the narrow layout, no title bar |
+| `narrow` | a phone or an iPad in portrait (below 900px): the narrow layout, no title bar |
+| `tight` | a window 900–1199px wide: the sidebar collapsed to its column, panes stacked |
 | `window: true` | the whole window as the app draws it (the sidebar, the thread, ⌘K, Settings), with the app's own settings |
 | `desktop` | stand-ins for the desktop's own methods by name (`app.saveFile`): what each returns or throws is the call's |
 

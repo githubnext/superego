@@ -7,7 +7,7 @@ const project = process.env.SUPEREGO_SHOWCASE_PROJECT
 
 await openApp({ name: 'lead-settings', timeout: 180_000 }, async (t) => {
   const { run, until } = t
-  await t.resize(1100, 760)
+  await t.resize(1280, 760)
   const call = (method, params) => run(`window.superego.call('local', ${JSON.stringify(method)}, ${JSON.stringify(params)})`)
   await call('project.create', { path: project, name: 'Hamster Farm' })
   // A thread on Lead there: its daemon half set up, so its project settings are declared.

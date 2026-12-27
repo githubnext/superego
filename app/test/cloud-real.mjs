@@ -16,7 +16,7 @@ const PROMPT = threads[0].prompt
 
 await openApp({ name: 'cloud-real', timeout: 470_000 }, async (t) => {
   const { run, until } = t
-  await t.resize(1100, 760)
+  await t.resize(1280, 760)
   await t.lights()
   const both = async (name) => { await t.settled(); for (const theme of ['light', 'dark']) { await t.theme(theme); await t.shot(`${name}-${theme}`) } }
   const row = `document.querySelector('.job-row, .job-ask')`
@@ -130,7 +130,7 @@ await openApp({ name: 'cloud-real', timeout: 470_000 }, async (t) => {
   await t.call('settings.set', { key: 'web.port', value: 20000 + Math.floor(Math.random() * 20000) })
   await t.call('settings.set', { key: 'web.access', value: 'local' })
   const { link } = await until(`window.superego.call('local', 'web.pair', {}).catch(() => undefined)`, 'a pairing link')
-  const web = new BrowserWindow({ show: false, width: 1100, height: 760, webPreferences: { sandbox: true, contextIsolation: true, partition: 'cloud-real', backgroundThrottling: false } })
+  const web = new BrowserWindow({ show: false, width: 1280, height: 760, webPreferences: { sandbox: true, contextIsolation: true, partition: 'cloud-real', backgroundThrottling: false } })
   const browser = t.on(() => web.webContents, 'browser')
   await web.loadURL(link)
   await browser.until(`Boolean(${threadRow(title)})`, 'the thread listed', 30_000)

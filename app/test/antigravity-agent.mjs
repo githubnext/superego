@@ -8,7 +8,7 @@ import { openApp, threadRow } from './harness.mjs'
 
 const agyDir = process.env.FAKE_AGY_DIR
 
-await openApp({ name: 'antigravity-agent', timeout: 180_000, size: [1100, 760] }, async (t) => {
+await openApp({ name: 'antigravity-agent', timeout: 180_000, size: [1280, 760] }, async (t) => {
   const { until } = t
   const { id } = await t.call('thread.start', {
     cwd: process.env.SUPEREGO_SHOWCASE_PROJECT, title: 'Check notes with Antigravity',

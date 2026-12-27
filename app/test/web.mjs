@@ -20,7 +20,7 @@ await openApp({ name: 'web', timeout: 180_000 }, async (t) => {
   // Never the machine's own tailscale: only the stub may be on PATH (look.sh sees to it).
   const real = (process.env.PATH ?? '').split(':').filter((dir) => dir && dir !== `${home}/bin` && existsSync(`${dir}/tailscale`))
   if (real.length) t.fail(`a real tailscale is on PATH (${real.join(', ')}): run this through test/look.sh <dir> web`)
-  await t.resize(1100, 760)
+  await t.resize(1280, 760)
   const port = 20000 + Math.floor(Math.random() * 20000)
   await set('web.port', port)
   await set('web.access', 'local')
@@ -105,7 +105,7 @@ await openApp({ name: 'web', timeout: 180_000 }, async (t) => {
     await run(`[...document.querySelectorAll('.web-pair button')].find((b) => b.textContent === 'Done').click()`)
   }
   await t.zoom(1)
-  await t.resize(1100, 760)
+  await t.resize(1280, 760)
   await set('web.host', '')
   rmSync(`${home}/tailscale-serve-fails`)
   renameSync(`${home}/bin/tailscale`, `${home}/bin/tailscale-gone`)

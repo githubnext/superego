@@ -14,7 +14,7 @@ const seed = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circl
 
 await openApp({ name: 'projects', timeout: 180_000 }, async (t) => {
   const { until } = t
-  await t.resize(1100, 720)
+  await t.resize(1280, 720)
   const action = (id, params) => t.call('action.run', { id, params })
   const site = folder('site')
   const api = folder('api')

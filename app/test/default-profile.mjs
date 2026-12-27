@@ -15,7 +15,7 @@ for (const [name, description] of [['lead', 'Hands work to threads of its own'],
 
 await openApp({ name: 'default-profile', timeout: 180_000 }, async (t) => {
   const { run, until } = t
-  await t.resize(1100, 720)
+  await t.resize(1280, 720)
   const call = (method, params) => run(`window.superego.call('local', ${JSON.stringify(method)}, ${JSON.stringify(params)})`)
   await call('settings.set', { key: 'profile.default', value: 'lead' })
   await call('thread.start', { cwd: project, title: 'Balance the shop prices', noProfile: true })

@@ -16,7 +16,8 @@ export default async function web(t, s) {
   if (!new RegExp(`^http://127\\.0\\.0\\.1:${port}/#pair=`).test(url)) t.fail(`pairing link ${url}`)
   const main = t.win()
   const desktop = t.on(() => main.webContents, 'desktop')
-  const browser = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true } })
+  // As wide as the whole desktop (Electron's 800 would be cards: media.ts).
+  const browser = new BrowserWindow({ show: false, width: 1280, height: 760, webPreferences: { sandbox: true, contextIsolation: true } })
   const b = t.on(() => browser.webContents, 'browser')
   await browser.loadURL(url)
   await b.until(`window.superego.web === true && location.href === 'http://127.0.0.1:${port}/'`, 'web bridge, the ticket out of the address bar')
@@ -124,8 +125,8 @@ export default async function web(t, s) {
   if (crossSite !== 'refused') t.fail(`a WebSocket from another origin got in: ${crossSite}`)
 
   // A page on the home screen keeps its own cookies: a browser of its own. The link again is spent; it asks for a code.
-  browser.setContentSize(1100, 760)
-  const phone = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, partition: 'smoke-phone' } })
+  browser.setContentSize(1280, 760)
+  const phone = new BrowserWindow({ show: false, width: 1280, height: 760, webPreferences: { sandbox: true, contextIsolation: true, partition: 'smoke-phone' } })
   const p = t.on(() => phone.webContents, 'phone')
   await phone.loadURL(url)
   await p.until(`document.activeElement?.classList.contains('pair-gate__input') && document.querySelector('.pair-gate__error')?.textContent.includes('used already') && location.hash === ''`, 'a spent link refused, the code form focused')
@@ -146,7 +147,7 @@ export default async function web(t, s) {
   phone.destroy()
   // Over plain http from another computer, the page is no secure context (no randomUUID, no locks): it loads, and sends.
   await desktop.call('settings.set', { key: 'web.host', value: `http://plain.test:${port}` })
-  const plain = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, partition: 'smoke-plain' } })
+  const plain = new BrowserWindow({ show: false, width: 1280, height: 760, webPreferences: { sandbox: true, contextIsolation: true, partition: 'smoke-plain' } })
   const h = t.on(() => plain.webContents, 'plain http')
   const { link } = await desktop.call('web.pair')
   await plain.loadURL(link)

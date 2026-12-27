@@ -9,7 +9,7 @@ import { threads } from './showcase/threads.mjs'
 
 await openApp({ name: 'look', timeout: 600_000 }, async (t) => {
   const { run, until } = t
-  const [width, height] = (process.env.LOOK_SIZE ?? '1100x760').split('x').map(Number)
+  const [width, height] = (process.env.LOOK_SIZE ?? '1280x760').split('x').map(Number)
   await t.resize(width, height)
   // A fresh home whose model works: no setup page (test/look.sh <dir> setup has it).
   await until(`Boolean(document.querySelector('.app__empty'))`, 'the window')

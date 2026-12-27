@@ -12,6 +12,8 @@
   } catch { /* the defaults */ }
   let shown = 'open'
   try { shown = JSON.parse(kept ?? '"open"') } catch { /* open */ }
+  // Too tight for the whole desktop (media.ts's TIGHT), an open sidebar starts collapsed (sidebar-mode.ts).
+  if (shown === 'open' && innerWidth >= 900 && innerWidth < 1200) shown = 'collapsed'
   const asked = Number(address.get('sidebar')) || 232
   const widest = Math.max(180, Math.min(420, Math.floor(innerWidth * 0.4)))
   const width = shown === 'hidden' ? 0 : shown === 'collapsed' ? 52 : Math.min(widest, Math.max(180, Math.round(asked)))

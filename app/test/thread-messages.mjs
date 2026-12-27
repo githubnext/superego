@@ -28,7 +28,7 @@ const turns = [
 ]
 writeFileSync(process.env.SUPEREGO_MODEL.slice('replay:'.length), turns.map(({ thread, ...message }) => JSON.stringify({ at: 0, provider: 'x', model: 'x', thread, message: { role: 'assistant', ...message } })).join('\n') + '\n')
 
-await openApp({ name: 'thread-messages', timeout: 240_000, size: [1100, 760] }, async (t) => {
+await openApp({ name: 'thread-messages', timeout: 240_000, size: [1280, 760] }, async (t) => {
   const { run, until } = t
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
   const byTitle = (title) => `window.superego.call('local', 'thread.list', {}).then((l) => l.find((t) => t.title === ${JSON.stringify(title)}))`

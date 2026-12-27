@@ -84,7 +84,7 @@ app.on('web-contents-created', (_event, contents) => {
 
 await openApp({ name: 'cloud', timeout: 460_000 }, async (t) => {
   const { run, until } = t
-  await t.resize(1100, 760)
+  await t.resize(1280, 760)
   await t.lights()
   const event = (m, method, params) => t.contents().send('superego:event', { machine: m, method, params })
   /** Tell the window all of it as it is now. */

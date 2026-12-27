@@ -41,10 +41,10 @@ function layoutMachine(features: string[] = [...FEATURES]) {
   return machine
 }
 
-async function mountWith(machine: ReturnType<typeof fakeMachine>) {
-  vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(2000)
+async function mountWith(machine: ReturnType<typeof fakeMachine>, tight = false) {
+  vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(tight ? 1100 : 2000)
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) { return this.matches('.panes') ? 1600 : 0 })
-  ui = await mountUi({ window: true, machines: [machine], select: { thread: 'first' } })
+  ui = await mountUi({ window: true, machines: [machine], select: { thread: 'first' }, tight })
   await ui.until(() => Boolean($('.panes')), 'first thread panes rendered')
   return ui
 }
@@ -91,4 +91,19 @@ it("toggles the default when the daemon doesn't offer pane-layout", async () => 
   expect(ui!.registry.router.offered('pane.keepThread')).toBe(true)
   await ui!.select({ thread: 'second' })
   await ui!.until(() => $('.thread__title')?.textContent === 'second' && !$('.panes--stack'), 'second thread follows the default')
+})
+
+it('stacks a scrolled thread\'s panes in a window too tight for the whole desktop, with no switch to change it', async () => {
+  const machine = layoutMachine()
+  await mountWith(machine)
+  await ui!.dispatch('pane.layout', { layout: 'scroll' })
+  await ui!.until(() => !$('.panes--stack'), 'scrolled, wide')
+  expect($('.strip__layout')).not.toBeNull()
+  await ui!.unmount()
+
+  await mountWith(machine, true)
+  await ui!.until(() => Boolean($('.panes--stack')), 'stacked, tight')
+  expect($('.strip__layout')).toBeNull()
+  expect(ui!.registry.router.offered('pane.layout')).toBe(false)
+  expect(ui!.registry.router.offered('pane.keepThread')).toBe(false)
 })

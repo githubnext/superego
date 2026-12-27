@@ -66,7 +66,7 @@ app.on('web-contents-created', (_event, contents) => {
 
 await openApp({ name: 'machines', timeout: 180_000 }, async (t) => {
   const { run, until } = t
-  await t.resize(1100, 760)
+  await t.resize(1280, 760)
   // The sidebar: this computer's project, and mbp's and workbox's, one of workbox's threads pinned.
   const farm = process.env.SUPEREGO_SHOWCASE_PROJECT
   await t.call('action.run', { id: 'project.create', params: { path: farm, name: 'Hamster Farm', icon: '🐹' } })
@@ -112,7 +112,7 @@ await openApp({ name: 'machines', timeout: 180_000 }, async (t) => {
   await both('machines')
   await t.resize(620, 760)
   await both('machines-narrow')
-  await t.resize(1100, 760)
+  await t.resize(1280, 760)
   // mbp's ··· menu, and its profile UIs listed (where this page has them).
   if (await run(`Boolean(document.querySelector('.machine-row__menu'))`)) {
     await t.theme('light')

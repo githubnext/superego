@@ -8,7 +8,7 @@ import { openApp } from './harness.mjs'
 
 await openApp({ name: 'extensions', timeout: 180_000, firstRun: true }, async (t) => {
   const { run, until } = t
-  await t.resize(1100, 860)
+  await t.resize(1280, 860)
   const card = (title) => `[...document.querySelectorAll('.presets__card')].find((c) => c.querySelector('.presets__title')?.textContent === ${JSON.stringify(title)})`
   const picked = `document.querySelector('.presets__card.is-on .presets__title')?.textContent`
   const show = `document.querySelector('.setup__extensions').scrollIntoView({ block: 'start' }); document.querySelector('.setup').scrollBy(0, -140); 0`
@@ -46,7 +46,7 @@ await openApp({ name: 'extensions', timeout: 180_000, firstRun: true }, async (t
   await until(`${picked} === 'Custom'`, 'Custom on a phone')
   await t.both('presets-phone-custom', show)
   await t.zoom(1)
-  await t.resize(1100, 860)
+  await t.resize(1280, 860)
 
   // Settings → Extensions & MCP: from Custom (GitHub off, marked), then from Full again.
   await t.click('.setup__foot button', 'Done')

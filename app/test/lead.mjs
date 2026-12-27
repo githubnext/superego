@@ -118,7 +118,7 @@ app.on('web-contents-created', (_event, contents) => {
 
 await openApp({ name: 'lead', timeout: 240_000 }, async (t) => {
   const { run, until } = t
-  const [width, height] = (process.env.LOOK_SIZE ?? '1100x760').split('x').map(Number)
+  const [width, height] = (process.env.LOOK_SIZE ?? '1280x760').split('x').map(Number)
   await t.resize(width, height)
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
   const list = () => t.call('thread.list', {})

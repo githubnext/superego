@@ -40,7 +40,7 @@ writeFileSync(process.env.SUPEREGO_MODEL.slice('replay:'.length), turns.map((mes
 
 await openApp({ name: 'questions', timeout: 180_000 }, async (t) => {
   const { run, until } = t
-  const [width, height] = (process.env.LOOK_SIZE ?? '1100x760').split('x').map(Number)
+  const [width, height] = (process.env.LOOK_SIZE ?? '1280x760').split('x').map(Number)
   await t.resize(width, height)
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
   const toEnd = () => run(`document.querySelectorAll('.thread__scroll').forEach((el) => { el.scrollTop = el.scrollHeight })`)

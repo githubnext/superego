@@ -5,7 +5,7 @@ import { openApp, threadRow as row } from './harness.mjs'
 
 await openApp({ name: 'snooze', timeout: 180_000 }, async (t) => {
   const { run, until } = t
-  await t.resize(1100, 640)
+  await t.resize(1280, 640)
   const farm = process.env.SUPEREGO_SHOWCASE_PROJECT
   await t.call('action.run', { id: 'project.create', params: { path: farm, name: 'Hamster Farm', icon: '🐹' } })
   const ids = {}

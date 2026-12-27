@@ -19,7 +19,7 @@ const TITLE = 'Land the save sync'
 
 await openApp({ name: 'schedules', timeout: 300_000 }, async (t) => {
   const { run, until, call } = t
-  await t.resize(1100, 720)
+  await t.resize(1280, 720)
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
   /** A screenshot of part of the window (`element`, an expression), light then dark. */
   const bothOf = async (file, element) => {
@@ -238,7 +238,7 @@ await openApp({ name: 'schedules', timeout: 300_000 }, async (t) => {
   await oneLine('the long case on a phone')
   await t.both('schedules-long-phone', bottom)
   await t.zoom(1)
-  await t.resize(1100, 720)
+  await t.resize(1280, 720)
   await run(`${row(TITLE)}.click()`)
   await until(`document.querySelector('.thread__title')?.textContent === ${JSON.stringify(TITLE)}`, 'the first thread again')
 

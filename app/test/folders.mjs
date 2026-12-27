@@ -7,7 +7,7 @@ import { openApp } from './harness.mjs'
 
 await openApp({ name: 'folders', timeout: 300_000 }, async (t) => {
   const { run, until } = t
-  await t.resize(1100, 720)
+  await t.resize(1280, 720)
   const dev = join(process.env.SUPEREGO_HOME, 'dev')
   for (const name of ['hamster-farm', 'ledger', 'site', 'sprites', 'superego/app', 'superego/docs', 'superego/extensions', 'superego/packages', 'superego/scripts', 'superego/.git']) {
     mkdirSync(join(dev, name), { recursive: true })

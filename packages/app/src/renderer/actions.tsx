@@ -28,7 +28,7 @@ import { openSetup } from './Setup.tsx'
 import { forgetAsked, noteAsked } from './asked-here.ts'
 import { askGiveUp } from './away-asks.tsx'
 import { maximizedStore, THREAD_COLUMN, toggleMaximized } from './maximized.ts'
-import { matchesMedia, NARROW } from './media.ts'
+import { matchesMedia, NARROW, TIGHT } from './media.ts'
 import { reveal } from './reveal.ts'
 import { GONE_FROM_CONTEXT, withGone } from './gone.ts'
 import { leaveUnsaved, unsavedInPane } from './unsaved-files.tsx'
@@ -286,9 +286,9 @@ function secretSetting(machine: string, key: unknown): boolean {
 declare const __SUPEREGO_DEV_SERVER__: string | undefined
 
 /** The shell's own actions. Extensions add theirs with `superego.action`. */
-/** The selected thread's pane layout: its own, else the app's default. */
+/** The selected thread's pane layout: its own, else the app's default; stacked in a tight window (media.ts's TIGHT). */
 const paneLayoutOf = (c: WindowContext): PaneLayout =>
-  (c.selection && c.threadOf(c.selection)?.paneLayout) || (c.appSetting<PaneLayout>(PANE_LAYOUT) ?? 'stack')
+  matchesMedia(TIGHT) ? 'stack' : (c.selection && c.threadOf(c.selection)?.paneLayout) || (c.appSetting<PaneLayout>(PANE_LAYOUT) ?? 'stack')
 
 export const coreActions = (app: AppConfig): WindowAction[] => [
   defineWindowAction({ id: 'app.palette', title: 'Commands', keys: 'mod+k', run: (_p, c) => c.togglePalette() }),
@@ -359,6 +359,8 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
   defineWindowAction({
     id: 'pane.layout', title: 'Toggle stacked panes', keys: 'mod+shift+\\',
     params: obj({ layout: opt(union([lit('scroll'), lit('stack')])) }),
+    // A tight window stacks them whatever the layout: switching it there would change nothing to see.
+    when: () => !matchesMedia(TIGHT),
     run: ({ layout }, c) => {
       const next: PaneLayout = layout ?? (paneLayoutOf(c) === 'stack' ? 'scroll' : 'stack')
       const thread = c.selection && c.threadOf(c.selection)

@@ -18,7 +18,7 @@ const checkout = (name) => {
 
 await openApp({ name: 'join', timeout: 180_000 }, async (t) => {
   const { run, until } = t
-  await t.resize(1100, 720)
+  await t.resize(1280, 720)
   const create = (params) => t.call('action.run', { id: 'project.create', params })
   const farm = await create({ path: checkout('hamster-farm'), name: 'Hamster Farm', icon: '🐹' })
   const offer = async (path, shot) => {

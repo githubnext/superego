@@ -67,10 +67,10 @@
       [data-skeleton-side="collapsed"] .skeleton__side .is-foot:nth-child(9) { bottom: 58px; }
       [data-skeleton-side="hidden"] .skeleton__side { display: none; }
       :is([data-skeleton-side="collapsed"], [data-skeleton-side="hidden"]) .skeleton__crumb { left: 192px; }
-      /* As narrow as a phone (NARROW, @superegotools/ui): one column on the sheet's ground, under a bar with a button
+      /* Narrow enough for cards (media.ts's NARROW): one column on the sheet's ground, under a bar with a button
          at each end; the composer at the foot, the attach button beside it. */
       .skeleton__bar { display: none; }
-      @media (max-width: 599px) {
+      @media (max-width: 899px) {
         .skeleton { background: var(--skeleton-sheet); }
         .skeleton__side, .skeleton__crumb { display: none; }
         .skeleton__sheet { inset: 0; border-radius: 0; background: none; }

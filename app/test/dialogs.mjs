@@ -7,7 +7,7 @@ import { openApp, threadRow as row } from './harness.mjs'
 
 await openApp({ name: 'dialogs', timeout: 180_000 }, async (t) => {
   const { run, until } = t
-  await t.resize(1100, 720)
+  await t.resize(1280, 720)
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
   const site = join(process.env.SUPEREGO_HOME, 'site')
   mkdirSync(site, { recursive: true })

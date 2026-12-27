@@ -1180,8 +1180,8 @@ code { font-family: var(--superego-mono); font-size: .92em; }
 .storage__actions { display: flex; gap: 6px; }
 
 /* Phones and narrow windows: one column, the sidebar a drawer, nothing hovering where a thumb goes. */
-/* On a phone (the narrow layout's width, media.ts's NARROW, under a finger) text reads 15% bigger, on top of the Text
-   size setting; not in a narrow window on a desktop. Set on the root, where the type tokens are worked out. */
+/* On a phone (a phone's width, @superegotools/ui's NARROW, under a finger) text reads 15% bigger, on top of the Text
+   size setting; not on an iPad's cards, nor in a narrow window on a desktop. Set on the root, where the type tokens are worked out. */
 @media (max-width: 599px) and (pointer: coarse) { :root { --superego-text-device: 1.15; } }
 /* The bar, as iOS 26 draws a navigation bar: no hairline, on the phone's ground (--phone-ground: the window's grey
    behind a thread's cards, else the sheet's colour). Its buttons are ghosts, as the desktop title bar's, 44 across; the
@@ -1346,8 +1346,8 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 .app__drawer > .app__sidebar[data-swiping], .app__scrim--drawer[data-swiping] { transition-duration: 0s; }
 @media (prefers-reduced-motion: reduce) { .app__drawer > .app__sidebar, .app__scrim--drawer { transition: none; } }
 /* In it, the desktop sidebar itself (its head, rows and foot), on the side's ground, a touch bigger (its rows 32
-   high, sidebar/styles.css), 86% of the screen's width: the thread peeks out beside it. */
-.app__drawer > .app__sidebar { width: 86%; padding: calc(env(safe-area-inset-top) + var(--phone-top-extra)) 12px 0 max(12px, env(safe-area-inset-left)); background: var(--superego-ground); }
+   high, sidebar/styles.css), 86% of a phone's width, no wider than 380px on a wider window: the thread peeks out beside it. */
+.app__drawer > .app__sidebar { width: min(86%, 380px); padding: calc(env(safe-area-inset-top) + var(--phone-top-extra)) 12px 0 max(12px, env(safe-area-inset-left)); background: var(--superego-ground); }
 /* On the same grey as the cards' ground it slides over: a hairline at its edge, over the scrim and its shadow. */
 .app__drawer > .app__sidebar { box-shadow: .5px 0 0 var(--superego-border), var(--superego-shadow-float); }
 .app__drawer > .app__sidebar .app__drag { height: 8px; }

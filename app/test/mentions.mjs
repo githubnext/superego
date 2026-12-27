@@ -42,7 +42,7 @@ const wbThread = (id, title, root, ago, { project, ...rest } = {}) => ({
 
 await openApp({ name: 'mentions', timeout: 180_000 }, async (t) => {
   const { run, until } = t
-  const [width, height] = (process.env.LOOK_SIZE ?? '1100x760').split('x').map(Number)
+  const [width, height] = (process.env.LOOK_SIZE ?? '1280x760').split('x').map(Number)
   await t.resize(width, height)
   const home = process.env.SUPEREGO_HOME
   const farm = process.env.SUPEREGO_SHOWCASE_PROJECT

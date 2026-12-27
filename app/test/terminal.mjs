@@ -97,7 +97,7 @@ await openApp({ name: 'terminal', timeout: 180_000 }, async (t) => {
   await run(`window.superego.call('local', 'settings.set', { key: 'web.port', value: ${port} })`)
   await run(`window.superego.call('local', 'settings.set', { key: 'web.access', value: 'local' })`)
   const { link } = await until(`window.superego.call('local', 'web.pair', {}).catch(() => undefined)`, 'a pairing link')
-  const browser = new BrowserWindow({ show: false, width: 1100, height: 700, webPreferences: { sandbox: true, contextIsolation: true } })
+  const browser = new BrowserWindow({ show: false, width: 1280, height: 700, webPreferences: { sandbox: true, contextIsolation: true } })
   await browser.loadURL(link)
   const b = t.on(() => browser.webContents, 'browser')
   const inBrowser = (js, label) => b.until(js, label)

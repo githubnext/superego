@@ -20,7 +20,7 @@ writeFileSync(join(profile, 'notes.ts'), `export default { name: 'notes' }\n`)
 
 await openApp({ name: 'titlebar', timeout: 180_000 }, async (t) => {
   const { win, run, until } = t
-  await t.resize(1100, 600)
+  await t.resize(1280, 600)
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
   // A project of its folder: the sidebar lists its threads.
   await t.call('action.run', { id: 'project.create', params: { path: project, name: 'Hamster Farm', icon: '🐹' } })

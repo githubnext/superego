@@ -4,7 +4,7 @@
 import { openApp, threadRow } from './harness.mjs'
 import { threads } from './showcase/threads.mjs'
 
-await openApp({ name: 'work-folds', timeout: 240_000, size: [1100, 760] }, async (t) => {
+await openApp({ name: 'work-folds', timeout: 240_000, size: [1280, 760] }, async (t) => {
   const { run, until, check } = t
   await until(`Boolean(document.querySelector('.app__empty'))`, 'the window')
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
@@ -35,7 +35,7 @@ await openApp({ name: 'work-folds', timeout: 240_000, size: [1100, 760] }, async
       && row.left >= scroll.left && chevron.right <= column.right + 6
   })()`, `${label}: the chevron after the task's title, on its line, the row inside the thread`)
 
-  for (const [label, width] of [['normal', 1100], ['narrow', 600]]) {
+  for (const [label, width] of [['normal', 1280], ['narrow', 600]]) {
     await t.resize(width, 760)
     await run(`(() => { const task = ${TASK}; task.dataset.look = ''; task.open = false; task.scrollIntoView({ block: 'center' }) })()`)
     await t.settled()

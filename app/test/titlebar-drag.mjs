@@ -149,7 +149,7 @@ await openApp({ name: 'titlebar-drag', timeout: 300_000 }, async (t) => {
   await until(`document.querySelector('.psb__head .focus-button')?.getAttribute('aria-pressed') === 'true' || document.querySelector('.psb__head .focus-button.is-on')`, 'focus mode on')
   await check('focus-mode')
   await run(`document.querySelector('.psb__head .focus-button').click()`)
-  await t.resize(760, 700)
+  await t.resize(1000, 700)
   await check('narrow')
   // The window's narrowest (600) zoomed in: a phone's layout, its bar of its own.
   await t.resize(600, 800)

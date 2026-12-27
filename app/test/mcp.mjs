@@ -13,7 +13,7 @@ await openApp({ name: 'mcp', timeout: 180_000 }, async (t) => {
   const click = (selector, text) => run(`[...document.querySelectorAll(${JSON.stringify(selector)})].find((el) => el.textContent.includes(${JSON.stringify(text)}))?.click()`)
   const escape = () => run(`document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
 
-  await t.resize(1100, 760)
+  await t.resize(1280, 760)
 
   // A thread without a profile: it has the servers used in threads without one (the tracker, as "linear").
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT

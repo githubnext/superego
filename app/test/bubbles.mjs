@@ -37,7 +37,7 @@ const contained = `(() => {
   return { count: bubbles.length, out }
 })()`
 
-await openApp({ name: 'bubbles', timeout: 180_000, size: [1100, 760] }, async (t) => {
+await openApp({ name: 'bubbles', timeout: 180_000, size: [1280, 760] }, async (t) => {
   const { run, until } = t
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
   const { id: other } = await t.call('thread.start', { cwd: project, title: long })

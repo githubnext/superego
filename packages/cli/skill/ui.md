@@ -377,7 +377,7 @@ dispatch('thread.send', { thread: thread.id, text: 'Ship it' }, { machine: machi
 `keyLabel`); `score` (fuzzy matching; from `superego/unstable`); `transcriptLinks(machine, thread)` (a transcript's
 links in order: `{ text, href, target, open(beside) }`); `factsOf(thread, name)`; `parseWikilink(href)` and
 `wikilinkHref(target, heading?)`; `useAppSetting(key)` (`[value, set]`, an app setting); `useNarrow()` (whether the
-window is a phone's width, below 600px); `keyLabel(keys)` (`'mod+k'` as the platform writes it); `useApp()` (the app's
+window is narrow enough for cards, below 900px: a phone or an iPad in portrait); `keyLabel(keys)` (`'mod+k'` as the platform writes it); `useApp()` (the app's
 name and id); `h` (`React.createElement`, without JSX).
 
 ### Dialogs

@@ -7,7 +7,7 @@ import { join } from 'node:path'
 
 await openApp({ name: 'folds', timeout: 180_000 }, async (t) => {
   const { run, until } = t
-  await t.resize(1100, 600)
+  await t.resize(1280, 600)
   const farm = process.env.SUPEREGO_SHOWCASE_PROJECT
   const site = join(process.env.SUPEREGO_HOME, 'site')
   mkdirSync(site, { recursive: true })

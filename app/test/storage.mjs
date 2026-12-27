@@ -14,7 +14,7 @@ await openApp({ name: 'storage', timeout: 180_000 }, async (t) => {
   const home = process.env.SUPEREGO_HOME
   const call = (method, params = {}) => run(`window.superego.call('local', ${JSON.stringify(method)}, ${JSON.stringify(params)})`)
   const both = (name) => t.both(name, `document.querySelector('[data-section="storage"]')?.scrollIntoView({ block: 'end' })`)
-  await t.resize(1100, 760)
+  await t.resize(1280, 760)
   await until(`Boolean(document.querySelector('.app__empty'))`, 'the window')
 
   const active = (await call('thread.start', {})).id

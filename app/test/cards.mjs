@@ -45,7 +45,7 @@ app.on('web-contents-created', (_event, contents) => {
 
 await openApp({ name: 'cards', timeout: 180_000 }, async (t) => {
   const { run, until } = t
-  await t.resize(1100, 600)
+  await t.resize(1280, 600)
   // A project of its folder: the sidebar lists its threads.
   await t.call('action.run', { id: 'project.create', params: { path: project, name: 'Hamster Farm', icon: '🐹' } })
   const ids = {}

@@ -24,7 +24,7 @@ writeFileSync(turns, [
 ].join('\n') + '\n')
 process.env.SUPEREGO_MODEL = `replay:${turns}`
 
-await openApp({ name: 'images', timeout: 180_000, size: [1100, 760] }, async (t) => {
+await openApp({ name: 'images', timeout: 180_000, size: [1280, 760] }, async (t) => {
   const { run, until } = t
   mkdirSync(S, { recursive: true })
   const draw = (name, width, height, hue) => writeFileSync(`${S}/${name}.png`, picture(nativeImage, width, height, hue))

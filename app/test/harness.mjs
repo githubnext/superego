@@ -7,7 +7,7 @@
 // and the app exits 1.
 //
 //   import { openApp, threadRow } from './harness.mjs'
-//   await openApp({ name: 'look', timeout: 180_000, size: [1100, 760] }, async (t) => {
+//   await openApp({ name: 'look', timeout: 180_000, size: [1280, 760] }, async (t) => {
 //     await t.call('thread.start', { title: 'x' })
 //     await t.until(`Boolean(${threadRow('x')})`, 'the thread listed')
 //     await t.shot('sidebar')

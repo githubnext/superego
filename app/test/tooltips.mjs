@@ -8,7 +8,7 @@ import { threads } from './showcase/threads.mjs'
 
 await openApp({ name: 'tooltips', timeout: 180_000 }, async (t) => {
   const { run, until } = t
-  await t.resize(1100, 640)
+  await t.resize(1280, 640)
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
   // A project of its folder: the sidebar lists its threads.
   await t.call('action.run', { id: 'project.create', params: { path: project, name: 'Hamster Farm', icon: '🐹' } })

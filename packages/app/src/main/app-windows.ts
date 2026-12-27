@@ -255,7 +255,8 @@ export function createWindows({ app: appConfig, dataDir, headless, methods, chan
     const opened = list.open(id)
     const chrome = windowChrome(process.platform, headless ? (globalThis as { superegoWindowChrome?: unknown }).superegoWindowChrome : undefined)
     const browser = new BrowserWindow({
-      width: at.width ?? 1100, height: at.height ?? 760, minWidth: 600, minHeight: 400,
+      // A new window as wide as the whole desktop (from 1200px, the renderer's media.ts): narrower, the sidebar collapses.
+      width: at.width ?? 1280, height: at.height ?? 800, minWidth: 600, minHeight: 400,
       ...(at.x !== undefined && at.y !== undefined ? { x: at.x, y: at.y } : {}),
       title: appConfig.name,
       ...frameOptions(chrome, nativeTheme.shouldUseDarkColors),

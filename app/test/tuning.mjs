@@ -61,7 +61,7 @@ writeFileSync(process.env.SUPEREGO_MODEL.slice('replay:'.length), turns.map((mes
 
 await openApp({ name: 'tuning', timeout: 180_000 }, async (t) => {
   const { run, until } = t
-  await t.resize(1100, 900)
+  await t.resize(1280, 900)
   const project = process.env.SUPEREGO_SHOWCASE_PROJECT
   const toEnd = () => run(`document.querySelectorAll('.thread__scroll').forEach((el) => { el.scrollTop = el.scrollHeight })`)
   // Frames laid out, and their pages drawn (a preview tells its size once drawn).

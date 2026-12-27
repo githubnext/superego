@@ -101,8 +101,8 @@ await openApp({ name: 'mac-look', timeout: 300_000 }, async (t) => {
   await clear('the sidebar collapsed')
   await level('the sidebar collapsed')
   await both('collapsed', true)
-  // A narrow window, collapsed.
-  await t.resize(780, 700)
+  // A window too tight for the whole desktop (media.ts's TIGHT), collapsed.
+  await t.resize(1000, 700)
   await clear('narrow, collapsed')
   await level('narrow, collapsed')
   await both('collapsed-narrow')
@@ -165,8 +165,8 @@ await openApp({ name: 'mac-look', timeout: 300_000 }, async (t) => {
   await until(`Boolean(document.querySelector('[data-key="app.theme"]'))`, 'Settings → Appearance')
   await run(`document.querySelector('[data-key="app.theme"]').scrollIntoView({ block: 'center' })`)
   await both('settings')
-  // A window too narrow for the sidebar beside a thread, not a phone's: Settings' list still down the side.
-  await t.resize(700, 700)
+  // A window too tight for the whole desktop, wider than cards: Settings' list still down the side.
+  await t.resize(1000, 700)
   await until(`(() => { const [a, b] = document.querySelectorAll('.settings__nav [role="tab"]'); return b?.getBoundingClientRect().top > a.getBoundingClientRect().bottom - 1 })()`, 'Settings’ tabs down the side')
   const top = await run(`document.querySelector('.settings__nav [role="tab"]').getBoundingClientRect().top - document.querySelector('.settings__nav').getBoundingClientRect().top`)
   // Under This app's title, no further.
