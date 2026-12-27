@@ -395,8 +395,11 @@ it("keeps a thread started from another machine its parent's while the parent cl
     // Claimed again (its lead is back): its parent's again; across a restart, when it was last claimed is kept.
     await claim([lane.id])
     expect(await quiet(daemon, lane.id)).toBe(true)
+    // Its claim outlasts the restart, however long that takes (a loaded CI runner's can outlast 400ms), then lapses.
+    letGo.afterMs = 60_000
     daemon = await daemon.restart()
     expect(await quiet(daemon, lane.id)).toBe(true)
+    letGo.afterMs = 400
     await daemon.until(async () => await quiet(daemon, lane.id) === undefined, 'let go after the restart')
     // The user writes to it: theirs, and its parent is told so as it claims it.
     await claim([lane.id])
