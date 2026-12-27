@@ -1,33 +1,18 @@
 // Daemon role/runtime resolution: the single source of truth shared by `thread.start` and `thread.resolve` (draft and
-// project conversation predictions). Keeps pinned and custom profiles, hidden extension threads, and permission
-// boundaries intact, while allowing the bundled Lead role (`app:lead`) to run over an installed Claude Agent or
-// Antigravity selected explicitly or by machine default without a separate model provider or silent provider fallback.
+// project conversation predictions). Reads each profile's declared `agent` runtime set (inherited through `extends`),
+// keeping pinned and custom profiles, hidden extension threads, and permission boundaries intact without silent
+// provider fallback.
 import { stat } from 'node:fs/promises'
 import { hostname } from 'node:os'
 import { getSupportedThinkingLevels } from '@earendil-works/pi-ai/models'
-import { DEFAULT_CONVERSATION_PROFILE, nearestThinking, RpcError, type ProfileDefault, type Project, type ThreadResolution } from '@superegotools/protocol'
+import { nearestThinking, RpcError, type ProfileDefault, type Project, type ThreadResolution } from '@superegotools/protocol'
 import type { AgentSettings } from './agent-settings.ts'
 import type { ExtensionHost } from './extension-host.ts'
 import type { ThreadMeta } from './host.ts'
-import { findDefault, findProfile, listProfiles, type LoadedProfile, type ProfileRef, type UserRoot } from './profiles.ts'
-
-/** External agent kinds that the bundled Lead role (`app:lead`) can run over without a separate model provider. */
-export const LEAD_COMPATIBLE_KINDS: ReadonlySet<string> = new Set(['claude-agent', 'antigravity-agent'])
-
-/**
- * Whether `ref`/`loaded` is the bundled Lead role (`app:lead`) with no pinned `agent` or `model`: the only profile
- * whose runtime resolves from an explicit compatible vendor model or the machine's default. Custom user/project
- * profiles (including a user's own `lead` profile) and pinned profiles stay intact.
- */
-export function isBundledLeadRole(ref: ProfileRef | undefined, loaded: LoadedProfile | undefined): boolean {
-  return Boolean(
-    ref?.scope === 'app'
-    && ref.name === DEFAULT_CONVERSATION_PROFILE
-    && loaded
-    && !loaded.spec.agent
-    && !loaded.spec.model,
-  )
-}
+import {
+  checkProfileModel, findDefault, findProfile, isFlexibleProfile, listProfiles, NATIVE_AGENT, pinnedProfileAgent,
+  type LoadedProfile, type ProfileRef, type UserRoot,
+} from './profiles.ts'
 
 export type RuntimeResolutionInput = {
   dir: string
@@ -184,47 +169,63 @@ async function resolveProfileRef(
   return { named, ref: undefined, pendingKindProfile: undefined, profileFrom: 'none' }
 }
 
+function formatRuntimeHint(
+  allowed: readonly string[],
+  extensions: Pick<RuntimeResolutionDeps['extensions'], 'kindTitle'>,
+): string {
+  const labels = allowed.map((item) => (item === NATIVE_AGENT ? 'a Superego model' : extensions.kindTitle(item)))
+  if (labels.length === 1) return `Pick ${labels[0]}.`
+  if (labels.length === 2) return `Pick ${labels[0]} or ${labels[1]}.`
+  return `Pick ${labels.slice(0, -1).join(', ')}, or ${labels.at(-1)}.`
+}
+
 /**
- * Determine and validate a thread's agent kind for its whole life: pinned profile's `agent`, else for bundled Lead a
- * compatible vendor kind, else a pending kind profile or profile-free vendor start (`noProfile: true`), else native.
+ * Determine and validate a thread's agent kind for its whole life: pinned profile's `agent`, else for a multi-runtime
+ * profile a compatible runtime from its declared `agent` set, else a pending kind profile or profile-free vendor start
+ * (`noProfile: true`), else native.
  */
 async function resolveAgentKind(
   {
     ref,
     loaded,
+    allowed,
     pendingKindProfile,
-    flexibleRole,
     noProfile,
     fork,
     without,
     ownModel,
     modelKind,
+    profileModelKind,
     kindDefault,
     offerOf,
   }: {
     ref: ProfileRef | undefined
     loaded: LoadedProfile | undefined
+    allowed: readonly string[]
     pendingKindProfile: { name: string; scope: 'user' } | undefined
-    flexibleRole: boolean
     noProfile: boolean | undefined
     fork: boolean | undefined
     without: readonly string[]
     ownModel: string | undefined
     modelKind: string | undefined
+    profileModelKind: string | undefined
     kindDefault: { model: string; unavailable?: string } | undefined
     offerOf: OfferProber
   },
   extensions: Pick<RuntimeResolutionDeps['extensions'], 'runnerOf' | 'kindTitle'>,
 ): Promise<string | undefined> {
-  const pinnedKind = typeof loaded?.spec.agent === 'string' && loaded.spec.agent ? loaded.spec.agent : undefined
+  const pinnedKind = pinnedProfileAgent(loaded?.spec)
   let kind: string | undefined
   if (pinnedKind) {
     kind = pinnedKind
-  } else if (flexibleRole) {
-    if (modelKind) {
-      if (!LEAD_COMPATIBLE_KINDS.has(modelKind)) {
+  } else if (loaded && allowed.length > 1) {
+    if (loaded.spec.model) {
+      kind = profileModelKind
+    } else {
+      const target = modelKind ?? NATIVE_AGENT
+      if (!allowed.includes(target)) {
         throw new RpcError('invalid', `The ${ref!.name} profile can't run on ${extensions.kindTitle(modelKind)}`, {
-          hint: 'Pick Claude Agent, Antigravity, or a Superego model.',
+          hint: formatRuntimeHint(allowed, extensions),
         })
       }
       kind = modelKind
@@ -299,10 +300,26 @@ export async function resolveThreadRuntime(
   )
   let { ref, pendingKindProfile, profileFrom } = candidate
   let loaded = ref ? await deps.profiles.profileOf(ref) : undefined
-  const flexibleRole = isBundledLeadRole(ref, loaded)
+  const modelCheck = checkProfileModel(loaded?.spec, deps.extensions.kindModel, deps.extensions.kindTitle)
+  if (modelCheck.conflict) {
+    throw new RpcError('invalid', `The ${ref!.name} profile's model ${modelCheck.conflict}`, {
+      hint: formatRuntimeHint(modelCheck.allowed, deps.extensions),
+    })
+  }
+  let profileModelKind: string | undefined
+  if (loaded?.spec.model && modelCheck.kind) {
+    if (given) {
+      profileModelKind = modelCheck.kind
+    } else {
+      const offered = await probeExplicitModelKind(loaded.spec.model, hidden, offerOf, deps.extensions)
+      if (!offered) throw new RpcError('invalid', `${deps.extensions.kindTitle(modelCheck.kind)} doesn't offer ${loaded.spec.model} here`)
+      profileModelKind = offered
+    }
+  }
+  const flexibleRole = isFlexibleProfile(loaded)
 
-  // With no explicit model, consult the machine's external agent default when starting without a profile OR with the
-  // bundled Lead role. Refused while that kind can't run here, never falling back to another provider.
+  // With no explicit model, consult the machine's external agent default when starting without a profile OR with a
+  // multi-runtime flexible profile. Refused while that kind can't run here, never falling back to another provider.
   const kindDefault = !given && !hidden && !fork && ((!ref && !candidate.named) || flexibleRole)
     ? await deps.agent.kindDefault()
     : undefined
@@ -310,13 +327,12 @@ export async function resolveThreadRuntime(
     throw new RpcError('model_unavailable', kindDefault.unavailable, { hint: 'Pick another model with Set up models.' })
   }
 
-  const ownModel = given ?? kindDefault?.model
+  const ownModel = given ?? (profileModelKind ? loaded?.spec.model : undefined) ?? kindDefault?.model
   // When `kindDefault` resolved a model without `unavailable`, `agent.kindDefault()` already verified that kind's menu.
   const modelKind = given
     ? givenKind
-    : kindDefault?.model
-      ? kindPrefix(kindDefault.model)
-      : undefined
+    : profileModelKind
+      ?? (kindDefault?.model ? kindPrefix(kindDefault.model) : undefined)
   if (ownModel && !modelKind && !deps.agent.catalog().models.some((m) => m.value === ownModel)) {
     throw new RpcError('invalid', `No model ${ownModel} here; sign in to its provider first`)
   }
@@ -340,7 +356,7 @@ export async function resolveThreadRuntime(
   }
 
   const kind = await resolveAgentKind(
-    { ref, loaded, pendingKindProfile, flexibleRole, noProfile, fork, without, ownModel, modelKind, kindDefault, offerOf },
+    { ref, loaded, allowed: modelCheck.allowed, pendingKindProfile, noProfile, fork, without, ownModel, modelKind, profileModelKind, kindDefault, offerOf },
     deps.extensions,
   )
 
@@ -388,7 +404,7 @@ export async function predictThreadRuntime(
     return {
       ...base,
       ...(resolved.ownModel ? { model: resolved.ownModel } : {}),
-      modelFrom: input.model ? 'explicit' : resolved.kindDefault ? 'machine' : 'none',
+      modelFrom: input.model ? 'explicit' : resolved.loaded?.spec.model ? 'profile' : resolved.kindDefault ? 'machine' : 'none',
       ...(thinking ? { thinking } : {}),
       available: true,
     }

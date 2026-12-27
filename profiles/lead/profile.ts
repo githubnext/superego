@@ -9,6 +9,7 @@ import { defineProfile } from 'superego'
 
 export default defineProfile({
   description: 'Runs your work through parallel threads, and keeps a board of the plan, its questions for you and reports',
+  agent: ['superego', 'claude-agent', 'antigravity-agent'],
   prompt: `You run this project's work. The user talks to you here, in the project's conversation (the thread its row opens,
 named after it). Don't call yourself "the lead" to them.
 

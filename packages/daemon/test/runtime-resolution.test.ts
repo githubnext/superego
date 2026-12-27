@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AssistantEntry, defineExtension, defineTask, defineTool, type EntryId } from '@earendil-works/pi-durable'
-import { defineApp, PROTOCOL_VERSION, type Hello, type Project, type ThreadInfo, type ThreadResolution } from '@superegotools/protocol'
+import { defineApp, PROTOCOL_VERSION, type Hello, type ProfileInfo, type Project, type ThreadInfo, type ThreadResolution } from '@superegotools/protocol'
 import { connectSocket, defineDaemonExtension, listen, openDaemon, type DaemonApi } from '../src/index.ts'
 import { obj } from '../src/sdk.ts'
 import { until } from './until.ts'
@@ -144,7 +144,7 @@ export default defineDaemonExtension({
   )
   writeFileSync(
     join(appProfiles, 'lead', 'profile.ts'),
-    "export default { description: 'Bundled Lead', without: ['thread-tools'], prompt: 'Lead instructions.', extensions: ['./lead.ts'] }\n",
+    "export default { description: 'Bundled Lead', agent: ['superego', 'claude-agent', 'antigravity-agent'], without: ['thread-tools'], prompt: 'Lead instructions.', extensions: ['./lead.ts'] }\n",
   )
   return appProfiles
 }
@@ -933,5 +933,185 @@ describe('daemon role/runtime resolution', () => {
       expect(a.vendor.menuProbes).toBe(1)
       expect(a.other.menuProbes).toBe(0)
     }
+  })
+
+  it('inherits declared multi-runtime agent sets through extends (user, allowed project, transitive) and supports opting out or pinning', async () => {
+    const h = await openHarness({ nativeModel: 'faux', withOther: true })
+    await h.peer.call('settings.set', { key: 'agent.model', value: 'antigravity-agent/gemini-pro' })
+
+    // 1. User `lead` extending `app:lead` with prompt-only additions preserves flexibleRole and runs on Antigravity & Claude.
+    const userLeadDir = join(h.dataDir, 'profiles', 'lead')
+    mkdirSync(userLeadDir, { recursive: true })
+    writeFileSync(join(userLeadDir, 'profile.ts'), "export default { extends: 'app:lead', prompt: 'User rebase rule.' }\n")
+
+    const userPred = await h.peer.call<ThreadResolution>('thread.resolve', { profile: 'lead' })
+    expect(userPred).toMatchObject({
+      available: true,
+      profile: { name: 'lead', scope: 'user' },
+      agent: 'antigravity-agent',
+      model: 'antigravity-agent/gemini-pro',
+      modelFrom: 'machine',
+      flexibleRole: true,
+    })
+
+    const userOnAgy = await h.peer.call<ThreadInfo>('thread.start', { profile: 'lead', prompt: 'User lead on agy' })
+    const userOnAgyDone = await h.waitDone(userOnAgy.id)
+    expect(userOnAgyDone.profile).toMatchObject({ name: 'lead', scope: 'user' })
+    expect(userOnAgyDone.agent?.kind).toBe('antigravity-agent')
+    expect(userOnAgyDone.chosen?.model).toBe('antigravity-agent/gemini-pro')
+    expect(h.agy.seenTurns.at(-1)?.tools).toContain('lane_start')
+
+    const userOnClaude = await h.peer.call<ThreadInfo>('thread.start', {
+      profile: 'lead', model: 'claude-agent/sonnet', prompt: 'User lead on claude',
+    })
+    const userOnClaudeDone = await h.waitDone(userOnClaude.id)
+    expect(userOnClaudeDone.profile).toMatchObject({ name: 'lead', scope: 'user' })
+    expect(userOnClaudeDone.agent?.kind).toBe('claude-agent')
+    expect(userOnClaudeDone.chosen?.model).toBe('claude-agent/sonnet')
+
+    // thread.setProfile onto user:lead extending app:lead keeps an existing vendor thread's runtime and model.
+    const existingAgy = await h.peer.call<ThreadInfo>('thread.start', { model: 'antigravity-agent/gemini-pro', prompt: 'Before switch' })
+    await h.waitDone(existingAgy.id)
+    await h.peer.call('thread.setProfile', { thread: existingAgy.id, profile: 'lead' })
+    const switched = (await h.peer.call<{ thread: ThreadInfo }>('thread.read', { thread: existingAgy.id })).thread
+    expect(switched.profile).toMatchObject({ name: 'lead', scope: 'user' })
+    expect(switched.agent?.kind).toBe('antigravity-agent')
+    expect(switched.chosen?.model).toBe('antigravity-agent/gemini-pro')
+
+    // 2. Project `lead` extending `user:lead` (transitively extending `app:lead`) enforces project allowance, then preserves flexibleRole.
+    const projDir = join(h.root, 'proj-lead')
+    const projLeadDir = join(projDir, '.superego', 'profiles', 'lead')
+    mkdirSync(projLeadDir, { recursive: true })
+    writeFileSync(join(projLeadDir, 'profile.ts'), "export default { extends: 'user:lead', prompt: 'Project rule.' }\n")
+
+    const unallowedPred = await h.peer.call<ThreadResolution>('thread.resolve', { cwd: projDir, profile: 'lead' })
+    expect(unallowedPred).toMatchObject({ available: false, unavailable: { kind: 'profile_not_allowed' } })
+    await expect(h.peer.call('thread.start', { cwd: projDir, profile: 'lead' })).rejects.toMatchObject({ kind: 'profile_not_allowed' })
+
+    await h.peer.call('profile.allow', { cwd: projDir, name: 'lead' })
+    const allowedPred = await h.peer.call<ThreadResolution>('thread.resolve', {
+      cwd: projDir, profile: 'lead', model: 'antigravity-agent/gemini-pro',
+    })
+    expect(allowedPred).toMatchObject({
+      available: true,
+      profile: { name: 'lead', scope: 'project' },
+      agent: 'antigravity-agent',
+      model: 'antigravity-agent/gemini-pro',
+      flexibleRole: true,
+    })
+    const projStarted = await h.peer.call<ThreadInfo>('thread.start', {
+      cwd: projDir, profile: 'lead', model: 'antigravity-agent/gemini-pro', prompt: 'Project lead',
+    })
+    const projDone = await h.waitDone(projStarted.id)
+    expect(projDone.profile).toMatchObject({ name: 'lead', scope: 'project' })
+    expect(projDone.agent?.kind).toBe('antigravity-agent')
+
+    // 3. Opting a Lead derivative back to native Superego via `agent: 'superego'` removes flexibleRole and rejects vendor models.
+    const nativeLeadDir = join(h.dataDir, 'profiles', 'native-lead')
+    mkdirSync(nativeLeadDir, { recursive: true })
+    writeFileSync(join(nativeLeadDir, 'profile.ts'), "export default { extends: 'app:lead', agent: 'superego' }\n")
+    const nativeLeadPred = await h.peer.call<ThreadResolution>('thread.resolve', { profile: 'native-lead' })
+    expect(nativeLeadPred).toMatchObject({ available: true, profile: { name: 'native-lead', scope: 'user' } })
+    expect(nativeLeadPred.agent).toBeUndefined()
+    expect(nativeLeadPred.flexibleRole).toBeUndefined()
+    await expect(h.peer.call('thread.start', { profile: 'native-lead', model: 'antigravity-agent/gemini-pro' }))
+      .rejects.toThrow(/runs on superego's own agent, not Antigravity/)
+
+    // 4. Pinning an external model on a multi-runtime profile pins that runtime (flexibleRole omitted, modelFrom: 'profile').
+    const pinnedModelLeadDir = join(h.dataDir, 'profiles', 'claude-lead')
+    mkdirSync(pinnedModelLeadDir, { recursive: true })
+    writeFileSync(join(pinnedModelLeadDir, 'profile.ts'), "export default { extends: 'app:lead', model: 'claude-agent/sonnet' }\n")
+    const pinnedModelPred = await h.peer.call<ThreadResolution>('thread.resolve', { profile: 'claude-lead' })
+    expect(pinnedModelPred).toMatchObject({
+      available: true,
+      profile: { name: 'claude-lead', scope: 'user' },
+      agent: 'claude-agent',
+      model: 'claude-agent/sonnet',
+      modelFrom: 'profile',
+    })
+    expect(pinnedModelPred.flexibleRole).toBeUndefined()
+    await expect(h.peer.call('thread.start', { profile: 'claude-lead', model: 'antigravity-agent/gemini-pro' }))
+      .rejects.toThrow(/runs on Claude Agent, not Antigravity/)
+
+    // 5. Non-Lead custom multi-runtime and external-only profiles work declaratively without special-casing `lead`.
+    const reviewerDir = join(h.dataDir, 'profiles', 'reviewer')
+    mkdirSync(reviewerDir, { recursive: true })
+    writeFileSync(join(reviewerDir, 'profile.ts'), "export default { agent: ['superego', 'claude-agent', 'antigravity-agent'], prompt: 'Review carefully.' }\n")
+    const reviewerPred = await h.peer.call<ThreadResolution>('thread.resolve', { profile: 'reviewer' })
+    expect(reviewerPred).toMatchObject({
+      available: true,
+      profile: { name: 'reviewer', scope: 'user' },
+      agent: 'antigravity-agent',
+      model: 'antigravity-agent/gemini-pro',
+      flexibleRole: true,
+    })
+
+    const externalOnlyDir = join(h.dataDir, 'profiles', 'vendors-only')
+    mkdirSync(externalOnlyDir, { recursive: true })
+    writeFileSync(join(externalOnlyDir, 'profile.ts'), "export default { agent: ['claude-agent', 'antigravity-agent'] }\n")
+    const extPred = await h.peer.call<ThreadResolution>('thread.resolve', { profile: 'vendors-only', model: 'claude-agent/sonnet' })
+    expect(extPred).toMatchObject({ available: true, agent: 'claude-agent', model: 'claude-agent/sonnet', flexibleRole: true })
+    // With native machine default (no external default), external-only refuses native Superego instead of falling back.
+    await h.peer.call('settings.set', { key: 'agent.model', value: null })
+    await expect(h.peer.call('thread.start', { profile: 'vendors-only', prompt: 'Nope' }))
+      .rejects.toThrow(/can't run on superego's own agent/)
+    const nativeModel = (await h.peer.call<{ models: { value: string }[] }>('agent.models', {})).models[0]!.value
+    await expect(h.peer.call('thread.start', { profile: 'vendors-only', model: nativeModel, prompt: 'Nope' }))
+      .rejects.toThrow(/can't run on superego's own agent/)
+  })
+
+  it('validates malformed agent specs, agent/model conflicts, and Pi-only extensions at load time', async () => {
+    const h = await openHarness({ nativeModel: 'faux' })
+
+    // 1. Malformed `agent` values fail at profile load time.
+    for (const [name, value] of [
+      ['bad-empty-str', "''"],
+      ['bad-empty-arr', '[]'],
+      ['bad-blank-item', "['superego', '  ']"],
+    ] as const) {
+      const dir = join(h.dataDir, 'profiles', name)
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, 'profile.ts'), `export default { agent: ${value} }\n`)
+      await expect(h.peer.call('profile.reload', { name })).rejects.toMatchObject({ kind: 'invalid' })
+    }
+
+    // 2. Contradictory `agent` + `model` surfaces in profile problems on load and is refused on resolve/start.
+    const nativeModel = (await h.peer.call<{ models: { value: string }[] }>('agent.models', {})).models[0]!.value
+    const conflictDir = join(h.dataDir, 'profiles', 'conflict')
+    mkdirSync(conflictDir, { recursive: true })
+    writeFileSync(join(conflictDir, 'profile.ts'), `export default { agent: 'claude-agent', model: ${JSON.stringify(nativeModel)} }\n`)
+    const reloaded = await h.peer.call<{ problems?: string[] }>('profile.reload', { name: 'conflict' })
+    expect(reloaded.problems).toContainEqual(expect.stringMatching(/model: .*isn't allowed by this profile's agent/))
+    const conflictPred = await h.peer.call<ThreadResolution>('thread.resolve', { profile: 'conflict' })
+    expect(conflictPred).toMatchObject({ available: false, unavailable: { kind: 'invalid' } })
+    await expect(h.peer.call('thread.start', { profile: 'conflict', prompt: 'Nope' })).rejects.toMatchObject({ kind: 'invalid' })
+
+    // 3. Pi-only extensions on an external-capable profile surface clear problems at load time, while native-only stays quiet.
+    const piExtCode = `import { defineExtension, defineTool, GenerationTask, hook, section, wrapTool, obj } from 'superego'
+export default defineExtension({
+  name: 'custom-pi',
+  tools: [defineTool({ name: 'custom_deploy', description: 'Deploy', parameters: obj({}), execute: async () => ({ output: [] }) })],
+  sections: [section('custom_section', () => 'hi')],
+  hooks: [hook(GenerationTask, { beforeRequest: () => undefined })],
+  wraps: [wrapTool('bash', (next) => next)],
+})
+`
+    const flexPiDir = join(h.dataDir, 'profiles', 'flex-pi')
+    mkdirSync(flexPiDir, { recursive: true })
+    writeFileSync(join(flexPiDir, 'custom.ts'), piExtCode)
+    writeFileSync(join(flexPiDir, 'profile.ts'), "export default { extends: 'app:lead', extensions: ['./custom.ts'] }\n")
+    const flexReload = await h.peer.call<{ problems?: string[] }>('profile.reload', { name: 'flex-pi' })
+    expect(flexReload.problems).toContainEqual(expect.stringMatching(/custom-pi has Pi-only parts \(tools: custom_deploy; sections: custom_section; 1 hook; 1 wrapper\) that don't run on claude-agent, antigravity-agent/))
+
+    const listed = await h.peer.call<ProfileInfo[]>('profile.list', {})
+    expect(listed.find((p) => p.name === 'flex-pi')?.problems).toEqual(flexReload.problems)
+
+    // Same Pi-only extension on a native-only profile reports no problems.
+    const nativePiDir = join(h.dataDir, 'profiles', 'native-pi')
+    mkdirSync(nativePiDir, { recursive: true })
+    writeFileSync(join(nativePiDir, 'custom.ts'), piExtCode)
+    writeFileSync(join(nativePiDir, 'profile.ts'), "export default { extensions: ['./custom.ts'] }\n")
+    const nativeReload = await h.peer.call<{ problems?: string[] }>('profile.reload', { name: 'native-pi' })
+    expect(nativeReload.problems).toBeUndefined()
   })
 })
