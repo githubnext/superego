@@ -32,7 +32,31 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       - run: pnpm typecheck
-      - run: pnpm test
       - run: pnpm --filter @superegotools/site build
         env:
           SITE_BASE: /superego/
+
+  # The tests in four runners at once, each a quarter of the files (Vitest's --shard). Every shard runs to the end
+  # (fail-fast off), so a run reports all its failures, not the first shard's.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    name: test (${{ matrix.shard }}/4)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.1'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      # The runner is this check's alone: a worker for each of its cores (vitest.config.ts), not a share of them.
+      - run: pnpm test --shard=${{ matrix.shard }}/4
+        env:
+          SUPEREGO_CHECK_SLOTS: '1'
