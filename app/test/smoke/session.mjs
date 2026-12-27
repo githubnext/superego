@@ -367,6 +367,22 @@ export default async function session(t, s) {
   await landing('the long thread opened')
   await t.until(`(() => { const el = ${scroller}; return el.scrollTop > 0 && el.scrollHeight - el.scrollTop - el.clientHeight < 40 })()`, 'the long thread, at its end')
   await t.check(`!document.querySelector('.transcript').textContent.includes('echo: message 0')`, 'the whole long thread came at once')
+  // Scrolled up a little, it stays there as more comes in, and follows again once back at its end.
+  const wheelTo = async (deltaY) => { const r = await t.run(`(() => { const r = ${scroller}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 3 } })()`); t.wheel(r.x, r.y, { deltaY }) }
+  const more = async (text) => {
+    await t.call('thread.send', { thread: long, text })
+    await t.until(`${scroller}.textContent.includes('echo: ${text}')`, `${text} answered`)
+    return t.run(`(() => { const el = ${scroller}; return { top: el.scrollTop, away: el.scrollHeight - el.scrollTop - el.clientHeight } })()`)
+  }
+  const wasAt = await t.run(`${scroller}.scrollTop`)
+  await wheelTo(-30)
+  const put = await t.until(`(() => { const top = ${scroller}.scrollTop; return top < ${wasAt} && top })()`, 'scrolled up a little')
+  const grown = await more('scrolled up')
+  if (grown.top > put || grown.away < 60) t.fail(`scrolled up a little, it was pulled back down: from ${put} to ${JSON.stringify(grown)}`)
+  // Turned until it's there: a wheel goes no further than the end last drawn, about a second behind in this window.
+  await t.until(async () => { await wheelTo(5_000); return t.run(`(() => { const el = ${scroller}; return el.scrollHeight - el.scrollTop - el.clientHeight <= 1 })()`) }, 'scrolled back to its end')
+  await more('followed again')
+  await t.until(`(() => { const el = ${scroller}; return el.scrollHeight - el.scrollTop - el.clientHeight <= 1 })()`, 'followed again from its end')
   // Each try scrolls to the top again: what's paged in above moves it down.
   await t.until(`(() => { const el = ${scroller}; el.scrollTop = 0; el.dispatchEvent(new Event('scroll')); return document.querySelector('.transcript').textContent.includes('echo: message 0') && !document.querySelector('.transcript__more') })()`, 'scrolled back to the first message')
   // Scrolled up, the composer offers the way back down; taking it hides it again.

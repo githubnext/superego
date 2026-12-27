@@ -133,6 +133,7 @@ export const ThreadBody = memo(function ThreadBody({ machine, thread, readOnly =
     if (!el || !keep.current) return
     el.scrollTop = keep.current.top + (el.scrollHeight - keep.current.height)
     keep.current = undefined
+    keeper.current?.resized()
   }, [older])
   // Too short to scroll yet, with more before it: keep fetching until it fills the view or starts.
   // Keyed on `entries.length` (not `view`, which changes on every streaming token and would force a synchronous
@@ -149,7 +150,7 @@ export const ThreadBody = memo(function ThreadBody({ machine, thread, readOnly =
   // At the end, the transcript stays at its end as anything changes size: a reply streaming in, a step opening, code
   // laid out, the composer floating over the end growing (suggestions, a question, files; the transcript keeps room for
   // it below its end, --dock: from the composer's top to the thread's foot, its offset from the foot included, as on a
-  // phone over the home indicator or the keyboard). Scrolled up past the dead zone (keep-end.ts), it stays where it was put.
+  // phone over the home indicator or the keyboard). Scrolled up at all (keep-end.ts), it stays where it was put.
   useLayoutEffect(() => {
     const el = scroller.current
     const column = el?.querySelector<HTMLElement>('.thread__column')
@@ -184,12 +185,12 @@ export const ThreadBody = memo(function ThreadBody({ machine, thread, readOnly =
       // Its end can move away without a scroll (a reply coming in below where it was left): offer the way back then too.
       setAway(isAway(el))
     })
-    // Expanding history means reading back. Closing it may return to the end without a scroll event.
+    // Expanding history means reading back. Closing it may leave it at its end, once the height it had is let go of.
     const toggled = (event: Event) => {
       const details = event.target
       if (!(details instanceof HTMLDetailsElement) || !details.parentElement?.classList.contains('transcript__batch')) return
       if (details.open) keep.release()
-      else keep.scrolled()
+      else { held(); keep.rejoin() }
     }
     el.addEventListener('toggle', toggled, true)
     observer.observe(column)

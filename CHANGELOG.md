@@ -4,6 +4,7 @@
 
 - Right-click a thread in the collapsed sidebar for the same menu as in the open one: Pin, Snooze, Archive and the rest.
 - The Terminal pane opens fish right away, instead of after 10 seconds with a warning about Primary Device Attributes.
+- Scroll up even a little while an agent streams and the thread stays where you put it. Scroll back to the bottom to follow again.
 - Antigravity shows a Superego tool it ran without reporting it right away, not only once the turn ends.
 - Lead's board no longer closes itself just after a Lead starts its first lane.
 - In iPad portrait, scrolling panes and Thread start nearly full width and scroll together unless you pin Thread.
