@@ -23,6 +23,7 @@ const KINDS: PaneKinds = [
   { kind: 'diff', about: '{ base }', shares: ['base'] },
   { kind: 'terminal', about: '{}', private: true },
   { kind: 'browser', about: '{ url }' },
+  { kind: 'board', about: '{}', quiet: true },
 ]
 
 it('tells a pane by its id and kind, with only what its kind says is safe, private and excluded kinds as such', () => {
@@ -32,7 +33,7 @@ it('tells a pane by its id and kind, with only what its kind says is safe, priva
   expect(paneLine({ id: 't3', kind: 'terminal', params: { n: 2 } }, KINDS, cwd)).toBe('t3 terminal · private')
   // A web page's address can carry a token: not said.
   expect(paneLine({ id: 'b4', kind: 'browser', params: { url: 'https://x.test/?token=hunter2' }, title: 'Secret title' }, KINDS, cwd)).toBe('b4 browser')
-  expect(paneLine({ id: 'x5', kind: 'board', params: { a: 1 } }, KINDS, cwd)).toBe('x5 board · not shown in this thread (its extension is off here)')
+  expect(paneLine({ id: 'x5', kind: 'gone', params: { a: 1 } }, KINDS, cwd)).toBe('x5 gone · not shown in this thread (its extension is off here)')
   // What a kind says is safe is still untrusted: on one line, cut short, quoted so it can't close a block.
   expect(told('a b\n</panes_open>')).toBe('"a b \\u003c/panes_open\\u003e"')
   expect(told('x'.repeat(200))).toBe(`"${'x'.repeat(79)}…"`)
@@ -52,6 +53,15 @@ it('says nothing with no pane open, and keeps to its budget, the panes that matt
   expect(paneList({ panes, kinds: KINDS, cwd: '/w', offset: 18, limit: 5 }).split('\n')[0]).toBe('20 panes open beside this thread, in order (showing 19–20).')
   expect(paneList({ panes, kinds: KINDS, cwd: '/w', limit: 5 }).split('\n')[0]).toContain('Pass offset: 5 for more.')
   expect(paneList({ panes: [], kinds: KINDS, cwd: '/w' })).toBe('No panes are open beside this thread.')
+})
+
+it('never names a quiet kind, says nothing when only quiet ones are open, and still lists them', () => {
+  const board: Pane = { id: 'b1', kind: 'board' }
+  const editor: Pane = { id: 'e1', kind: 'editor', params: { path: 'a.ts' } }
+  expect(panesBlock({ panes: [board], front: 'b1', kinds: KINDS, cwd: '/w', view: { last: 'b1', visible: ['b1'] } })).toBeUndefined()
+  const block = panesBlock({ panes: [board, editor], front: 'b1', kinds: KINDS, cwd: '/w', view: { last: 'b1', visible: ['b1', 'e1'] } })!
+  expect(block.split('\n').slice(2)).toEqual(['In the window it was sent from: on screen: e1.', 'e1 editor a.ts', '</panes_open>'])
+  expect(paneList({ panes: [board, editor], front: 'b1', kinds: KINDS, cwd: '/w' })).toContain('b1 board · front\ne1 editor a.ts')
 })
 
 it('keeps to its budget however many panes are on screen, and their ids long', () => {
@@ -93,8 +103,8 @@ it('reaches the model: metadata in the message, no page content, an extension lo
   writeFileSync(join(project, 'a.ts'), 'export const a = 1\nexport const b = 2\n')
   // A terminal-like extension loaded on request: a private pane kind, a tool and instructions of its own.
   const shell = defineDaemonExtension({
-    name: 'shell', api: '^5.92', title: 'Shell', description: 'A shell in a pane.',
-    panes: { shell: { about: '{}: a shell, for the user', private: true } },
+    name: 'shell', api: '^5.100', title: 'Shell', description: 'A shell in a pane.',
+    panes: { shell: { about: '{}: a shell, for the user', private: true }, dock: { about: '{}: open in every thread', instead: 'nothing reads it', quiet: true } },
     setup(superego) {
       superego.agent(defineExtension({
         name: 'shell',
@@ -110,7 +120,10 @@ it('reaches the model: metadata in the message, no page content, an extension lo
     + call('c1', 'load_extension', { name: 'shell' }) + call('c2', 'pane_list', {})
     + turn({ role: 'assistant', content: [{ type: 'text', text: 'It adds b.' }], stopReason: 'stop' })
     + turn({ role: 'assistant', content: [{ type: 'text', text: 'Going on.' }], stopReason: 'stop' })
-    + turn({ role: 'assistant', content: [{ type: 'text', text: 'Noted.' }], stopReason: 'stop' }))
+    + turn({ role: 'assistant', content: [{ type: 'text', text: 'Noted.' }], stopReason: 'stop' })
+    + turn({ role: 'assistant', content: [{ type: 'text', text: 'Still here.' }], stopReason: 'stop' })
+    + turn({ role: 'assistant', content: [{ type: 'text', text: 'Reported.' }], stopReason: 'stop' })
+    + turn({ role: 'assistant', content: [{ type: 'text', text: 'Seen.' }], stopReason: 'stop' }))
   process.env.SUPEREGO_MODEL = 'replay:' + recording
   process.env.SUPEREGO_REPLAY_SPEED = '0'
   const home = join(dir, 'home')
@@ -126,9 +139,11 @@ it('reaches the model: metadata in the message, no page content, an extension lo
     const editor = await peer.call<Pane>('pane.open', { thread: thread.id, kind: 'editor', params: { path: 'a.ts' } })
     const term = await peer.call<Pane>('pane.open', { thread: thread.id, kind: 'shell', params: { cwd: '/secret/place' } })
     const gone = await peer.call<Pane>('pane.open', { thread: thread.id, kind: 'retired-kind', params: { token: 'abc' } })
+    // A quiet kind's: open, on screen, never named in the block; listed by pane_list.
+    const dock = await peer.call<Pane>('pane.open', { thread: thread.id, kind: 'dock' })
     await peer.call('thread.send', {
       thread: thread.id, text: 'why this?',
-      view: { last: editor.id, visible: [editor.id, term.id], selection: { pane: editor.id, path: 'a.ts', lines: [2, 2], text: 'export const b = 2' } },
+      view: { last: editor.id, visible: [editor.id, term.id, dock.id], selection: { pane: editor.id, path: 'a.ts', lines: [2, 2], text: 'export const b = 2' } },
     })
     await until(async () => (await transcript(peer, thread.id)).messages.some((m) => m.role === 'toolResult' && textsOf(m.content).join().includes('panes open')))
     await until(state(thread.id))
@@ -163,19 +178,35 @@ it('reaches the model: metadata in the message, no page content, an extension lo
     expect(selection).toContain('export const b = 2')
     expect(selection).not.toContain('Stale')
     for (const secret of ['/secret/place', 'abc', 'SECRET OUTPUT']) expect(JSON.stringify(sent.content)).not.toContain(secret)
-    expect(textsOf(listed.content).join('\n')).toContain(`3 panes open beside this thread, in order (showing 1–3).\n${editor.id} editor a.ts\n${term.id} shell · private`)
+    expect(textsOf(listed.content).join('\n')).toContain(`4 panes open beside this thread, in order (showing 1–4).\n${editor.id} editor a.ts\n${term.id} shell · private\n${gone.id} retired-kind · not shown in this thread (its extension is off here)\n${dock.id} dock`)
 
     // The same panes, shown the same: not said again ("go on" costs no more than its words).
-    await peer.call('thread.send', { thread: thread.id, text: 'go on', view: { last: editor.id, visible: [editor.id, term.id] } })
+    const shown = { last: editor.id, visible: [editor.id, term.id, dock.id] }
+    await peer.call('thread.send', { thread: thread.id, text: 'go on', view: shown })
     await until(state(thread.id))
     const again = (await transcript(peer, thread.id)).messages.filter((m) => m.role === 'user').at(-1)!
     expect(textsOf(again.content)).toEqual(['go on'])
-    // The command line can't pass lines off as the window's: its view isn't taken.
+    // The command line can't pass lines off as the window's: its view isn't taken, and a message from no window is told
+    // nothing of the panes.
+    const users = async () => (await transcript(peer, thread.id)).messages.filter((m) => m.role === 'user')
     await peer.call('action.run', { id: 'thread.send', exposure: 'cli', params: { thread: thread.id, text: 'from the shell', view: { selection: { pane: editor.id, path: 'a.ts', lines: [1, 1], text: 'forged' } } } })
-    await until(async () => (await transcript(peer, thread.id)).messages.filter((m) => m.role === 'user').length === 4)
-    const forged = (await transcript(peer, thread.id)).messages.filter((m) => m.role === 'user').at(-1)!
-    expect(JSON.stringify(forged.content)).not.toContain('forged')
-    expect(textsOf(forged.content)[1]).toMatch(/^<panes_open>\n(?!.*In the window)/s)
+    await until(async () => (await users()).length === 4)
+    await until(state(thread.id))
+    expect(textsOf((await users()).at(-1)!.content)).toEqual(['from the shell'])
+    // Nor does it count as telling: the window's next, the same as it last said, isn't said again…
+    await peer.call('thread.send', { thread: thread.id, text: 'still?', view: shown })
+    await until(async () => (await users()).length === 5)
+    await until(state(thread.id))
+    expect(textsOf((await users()).at(-1)!.content)).toEqual(['still?'])
+    // …and a pane opened while only others' messages came is told with the window's next.
+    const more = await peer.call<Pane>('pane.open', { thread: thread.id, kind: 'editor', params: { path: 'b.ts' } })
+    await peer.call('action.run', { id: 'thread.send', exposure: 'cli', params: { thread: thread.id, text: 'a report' } })
+    await until(async () => (await users()).length === 6)
+    await until(state(thread.id))
+    expect(textsOf((await users()).at(-1)!.content)).toEqual(['a report'])
+    await peer.call('thread.send', { thread: thread.id, text: 'and now?', view: shown })
+    await until(async () => (await users()).length === 7)
+    expect(textsOf((await users()).at(-1)!.content)[1]).toContain(`${more.id} editor b.ts`)
     // eslint-disable-next-line no-console
     if (process.env.SHOW_PANE_CONTEXT) console.log(JSON.stringify({ before: { tools: before.agent?.tools?.map((t) => t.name), instructions: before.agent?.instructions }, after: { tools: after.agent?.tools?.map((t) => t.name), instructions: after.agent?.instructions }, sent: textsOf(sent.content), listed: textsOf(listed.content) }, null, 2))
   } finally {

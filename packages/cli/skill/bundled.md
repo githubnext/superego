@@ -56,6 +56,9 @@ export const about = {
 // (API ^5.95) `resume: { about: 'the card on screen', replaces: ['card'] }`: where an open one comes back to, on any
 // device, kept by its UI half's `usePaneResume` (window.md, Where a pane was left); `replaces`, params that say where it was
 // opened at, dropped once the user's own place is kept. Needs `api: '^5.95'`.
+// (API ^5.100) `quiet: true`: never named in the `<panes_open>` block a message from a window comes with (pane_list
+// still lists it). For a kind open in every thread of its sort that the extension's own prompt already tells the agent
+// of (a lead's board); never for one whose being open says what "this" is (an editor, a diff, a page). Needs `api: '^5.100'`.
 // daemon.ts: defineDaemonExtension({ ...about, setup(superego) { … } })
 // ui.tsx:    defineUiExtension({ ...about, setup(superego) { … } })
 ```

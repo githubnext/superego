@@ -150,14 +150,14 @@ export function useComposerTarget(where: Where, panes: readonly Pane[] | undefin
 
 /**
  * What this window shows beside the thread, for a message sent from it now: the pane last worked in, those on screen
- * (`visible`, as the composer measures them), and the target unless it was taken off. Of panes still open only.
+ * (`visible`, as the composer measures them), and the target unless it was taken off. Of panes still open only. Sent
+ * with none open too: that it's from a window is what has the agent told of the panes (or that they're gone).
  */
-export function viewToSend(where: Where, panes: readonly Pane[] | undefined, visible: readonly string[]): PaneView | undefined {
+export function viewToSend(where: Where, panes: readonly Pane[] | undefined, visible: readonly string[]): PaneView {
   const open = (id: string) => Boolean(panes?.some((p) => p.id === id))
   const last = engaged.get(keyOf(where))
   const selection = composerTarget(where, panes)
   const shown = visible.filter(open)
-  if (!panes?.length && !selection) return undefined
   return { ...(last && open(last) ? { last } : {}), visible: shown, ...(selection ? { selection } : {}) }
 }
 

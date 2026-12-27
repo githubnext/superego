@@ -37,7 +37,7 @@ it('holds the newest selection beside a thread, off once taken off until it chan
 })
 
 it('sends what this window shows: the pane last worked in, those on screen, and the selection unless taken off', () => {
-  expect(viewToSend(here, [], [])).toBeUndefined()
+  expect(viewToSend(here, [], [])).toEqual({ visible: [] })
   noteEngaged(here, 'd2')
   expect(viewToSend(here, panes, ['d2', 'gone'])).toEqual({ last: 'd2', visible: ['d2'] })
   reportSelection(here, 'd2', { path: 'src/a.ts', lines: [88, 90], side: 'new', text: '+x', stale: 'the diff changed under it' })

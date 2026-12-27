@@ -267,16 +267,17 @@ export function coreExtensions({ writers, agentsDir, where, panesOf, panesIn, le
       setup: (s) => {
         s.agent(panesPart)
         s.thread({ archived(thread) { toldPanes.forget(thread.id) } })
-        // A message goes with what's open beside its thread (as the window it's from showed it: the pane last worked in,
-        // those on screen) when that's changed since the thread was last told, or its conversation was compacted; and
-        // with the lines selected in a pane there, always.
+        // A message from a window goes with what's open beside its thread (as that window showed it: the pane last worked
+        // in, those on screen) when that's changed since the thread was last told, or its conversation was compacted; and
+        // with the lines selected in a pane there, always. One no window sent (an extension's, a lane's report) goes
+        // without, and tells the thread nothing: the next from a window says what changed meanwhile.
         s.beforeSend(async ({ thread, content, view }) => {
+          if (!view) return undefined
           const open = panesIn(thread.id) ?? { cwd: thread.cwd, panes: thread.panes ?? [], ...(thread.pane ? { front: thread.pane } : {}) }
-          const kinds = panesOf(thread.id)
           const blocks: { type: 'text'; text: string }[] = []
-          const said = panesBlock({ ...open, kinds, ...(view ? { view } : {}) })
+          const said = panesBlock({ ...open, kinds: panesOf(thread.id), view })
           if (toldPanes.fresh(thread.id, said)) blocks.push({ type: 'text', text: said! })
-          const selection = view?.selection
+          const selection = view.selection
           if (selection) {
             const checked = await staleOf(selection, open.panes, open.cwd).catch((error: Error) => {
               console.error(`Checking thread ${thread.id}'s selection against ${selection.path} failed`, error)

@@ -86,6 +86,8 @@ export type PaneKindAbout = {
    * (`usePaneResume`). Unset: it comes back as it opens.
    */
   resume?: PaneResumeAbout
+  /** (API ^5.100) Never named in <panes_open>: open as a matter of course, so it says nothing about what "this" is. Still listed by pane_list, and still in a <selection> block. */
+  quiet?: boolean
 }
 
 /** A pane kind's description, whichever way it's given. */

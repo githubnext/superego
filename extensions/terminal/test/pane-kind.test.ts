@@ -32,7 +32,9 @@ it("keeps a terminal's output the user's: told what reads it instead, pane_read 
     await daemon.until(() => seen.includes('hunter2'), 'the shell printing', 10_000)
 
     await daemon.restart({ model: [callTool('pane_read', { pane: pane.id }), callTool('pane_act', { pane: pane.id, act: 'reveal', args: { line: 1 } }), say('I can’t read it.')] })
-    await daemon.send(thread, 'what does my terminal say?')
+    // From a window showing it: what has the agent told of the panes.
+    await daemon.call('thread.send', { thread: thread.id, text: 'what does my terminal say?', view: { visible: [pane.id] } })
+    await daemon.idle(thread)
     const instead = 'Instead: terminal_read reads one only if you opened it or the user mentions it; nothing types in it for you.'
     expect((await daemon.toolCalls(thread)).map((c) => [c.name, c.result?.isError, c.result?.text])).toEqual([
       ['pane_read', true, expect.stringContaining(`Pane ${pane.id} is a terminal pane, which is private: what it shows is the user's. ${instead}`)],

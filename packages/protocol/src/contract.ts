@@ -375,11 +375,14 @@ import type { ExtensionAbout } from './app.ts'
  * they turn up. The slots `project.badge` (on a project's row in the sidebar) and `board.section` (a section of a board of
  * lanes), a composer item's `words` (what its chip writes at the head of the message), `projects.onChange`, `Project.was`,
  * a `key` to say one thing once under (`threads.send`, `notice`, `sent`), `OutgoingMessage.requestId` and `threads.message`.
+ * 5.100: a pane kind's `quiet` (`PaneKindAbout`): open as a matter of course (a board in every thread of its sort), so
+ * never named in a message's `<panes_open>` block; still listed by `pane_list`. And that block comes only with a message
+ * a window sent (with its `view`): none with one an extension or a lane sent.
  * Minor: something added (an extension that uses it asks for `^5.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.99.0'
+export const EXTENSION_API = '5.100.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */
@@ -480,6 +483,12 @@ export function contractProblem(about: Pick<ExtensionAbout, 'name' | 'version' |
     .find(([, kind]) => typeof kind === 'object' && kind !== null && kind.resume !== undefined)
   if (resuming && (about.api === undefined || (validRange(about.api) && satisfies('5.94.0', about.api)))) {
     return `Extension ${about.name} says where pane kind ${resuming[0]} resumes, which needs extension API ^5.95: ask for it in its api`
+  }
+  // And its `quiet` (5.100).
+  const quiet = Object.entries(about.panes && typeof about.panes === 'object' ? about.panes : {})
+    .find(([, kind]) => typeof kind === 'object' && kind !== null && kind.quiet !== undefined)
+  if (quiet && (about.api === undefined || (validRange(about.api) && satisfies('5.99.0', about.api)))) {
+    return `Extension ${about.name} says pane kind ${quiet[0]} is quiet, which needs extension API ^5.100: ask for it in its api`
   }
   if (about.api === undefined) return undefined
   if (!validRange(about.api)) return `Extension ${about.name}'s api "${about.api}" isn't a version range (^1, ^1.2, >=1 <3)`

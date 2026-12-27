@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Agents are told which panes are open only with messages you send from a window, and no longer with each message about the Lead board, which is always open.
+
 ## 0.22.0
 
 Image compression is now built in. Your settings carry over from the image-compression extension, which you can remove from your profile.

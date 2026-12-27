@@ -1,8 +1,8 @@
 // What the agent is told of the panes beside its thread: from what's kept of them (their kind, the params their kind
 // says are safe to tell, who opened them, which is in front), never what they show. A message from a window comes with
 // a short `<panes_open>` block when that's changed since the last (the panes as that window showed them: the one last worked
-// in, those on screen), and a `<selection>` block for lines selected in an editor or a diff as it was sent: what "this"
-// is in "why this?". `pane_list` lists them all, a page at a time. A kind the thread doesn't have is told as not shown;
+// in, those on screen; never a quiet kind's, open as a matter of course), and a `<selection>` block for lines selected
+// in an editor or a diff as it was sent: what "this" is in "why this?". `pane_list` lists them all, a page at a time. A kind the thread doesn't have is told as not shown;
 // a private one (a terminal's) by its id and kind alone, as is every kind that says nothing of what's safe to tell.
 import { readFile, stat } from 'node:fs/promises'
 import { isAbsolute, relative, resolve } from 'node:path'
@@ -84,10 +84,12 @@ function viewLine(panes: readonly Pane[], view: PaneView | undefined): string | 
 const bytes = (text: string) => Buffer.byteLength(text, 'utf8')
 
 /**
- * The `<panes_open>` block for a message, or none when no pane is open: the panes in the order that matters to it, a line
- * each, at most `PANES_ROWS` and `PANES_BUDGET` bytes, the rest counted for pane_list.
+ * The `<panes_open>` block for a message, or none when no pane is open but of quiet kinds (`PaneKindAbout.quiet`, never
+ * named in it): the panes in the order that matters to it, a line each, at most `PANES_ROWS` and `PANES_BUDGET` bytes,
+ * the rest counted for pane_list.
  */
-export function panesBlock({ panes, front, kinds, cwd, view }: { panes: readonly Pane[]; front?: string; kinds: PaneKinds; cwd: string; view?: PaneView }): string | undefined {
+export function panesBlock({ panes: open, front, kinds, cwd, view }: { panes: readonly Pane[]; front?: string; kinds: PaneKinds; cwd: string; view?: PaneView }): string | undefined {
+  const panes = open.filter((pane) => !kinds.find((k) => k.kind === pane.kind)?.quiet)
   if (!panes.length) return undefined
   const head = [
     '<panes_open>',
