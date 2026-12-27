@@ -955,6 +955,12 @@ export type DaemonApi = {
     defaultFor(cwd: string): Promise<(ProfileRef & { mine?: boolean }) | undefined>
     /** (API ^5.47) The profile `name` a thread in `cwd` would start as (the project's before yours), with `mine` as `defaultFor` has it; undefined when there's none. */
     find(cwd: string, name: string): Promise<(ProfileRef & { mine?: boolean }) | undefined>
+    /**
+     * Resolve one profile `name` in `cwd` through `profileOf` (as `thread.resolve` does): returns its permitted
+     * `agents`, `without` exclusions, and (for a profile's half) `mine`; undefined when there's none. Throws if a
+     * project profile isn't allowed or fails to load.
+     */
+    resolve(cwd: string, name: string): Promise<(ProfileRef & { mine?: boolean; agents: string[]; without: string[] }) | undefined>
   }
   /**
    * (API ^5.96) Offer a place to start a thread, besides the machines there are: "New cloud VM" (`PlaceSpec`). Listed

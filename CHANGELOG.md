@@ -6,6 +6,7 @@
 - In extension tests, closing or restarting a test daemon under a mounted window no longer prints that the profile's UI didn't load. The window shows its machine as disconnected.
 - Antigravity threads keep on-request extensions lazy until `load_extension` (with profile `load` preloading and compact nested tool signatures).
 - Antigravity adds an Allow all mode (switching cleanly on warm sessions without restarting).
+- Claude Agent and Antigravity Leads allow compatible non-Lead lane profiles (`lane_start`'s `profile` and Project settings → Lanes run as), keeping the parent's agent, model, and thinking.
 
 ## 0.24.0
 

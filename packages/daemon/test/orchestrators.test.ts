@@ -220,3 +220,43 @@ export default defineDaemonExtension({
   expect(await peer.call('lead.find', { cwd: dir, name: 'nobody' })).toBeNull()
   await close()
 })
+
+it('keeps profiles.find and defaultFor metadata-only while profiles.resolve loads one selected profile', async () => {
+  const ranMarker = join(dir, 'ran.txt')
+  write(join(dir, '.superego', 'profiles', 'unapproved'), {
+    'profile.ts': `import { writeFileSync } from 'node:fs'\nwriteFileSync(${JSON.stringify(ranMarker)}, 'executed')\nexport default { prompt: 'nope' }\n`,
+  })
+  write(join(dir, '.superego', 'profiles', 'broken'), {
+    'profile.ts': 'export default {\n',
+  })
+  write(join(home, 'profiles', 'scoped'), {
+    'profile.ts': `export default { agent: ['superego'], without: ['thread-reports'], prompt: 'scoped' }\n`,
+  })
+  let api!: DaemonApi
+  const bundled = defineDaemonExtension({ name: 'bundled', setup(superego) { api = superego } })
+  const { peer, close } = await open([bundled])
+  try {
+    // find and defaultFor return metadata only and never execute profile code.
+    const found = await api.profiles.find(dir, 'unapproved')
+    expect(found).toEqual({ name: 'unapproved', scope: 'project', dir: join(dir, '.superego', 'profiles', 'unapproved') })
+    await expect(api.profiles.resolve(dir, 'unapproved')).rejects.toMatchObject({ kind: 'profile_not_allowed' })
+    const { existsSync } = await import('node:fs')
+    expect(existsSync(ranMarker)).toBe(false)
+
+    // Allowed broken profile surfaces its load failure through resolve.
+    await peer.call('profile.allow', { cwd: dir, name: 'broken' })
+    await expect(api.profiles.resolve(dir, 'broken')).rejects.toThrow()
+
+    // Valid profile returns agents and without exclusions; unknown returns undefined.
+    expect(await api.profiles.resolve(dir, 'scoped')).toEqual({
+      name: 'scoped',
+      scope: 'user',
+      dir: join(home, 'profiles', 'scoped'),
+      agents: ['superego'],
+      without: ['thread-reports'],
+    })
+    expect(await api.profiles.resolve(dir, 'missing')).toBeUndefined()
+  } finally {
+    await close()
+  }
+})

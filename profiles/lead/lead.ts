@@ -664,20 +664,46 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         return id
       }
 
+      async function externalLaneProfile(leadThread: ThreadInfo, cwd: string, given: string | undefined): Promise<string | undefined> {
+        const named = given || laneProfileOf(leadThread)
+        if (!named) return undefined
+        const where = given ? '' : ' (Project settings → Lanes run as)'
+        const found = await superego.profiles.find(cwd, named)
+        if (!found) throw new Error(`No profile ${named}${where} for ${cwd}`)
+        if (found.mine) throw new Error(`Lanes can't run as a Lead, and ${named}${where} is one`)
+        // Resolve only the selected non-Lead profile so unapproved/broken profiles surface instead of silently dropping
+        // their instructions, while `profiles.find` above remains metadata-only.
+        const resolved = await superego.profiles.resolve(cwd, named)
+        if (!resolved) throw new Error(`No profile ${named}${where} for ${cwd}`)
+        if (resolved.without.includes('thread-reports')) {
+          throw new Error(`The ${named}${where} profile excludes thread-reports, which lanes need to report back to their Lead`)
+        }
+        const parentKind = leadThread.agent!.kind
+        if (!resolved.agents.includes(parentKind)) {
+          if (given) {
+            throw new Error(`The ${named} profile can't run on ${leadThread.agent!.title}: lanes started by a ${leadThread.agent!.title} Lead run on the same agent and model as this thread`)
+          }
+          return undefined
+        }
+        return named
+      }
+
       /**
        * Start a lane: as the profile given, else the one its project's setting names, else the folder's default unless that's a
        * Lead (then none). A Lead never starts another of itself: one named that is, or extends, a Lead is refused.
        *
        * For a Lead running on an external vendor agent (Claude Agent, Antigravity): always start the child on the same
-       * installed agent, model and thinking as the parent (no profile override, no folder-default or project-setting
-       * pinned profile override, no fallback to another provider).
+       * installed agent, model and thinking as the parent (never switching runtimes or falling back to another provider).
+       * An explicit lane profile (or `Project settings → Lanes run as`) is applied when it is allowed, valid, includes
+       * `thread-reports`, is not a Lead, and permits the parent's agent kind; missing, unapproved, broken, Lead, or
+       * `thread-reports`-excluding profiles are surfaced rather than silently dropped.
        */
       async function prepareLane(leadThread: ThreadInfo, { worktree, profile, ...args }: Start) {
         const cwd = args.cwd ?? leadThread.cwd
         const given = profile?.trim()
         if (externalAgent(leadThread)) {
-          if (given) {
-            throw new Error(`Lanes started by a ${leadThread.agent!.title} Lead run on the same agent and model as this thread, and can't override the profile (${given})`)
+          if (!superego.extensions().some((e) => e.name === 'thread-reports' && e.on)) {
+            throw new Error("Can't start a lane: Thread reports isn't turned on here")
           }
           const model = leadThread.chosen?.model
           if (!model) {
@@ -686,9 +712,11 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           if (!(await stat(cwd).then((s) => s.isDirectory(), () => false))) {
             throw new Error(`No folder ${cwd}`)
           }
+          const laneProfile = await externalLaneProfile(leadThread, cwd, given)
           return (id?: string) => superego.threads.start({
             ...args, ...(id ? { prompt: `${args.prompt}\n\n${marker(id)}` } : {}), cwd, parent: leadThread.id,
-            model, ...(leadThread.chosen?.thinking ? { thinking: leadThread.chosen.thinking } : {}), noProfile: true,
+            model, ...(leadThread.chosen?.thinking ? { thinking: leadThread.chosen.thinking } : {}),
+            ...(laneProfile ? { profile: laneProfile } : { noProfile: true }),
             ...(worktree !== undefined ? { options: { worktrees: worktree } } : {}),
           })
         }
