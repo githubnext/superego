@@ -27,6 +27,7 @@ import { clearProblem, reportProblem } from './machine-problems.ts'
 import { openSetup } from './Setup.tsx'
 import { forgetAsked, noteAsked } from './asked-here.ts'
 import { askGiveUp } from './away-asks.tsx'
+import { beforeThread, columnOrder, moveColumn } from './pane-order.ts'
 import { maximizedStore, THREAD_COLUMN, toggleMaximized } from './maximized.ts'
 import { matchesMedia, NARROW, TIGHT } from './media.ts'
 import { reveal } from './reveal.ts'
@@ -419,14 +420,15 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
     id: 'pane.closeFocused', title: 'Close pane', keys: 'mod+w',
     run: async (_p, c) => {
       const thread = c.selection && c.threadOf(c.selection)
-      const panes = thread?.panes ?? []
-      const index = panes.findIndex((p) => p.id === focusedColumn(c, thread))
-      if (!c.selection || index < 0) return
+      if (!c.selection || !thread?.panes?.length) return
+      const { columns, index, id } = paneRow(c, thread)
+      if (index < 0 || id === THREAD_COLUMN) return
       // Its edits not yet saved asked about first (unsaved-files.tsx).
-      if (!await leaveUnsaved(unsavedInPane(c.selection.machine, c.selection.thread, panes[index]!.id))) return
+      if (!await leaveUnsaved(unsavedInPane(c.selection.machine, c.selection.thread, id))) return
+      const left = columns[index - 1]
       const focus = askFocus()
-      await c.dispatch('pane.close', { thread: c.selection.thread, pane: panes[index]!.id }, { machine: c.selection.machine, source: 'panes' })
-      focus(panes[index - 1]?.id)
+      await c.dispatch('pane.close', { thread: c.selection.thread, pane: id }, { machine: c.selection.machine, source: 'panes' })
+      focus(left === THREAD_COLUMN ? undefined : left)
     },
   }),
   // A column (the thread's or a pane's) over the whole of the thread's area for a while (see maximized.ts), and back:
@@ -661,13 +663,21 @@ function maximizable(c: WindowContext) {
   return { key: `${c.selection.machine}/${c.selection.thread}`, thread, panes: thread.panes.map((p) => p.id) }
 }
 
-/** The thread, then its panes, then around: the next one brought forward. */
+function paneRow(c: WindowContext, thread: ThreadInfo) {
+  const key = `${c.selection!.machine}/${thread.id}`
+  const free = matchesMedia(NARROW) || (paneLayoutOf(c) === 'scroll' && c.appSetting<boolean>(PANE_KEEP_THREAD) === false)
+  const columns = columnOrder((thread.panes ?? []).map((p) => p.id), free ? beforeThread.get()[key] : undefined)
+  const id = focusedColumn(c, thread) ?? THREAD_COLUMN
+  return { key, free, columns, id, index: columns.indexOf(id) }
+}
+
+/** Around the row in visual order. */
 async function stepPane(c: WindowContext, by: number) {
   const thread = c.selection && c.threadOf(c.selection)
   if (!c.selection || !thread?.panes?.length) return
-  const columns = [undefined, ...thread.panes.map((p) => p.id)]
-  const at = Math.max(0, columns.indexOf(focusedColumn(c, thread)))
-  const next = columns[(at + by + columns.length) % columns.length]
+  const { columns, index } = paneRow(c, thread)
+  const column = columns[(index + by + columns.length) % columns.length]
+  const next = column === THREAD_COLUMN ? undefined : column
   const focus = askFocus()
   await c.dispatch('pane.focus', { thread: thread.id, ...(next ? { pane: next } : {}) }, { machine: c.selection.machine, source: 'keys' })
   focus(next)
@@ -677,16 +687,20 @@ async function stepPane(c: WindowContext, by: number) {
 function paneMove(c: WindowContext, by: -1 | 1) {
   const thread = c.selection && c.threadOf(c.selection)
   const machine = c.machines.find((m) => m.id === c.selection?.machine)
-  const panes = thread?.panes ?? []
-  const index = panes.findIndex((p) => p.id === focusedColumn(c, thread))
-  if (!c.selection || !offers(machine, 'pane-move') || index < 0 || !panes[index + by]) return undefined
-  return { machine: c.selection.machine, thread: c.selection.thread, pane: panes[index]!.id, to: index + by }
+  if (!c.selection || !thread?.panes?.length || !offers(machine, 'pane-move')) return
+  const { key, free, columns, id, index } = paneRow(c, thread)
+  const to = index + by
+  if (index < 0 || !columns[to] || (!free && (index === 0 || to === 0))) return
+  return { machine: c.selection.machine, thread: thread.id, key, columns, id, to }
 }
 
 async function movePane(c: WindowContext, by: -1 | 1) {
   const move = paneMove(c, by)
   if (!move) return
-  await c.dispatch('pane.move', { thread: move.thread, pane: move.pane, to: move.to }, { machine: move.machine, source: 'keys' })
+  const change = moveColumn(move.key, move.columns, move.id, move.to)
+  if (!change) return
+  // A one-step move either swaps with Thread locally or moves a pane, never both.
+  await c.dispatch('pane.move', { thread: move.thread, pane: move.id, to: change.to }, { machine: move.machine, source: 'keys' })
 }
 
 /** Whether an action can run with no parameters (after the selection fills in a thread's): keys and the palette. */

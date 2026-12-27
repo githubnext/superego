@@ -2245,6 +2245,7 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .strip { flex: none; display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 6px; border-bottom: 1px solid var(--superego-line); }
 .strip__tabs { flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; overflow: hidden; }
 .strip__tab { display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; height: 24px; padding: 0 8px; border: 0; border-radius: var(--superego-radius-sm); background: none; font: inherit; font-size: var(--superego-text-sm); color: var(--superego-text); white-space: nowrap; cursor: default; }
+.strip__tab[data-movable] { -webkit-touch-callout: none; }
 .strip__tab svg { flex: none; color: var(--superego-faint); }
 /* A pane's own glyph in place of its kind's (useTabGlyph): a mark, at the icons' size. */
 .strip__tab > .superego-status { font-size: 14px; }
@@ -2298,7 +2299,7 @@ a.pane-header__url:hover { color: var(--superego-link); }
 /* A pane's tab dragged along the strip (dragTab in panes.tsx): it follows the pointer, a little lifted, over the
    others (a flex item, so its z-index counts), which slide aside; let go, it settles into its place. */
 .strip[data-dragging] .strip__tab:not([data-dragged]), .strip__tab[data-settling] { transition: transform var(--superego-duration-fast) cubic-bezier(.2, .8, .3, 1); }
-.strip .strip__tab[data-dragged] { z-index: 1; background: var(--superego-control); color: var(--superego-text); box-shadow: 0 0 0 .5px light-dark(rgb(0 0 0 / .12), rgb(255 255 255 / .1)), 0 3px 10px light-dark(rgb(0 0 0 / .14), rgb(0 0 0 / .45)); }
+.strip[data-dragging] .strip__tab[data-dragged] { z-index: 2; background: var(--superego-control); color: var(--superego-text); box-shadow: 0 0 0 .5px light-dark(rgb(0 0 0 / .12), rgb(255 255 255 / .1)), 0 3px 10px light-dark(rgb(0 0 0 / .14), rgb(0 0 0 / .45)); }
 .strip .strip__tab[data-dragged] svg { color: inherit; }
 .is-dragging-tab, .is-dragging-tab * { cursor: grabbing !important; user-select: none !important; }
 /* A move that didn't take: the tab shakes its head, and says why when pointed at. */
@@ -2327,6 +2328,7 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .strip--narrow .strip__thumb { position: absolute; top: 2px; left: 0; width: 0; height: 32px; border-radius: var(--superego-radius); pointer-events: none; will-change: transform, width;
   background: var(--superego-segment); box-shadow: var(--superego-segment-edge); }
 .strip--narrow .strip__tab.is-focused { background: none; }
+.strip--narrow[data-dragging] .strip__thumb { visibility: hidden; }
 
 /* What the agent said along the way, inside the fold with its work. */
 .step__note { font-size: var(--superego-text-ui); color: var(--superego-muted); margin: 2px 0 var(--superego-space-2); }

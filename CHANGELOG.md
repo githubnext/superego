@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Canvas has a movable touch toolbar, Pencil drawing and an optional review stepper beside zoom.
+- Hold a pane tab to drag it on touchscreens. In a scrolling row you can move Thread too, unless it’s pinned.
 - Failed panes show when this window needs an update and can prepare a diagnosis request for Superego.
 - Lead now asks for smoke results when a lane reports that smoke tests passed, even if it names a specific smoke area.
 - Lead follows your project's checks instead of requiring a full run before every push, and alerts you when CI fails.

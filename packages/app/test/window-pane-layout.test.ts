@@ -3,6 +3,7 @@
 // daemon's toggle changes the default). Threads without their own follow the app setting (`app.panes.layout`), and
 // `pane.keepThread`'s `when` uses the current thread's effective layout.
 import { afterEach, expect, it, vi } from 'vitest'
+import { beforeThread, columnOrder, moveColumn } from '../src/renderer/pane-order.ts'
 import { FEATURES, type PaneLayout, type ThreadInfo } from '@superegotools/protocol'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
 
@@ -106,4 +107,80 @@ it('stacks a scrolled thread\'s panes in a window too tight for the whole deskto
   expect($('.strip__layout')).toBeNull()
   expect(ui!.registry.router.offered('pane.layout')).toBe(false)
   expect(ui!.registry.router.offered('pane.keepThread')).toBe(false)
+})
+
+it('holds to move Thread, keeps tabs and columns together and restores its place after pinning and stacking', async () => {
+  const machine = layoutMachine()
+  const view = await mountWith(machine)
+  await view.dispatch('pane.layout', { layout: 'scroll' })
+  await view.until(() => Boolean($('.panes--keep')), 'pinned')
+  const tab = () => $('.strip__tab:not([data-pane])')!
+  const first = () => $('.strip__tab') === tab()
+  expect(tab().hasAttribute('data-movable')).toBe(false)
+  await view.dispatch('pane.keepThread', { keep: false })
+  await view.until(() => tab().hasAttribute('data-movable'), 'unpinned')
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100)
+  vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (this: HTMLElement) { return this.matches('.strip__tab[data-pane]') ? 100 : 0 })
+  const touch = (type: string, clientX = 0, pointerId = 1) => tab().dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'touch', isPrimary: true, pointerId, button: 0, clientX }))
+  touch('pointerdown')
+  touch('pointermove', 90)
+  touch('pointerup', 90)
+  expect(first()).toBe(true)
+  touch('pointerdown')
+  await view.until(() => tab().hasAttribute('data-dragged'), 'lifted')
+  touch('pointermove', 90)
+  touch('pointercancel')
+  expect(first()).toBe(true)
+  expect(tab().style.transform).toBe('')
+  touch('pointerdown')
+  await view.until(() => tab().hasAttribute('data-dragged'), 'lifted again')
+  touch('pointermove', 90)
+  touch('pointerup', 90, 2)
+  expect(tab().hasAttribute('data-dragged')).toBe(true)
+  touch('pointerup', 90)
+  await view.until(() => !first(), 'thread last')
+  expect(Number($('[data-column="thread"]')!.style.order)).toBeGreaterThan(Number($('[data-column="p1"]')!.style.order))
+  await view.dispatch('pane.keepThread', { keep: true })
+  await view.until(first, 'pinned left')
+  await view.dispatch('pane.keepThread', { keep: false })
+  await view.until(() => !first(), 'restored')
+  await view.dispatch('pane.layout', { layout: 'stack' })
+  await view.until(first, 'stacked left')
+  await view.dispatch('pane.layout', { layout: 'scroll' })
+  await view.until(() => !first(), 'restored again')
+  await view.dispatch('pane.moveLeft', {})
+  await view.until(first, 'moved left with keys')
+  expect(machine.calls.some((c) => c.params?.id === 'pane.move')).toBe(false)
+})
+
+it('moves a pane across Thread, translating only pane changes for the daemon and undoing a failed move', () => {
+  const key = 'local/cross'
+  const ids = ['a', 'b', 'c']
+  const row = (open = ids) => columnOrder(open, beforeThread.get()[key])
+  expect(moveColumn(key, row(), 'a', 0)).toBeUndefined()
+  expect(row()).toEqual(['a', 'thread', 'b', 'c'])
+  expect(row(['b', 'c'])).toEqual(['thread', 'b', 'c'])
+  const change = moveColumn(key, row(), 'c', 0)!
+  expect(change.to).toBe(0)
+  expect(row(change.panes)).toEqual(['c', 'a', 'thread', 'b'])
+  change.undo()
+  expect(row()).toEqual(['a', 'thread', 'b', 'c'])
+  moveColumn(key, row(), 'thread', 0)
+  expect(row()).toEqual(['thread', ...ids])
+})
+
+it('steps through a reordered row and focuses Thread when its right neighbour closes', async () => {
+  const panes = ['a', 'b'].map((id) => ({ id, kind: 'nothing-drawn' }))
+  const thread = testThread({ id: 'first', panes, paneLayout: 'scroll' })
+  const machine = fakeMachine({ threads: [thread], features: [...FEATURES], methods: { 'pane.focus': () => null } })
+  const view = await mountWith(machine)
+  await view.dispatch('pane.keepThread', { keep: false })
+  await view.until(() => !$('.panes--keep'), 'unpinned')
+  await view.dispatch('pane.moveRight', {})
+  await view.until(() => $('.strip__tab')?.dataset.pane === 'a', 'Thread between a and b')
+  await view.dispatch('pane.next', {})
+  await view.until(() => $('.strip__tab.is-focused')?.dataset.pane === 'b', 'next after Thread is b')
+  machine.setThreads([{ ...thread, panes: panes.slice(0, 1) }])
+  await view.until(() => Boolean($('.strip__tab.is-focused:not([data-pane])')), 'back on Thread')
+  await view.dispatch('pane.moveLeft', {})
 })

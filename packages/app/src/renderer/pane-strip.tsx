@@ -1,6 +1,6 @@
 // The pane strip: tabs for the thread and its panes (reordered by dragging), the row minimap (scrubbed by dragging),
 // the pin keeping the thread in view, and the scroll/stack layout switch. Placed in the title bar via StripSlot.
-import { createContext, useContext, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import type { Pane } from '@superegotools/protocol'
 import { ArrowRightIcon, CardsIcon, ColumnsPlusRightIcon, IconButton, PushPinIcon, SegmentedControl, type SegmentedOption } from '@superegotools/ui'
@@ -72,16 +72,31 @@ export function PaneStrip({ tabs, current, stacked, kept, narrow, tight, thumb, 
   const layoutKeys = useShortcut('pane.layout')
   // In the title bar, short of room, its parts give way (overflow.tsx): the map, then the switch, then the other tabs.
   const inBar = Boolean(slot)
-  const paneIds = tabs.flatMap((tab) => tab.id ?? [])
+  const columns = tabs.map((tab) => tab.id ?? THREAD_COLUMN)
+  const drag = (event: React.PointerEvent<HTMLButtonElement>) => {
+    const id = event.currentTarget.dataset.pane ?? THREAD_COLUMN
+    dragTab(event, (to, shown) => onMove?.(id, placeAmong(columns, shown, id, to)))
+  }
   const mapRef = useOverflowItem('strip:map', inBar && { priority: PRIORITY.map })
+  // Register before touchstart: the browser decides then whether to wait for us
+  // before panning. A swipe stays native; only a tab already lifted owns the pan.
+  const stripRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = stripRef.current!
+    const pan = (event: TouchEvent) => {
+      if (event.cancelable && el.querySelector('[data-dragged]')) event.preventDefault()
+    }
+    el.addEventListener('touchmove', pan, { passive: false })
+    return () => el.removeEventListener('touchmove', pan)
+  }, [slot])
   const strip = (
-    <div className={`strip ${narrow ? 'strip--narrow' : ''}`} role="tablist" aria-label="The thread and its panes">
+    <div ref={stripRef} className={`strip ${narrow ? 'strip--narrow' : ''}`} role="tablist" aria-label="The thread and its panes">
       {/* Stacked, the thread stands on its own beside the stack's tabs: one tablist still, in the same order. */}
       {(stacked ? [tabs.filter((tab) => !tab.id), tabs.filter((tab) => tab.id)] : [tabs]).map((group, i) => (
         <div key={i} className={`strip__tabs ${stacked && i === 0 ? 'strip__tabs--thread' : ''}`}>
           {narrow && <span className="strip__thumb" ref={thumb} aria-hidden />}
           {group.map((tab) => <StripTabButton key={tab.id ?? 'thread'} tab={tab} focused={tab.id === current} inBar={inBar} onMaximize={onMaximize} onShow={onShow} onClose={onClose}
-            {...(onMove && tab.id ? { onDrag: (event: React.PointerEvent<HTMLButtonElement>) => dragTab(event, (to, shown) => onMove(tab.id!, placeAmong(paneIds, shown, tab.id!, to))) } : {})} />)}
+            {...(onMove && (tab.id || (!stacked && !kept)) ? { onDrag: drag } : {})} />)}
         </div>
       ))}
       {!narrow && (
@@ -196,7 +211,7 @@ function StripTabButton({ tab, focused, inBar, onShow, onMaximize, onClose, onDr
     <button ref={ref} type="button" role="tab" aria-selected={focused} data-pane={tab.id}
       className={`strip__tab ${focused ? 'is-focused' : tab.away ? 'is-away' : 'is-shown'} ${tab.failed ? 'is-failed' : ''}`}
       title={tab.failed ? `${tab.label}: ${tab.failed}` : full}
-      onPointerDown={onDrag} onClick={() => onShow(tab.pane)}
+      data-movable={onDrag ? '' : undefined} onPointerDown={onDrag} onClick={() => onShow(tab.pane)}
       onDoubleClick={onMaximize && (() => onMaximize(tab.id ?? THREAD_COLUMN))}
       // A middle click closes a pane's tab, as in a browser; on the thread's it does nothing (and doesn't autoscroll).
       onMouseDown={(event) => { if (event.button === 1) event.preventDefault() }}
@@ -213,7 +228,7 @@ function StripTabButton({ tab, focused, inBar, onShow, onMaximize, onClose, onDr
 /** How far a tab goes before it's dragged rather than clicked. */
 const DRAG_THRESHOLD = 4
 
-/** A tab reorder gesture: pressed until moved past DRAG_THRESHOLD, then actively dragging toward `to`. */
+/** A press becomes a drag after a hold on touch, or DRAG_THRESHOLD of mouse movement. */
 type TabDragPhase =
   | { phase: 'pressed' }
   | { phase: 'dragging'; to: number }
@@ -226,13 +241,14 @@ type TabDragPhase =
  * transforms), not React: nothing's drawn again while the pointer moves, and what React draws meanwhile is left be.
  */
 function dragTab(event: React.PointerEvent<HTMLButtonElement>, drop: (to: number, shown: string[]) => void) {
-  if (event.button !== 0 || event.pointerType === 'touch') return
+  const touch = event.pointerType === 'touch'
+  if (event.button !== 0 || (touch && !event.isPrimary)) return
   const tab = event.currentTarget
   const strip = tab.closest<HTMLElement>('.strip')
   // A pane's tab in the title bar's ··· isn't in the strip to drag along.
-  const tabs = [...strip?.querySelectorAll<HTMLElement>('.strip__tab[data-pane]') ?? []].filter((el) => !el.hasAttribute('data-out'))
+  const tabs = [...strip?.querySelectorAll<HTMLElement>('.strip__tab[data-movable]') ?? []].filter((el) => !el.hasAttribute('data-out'))
   const from = tabs.indexOf(tab)
-  if (!strip || from < 0) return
+  if (!strip || from < 0 || tabs.length < 2) return
   // Where each is laid out, apart from where it's slid to (a tab still settling from the last drag).
   const slots = tabs.map((el) => ({ left: el.offsetLeft, width: el.offsetWidth }))
   const self = slots[from]!
@@ -244,23 +260,33 @@ function dragTab(event: React.PointerEvent<HTMLButtonElement>, drop: (to: number
   let gesture: TabDragPhase = { phase: 'pressed' }
   const place = (el: HTMLElement, x: number) => { el.style.transform = x ? `translateX(${x}px)` : '' }
 
+  const lift = () => {
+    gesture = { phase: 'dragging', to: from }
+    for (const el of tabs) el.removeAttribute('data-settling')
+    strip.setAttribute('data-dragging', '')
+    tab.setAttribute('data-dragged', '')
+    root.classList.add('is-dragging-tab')
+  }
+  const hold = touch ? setTimeout(lift, 350) : undefined
   const move = (e: PointerEvent) => {
+    if (e.pointerId !== event.pointerId) return
     const dx = e.clientX - startX
     if (gesture.phase === 'pressed') {
+      if (touch) {
+        if (Math.hypot(dx, e.clientY - event.clientY) > 8) cancel()
+        return
+      }
       if (Math.abs(dx) < DRAG_THRESHOLD) return
-      gesture = { phase: 'dragging', to: from }
-      for (const el of tabs) el.removeAttribute('data-settling')
-      strip.setAttribute('data-dragging', '')
-      tab.setAttribute('data-dragged', '')
-      root.classList.add('is-dragging-tab')
+      lift()
     }
     const x = Math.min(most, Math.max(least, dx))
     place(tab, x)
     const to = dropIndex(slots, from, x)
-    gesture.to = to
+    gesture = { phase: 'dragging', to }
     tabs.forEach((el, i) => { if (i !== from) place(el, slideOf(i, from, to, size)) })
   }
   const finish = (commit: boolean) => {
+    clearTimeout(hold)
     window.removeEventListener('pointermove', move)
     window.removeEventListener('pointerup', up)
     window.removeEventListener('pointercancel', cancel)
@@ -276,11 +302,11 @@ function dragTab(event: React.PointerEvent<HTMLButtonElement>, drop: (to: number
       setTimeout(() => window.removeEventListener(type, swallow, { capture: true }))
     }
     const at = tab.getBoundingClientRect().left
-    if (commit && to !== from) {
+    if (commit && to !== from && tab.isConnected && tabs.every((el) => el.hasAttribute('data-movable'))) {
       // In their new places at once: the others where they'd slid to, and this one from where it was let go.
       strip.removeAttribute('data-dragging')
       for (const el of tabs) place(el, 0)
-      drop(to, tabs.map((el) => el.dataset.pane!))
+      drop(to, tabs.map((el) => el.dataset.pane ?? THREAD_COLUMN))
     } else {
       for (const el of tabs) if (el !== tab) place(el, 0)
     }
@@ -295,10 +321,11 @@ function dragTab(event: React.PointerEvent<HTMLButtonElement>, drop: (to: number
     tab.addEventListener('transitionend', done, { once: true })
     setTimeout(done, 250)
   }
-  const up = () => finish(true)
-  const cancel = () => finish(false)
+  const up = (e: PointerEvent) => { if (e.pointerId === event.pointerId) finish(true) }
+  const cancel = (e?: Event) => { if (!e || !('pointerId' in e) || e.pointerId === event.pointerId) finish(false) }
   const key = (e: KeyboardEvent) => {
-    if (e.key !== 'Escape' || gesture.phase !== 'dragging') return
+    if (e.key !== 'Escape') return
+    if (gesture.phase === 'pressed') return cancel()
     e.preventDefault()
     e.stopPropagation()
     cancel()

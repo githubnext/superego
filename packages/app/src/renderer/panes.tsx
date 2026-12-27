@@ -45,12 +45,13 @@ import { showsThread } from './window-lease.ts'
 import { HeaderSlot, PANE_PRIORITY, PaneHeader, PaneItem, PaneNote } from './pane-header.tsx'
 import { insertInComposer } from './composer-items.ts'
 import { noteEngaged } from './pane-target.ts'
+import { beforeThread, columnOrder, moveColumn } from './pane-order.ts'
 import { noteLocalFocus, useLocalFocus } from './pane-focus.ts'
 import { besideWaking, isWaking, useWaking, withWaking, type WakingPane } from './waking-panes.ts'
 import { BRING_FORWARD, focusRegion, passFocusOn } from './focus.ts'
 import { bringColumnIntoView } from './column-view.ts'
 import { scrollBehavior } from './scroll.ts'
-import { arranged, columnVisibility, columnWidths, draggedWidth, edgeScroll, frontOf, GAP, keepInWindow, keptPx, MAT_END, moved, paneDefault, placeAmong, roomOf, rowLength, rowMode, rowTail, settledScroll, sideDefault, tailWidth, thumbAt, phoneRestingAt, phoneRests, wholeOf, windowFactor, type DefaultWidth, type SavedWidth, type WindowWidths } from './pane-layout.ts'
+import { arranged, columnVisibility, columnWidths, draggedWidth, edgeScroll, frontOf, GAP, keepInWindow, keptPx, MAT_END, paneDefault, placeAmong, roomOf, rowLength, rowMode, rowTail, settledScroll, sideDefault, tailWidth, thumbAt, phoneRestingAt, phoneRests, wholeOf, windowFactor, type DefaultWidth, type SavedWidth, type WindowWidths } from './pane-layout.ts'
 import { PaneStrip, StripSlot, UnsavedDot, type StripTab } from './pane-strip.tsx'
 import { maximizedColumn, maximizedStore, restored as withoutMaximized, restoresOn, THREAD_COLUMN } from './maximized.ts'
 import { useShortcut } from './keys.ts'
@@ -114,7 +115,7 @@ function useRowScrollMemory(row: RefObject<HTMLDivElement | null>, { threadKey, 
     if (!rowWidth) return
     if (asLeft.current) asLeft.current = false
     else bringIntoView(focused)
-  }, [focused, ids.join(), rowWidth, kept])
+  }, [focused, ids.join(), rowWidth, kept, stacked])
   return () => {
     const el = row.current
     if (el && restored.current === threadKey) rememberRowScroll(threadKey, { left: el.scrollLeft, view })
@@ -156,6 +157,7 @@ function usePhoneRow(row: RefObject<HTMLDivElement | null>, { narrow, ids, rowWi
     for (const tab of pill.parentElement.querySelectorAll(':scope > .strip__tab')) observer.observe(tab)
     return () => observer.disconnect()
   }, [narrow, ids.join()])
+  useLayoutEffect(() => () => clearTimeout(settled.current), [ids.join(), narrow])
   const scrolled = () => {
     const el = row.current
     if (!narrow || !el) return
@@ -164,7 +166,7 @@ function usePhoneRow(row: RefObject<HTMLDivElement | null>, { narrow, ids, rowWi
     // Only once it's at a card: a scroll still on its way (a pane opened, scrolled to smoothly) that stalls a moment
     // isn't a swipe settling where it is.
     settled.current = setTimeout(() => {
-      const at = rowWidth ? phoneRestingAt(el.scrollLeft, phoneRests(rowWidth, el.scrollWidth - el.clientWidth, ids.length + 1)) : undefined
+      const at = rowWidth ? phoneRestingAt(el.scrollLeft, phoneRests(rowWidth, el.scrollWidth - el.clientWidth, ids.length)) : undefined
       if (at !== undefined) onSettle(at)
     }, 120)
   }
@@ -203,8 +205,9 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
   const setRow = useCallback((element: HTMLDivElement | null) => { row.current = element; swipeEdgeRef?.(element) }, [swipeEdgeRef])
   const [scrolled, setScrolled] = useState(0)
 
-  // The columns, left to right: the thread, then its panes, each by the key its width is kept under.
-  const keys = [THREAD_COLUMN, ...panes.map((pane) => pane.id)]
+  // Widths and handles are indexed Thread first, independently of visual order.
+  const ids = panes.map((pane) => pane.id)
+  const keys = [THREAD_COLUMN, ...ids]
   // Their widths kept with the thread (pane.resize), for every window: where the machine can keep them.
   const resize = (index: number, last: boolean, width: number | undefined) => {
     const column = keys[index]!
@@ -253,17 +256,20 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
   })
   const stacked = mode === 'stack'
   const kept = mode === 'kept'
+  const before = beforeThread.use()[threadKey]
+  const columns = columnOrder(ids, stacked || kept ? undefined : before)
+  const position = (index: number) => columns.indexOf(keys[index]!)
+  const inOrder = <T,>(values: T[]) => columns.map((id) => values[keys.indexOf(id)]!)
   const tailKind = rowTail(mode, tail, matOn !== false)
   const widthOf = (pane: Pane) => widths[panes.indexOf(pane) + 1]!
 
   // The focused column, in this window (pane-focus.ts): a pane, or (none, or one that closed) the thread. Taken from
   // the thread as it's first shown here; then only this window's own moves it, never another device's.
-  const local = useLocalFocus(machine.id, withWaking(machine.id, thread))
+  const local = useLocalFocus(machine.id, withWaking(machine.id, thread), columns)
   const focused = panes.find((p) => p.id === local)?.id
 
   // The pane in front of the stack, by thread, kept in this window (in either layout, for when it's stacked).
   const [fronts, setFronts] = useLocalState<Record<string, string>>('pane.front', {})
-  const ids = panes.map((pane) => pane.id)
   const front = frontOf(ids, fronts[threadKey], focused)
   const bringForward = (id: string) => setFronts((all) => all[threadKey] === id ? all : { ...all, [threadKey]: id })
   // A pane comes to the front as it gets the focus, here or from anywhere (pane.focus), and as it opens.
@@ -325,7 +331,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
     const column = columnOf(id)
     if (column) bringColumnIntoView(column, scrollBehavior())
   }
-  const rememberScroll = useRowScrollMemory(row, { threadKey, rowWidth, stacked, focused, ids, kept, onRestore: setScrolled, bringIntoView })
+  const rememberScroll = useRowScrollMemory(row, { threadKey, rowWidth, stacked, focused, ids: columns, kept, onRestore: setScrolled, bringIntoView })
   // Opened with a pane focused, that pane takes the keyboard (the thread's prompt does otherwise, see composer-view.tsx).
   useEffect(() => {
     if (!focused) return
@@ -362,12 +368,13 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
   // A pane moved to `to` among those shown, from the strip: shown there at once, while the thread is told. Its place
   // among all the thread's panes is before the one shown there now (one of a kind not drawn here keeps its own).
   const move = (id: string, to: number) => {
-    const order = moved(ids, id, to)
-    if (order.join() === ids.join()) return
-    const at = placeAmong((thread.panes ?? []).map((pane) => pane.id), ids, id, to)
-    setAsked({ thread: threadKey, order })
     setFailed(undefined)
+    const change = moveColumn(threadKey, columns, id, to)
+    if (!change) return
+    const at = placeAmong((thread.panes ?? []).map((pane) => pane.id), ids, id, change.to)
+    setAsked({ thread: threadKey, order: change.panes })
     dispatch('pane.move', { thread: thread.id, pane: id, to: at }, { machine: machine.id, source: 'strip' }).catch((error: Error) => {
+      change.undo()
       console.error(`Moving pane ${id}`, error)
       setAsked(undefined)
       setFailed({ column: id, message: `Couldn't move it: ${error.message}` })
@@ -375,21 +382,22 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
   }
 
   // How much of each column is in view, and on which side the rest are: for the strip (see columnVisibility).
-  const visibility = columnVisibility({ mode, keys, widths, scrolled, rowWidth, front, maximized })
+  const visibility = columnVisibility({ mode, keys: columns, widths: inOrder(widths), scrolled, rowWidth, front, maximized })
 
   // The columns stay in the page in the order they opened, and are laid out in the thread's (`order`): a pane moved
   // keeps what moving it in the page would lose (the focus, a framed page).
   const placed = useRef<string[]>([])
   placed.current = [...placed.current.filter((id) => ids.includes(id)), ...ids.filter((id) => !placed.current.includes(id))]
-  // The thread and its handle first; then each pane, its place kept while it's maximized, and its handle.
-  const orderOf = (index: number, part: 0 | 1 | 2 = 0) => index === 0 ? part && 1 : 3 * index - 1 + part
+  // A column, its placeholder while maximized, and its handle.
+  const orderOf = (index: number, part: 0 | 1 | 2 = 0) => 3 * position(index) + part
+  const tailOrder = 3 * columns.length
   const gap = (index: number) => !narrow && (
-    <div className={`panes__gap ${index === 0 ? 'panes__gap--thread' : ''} ${(index === 0 ? mode !== 'alone' : index < panes.length) ? 'is-between' : ''}`} style={{ order: orderOf(index, 2), ...(kept && index === 0 ? { left: widths[0] } : {}) }}
+    <div className={`panes__gap ${index === 0 ? 'panes__gap--thread' : ''} ${(position(index) < panes.length || mode === 'mat') ? 'is-between' : ''}`} style={{ order: orderOf(index, 2), ...(kept && index === 0 ? { left: widths[0] } : {}) }}
       onPointerDown={drag(index)} onDoubleClick={() => reset(index)} role="separator" aria-orientation="vertical"
       aria-label={`${index === 0 ? 'Thread' : title(panes[index - 1]!)} width`} title="Drag to resize, double-click to reset" />
   )
   // On a phone, a swipe that settles on a column gives it the focus.
-  const phone = usePhoneRow(row, { narrow, ids, rowWidth, onSettle: (index) => focus(index === 0 ? undefined : panes[index - 1]?.id) })
+  const phone = usePhoneRow(row, { narrow, ids: columns, rowWidth, onSettle: (index) => focus(columns[index] === THREAD_COLUMN ? undefined : columns[index]) })
   const onScroll = () => {
     const el = row.current
     if (!el) return
@@ -412,14 +420,14 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
     return set
   }
   // The thread's own tab, then each pane's, drawn as its kind says (its glyph, and whether its title is a file's name).
-  const tabs: StripTab[] = [
-    { id: undefined, label: 'Thread', kind: { icon: ChatTextIcon }, pane: undefined, width: widths[0]!, ...visibility[0]!,
+  const tabs = inOrder<StripTab>([
+    { id: undefined, label: 'Thread', kind: { icon: ChatTextIcon }, pane: undefined, width: widths[0]!, ...visibility[position(0)]!,
       ...(failed?.column === THREAD_COLUMN ? { failed: failed.message } : {}) },
     ...panes.map((pane, i) => ({
-      id: pane.id, label: title(pane), kind: paneKind(registry, pane.kind, where), pane, note: marks[pane.id]?.note, glyph: marks[pane.id]?.glyph, unsaved: marks[pane.id]?.unsaved, width: widths[i + 1]!, ...visibility[i + 1]!,
+      id: pane.id, label: title(pane), kind: paneKind(registry, pane.kind, where), pane, note: marks[pane.id]?.note, glyph: marks[pane.id]?.glyph, unsaved: marks[pane.id]?.unsaved, width: widths[i + 1]!, ...visibility[position(i + 1)]!,
       ...(failed?.column === pane.id ? { failed: failed.message } : problems[i] ? { failed: problems[i] } : {}),
     })),
-  ]
+  ])
   // What a pane stands for, put in the thread's composer from its header: the thread shown (a maximized pane restored),
   // its composer given the keyboard.
   const mentionOf = (pane: Pane) => {
@@ -453,11 +461,11 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
         ref={setRow} onScroll={onScroll}
         style={stacked ? { gridTemplateColumns: `${threadWidth}px ${GAP}px ${stackWidth}px ${GAP}px` } : undefined}>
         {/* Focus moving into a column (a click, a key) makes it the focused one: the app and the keyboard agree. */}
-        <div data-column={THREAD_COLUMN} tabIndex={-1} className={`panes__column panes__column--thread ${threadMaximized ? 'is-maximized' : maximized ? 'is-covered' : ''}`}
-          inert={Boolean(maximized) && !threadMaximized} style={threadMaximized ? undefined : { width: widths[0] }}
+        <div data-column={THREAD_COLUMN} tabIndex={-1} className={`panes__column panes__column--thread ${panes.length && columns.at(-1) === THREAD_COLUMN ? 'is-last' : ''} ${threadMaximized ? 'is-maximized' : maximized ? 'is-covered' : ''}`}
+          inert={Boolean(maximized) && !threadMaximized} style={{ order: orderOf(0), width: threadMaximized ? undefined : widths[0] }}
           onPointerDownCapture={() => focus(undefined)} onFocusCapture={() => focus(undefined)}>{main}</div>
         {/* Scrolled, its place in the row is kept while it's over the rest, so they stay where they were. */}
-        {!stacked && threadMaximized && <div className="panes__kept" style={{ width: widths[0] }} aria-hidden />}
+        {!stacked && threadMaximized && <div className="panes__kept" style={{ width: widths[0], order: orderOf(0, 1) }} aria-hidden />}
         {/* The gap after each column is its handle: drag it to make that one wider or narrower. */}
         {gap(0)}
         {placed.current.map((id) => {
@@ -466,7 +474,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
           return (
           <Fragment key={pane.id}>
           <Inspected info={() => paneInfo(registry, pane, title(pane), where)}>
-          <PaneColumn pane={pane} title={title(pane)} focused={pane.id === focused} width={widthOf(pane)} order={orderOf(index + 1)} last={!stacked && index === panes.length - 1}
+          <PaneColumn pane={pane} title={title(pane)} focused={pane.id === focused} width={widthOf(pane)} order={orderOf(index + 1)} last={!stacked && columns.at(-1) === pane.id}
             behind={stacked && pane.id !== front && pane.id !== maximized} maximized={maximized === undefined ? undefined : pane.id === maximized}
             unsaved={Boolean(marks[pane.id]?.unsaved)} onFocus={() => focus(pane.id)} onClick={takeFocus} onClose={() => void close(pane)} {...(narrow ? {} : { onMaximize: () => maximize(pane.id) })} mention={mentionOf(pane)}
             view={isView(pane) ? { view: pane.kind, machine: machine.id, thread } : undefined}>
@@ -484,11 +492,11 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
             where one would open; past the panes, bare); else a little room, so the last handle isn't at the edge. */}
         {tailKind === 'mat' || tailKind === 'bare-mat' ? (
           <>
-            <PaneMat machine={machine} thread={thread} width={tail - MAT_END} order={orderOf(panes.length + 1)} bare={tailKind === 'bare-mat'} onHide={hideMat} />
-            <div className="panes__mat-end" style={{ order: orderOf(panes.length + 1, 1) }} aria-hidden />
+            <PaneMat machine={machine} thread={thread} width={tail - MAT_END} order={tailOrder} bare={tailKind === 'bare-mat'} onHide={hideMat} />
+            <div className="panes__mat-end" style={{ order: tailOrder + 1 }} aria-hidden />
           </>
         ) : tailKind === 'tail' ? (
-          <div className="panes__tail" style={{ width: tail, order: orderOf(panes.length + 1) }} aria-hidden />
+          <div className="panes__tail" style={{ width: tail, order: tailOrder }} aria-hidden />
         ) : null}
       </div>
       {matHidden && <MatHidden failed={matHidden.failed} onUndo={showMat} onDone={() => setMatHidden(undefined)} />}

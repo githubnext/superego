@@ -5,6 +5,7 @@
 // command or an extension: `ThreadInfo.paneAsked`); another window's own doesn't, so a desktop in use doesn't scroll as
 // a phone swipes. Kept for as long as the window lives: reloaded, it's a new view, and takes the thread's again.
 import { useSyncExternalStore } from 'react'
+import { THREAD_COLUMN } from './maximized.ts'
 import type { ThreadInfo } from '@superegotools/protocol'
 
 type Where = { machine: string; thread: string }
@@ -34,27 +35,30 @@ export function noteLocalFocus(where: Where, pane: string | undefined) {
  * for the first time, the thread's (where the user last was). The one focused closed, the focus is on the pane before
  * it, or the thread (as the machine moves the thread's).
  */
-export function localFocus(machine: string, thread: Pick<ThreadInfo, 'id' | 'pane' | 'panes' | 'paneAsked'>): string | undefined {
+export function localFocus(machine: string, thread: Pick<ThreadInfo, 'id' | 'pane' | 'panes' | 'paneAsked'>, columns?: string[]): string | undefined {
   const key = keyOf({ machine, thread: thread.id })
-  const open = (thread.panes ?? []).map((p) => p.id)
+  const open = [THREAD_COLUMN, ...(thread.panes ?? []).map((p) => p.id)]
   let now = focused.get(key)
   if (!now) focused.set(key, now = { pane: thread.pane ?? null, order: open, asked: thread.paneAsked })
   // Brought forward on purpose since (a command's, an extension's): followed here too.
   if (thread.paneAsked !== now.asked) { now.asked = thread.paneAsked; now.pane = thread.pane ?? null }
   if (now.pane && !open.includes(now.pane)) {
     const before = now.order.slice(0, Math.max(0, now.order.indexOf(now.pane))).reverse().find((id) => open.includes(id))
-    now.pane = before ?? null
+    now.pane = before === THREAD_COLUMN ? null : before ?? null
   }
-  now.order = open
+  // Only the row knows where Thread sits. A read by the composer or an action
+  // must not overwrite that order before a close.
+  if (columns) now.order = columns
+  else if (open.length !== now.order.length || !now.order.includes(THREAD_COLUMN)) now.order = open
   return now.pane ?? undefined
 }
 
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
 
 /** `localFocus`, as it changes. */
-export function useLocalFocus(machine: string, thread: Pick<ThreadInfo, 'id' | 'pane' | 'panes' | 'paneAsked'>): string | undefined {
+export function useLocalFocus(machine: string, thread: Pick<ThreadInfo, 'id' | 'pane' | 'panes' | 'paneAsked'>, columns: string[]): string | undefined {
   useSyncExternalStore(subscribe, () => version)
-  return localFocus(machine, thread)
+  return localFocus(machine, thread, columns)
 }
 
 /** Forget every thread's (tests). */
