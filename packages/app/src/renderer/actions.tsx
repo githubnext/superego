@@ -29,7 +29,7 @@ import { forgetAsked, noteAsked } from './asked-here.ts'
 import { askGiveUp } from './away-asks.tsx'
 import { beforeThread, columnOrder, moveColumn } from './pane-order.ts'
 import { maximizedStore, THREAD_COLUMN, toggleMaximized } from './maximized.ts'
-import { matchesMedia, NARROW } from './media.ts'
+import { matchesMedia, NARROW, TABLET_PORTRAIT } from './media.ts'
 import { reveal } from './reveal.ts'
 import { GONE_FROM_CONTEXT, withGone } from './gone.ts'
 import { leaveUnsaved, unsavedInPane } from './unsaved-files.tsx'
@@ -375,7 +375,7 @@ export const coreActions = (app: AppConfig): WindowAction[] => [
     params: obj({ keep: opt(bool()) }),
     when: (c) => paneLayoutOf(c) !== 'stack',
     run: ({ keep }, c) => c.dispatch('app.settings.set', {
-      key: PANE_KEEP_THREAD, value: keep ?? c.appSetting<boolean>(PANE_KEEP_THREAD) === false,
+      key: PANE_KEEP_THREAD, value: keep ?? !keepsThread(c),
     }, { machine: APP, source: 'panes' }),
   }),
   // Another window (in a browser, another tab), starting as a copy of this one: the same thread and sidebar, shown or hidden,
@@ -661,9 +661,11 @@ function maximizable(c: WindowContext) {
   return { key: `${c.selection.machine}/${c.selection.thread}`, thread, panes: thread.panes.map((p) => p.id) }
 }
 
+const keepsThread = (c: WindowContext) => c.appSetting<boolean | null>(PANE_KEEP_THREAD) ?? !matchesMedia(TABLET_PORTRAIT)
+
 function paneRow(c: WindowContext, thread: ThreadInfo) {
   const key = `${c.selection!.machine}/${thread.id}`
-  const free = matchesMedia(NARROW) || (paneLayoutOf(c) === 'scroll' && c.appSetting<boolean>(PANE_KEEP_THREAD) === false)
+  const free = matchesMedia(NARROW) || (paneLayoutOf(c) === 'scroll' && !keepsThread(c))
   const columns = columnOrder((thread.panes ?? []).map((p) => p.id), free ? beforeThread.get()[key] : undefined)
   const id = focusedColumn(c, thread) ?? THREAD_COLUMN
   return { key, free, columns, id, index: columns.indexOf(id) }

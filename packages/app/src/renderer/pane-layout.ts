@@ -249,7 +249,7 @@ export function phoneRestingAt(scrollLeft: number, rests: number[]): number | un
 }
 
 /** Each column's width in px for `mode`, from each column's dragged width (`px`, undefined: default) and `defaults`. */
-export function columnWidths(mode: RowMode, rowWidth: number, px: (number | undefined)[], defaults: number[]): number[] {
+export function columnWidths(mode: RowMode, rowWidth: number, px: (number | undefined)[], defaults: number[], portraitTablet = false): number[] {
   switch (mode) {
     case 'narrow': return phoneWidths(rowWidth, defaults.length)
     case 'stack': {
@@ -258,8 +258,9 @@ export function columnWidths(mode: RowMode, rowWidth: number, px: (number | unde
     }
     case 'mat': return [besideThread(roomOf(rowWidth), px[0] ?? defaults[0]!)]
     case 'kept': return keptWidths(rowWidth, px, defaults)
-    case 'alone':
-    case 'scroll': return scrollWidths(rowWidth, px, defaults)
+    case 'alone': return scrollWidths(rowWidth, px, defaults)
+    // Leave a handle and a glimpse of the neighbour. Only replace defaults, never a dragged width.
+    case 'scroll': return scrollWidths(rowWidth, px, portraitTablet ? defaults.map(() => roomOf(rowWidth)) : defaults)
   }
 }
 

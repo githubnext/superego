@@ -11,7 +11,8 @@ import {
 } from '@superegotools/ui'
 import { isLive, sharedOf } from './machine-state.ts'
 import { MachineDot, OwnMark } from './machine-mark.tsx'
-import { APP } from '../shared/app-settings.ts'
+import { APP, PANE_KEEP_THREAD } from '../shared/app-settings.ts'
+import { TABLET_PORTRAIT, useMedia } from './media.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { THEME } from '../shared/themes.ts'
 import { useSettings, useValue } from './client.ts'
@@ -399,6 +400,8 @@ const Section = memo(function Section({ machine, section, values, heading }: Sec
   // Drawn from a live value: that's its data, kept current (and as last heard while it's drawn again).
   const live = useValue<Json>(section.value ? machine : undefined, section.value ?? '')
   const given = useMemo(() => section.value && live != null ? { ...section, data: live } : section, [section, live])
+  const portrait = useMedia(TABLET_PORTRAIT)
+  const valueOf = (key: string) => values[key] ?? (target === APP && key === PANE_KEEP_THREAD ? !portrait : null)
   const shown = section.settings.filter((s) => !s.hidden)
   return (
     <section className={`settings-section ${stale ? 'is-stale' : ''}`} inert={stale} data-section={section.id}>
@@ -406,7 +409,7 @@ const Section = memo(function Section({ machine, section, values, heading }: Sec
       {section.description && <p className="settings__note">{section.description}</p>}
       {shown.length > 0 && (
         <div className="settings-card">
-          {shown.map((setting) => <SectionSetting key={setting.key} target={target} setting={setting} value={values[setting.key] ?? null} />)}
+          {shown.map((setting) => <SectionSetting key={setting.key} target={target} setting={setting} value={valueOf(setting.key)} />)}
         </div>
       )}
       {Custom && <Contained name={section.ui!} scope={styleScope(custom!.owner)}><Custom target={target} section={given} /></Contained>}

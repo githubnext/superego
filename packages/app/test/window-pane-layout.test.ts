@@ -96,7 +96,7 @@ it("toggles the default when the daemon doesn't offer pane-layout", async () => 
   await ui!.until(() => $('.thread__title')?.textContent === 'second' && !$('.panes--stack'), 'second thread follows the default')
 })
 
-it('keeps the scrolling layout and its controls when only the sidebar collapses', async () => {
+it('keeps the full scrolling controls but starts unpinned on a portrait tablet', async () => {
   const machine = layoutMachine()
   await mountWith(machine)
   await ui!.dispatch('pane.layout', { layout: 'scroll' })
@@ -104,10 +104,15 @@ it('keeps the scrolling layout and its controls when only the sidebar collapses'
 
   const view = await mountWith(machine, true)
   expect($('.app.is-collapsed .app__titlebar')).not.toBeNull()
-  expect($('.panes--keep')).not.toBeNull()
+  expect($('.panes--keep')).toBeNull()
   expect($('.strip__layout')).not.toBeNull()
   expect(view.registry.router.offered('pane.keepThread')).toBe(true)
-  await view.dispatch('pane.keepThread', { keep: false })
+  expect($('[data-column=thread]')!.style.width).toBe('656px')
+  await view.dispatch('pane.moveRight', {})
+  await view.until(() => $('.strip__tab')?.dataset.pane === 'p1', 'Thread movable by default in portrait')
+  await view.dispatch('pane.keepThread', {})
+  await view.until(() => Boolean($('.panes--keep')), 'explicitly pinned')
+  await view.dispatch('pane.keepThread', {})
   await view.until(() => Boolean($('.strip__tab:not([data-pane])[data-movable]')), 'movable Thread')
   await view.dispatch('pane.layout', { layout: 'stack' })
   await view.until(() => Boolean($('.panes--stack')), 'stacked, tight')

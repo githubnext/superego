@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- In iPad portrait, scrolling panes and Thread start nearly full width and scroll together unless you pin Thread.
 - Canvas has a movable touch toolbar, Pencil drawing and an optional review stepper beside zoom.
 - Hold a pane tab to drag it on touchscreens. In a scrolling row you can move Thread too, unless it’s pinned.
 - Failed panes show when this window needs an update and can prepare a diagnosis request for Superego.

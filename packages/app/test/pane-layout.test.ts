@@ -475,6 +475,15 @@ describe('row mode, column visibility and tail', () => {
     expect(columnWidths('scroll', 1236, [600, undefined], [640, 640])).toEqual([600, 640])
   })
 
+  it('uses the row less a peek for portrait tablet scroll defaults only', () => {
+    const px = [undefined, 475, undefined]
+    const defaults = [640, 640, 420]
+    expect(columnWidths('scroll', 960, px, defaults, true)).toEqual([924, 475, 924])
+    expect(columnWidths('scroll', 960, px, defaults, false)).toEqual([640, 475, 420])
+    expect(columnWidths('kept', 960, px, defaults, true)).toEqual([544, 475, 380])
+    expect(columnWidths('stack', 960, px, defaults, true)).toEqual([544, 380, 380])
+  })
+
   it("finds the card a phone's row rests on, and none between two", () => {
     // Three cards 356 wide in a 400 row: 1100 long, scrolling 700; the middle one centred at 350, the last at the end.
     const rests = phoneRests(400, 700, 3)

@@ -26,7 +26,7 @@ export const LAYOUT = 'app.layout'
  * scrolling past the window's edge; `stack`, one column they share, one shown at a time.
  */
 export const PANE_LAYOUT = 'app.panes.layout'
-/** Scrolled, whether the thread's column stays at the left while its panes scroll beside it; on unless turned off. */
+/** Scrolled, whether the thread's column stays at the left while its panes scroll beside it; null lets each window decide. */
 export const PANE_KEEP_THREAD = 'app.panes.keepThread'
 /** Whether the room beside a thread with no pane open shows as a mat, where a pane would open (renderer/pane-mat.tsx); on unless turned off. */
 export const PANE_MAT = 'app.panes.mat'
@@ -138,7 +138,7 @@ export function registerAppSettings(settings: SettingsRegistry, { desktop, theme
     settings: [
       PANE_LAYOUT_SETTING,
       {
-        key: PANE_KEEP_THREAD, title: 'Keep thread in view', default: true,
+        key: PANE_KEEP_THREAD, title: 'Keep thread in view', default: null,
         description: 'When scrolling panes.',
         type: { type: 'boolean' },
       },

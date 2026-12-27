@@ -103,7 +103,8 @@ await openApp({ name: 'ipad-look', timeout: 900_000 }, async (t) => {
     }
     if (!data) t.fail(`${name}: no frame to take`)
     writeFileSync(`${process.env.SUPEREGO_SHOWCASE_OUT}/${name}.png`, Buffer.from(data, 'base64'))
-    step(name)
+    const widths = await p.run(`[...document.querySelectorAll('.panes [data-column]')].map(el => el.offsetWidth)`)
+    step(`${name}: ${widths.join(', ')}`)
   }
 
   for (const [size, wh] of Object.entries(SIZES)) {
@@ -119,7 +120,7 @@ await openApp({ name: 'ipad-look', timeout: 900_000 }, async (t) => {
   await shot('split-half-drawer')
   await metrics(SIZES['mini-portrait'])
   await ipad.loadURL(`${origin}/`)
-  await p.until(`Boolean(document.querySelector('.app.is-collapsed .panes--keep'))`, 'scrolling, tight')
+  await p.until(`Boolean(document.querySelector('.app.is-collapsed .panes:not(.panes--keep):not(.panes--stack)'))`, 'scrolling, tight')
   await p.run(`document.querySelector('.app__sidebar-button').click()`)
   await p.until(`Boolean(document.querySelector('.app__sidebar .psb'))`, 'the sidebar opened, tight')
   await shot('mini-portrait-sidebar')
@@ -128,7 +129,11 @@ await openApp({ name: 'ipad-look', timeout: 900_000 }, async (t) => {
   await p.until(`Boolean(document.querySelector('.app.is-collapsed .panes--stack'))`, 'stacked, tight')
   await shot('mini-portrait-stack')
   await layout('scroll')
-  await p.until(`Boolean(document.querySelector('.panes--keep'))`, 'scrolling again')
+  await p.until(`Boolean(document.querySelector('.strip__tab:not([data-pane])[data-movable]'))`, 'scrolling again')
+  await metrics(SIZES['mini-landscape'])
+  await p.until(`Boolean(document.querySelector('.panes--keep'))`, 'pinned after rotation')
+  await metrics(SIZES['mini-portrait'])
+  await p.until(`Boolean(document.querySelector('.strip__tab:not([data-pane])[data-movable]'))`, 'scrolling after rotation')
   ipad.destroy()
 
   // The desktop window: the whole desktop, tight, and cards.

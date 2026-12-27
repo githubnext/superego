@@ -7,8 +7,8 @@
 //   (the last one's too) is its handle. Nothing fills what they leave: on a wide screen it's the mat, past the last.
 //   Dragged, a width is kept with the thread (pane.resize), as a factor of the window's width: the same proportions in
 //   any window, on any client. Past the edge the row scrolls, and the focused column scrolls just far enough to show
-//   whole. The row runs a little past the last handle, so it's never at the window's edge. Unless it's turned
-//   off (`app.panes.keepThread`, the strip's pin), the thread is kept in view: its column and handle stand still at the
+//   whole. The row runs a little past the last handle, so it's never at the window's edge. Except on portrait tablets, by
+//   default (`app.panes.keepThread`, the strip's pin), the thread is kept in view: its column and handle stand still at the
 //   row's start (sticky) while its panes scroll beside it, and a pane is brought into view beside it.
 // - Stack: the thread, and beside it one column its panes share, one in front at a time; the row never passes the
 //   window's edge. The strip's tabs bring one to the front; so does its getting the focus (a click, ⌃Tab, ⌘⌥←/→, the
@@ -31,7 +31,7 @@ import type { PaneProps, UiApi } from './extension-api.ts'
 import { useRegistry, whose, styleScope } from './registry.tsx'
 import { fileKind, paneKind, paneTitle, shownPanes } from './lookups.ts'
 import { ViewScopeProvider } from './placement.tsx'
-import { useNarrow } from './media.ts'
+import { TABLET_PORTRAIT, useMedia, useNarrow } from './media.ts'
 import { Diagnose } from './diagnose.tsx'
 import { Contained } from './contained.tsx'
 import { Inspected, paneInfo } from './inspect.tsx'
@@ -92,11 +92,11 @@ function rememberRowScroll(key: string, value: { left: number; view: string }) {
  * window, or with the focus or the panes changed meanwhile (an agent opened one), the focused column is brought in
  * (`bringIntoView`), as it is whenever the focus or the panes change. Returns what keeps the row's scroll as it scrolls.
  */
-function useRowScrollMemory(row: RefObject<HTMLDivElement | null>, { threadKey, rowWidth, stacked, focused, ids, kept, onRestore, bringIntoView }: {
-  threadKey: string; rowWidth: number; stacked: boolean; focused: string | undefined; ids: string[]; kept: boolean
+function useRowScrollMemory(row: RefObject<HTMLDivElement | null>, { threadKey, rowWidth, portrait, stacked, focused, ids, kept, onRestore, bringIntoView }: {
+  threadKey: string; rowWidth: number; portrait: boolean; stacked: boolean; focused: string | undefined; ids: string[]; kept: boolean
   onRestore: (left: number) => void; bringIntoView: (id: string | undefined) => void
 }) {
-  const view = [focused, ids.join(), kept].join('|')
+  const view = [focused, ids.join(), kept, portrait].join('|')
   // The thread whose row has been restored (and so is kept as it scrolls), and whether it came back as it was left.
   const restored = useRef<string>(undefined)
   const asLeft = useRef(false)
@@ -115,7 +115,7 @@ function useRowScrollMemory(row: RefObject<HTMLDivElement | null>, { threadKey, 
     if (!rowWidth) return
     if (asLeft.current) asLeft.current = false
     else bringIntoView(focused)
-  }, [focused, ids.join(), rowWidth, kept, stacked])
+  }, [focused, ids.join(), rowWidth, portrait, kept, stacked])
   return () => {
     const el = row.current
     if (el && restored.current === threadKey) rememberRowScroll(threadKey, { left: el.scrollLeft, view })
@@ -198,7 +198,8 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
   const narrow = useNarrow()
   const [defaultLayout] = useAppSetting<PaneLayout>(PANE_LAYOUT)
   const layout = thread.paneLayout ?? defaultLayout
-  const [keepThread] = useAppSetting<boolean>(PANE_KEEP_THREAD)
+  const portrait = useMedia(TABLET_PORTRAIT)
+  const [keepThread] = useAppSetting<boolean | null>(PANE_KEEP_THREAD)
   const row = useRef<HTMLDivElement>(null)
   const setRow = useCallback((element: HTMLDivElement | null) => { row.current = element; swipeEdgeRef?.(element) }, [swipeEdgeRef])
   const [scrolled, setScrolled] = useState(0)
@@ -245,7 +246,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
   const hideMat = () => void turnMat(false)
   const showMat = () => void turnMat(true)
   const { mode, rowWidth, widths, tail, threadWidth, stackWidth, drag, reset, problems } = useColumnWidths(row, {
-    scope: threadKey, keys, layout, keepThread: keepThread !== false, narrow, matOn: matOn !== false,
+    scope: threadKey, keys, layout, keepThread: keepThread ?? !portrait, portrait, narrow, matOn: matOn !== false,
     own: panes.map((pane) => paneKind(registry, pane.kind, where)?.defaultWidth),
     saved: withThread
       ? [{ width: thread.width, lastWidth: thread.lastWidth }, ...panes.map((pane) => ({ width: pane.width }))]
@@ -333,7 +334,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
     const column = columnOf(id)
     if (column) bringColumnIntoView(column, scrollBehavior())
   }
-  const rememberScroll = useRowScrollMemory(row, { threadKey, rowWidth, stacked, focused, ids: columns, kept, onRestore: setScrolled, bringIntoView })
+  const rememberScroll = useRowScrollMemory(row, { threadKey, rowWidth, portrait, stacked, focused, ids: columns, kept, onRestore: setScrolled, bringIntoView })
   // Opened with a pane focused, that pane takes the keyboard (the thread's prompt does otherwise, see composer-view.tsx).
   useEffect(() => {
     if (!focused) return
@@ -529,8 +530,8 @@ type HoldState =
   | { phase: 'dragging'; scope: string; held: number }
   | { phase: 'settling'; scope: string; held: number; token: number }
 
-function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys, saved, own, layout, keepThread, narrow, matOn, save }: {
-  scope: string; keys: string[]; saved: SavedWidth[]; layout: PaneLayout | undefined; keepThread: boolean; narrow: boolean; matOn: boolean
+function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys, saved, own, layout, keepThread, portrait, narrow, matOn, save }: {
+  scope: string; keys: string[]; saved: SavedWidth[]; layout: PaneLayout | undefined; keepThread: boolean; portrait: boolean; narrow: boolean; matOn: boolean
   /** Each pane's kind's own default width (`PaneKind.defaultWidth`), if it says. */
   own: (DefaultWidth | undefined)[]
   save: (index: number, last: boolean, width: number | undefined) => Promise<unknown>
@@ -576,6 +577,7 @@ function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys, s
 
   // The room the columns' defaults reckon with, and each one's default: a pane's kind may say its own, and one that
   // says something that isn't a width takes the usual one, saying why on its tab.
+  const mode = rowMode({ narrow, hasPanes, layout, keepThread, matOn, rowWidth })
   const room = roomOf(rowWidth)
   const problems: (string | undefined)[] = []
   const paneDefaults = own.map((width, i) => {
@@ -589,13 +591,12 @@ function useColumnWidths(row: RefObject<HTMLDivElement | null>, { scope, keys, s
       return sideDefault(room)
     }
   })
-  const mode = rowMode({ narrow, hasPanes, layout, keepThread, matOn, rowWidth })
   const stacked = mode === 'stack'
   const kept = mode === 'kept'
   const alone = mode === 'alone'
   const defaults = [alone ? wholeOf(rowWidth) : sideDefault(room), ...paneDefaults]
   /** The widths shown with each column kept at `px` (none: its default). */
-  const widthsFor = (px: (number | undefined)[]) => columnWidths(mode, rowWidth, px, defaults)
+  const widthsFor = (px: (number | undefined)[]) => columnWidths(mode, rowWidth, px, defaults, portrait)
   // The thread's own width alone is kept apart (`lastWidth`).
   const keyOf = (index: number) => index === 0 && alone ? 'lastWidth' as const : 'width' as const
   const px = keys.map((_, i) => keptPx(savedOf(i)[keyOf(i)], windowWidth))
