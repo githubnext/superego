@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Changes by intent and handoff on external-agent threads (Antigravity, Claude Agent) now use your configured Quick model, key cached groupings by the resolved model, show upfront when a Quick model is needed, and let you switch Cards and Outline inline.
+
 ## 0.22.0
 
 Image compression is now built in. Your settings carry over from the image-compression extension, which you can remove from your profile.

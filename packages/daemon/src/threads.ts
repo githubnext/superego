@@ -18,7 +18,7 @@ import type { ProfileHost } from './profile-host.ts'
 import { currentRef, findProfile, whoseProfile, type ProfileRef } from './profiles.ts'
 import { lastRun, newsWalk, noteRecap, recapOf, startsRun } from './recap.ts'
 import { failureKind } from './request-budget.ts'
-import { pickModel, runCompletion, type Completion, type CompletionRequest } from './complete.ts'
+import { pickModel, runCompletion, type Completion, type CompletionModelRequest, type CompletionRequest, type CompletionTarget } from './complete.ts'
 import { isBundledLeadRole, LEAD_COMPATIBLE_KINDS, resolveThreadModelChange } from './runtime-resolution.ts'
 import { replayAnswers } from './replay.ts'
 import { archivedOf, archiveInfoOf, catalogEntryOf, createThreadArchive, archiveStale, isArchived, upgradeArchive } from './thread-archive.ts'
@@ -851,6 +851,56 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     complete, input, reserved, making, requests,
   })
 
+  const QUICK_HINT = 'Pick a Quick model in Settings → Models & Providers → Model.'
+
+  /**
+   * Resolve which pi-ai model a side completion would run on, or why none is available.
+   * Never silently falls back to an unrelated pi-ai provider when the thread (or machine default) runs on an external
+   * agent kind: only an explicitly configured Quick model may be used there.
+   */
+  async function resolveCompletion(request: CompletionModelRequest) {
+    const tier = request.tier ?? 'quick'
+    const meta = request.thread ? (await get(request.thread)).meta : undefined
+    const externalKind = meta ? meta.agent : agent.kindModel()?.split('/')[0]
+    const base = request.thread
+      ? await extensions.modelOf(request.thread, meta!)
+      : externalKind ? undefined : agent.resolve().model
+    const quick = agent.quick()
+    const picked = pickModel({ tier, ...(quick ? { quick } : {}), ...(base ? { base } : {}), offered: agent.offered, fallback: request.fallback !== false })
+    if (!picked) {
+      if (base && request.fallback === false) {
+        return { ok: false as const, unavailable: { message: 'No Quick or light model is available', hint: QUICK_HINT } }
+      }
+      if (externalKind) {
+        if (quick) {
+          return {
+            ok: false as const,
+            unavailable: {
+              message: `Your Quick model (${quick.provider}/${quick.modelId}) isn't available here`,
+              hint: 'Sign in to its provider or pick another Quick model in Settings → Models & Providers → Model.',
+            },
+          }
+        }
+        const title = extensions.kindTitle(externalKind)
+        return {
+          ok: false as const,
+          unavailable: {
+            message: meta ? `${title} threads need a Quick model for this` : `Set a Quick model when the default agent is ${title}`,
+            hint: QUICK_HINT,
+          },
+        }
+      }
+      return { ok: false as const, unavailable: { message: 'No model is available', hint: 'Sign in to a provider in Settings.' } }
+    }
+    return { ok: true as const, tier, ref: picked.ref, model: `${picked.ref.provider}/${picked.ref.modelId}`, by: picked.by, quick }
+  }
+
+  /** Which model `complete(request)` would run on, or why none can, without running a completion. */
+  async function completeModel(request: CompletionModelRequest): Promise<CompletionTarget> {
+    const resolved = await resolveCompletion(request)
+    return resolved.ok ? { model: resolved.model, by: resolved.by } : { unavailable: resolved.unavailable }
+  }
+
   /**
    * Ask a model once, outside any turn (`superego.complete`; complete.ts): on the model `request.tier` picks, from the
    * thread's own (or this machine's default, for none). `signal`: its owner's, an extension's torn down cancelling it.
@@ -858,21 +908,15 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
    * its script has for the thread's turns, unless its script has a side turn for it (replay.ts).
    */
   async function complete(request: CompletionRequest, { signal, scripted = false }: { signal?: AbortSignal; scripted?: boolean } = {}): Promise<Completion> {
-    const tier = request.tier ?? 'quick'
-    // Never silently fall back to an unrelated pi-ai provider when the thread runs on an external agent kind, or when
-    // the machine's default is an external agent kind and no thread is named.
-    const base = request.thread
-      ? await extensions.modelOf(request.thread, (await get(request.thread)).meta)
-      : agent.kindModel() ? undefined : agent.resolve().model
-    const quick = tier === 'quick' ? agent.quick() : undefined
-    const picked = pickModel({ tier, ...(quick ? { quick } : {}), ...(base ? { base } : {}), offered: agent.offered, fallback: request.fallback !== false })
-    if (!picked && base && request.fallback === false) throw new RpcError('no_model', 'No Quick or light model is available', { hint: 'Pick a Quick model in Settings → Models & Providers → Model.' })
-    if (!picked) throw new RpcError('no_model', 'No model is available', { hint: 'Sign in to a provider in Settings.' })
-    if (quick && picked.by !== 'quick') console.warn(`The Quick model ${quick.provider}/${quick.modelId} isn't offered here (signed out?): using ${picked.ref.provider}/${picked.ref.modelId}`)
-    if (picked.ref.provider === 'replay' && !scripted && !replayAnswers(agent.models.getProvider('replay'), request.prompt)) {
+    const resolved = await resolveCompletion(request)
+    if (!resolved.ok) throw new RpcError('no_model', resolved.unavailable.message, { hint: resolved.unavailable.hint })
+    if (resolved.quick && resolved.tier === 'quick' && resolved.by !== 'quick') {
+      console.warn(`The Quick model ${resolved.quick.provider}/${resolved.quick.modelId} isn't offered here (signed out?): using ${resolved.model}`)
+    }
+    if (resolved.ref.provider === 'replay' && !scripted && !replayAnswers(agent.models.getProvider('replay'), request.prompt)) {
       throw new RpcError('scripted', 'A replayed model answers only what its script has: it takes no side calls')
     }
-    return runCompletion(agent.models, picked.ref, { ...request, tier }, signal, scripted ? 'turn' : 'side')
+    return runCompletion(agent.models, resolved.ref, { ...request, tier: resolved.tier }, signal, scripted ? 'turn' : 'side')
   }
 
   /** The runner of a thread's kind of agent (`ThreadMeta.agent`): none for Superego's own; refused when its kind isn't here. */
@@ -1269,7 +1313,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       inFolder: (cwd: string) => gate.archivingInFolder(cwd, (id) => mounted.get(id)?.meta.cwd),
     },
     snooze: snoozes.snooze, unsnooze: snoozes.unsnooze, lookedAt: snoozes.lookedAt, stopSnoozes: snoozes.stopAll,
-    list, archived, get, infoOf, projectOf, metaOf, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, setModel, tellPaneClosed, submit, compact, retry, handoff, handoffDraft, fork, complete, stop, withdraw, steer, quiesce, startThread, startOnce, resolveStart, archive, replace, unarchive, openPane, placePane, history, lastAnswer: answerOf, read, activity,
+    list, archived, get, infoOf, projectOf, metaOf, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, setModel, tellPaneClosed, submit, compact, retry, handoff, handoffDraft, fork, complete, completeModel, stop, withdraw, steer, quiesce, startThread, startOnce, resolveStart, archive, replace, unarchive, openPane, placePane, history, lastAnswer: answerOf, read, activity,
     watchTranscript, watchList, imageBlock, apiFor, retrySignIn, rejectedNow, learnConversations, threadOf,
   }
 }

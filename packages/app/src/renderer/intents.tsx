@@ -12,10 +12,10 @@
 // quiet line saying so, or why it failed.
 
 import { useCallback, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { hunksOf, OTHER_CHANGES, parseDiff, type DiffHunk, type Intent, type IntentsAnswer } from '@superegotools/protocol'
+import { hunksOf, OTHER_CHANGES, parseDiff, type DiffHunk, type Intent, type IntentsAnswer, type IntentsModelBy, type IntentsUnavailable } from '@superegotools/protocol'
 import { Button, type SegmentedOption } from '@superegotools/ui'
 import type { MachineId } from '../shared/bridge.ts'
-import { useAppSetting, useMethod } from './client.ts'
+import { useAppSetting, useMethod, useSettings } from './client.ts'
 import { DiffStat } from './diff.tsx'
 import { DiffFiles, splitDiff, type DiffEntry, type DiffPatch } from './diffs/files.ts'
 import { DiffFilesView, type DiffAnnotation } from './diffs/view.tsx'
@@ -40,6 +40,18 @@ export function useIntentsMode(): IntentsMode {
   return mode === 'cards' || mode === 'outline' ? mode : 'off'
 }
 
+/** Update the `diff.intents` layout (`cards` or `outline`), surfacing failures to console and `onError`. */
+export function useSetIntentsMode(onError?: (message: string | undefined) => void) {
+  const [, setMode] = useAppSetting<IntentsMode>(INTENTS_SETTING)
+  return useCallback((next: Exclude<IntentsMode, 'off'>) => {
+    onError?.(undefined)
+    setMode(next).catch((error: unknown) => {
+      console.error(`intents: switching layout to ${next} failed:`, error)
+      onError?.(`Couldn't switch intent layout: ${error instanceof Error ? error.message : String(error)}`)
+    })
+  }, [setMode, onError])
+}
+
 /**
  * In a pane's header (or the bar over its diffs): By file or By intent. Short of room, it gives way as a header's tabs
  * do, its choices radio rows of the ···.
@@ -53,10 +65,11 @@ export const IntentToggle = ({ value, onChange }: { value: DiffView; onChange(vi
  * `refresh` changes. `moved`: ungrouped now, though a grouping showed before (the changes moved on).
  */
 export function useIntents(machineId: MachineId, method: string, params: object, { enabled = true, refresh }: { enabled?: boolean; refresh?: unknown } = {}) {
-  const now = JSON.stringify(refresh ?? null)
+  const quick = (useSettings(machineId, enabled)?.values['agent.quick'] as string | null | undefined) ?? null
+  const now = JSON.stringify([refresh ?? null, quick])
   const [groupAt, setGroupAt] = useState<string>()
   const grouping = groupAt === now
-  const state = useMethod<IntentsAnswer>(machineId, method, { ...params, ...(grouping ? { group: true } : {}) }, { enabled, refresh })
+  const state = useMethod<IntentsAnswer>(machineId, method, { ...params, ...(grouping ? { group: true } : {}) }, { enabled, refresh: now })
   const shown = useRef(false)
   if (state.data?.state === 'grouped' && state.data.intents.length) shown.current = true
   const moved = shown.current && state.data?.state === 'ungrouped'
@@ -128,12 +141,13 @@ function HunkDiff({ files, marks }: { files: HunkFile[]; marks?: ReadonlyMap<str
 // ── Drawn ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 /**
  * Changes by intent, as the pane's setting draws them (`direction`), from `useIntents`' state. Ungrouped: what
- * grouping does, and Group by intent (`onGroup`), naming `model` (the thread's). While it's grouped (`grouping`), or
- * failed to, the pane's own diff as it draws it (`children`), under a line saying so (Retry: `onGroup`).
+ * grouping does, and Group by intent (`onGroup`), naming the resolved model (or `model` fallback for older daemons),
+ * or why grouping is unavailable upfront. While it's grouped (`grouping`), or failed to, the pane's own diff as it
+ * draws it (`children`), under a line saying so (Retry: `onGroup`).
  */
-export function IntentDiff({ direction, data, error, loading, grouping, moved, model, onGroup, children }: {
+export function IntentDiff({ direction, data, error, loading, grouping, moved, model, onDirection, onOpenSettings, onGroup, children }: {
   direction: Exclude<IntentsMode, 'off'>; data: IntentsAnswer | undefined; error: Error | undefined; loading: boolean; grouping: boolean; moved?: boolean
-  model?: string | undefined; onGroup(): void; children: ReactNode
+  model?: string | undefined; onDirection?(next: Exclude<IntentsMode, 'off'>): void; onOpenSettings?(): void; onGroup(): void; children: ReactNode
 }) {
   const working = loading && grouping
   if (error) return <><IntentsLine problem>Couldn't group by intent: {error.message} <button type="button" className="intents-line__act" onClick={onGroup}>Retry</button></IntentsLine>{children}</>
@@ -141,27 +155,71 @@ export function IntentDiff({ direction, data, error, loading, grouping, moved, m
     return (
       <div className="intent-diff">
         {working && <IntentsLine>Grouping by intent…</IntentsLine>}
+        <div className="intent-diff__bar">
+          <span className="intent-diff__meta">
+            {data.intents.length} {data.intents.length === 1 ? 'intent' : 'intents'}
+            {data.model ? ` · grouped by ${data.model}` : ''}
+          </span>
+          {onDirection && (
+            <div className="intent-diff__modes" role="group" aria-label="Intent layout">
+              <button type="button" aria-pressed={direction === 'cards'} onClick={() => onDirection('cards')}>Cards</button>
+              <button type="button" aria-pressed={direction === 'outline'} onClick={() => onDirection('outline')}>Outline</button>
+            </div>
+          )}
+        </div>
         {direction === 'cards' ? <IntentCards diff={data.diff} intents={data.intents} /> : <IntentOutline diff={data.diff} intents={data.intents} />}
       </div>
     )
   }
   if (working) return <><IntentsLine>Grouping by intent…</IntentsLine>{children}</>
-  if (data?.state === 'ungrouped') return <IntentsIntro moved={moved} model={model} onGroup={onGroup} />
+  if (data?.state === 'ungrouped') {
+    return (
+      <IntentsIntro
+        moved={moved}
+        model={data.unavailable ? undefined : (data.model ?? model)}
+        by={data.by}
+        unavailable={data.unavailable}
+        onOpenSettings={onOpenSettings}
+        onGroup={onGroup}
+      />
+    )
+  }
   // Nothing to group (no hunks); or looking for a grouping kept, a moment.
   return data ? <>{children}</> : null
 }
 
-/** Before the model is asked: what grouping does, and the button that asks it. */
-function IntentsIntro({ moved, model, onGroup }: { moved?: boolean | undefined; model?: string | undefined; onGroup(): void }) {
+/** Before the model is asked: what grouping does, and the button that asks it (or why it cannot run yet). */
+function IntentsIntro({ moved, model, by, unavailable, onOpenSettings, onGroup }: {
+  moved?: boolean | undefined; model?: string | undefined; by?: IntentsModelBy | undefined; unavailable?: IntentsUnavailable | undefined; onOpenSettings?: (() => void) | undefined; onGroup(): void
+}) {
+  const modelNote = model
+    ? by === 'quick' ? `Runs ${model} (Quick model) once on this diff.`
+    : by === 'light' ? `Runs ${model} (light model) once on this diff.`
+    : `Runs ${model} once on this diff.`
+    : undefined
   return (
     <div className="intents-intro">
       <p className="intents-intro__title">{moved ? 'The changes moved on since they were grouped' : 'Read these changes by intent'}</p>
       <p className="intents-intro__text">
-        The thread's model reads the diff and sorts its hunks into a few groups by what each part is for, in an order to
-        review them. Every line stays as it is.
+        {by === 'quick'
+          ? 'Your Quick model groups related hunks across files by purpose, ordered from foundations to tests and docs. Every line stays as it is.'
+          : 'Groups related hunks across files by purpose, ordered from foundations to tests and docs. Every line stays as it is.'}
       </p>
-      <Button variant="primary" className="intents-intro__go" onClick={onGroup}>{moved ? 'Group again' : 'Group by intent'}</Button>
-      {model && <p className="intents-intro__model">Runs {model} once on this diff.</p>}
+      {unavailable ? (
+        <>
+          <p className="intents-intro__problem superego-selectable" role="status">{unavailable.message}</p>
+          {unavailable.hint && <p className="intents-intro__hint">{unavailable.hint}</p>}
+          <div className="intents-intro__actions">
+            <Button variant="primary" className="intents-intro__go" disabled>{moved ? 'Group again' : 'Group by intent'}</Button>
+            {onOpenSettings && <Button className="intents-intro__settings" onClick={onOpenSettings}>Open Settings</Button>}
+          </div>
+        </>
+      ) : (
+        <>
+          <Button variant="primary" className="intents-intro__go" onClick={onGroup}>{moved ? 'Group again' : 'Group by intent'}</Button>
+          {modelNote && <p className="intents-intro__model">{modelNote}</p>}
+        </>
+      )}
     </div>
   )
 }

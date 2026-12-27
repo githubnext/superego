@@ -16,7 +16,7 @@ import type { ActionDef, ActionInfo, AgentCapability, AgentKindMenu, AppConfig, 
 import type { SectionSpec } from '@superegotools/settings'
 import type { AuthFlow } from './auth-flows.ts'
 import type { MachineClaim, MachineOwner, PlaceSpec, Slept } from './away/extension.ts'
-import type { Completion, CompletionRequest, CompletionTier } from './complete.ts'
+import type { Completion, CompletionModelRequest, CompletionRequest, CompletionTarget, CompletionTier } from './complete.ts'
 import type { DaemonContext } from './host.ts'
 import type { JsonFile, JsonFileOptions } from './json-file.ts'
 import type { LoginEnv } from './login-env.ts'
@@ -26,7 +26,7 @@ import type { MachineDraft, MachinePatch } from './relay.ts'
 import type { PageSession } from './pages.ts'
 
 export type { AgentCapability } from '@superegotools/protocol'
-export type { AuthFlow, Completion, CompletionRequest, CompletionTier, MachineDraft, MachinePatch, RunRecord }
+export type { AuthFlow, Completion, CompletionModelRequest, CompletionRequest, CompletionTarget, CompletionTier, MachineDraft, MachinePatch, RunRecord }
 
 /**
  * (API ^5.40) The tool call a thread is in now (`threads.activity`; the protocol's, `thread.activity`, since ^5.65).
@@ -1033,6 +1033,8 @@ export type DaemonApi = {
    * model), `rejected` (the provider refused its credentials), `model_failed` (anything else the provider said).
    */
   complete(request: CompletionRequest): Promise<Completion>
+  /** Which model `complete(request)` would run on, or why none can, without spending tokens. */
+  completeModel(request: CompletionModelRequest): Promise<CompletionTarget>
   /**
    * (API ^5.24; any extension but a profile's) The page of a thread's Browser pane, in the app on this computer that shows it,
    * to drive with DevTools commands (`PAGE_COMMANDS`; script in worlds the session makes, or for a value in the page's

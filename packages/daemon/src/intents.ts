@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, readdir, readFile, rename, stat, unlink, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { hunksOfDiff, OTHER_CHANGES, parseDiff, RpcError, type DiffHunk, type Intent, type IntentsAnswer } from '@superegotools/protocol'
-import type { Completion, CompletionRequest } from './complete.ts'
+import type { Completion, CompletionModelRequest, CompletionRequest, CompletionTarget } from './complete.ts'
 
 /** The prompt's version: changing the prompt or how its answer is read changes it, so nothing kept from before is used. */
 export const INTENTS_PROMPT_VERSION = 'intents-1'
@@ -198,11 +198,11 @@ export class IntentCache {
   }
 }
 
-/** What a grouping is asked: the diff, the model it's kept by, the thread it's for, and whether to ask the model now. */
+/** What a grouping is asked: the diff, the model it's kept by (when not resolved via `resolve`), the thread it's for, and whether to ask the model now. */
 export type IntentAsk = {
   diff: string
-  /** The model it's grouped by, for the key: the thread's (`provider/model`), else `default` (`intentModel`). */
-  model: string
+  /** The model it's grouped by, for the key when `resolve` isn't provided. */
+  model?: string
   thread?: string
   /** The user said to (Group by intent): the model is asked when nothing is kept. Else nothing kept is `ungrouped`. */
   group?: boolean
@@ -212,15 +212,27 @@ export type IntentAsk = {
 /**
  * Groups diffs by intent for one extension: kept in `dir/intents`, asked of the model through `complete`
  * (`superego.complete`) only when the user says to. One grouping of a diff at a time: asked again meanwhile, it's the
- * same answer.
+ * same answer. When `resolve` (`superego.completeModel`) is supplied, it determines both the cache key and what
+ * `ungrouped` reports upfront.
  */
-export function intentGrouper({ complete, dir }: { complete(request: CompletionRequest): Promise<Completion>; dir: string }) {
+export function intentGrouper({ complete, resolve, dir }: {
+  complete(request: CompletionRequest): Promise<Completion>
+  resolve?(request: CompletionModelRequest): Promise<CompletionTarget>
+  dir: string
+}) {
   const cache = new IntentCache(join(dir, 'intents'))
   const going = new Map<string, Promise<IntentsAnswer>>()
   return {
     cache,
     async group({ diff, model, thread, group, signal }: IntentAsk): Promise<IntentsAnswer> {
-      const key = IntentCache.key(model, diff)
+      const target = resolve ? await resolve({ ...thread ? { thread } : {}, tier: 'thread' }) : undefined
+      if (target && 'unavailable' in target) {
+        if (!intentRequest(diff).hunks.length) return { state: 'grouped', diff, intents: [], model: '', cached: false }
+        if (!group) return { state: 'ungrouped', diff, unavailable: target.unavailable }
+        throw new RpcError('no_model', target.unavailable.message, target.unavailable.hint ? { hint: target.unavailable.hint } : undefined)
+      }
+      const resolvedModel = target ? target.model : (model ?? 'default')
+      const key = IntentCache.key(resolvedModel, diff)
       // A grouping under way is the answer, asked to group or not. Looked at before anything is awaited: a grouping
       // asked for first is under way (in `going`) from the moment it's asked, its own cache read included, so one asked
       // after it never answers `ungrouped` because its read came back first.
@@ -232,7 +244,10 @@ export function intentGrouper({ complete, dir }: { complete(request: CompletionR
         if (!intentRequest(diff).hunks.length) return { state: 'grouped', diff, intents: [], model: '', cached: false }
         return undefined
       }
-      if (!group) return keptOrEmpty().then((answer) => answer ?? going.get(key) ?? { state: 'ungrouped', diff })
+      const ungrouped = (): IntentsAnswer => target
+        ? { state: 'ungrouped', diff, model: target.model, by: target.by }
+        : { state: 'ungrouped', diff }
+      if (!group) return keptOrEmpty().then((answer) => answer ?? going.get(key) ?? ungrouped())
       const work = (async (): Promise<IntentsAnswer> => {
         const known = await keptOrEmpty()
         if (known) return known

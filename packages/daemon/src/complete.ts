@@ -41,24 +41,36 @@ export type Completion = { text: string; model: string; truncated: boolean }
 /** How a completion's model was picked: the Quick model set, a light model of the provider, or the thread's own. */
 export type PickedModel = { ref: ModelRef; by: 'quick' | 'light' | 'thread' }
 
+/** The model-selection inputs of a completion request. */
+export type CompletionModelRequest = Pick<CompletionRequest, 'thread' | 'tier' | 'fallback'>
+
+/** Which model a completion will run on (`model`, `by`), or why none can (`unavailable`). */
+export type CompletionTarget =
+  | { model: string; by: PickedModel['by'] }
+  | { unavailable: { message: string; hint?: string } }
+
 const MAX_TOKENS: Record<CompletionTier, number> = { quick: 1000, thread: 4000 }
 const TIMEOUT: Record<CompletionTier, number> = { quick: 60_000, thread: 180_000 }
 
 /**
  * The model a completion of `tier` runs on. `quick`: the Quick model (`quick`) while its provider offers it, else the
  * first light model `base`'s provider offers, else `base` (unless `fallback` is false). `thread`: `base`, the thread's
- * model (or the default). Undefined with no model at all.
+ * model (or the default); when `base` is absent (an external-agent thread), the explicitly configured `quick` model
+ * while offered. Undefined with no model at all.
  */
 export function pickModel({ tier, quick, base, offered, fallback = true }: {
   tier: CompletionTier; quick?: ModelRef; base?: ModelRef; offered(provider: string): readonly { id: string }[]; fallback?: boolean
 }): PickedModel | undefined {
+  const quickOffered = quick && offered(quick.provider).some((m) => m.id === quick.modelId) ? quick : undefined
   if (tier === 'quick') {
-    if (quick && offered(quick.provider).some((m) => m.id === quick.modelId)) return { ref: quick, by: 'quick' }
+    if (quickOffered) return { ref: quickOffered, by: 'quick' }
     const [light] = base ? lightOf(base.provider, offered(base.provider)) : []
     if (light) return { ref: { provider: base!.provider, modelId: light.id }, by: 'light' }
     if (!fallback) return undefined
+    return base && { ref: base, by: 'thread' }
   }
-  return base && { ref: base, by: 'thread' }
+  if (base) return { ref: base, by: 'thread' }
+  return quickOffered && { ref: quickOffered, by: 'quick' }
 }
 
 /**

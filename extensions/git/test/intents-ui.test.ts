@@ -121,3 +121,22 @@ it('says why grouping failed, the diff still there', async () => {
   expect(pane.find('.intents-line')?.textContent).toBe("Couldn't group by intent: Opus gave no answer in 180s Retry")
   await ui!.until(() => listed() === 2, 'the files listed')
 })
+
+it('shows unavailable upfront without spending tokens, and switches Cards and Outline inline', async () => {
+  const pane = await changesPane('cards', () => ({
+    state: 'ungrouped',
+    diff,
+    unavailable: { message: 'Antigravity threads need a Quick model for this', hint: 'Pick a Quick model in Settings → Models & Providers → Model.' },
+  }), { view: 'intents' })
+  await ui!.until(() => Boolean(pane.find('.intents-intro__problem')), 'the unavailable notice shown')
+  expect((pane.find('.intents-intro__go') as HTMLButtonElement).disabled).toBe(true)
+  expect(pane.find('.intents-intro__settings')?.textContent).toBe('Open Settings')
+  await ui!.unmount()
+  ui = undefined
+
+  const groupedPane = await changesPane('cards', () => grouped, { view: 'intents' })
+  await ui!.until(() => Boolean(groupedPane.find('.intent-diff__modes')), 'inline layout switcher shown')
+  expect(groupedPane.find('.intent-diff__meta')?.textContent).toBe('2 intents · grouped by anthropic/claude-haiku')
+  await groupedPane.click('Outline')
+  await ui!.until(() => Boolean(groupedPane.find('.intent-outline')), 'switched inline to outline')
+})
