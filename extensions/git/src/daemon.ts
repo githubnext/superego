@@ -3,6 +3,8 @@
 // file's patch only as the pane scrolls to it (`git diff -- <path>`, a few files at a time); the whole diff only to
 // group it by intent (`git.intents`, By intent in the pane, when the user asks). And what `@changes:<base>` names, for
 // the agent (which changes, and how to read them).
+import { lstat, readFile, readlink } from 'node:fs/promises'
+import { isAbsolute, resolve, sep } from 'node:path'
 import { arr, bool, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
 import { defineDaemonExtension, intentGrouper, intentModel } from '@superegotools/daemon'
 import { RpcError, type IntentsAnswer } from '@superegotools/protocol'
@@ -13,6 +15,91 @@ import {
 
 /** How many files' patches are read at once. */
 const AT_ONCE = 4
+/** How many bytes git inspects for NUL to classify a file as binary. */
+const BINARY_SNIFF = 8_000
+const UNTRACKED_CACHE_LIMIT = 2_000
+
+type UntrackedCache = Map<string, { stamp: string; additions: number; binary?: boolean }>
+
+const untrackedIn = (git: Git) => git(['ls-files', '-z', '--others', '--exclude-standard']).then((out) => out.split('\0').filter(Boolean))
+
+function safeUntrackedPath(cwd: string, rel: string): string | undefined {
+  if (!rel || isAbsolute(rel)) return undefined
+  const root = resolve(cwd)
+  const full = resolve(root, rel)
+  return full.startsWith(root.endsWith(sep) ? root : root + sep) ? full : undefined
+}
+
+function addedPatch(text: string): string | undefined {
+  if (!text.length) return undefined
+  const trailing = text.endsWith('\n')
+  const lines = (trailing ? text.slice(0, -1) : text).split('\n')
+  return `@@ -0,0 +1,${lines.length} @@\n${lines.map((l) => `+${l}`).join('\n')}${trailing ? '' : '\n\\ No newline at end of file'}`
+}
+
+function countLines(buf: Buffer): number {
+  let lines = 0
+  for (let i = 0; i < buf.length; i++) if (buf[i] === 0x0a) lines++
+  return buf.length && buf[buf.length - 1] !== 0x0a ? lines + 1 : lines
+}
+
+async function readUntracked(
+  cwd: string,
+  rel: string,
+  withPatch: boolean,
+  cache?: UntrackedCache,
+): Promise<{ additions: number; binary?: boolean; tooLarge?: boolean; patch?: string } | undefined> {
+  const full = safeUntrackedPath(cwd, rel)
+  if (!full) return undefined
+  try {
+    const info = await lstat(full)
+    if (info.isSymbolicLink()) {
+      const target = await readlink(full)
+      return withPatch ? { additions: target.length ? 1 : 0, patch: addedPatch(target) } : { additions: target.length ? 1 : 0 }
+    }
+    if (!info.isFile()) { cache?.delete(full); return undefined }
+    if (info.size === 0) { cache?.delete(full); return { additions: 0 } }
+    if (info.size > MAX_PATCH) { cache?.delete(full); return { additions: 0, tooLarge: true } }
+    const stamp = `${info.mtimeMs}:${info.ctimeMs}:${info.size}:${info.ino}`
+    if (!withPatch && cache) {
+      const hit = cache.get(full)
+      if (hit?.stamp === stamp) {
+        cache.delete(full)
+        cache.set(full, hit)
+        return hit.binary ? { additions: 0, binary: true } : { additions: hit.additions }
+      }
+    }
+    const buf = await readFile(full)
+    const binary = buf.subarray(0, BINARY_SNIFF).includes(0)
+    const additions = binary ? 0 : countLines(buf)
+    if (cache) {
+      cache.delete(full)
+      if (cache.size >= UNTRACKED_CACHE_LIMIT) cache.delete(cache.keys().next().value!)
+      cache.set(full, { stamp, additions, ...(binary ? { binary: true } : {}) })
+    }
+    if (binary) return { additions: 0, binary: true }
+    if (!withPatch) return { additions }
+    const patch = addedPatch(buf.toString('utf8'))
+    return patch && patch.length > MAX_PATCH ? { additions, tooLarge: true } : { additions, patch }
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'ENOENT' || code === 'EACCES' || code === 'EPERM') {
+      if (code !== 'ENOENT') console.error(`git: reading untracked file ${rel} failed:`, error)
+      cache?.delete(full)
+      return undefined
+    }
+    throw error
+  }
+}
+
+async function mapBounded<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length)
+  let next = 0
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    for (let i; (i = next++) < items.length;) results[i] = await fn(items[i]!)
+  }))
+  return results
+}
 
 /** A base a folder offers, with the commit it measures from. */
 type Offered = BaseChoice & { ref: string }
@@ -51,7 +138,7 @@ async function offeredIn(git: Git): Promise<{ offered: Offered[]; fallback: Offe
  * asked): since the branch left the default branch, on any other branch; uncommitted, on the default branch. Listed,
  * without their patches.
  */
-export async function changesIn(cwd: string, asked?: Base): Promise<Changes> {
+export async function changesIn(cwd: string, asked?: Base, untrackedCache?: UntrackedCache): Promise<Changes> {
   const git = gitIn(cwd)
   const found = await offeredIn(git)
   if (!found) return { repo: false }
@@ -59,9 +146,21 @@ export async function changesIn(cwd: string, asked?: Base): Promise<Changes> {
   const bases = found.offered.map(({ ref: _ref, ...choice }): BaseChoice => choice)
   const [listed, untracked] = await Promise.all([
     git(['diff', ...(base === 'staged' ? ['--cached'] : []), '-z', '-M', '--raw', '--numstat', '--no-color', '--no-ext-diff', ref]),
-    base === 'staged' ? [] : git(['ls-files', '-z', '--others', '--exclude-standard']).then((out) => out.split('\0').filter(Boolean)),
+    base === 'staged' ? [] : untrackedIn(git),
   ])
   const files = readListing(listed)
+  if (untracked.length) {
+    const seen = new Set(files.map((f) => f.path))
+    const fresh = untracked.filter((path) => !seen.has(path))
+    const measured = await mapBounded(fresh, AT_ONCE, async (path) => ({ path, info: await readUntracked(cwd, path, false, untrackedCache) }))
+    for (const { path, info } of measured) {
+      if (!info) continue
+      files.push({
+        path, change: 'added', untracked: true, additions: info.additions, deletions: 0,
+        ...(info.binary ? { binary: true } : {}),
+      })
+    }
+  }
   if (files.length) {
     const generated = await git(['check-attr', '-z', '--stdin', 'linguist-generated'], files.map((f) => f.path).join('\0') + '\0').then(readGenerated, (error: unknown) => {
       // The files are listed all the same, none of them marked generated.
@@ -152,13 +251,33 @@ export async function wholeDiffIn(cwd: string, asked?: Base): Promise<string> {
     throw error
   }
   if (diff.length > MAX_INTENTS_DIFF) throw new RpcError('invalid', 'These changes are too large to group by intent')
+  if (base !== 'staged') {
+    const untracked = await untrackedIn(git)
+    if (untracked.length) {
+      const parts: string[] = diff ? [diff.replace(/\n$/, '')] : []
+      let total = diff.length
+      const read = await mapBounded(untracked, AT_ONCE, async (path) => ({ path, info: await readUntracked(cwd, path, true) }))
+      for (const { path, info } of read) {
+        if (!info?.patch) continue
+        const block = `diff --git a/${path} b/${path}\nnew file mode 100644\n--- /dev/null\n+++ b/${path}\n${info.patch}`
+        total += block.length + 1
+        if (total > MAX_INTENTS_DIFF) throw new RpcError('invalid', 'These changes are too large to group by intent')
+        parts.push(block)
+      }
+      diff = parts.length ? `${parts.join('\n')}\n` : ''
+    }
+  }
   return diff
 }
 
 /** The patches of `files` of the changes from `base` against `ref`: each file's hunks, a few files read at once. */
-export async function patchesIn(cwd: string, base: Base, ref: string, files: { path: string; previous?: string }[]): Promise<Patches> {
+export async function patchesIn(cwd: string, base: Base, ref: string, files: { path: string; previous?: string; untracked?: boolean }[]): Promise<Patches> {
   const git = gitIn(cwd)
-  const one = async ({ path, previous }: { path: string; previous?: string }): Promise<FilePatch> => {
+  const one = async ({ path, previous, untracked }: { path: string; previous?: string; untracked?: boolean }): Promise<FilePatch> => {
+    if (untracked) {
+      const info = base === 'staged' ? undefined : await readUntracked(cwd, path, true)
+      return info?.tooLarge ? { tooLarge: true } : info?.patch ? { patch: info.patch } : {}
+    }
     const was = previous && previous !== path ? { previous } : {}
     let out: string
     try {
@@ -173,12 +292,7 @@ export async function patchesIn(cwd: string, base: Base, ref: string, files: { p
     const patch = out.slice(at).replace(/\n$/, '')
     return patch.length > MAX_PATCH ? { ...was, tooLarge: true } : { ...was, patch }
   }
-  const patches: FilePatch[] = new Array(files.length)
-  let next = 0
-  await Promise.all(Array.from({ length: Math.min(AT_ONCE, files.length) }, async () => {
-    for (let i; (i = next++) < files.length;) patches[i] = await one(files[i]!)
-  }))
-  return { patches }
+  return { patches: await mapBounded(files, AT_ONCE, one) }
 }
 
 /**
@@ -219,15 +333,16 @@ export default defineDaemonExtension({
   ...about,
   setup(superego) {
     const listing = oneAtATime<Changes>()
+    const untrackedCache: UntrackedCache = new Map()
     superego.method(DIFF, async ({ thread, base }) => {
       const { cwd } = await superego.threads.get(thread)
-      return listing(`${cwd}\0${base ?? ''}`, () => changesIn(cwd, base))
+      return listing(`${cwd}\0${base ?? ''}`, () => changesIn(cwd, base, untrackedCache))
     }, {
       params: obj({ thread: str(), base: opt(oneOf(BASES)) }),
     })
     superego.method(PATCHES, async ({ thread, base, ref, files }) => patchesIn((await superego.threads.get(thread)).cwd, base, ref, files), {
       // `ref` is a commit (or the empty tree), by its id: never an option or a range.
-      params: obj({ thread: str(), base: oneOf(BASES), ref: str({ pattern: '^[0-9a-f]{40,64}$' }), files: arr(obj({ path: str({ minLength: 1 }), previous: opt(str({ minLength: 1 })) }), { maxItems: 50 }) }),
+      params: obj({ thread: str(), base: oneOf(BASES), ref: str({ pattern: '^[0-9a-f]{40,64}$' }), files: arr(obj({ path: str({ minLength: 1 }), previous: opt(str({ minLength: 1 })), untracked: opt(bool()) }), { maxItems: 50 }) }),
     })
     superego.method(BASES_OF, async ({ thread }): Promise<BaseChoice[]> => {
       const found = await offeredIn(gitIn((await superego.threads.get(thread)).cwd))

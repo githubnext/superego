@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Untracked files now appear inline as expandable diffs in the Changes pane (with an Untracked badge) and are included in Changes by intent.
 - Antigravity shows a Superego tool it ran without reporting it right away, not only once the turn ends.
 - Lead's board no longer closes itself just after a Lead starts its first lane.
 - In iPad portrait, scrolling panes and Thread start nearly full width and scroll together unless you pin Thread.

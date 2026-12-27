@@ -37,25 +37,29 @@ it("lists a folder's changes, fetches the patches of the files shown, opens a fi
 
   ui = await mountUi({ extensions: [gitUi], machines: [daemon] })
   const pane = await ui.render({ pane: { kind: 'diff', id: 'changes' }, thread: thread.id })
-  await ui.until(() => $$('.diffs-file').length === 2, 'a row for each file', 20_000)
+  await ui.until(() => $$('.diffs-file').length === 3, 'a row for each file including untracked', 20_000)
   expect(pane.text()).toContain('Uncommitted')
-  expect(pane.text()).toContain('2 files · 1 new')
+  expect(pane.text()).toContain('3 files · 1 untracked')
   expect(row('src/app.ts')!.textContent).toContain('+2 −1')
-  // Only the file shown is fetched; the lockfile, listed after it, is folded until asked for.
-  await ui.until(() => ui!.calls.some((c) => c.method === PATCHES), 'the shown file fetched')
-  expect(ui.calls.filter((c) => c.method === PATCHES).map((c) => c.params.files)).toEqual([[{ path: 'src/app.ts' }, { path: 'pnpm-lock.yaml' }]])
+  expect(row('notes.md')!.textContent).toContain('Untracked')
+  expect(row('notes.md')!.textContent).toContain('+1 −0')
+  expect($$('.git-untracked__file')).toHaveLength(0)
+  // Only the files shown are fetched; the lockfile, listed after them, is folded until asked for.
+  await ui.until(() => ui!.calls.some((c) => c.method === PATCHES), 'the shown files fetched')
+  expect(ui.calls.filter((c) => c.method === PATCHES).map((c) => c.params.files)).toEqual([[{ path: 'src/app.ts' }, { path: 'notes.md', untracked: true }, { path: 'pnpm-lock.yaml' }]])
   const lock = row('pnpm-lock.yaml')!
   expect(lock.textContent).toContain('Lockfile · Show diff')
   expect(lock.hasAttribute('data-open')).toBe(false)
   expect(row('src/app.ts')!.hasAttribute('data-open')).toBe(true)
+  expect(row('notes.md')!.hasAttribute('data-open')).toBe(true)
   lock.querySelector<HTMLButtonElement>('.diffs-file__show')!.click()
   await ui.until(() => row('pnpm-lock.yaml')?.hasAttribute('data-open') ?? false, 'the lockfile shown')
 
-  // Open, from a file's row and from the files not tracked yet: beside the thread.
+  // Open, from both a tracked and an untracked file's row: beside the thread.
   const panes = async () => ((await daemon!.call<ThreadInfo[]>('thread.list')).find((t) => t.id === thread.id)!.panes ?? []) as Pane[]
   row('src/app.ts')!.querySelector<HTMLButtonElement>('.git-open')!.click()
   await ui.until(async () => (await panes()).some((p) => p.kind === 'editor' && (p.params as { path?: string })?.path === 'src/app.ts'), 'src/app.ts opened')
-  $$('.git-untracked__file').find((b) => b.textContent === 'notes.md')!.click()
+  row('notes.md')!.querySelector<HTMLButtonElement>('.git-open')!.click()
   await ui.until(async () => (await panes()).some((p) => (p.params as { path?: string })?.path === 'notes.md'), 'notes.md opened')
 
   // Committed meanwhile, and refreshed: the list looked at afresh, the file kept in its place, the lockfile still shown.

@@ -98,7 +98,11 @@ function ChangesPane({ machine, thread, pane }: PaneProps) {
   // A list for each base shown: looked at afresh as the thread moves on, each file keeping its place and patch.
   const files = useMemo(() => new DiffFiles<ChangedFile>(async (_from, chunk) => {
     if (!of.current) return undefined
-    const params: PatchesParams = { thread: thread.id, ...of.current, files: chunk.map((f) => ({ path: f.path, ...(f.previous ? { previous: f.previous } : {}) })) }
+    const params: PatchesParams = {
+      thread: thread.id,
+      ...of.current,
+      files: chunk.map((f) => ({ path: f.path, ...(f.previous ? { previous: f.previous } : {}), ...(f.untracked ? { untracked: true } : {}) })),
+    }
     return (await call<Patches>(machine.id, PATCHES, params)).patches
   }, { chunk: CHUNK, missing: "git didn't give its diff", fold: foldedApart }), [machine.id, thread.id, shown]) // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
@@ -127,14 +131,21 @@ function ChangesPane({ machine, thread, pane }: PaneProps) {
     if (kind) act('pane.open', { thread: thread.id, kind, params: { path } }, `open ${path}`)
   }, [registry, machine.id, thread, act])
   const extra = useCallback((file: ChangedFile) => file.change === 'removed' ? null : (
-    <button type="button" className="git-open" title={`Open ${file.path}`} aria-label={`Open ${file.path}`} onClick={(e) => { e.stopPropagation(); open(file.path) }}><FileTextIcon size={13} aria-hidden /></button>
+    <>
+      {file.untracked && <span className="git-untracked-badge">Untracked</span>}
+      <button type="button" className="git-open" title={`Open ${file.path}`} aria-label={`Open ${file.path}`} onClick={(e) => { e.stopPropagation(); open(file.path) }}><FileTextIcon size={13} aria-hidden /></button>
+    </>
   ), [open])
-  const untracked = changes?.repo ? changes.untracked : []
-  const footer = useMemo(() => untracked.length ? (
-    <div className="git-untracked">New, not tracked yet: {untracked.map((path) => (
-      <button key={path} type="button" className="git-untracked__file" onClick={() => open(path)}>{path}</button>
-    ))}</div>
-  ) : undefined, [untracked, open])
+  const footer = useMemo(() => {
+    if (!changes?.repo || !changes.untracked.length) return undefined
+    const listed = new Set(changes.files.map((f) => f.path))
+    const rest = changes.untracked.filter((path) => !listed.has(path))
+    return rest.length ? (
+      <div className="git-untracked">New, not tracked yet: {rest.map((path) => (
+        <button key={path} type="button" className="git-untracked__file" onClick={() => open(path)}>{path}</button>
+      ))}</div>
+    ) : undefined
+  }, [changes, open])
 
   if (error) return <PaneMessage>{error.message}</PaneMessage>
   if (!changes) return <PaneMessage>Loading…</PaneMessage>
@@ -151,7 +162,7 @@ function ChangesPane({ machine, thread, pane }: PaneProps) {
       <PaneHeader>
         <BasePicker bases={changes.bases} base={changes.base} onPick={pick} />
         {offered && <IntentToggle value={view} onChange={show} />}
-        <PaneNote>{count(changes.files.length, 'file')}{changes.untracked.length ? ` · ${changes.untracked.length.toLocaleString()} new` : ''}{sized && <> · <DiffSizeStat size={size} /></>}</PaneNote>
+        <PaneNote>{count(changes.files.length, 'file')}{changes.untracked.length ? ` · ${changes.untracked.length.toLocaleString()} untracked` : ''}{sized && <> · <DiffSizeStat size={size} /></>}</PaneNote>
         <PaneAction label="Refresh" icon={ArrowClockwiseIcon} shrink onClick={refetch} />
         {changes.files.length > 0 && <DiffWrapToggle onError={setFailed} />}
       </PaneHeader>
