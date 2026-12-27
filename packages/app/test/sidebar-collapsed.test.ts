@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 // The sidebar collapsed (sidebar/collapsed.tsx), and the shell around it: ⌘/ and the button after the window's buttons
 // going between open and collapsed; a group per project, its icon opening its conversation and a button per thread
-// (its glyph, else a dot; past five, "+N" opening the sidebar); Superego's group over ⚙ at the foot. Settings shown,
+// (its glyph, else a dot; past five, "+N" opening the sidebar; a right-click its row's menu); Superego's group over ⚙ at the foot. Settings shown,
 // no project row lit. Next and previous project going down the sidebar's rows, each at its conversation.
+import { createElement } from 'react'
 import { afterEach, expect, it } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
 import { FEATURES, type Project, type ProfileRef, type ThreadInfo } from '@superegotools/protocol'
-import { defineAction, defineUiExtension } from '../src/renderer/sdk-ui.ts'
+import { defineAction, defineUiExtension, ThreadMenuItem } from '../src/renderer/sdk-ui.ts'
 import { shownThreads } from '../src/renderer/sidebar/collapsed.tsx'
 import type { At } from '../src/renderer/sidebar/model.ts'
 
@@ -41,6 +42,7 @@ const agent = defineUiExtension({
   name: 'superego-agent', version: '0.0.0', api: '^5.75',
   setup(superego) {
     superego.destination({ id: 'review', label: 'Review', icon: '▤', component: () => 'Review' })
+    superego.slot('thread.menu', () => createElement(ThreadMenuItem, { onClick: () => {}, children: 'Badge it' }))
     superego.action(defineAction({ id: 'superego-agent.open', title: 'Open Superego', keys: 'mod+0', run: (_params, c) => c.select({ machine: 'local', thread: 'agent' }) }))
   },
 })
@@ -48,7 +50,7 @@ const mount = async () => {
   const m = fakeMachine({
     threads: threads(), extensions: ['superego-agent'], features: [...FEATURES], values: { projects: PROJECTS as never },
     hidden: [testThread({ id: 'agent', title: 'Superego', facts: { 'superego-agent': true }, profile: null })],
-    methods: { 'thread.watch': () => new Promise(() => {}), 'pane.open': () => null, 'profile.ui': () => ({ hash: 'none', entries: [] }) },
+    methods: { 'thread.watch': () => new Promise(() => {}), 'pane.open': () => null, 'thread.archive': () => { throw new Error('The disk is full') }, 'profile.ui': () => ({ hash: 'none', entries: [] }) },
   })
   ui = await mountUi({ window: true, extensions: [agent], machines: [m], select: { thread: 'loose' } })
   await ui.until(() => $$('.psb-row').length >= 3, 'the sidebar')
@@ -114,6 +116,39 @@ it('opens a thread, a project’s conversation, Superego and Settings from the c
   expect($$('.psb-col .is-open, .psb-col .is-on').filter((el) => !el.matches('.psb-col__settings'))).toEqual([])
   $('.psb-col__more')!.click()
   await ui!.until(() => Boolean($('.psb-row')), 'the sidebar open')
+})
+
+it('offers a thread’s menu on a right-click of its button, in a project and at the foot, as its row does', async () => {
+  await mount()
+  const menuOf = async (el: HTMLElement) => {
+    el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }))
+    await ui!.until(() => Boolean($('.psb-thread-menu .superego-menu__item')), 'its menu')
+    const items = $$('.psb-thread-menu .superego-menu__item')
+    return { labels: items.map((item) => item.textContent), pick: (label: string) => items.find((item) => item.textContent === label)!.click() }
+  }
+  const closed = () => ui!.until(() => !$('.psb-thread-menu'), 'its menu closed')
+  const row = await menuOf($('.psb-other[data-thread="local/lane-b"]')!)
+  expect(row.labels).toEqual(expect.arrayContaining(['Pin', 'Badge it', 'Snooze']))
+  await ui!.key('escape')
+  await closed()
+
+  await ui!.press('mod+/')
+  await ui!.until(() => Boolean(group('site')), 'collapsed')
+  const button = await menuOf($('.psb-col__thread[data-thread="local/lane-b"]')!)
+  expect(button.labels).toEqual(row.labels)
+  // It acts on that thread, without opening it.
+  button.pick('Pin')
+  await closed()
+  expect(title()).toContain('Loose')
+  const again = await menuOf($('.psb-col__thread[data-thread="local/lane-b"]')!)
+  expect(again.labels).toContain('Unpin')
+  await ui!.key('escape')
+  await closed()
+
+  // One that fails says so in the window, the column having no room for it.
+  const foot = await menuOf($('.psb-col__foot .psb-col__thread[data-thread="local/loose"]')!)
+  foot.pick(foot.labels.find((label) => label?.startsWith('Archive'))!)
+  await ui!.until(() => document.body.textContent!.includes('Archiving Loose: The disk is full'), 'why it failed')
 })
 
 it("opens an idle project's empty conversation from its icon, its group open and lit, as its row would be", async () => {

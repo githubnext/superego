@@ -706,8 +706,8 @@ export function ThreadLine({ line, tree, seat, chip, lane, selected, onOpen }: {
   )
 }
 
-/** A thread's line with its card, shown while it's pointed at (card.tsx); on a machine the window doesn't know, none. */
-function Carded({ at, children }: { at: At; children: ReactElement }) {
+/** A thread's line (or its button, collapsed) with its card, shown while it's pointed at (card.tsx); on a machine the window doesn't know, none. */
+export function Carded({ at, children }: { at: At; children: ReactElement }) {
   const machine = useMachines().find((m) => m.id === at.machine)
   return machine ? <HoverCard card={<ThreadCard machine={machine} thread={at.thread} />}>{children}</HoverCard> : children
 }
@@ -879,7 +879,7 @@ function usePin(at: At | undefined, failed: (doing: string) => (error: unknown) 
   return { on, toggle }
 }
 
-/** A thread line's right-click (a long press): Pin (or Unpin), what extensions add (`thread.menu`), Snooze ▸ and Archive. */
+/** A thread line's right-click (a long press), or its button's, collapsed: Pin (or Unpin), what extensions add (`thread.menu`), Snooze ▸ and Archive. */
 export function ThreadMenu({ at, failed, children }: { at: At; failed(doing: string): (error: unknown) => void; children: ReactNode }) {
   const [open, setOpen] = useState(false)
   return (

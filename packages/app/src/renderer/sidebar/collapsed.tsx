@@ -3,17 +3,17 @@
 // opens its conversation, as its row does; a dot on it while the conversation asks or has news), then a button per
 // thread under it as the sidebar lists them (its lanes, then its other threads): its status glyph (asking, working,
 // done unseen), else a faint dot; past five, "+3", which opens the sidebar. The open project's group raised, as its row
-// is (its conversation shown as a draft too); idle projects bare and faint, unless open. Pointing at a thread's button shows its card; a click opens it. At the foot,
-// Superego's group (its mark, opening its conversation; its threads outside any project; while its agent is off, those
+// is (its conversation shown as a draft too); idle projects bare and faint, unless open. Pointing at a thread's button
+// shows its card; a click opens it, a right-click has its row's menu (`ThreadMenu`). At the foot, Superego's group (its mark, opening its conversation; its threads outside any project; while its agent is off, those
 // threads alone) over ⚙ (Settings; a dot on it while there's a notice, which the open sidebar's foot shows). A
 // project's dot is what its row says (`rowWord`): needs you, or unread.
 import { type ReactNode } from 'react'
 import { unread } from '@superegotools/protocol'
-import { GearSixIcon, HoverCard, SuperegoMark, Tooltip, TooltipProvider } from '@superegotools/ui'
+import { GearSixIcon, SuperegoMark, Tooltip, TooltipProvider } from '@superegotools/ui'
 import { Contained } from '../contained.tsx'
 import { useRegistry, useApp, styleScope } from '../registry.tsx'
 import { useShortcut } from '../keys.ts'
-import { useMachines, useDestinations, useSelection, useSettingsDialog, useShell, useSidebar } from '../state.tsx'
+import { useDestinations, useSelection, useSettingsDialog, useShell, useSidebar } from '../state.tsx'
 import { ProjectIcon } from '../project-icon.tsx'
 import { AuthNotice } from '../AuthNotice.tsx'
 import { KeyAskNotice } from '../KeyAskNotice.tsx'
@@ -24,9 +24,8 @@ import { UpdateNotice } from '../UpdateNotice.tsx'
 import { LayoutNotice } from '../layout-text.tsx'
 import { DevelopmentNotice } from '../profile-development.tsx'
 import { RevokedUiNotice } from '../profile-ui-notice.tsx'
-import { ThreadCard } from './card.tsx'
 import { keyOf, rowWord, under, type At, type Picked, type ProjectRow, type Word } from './model.ts'
-import { Mark, useDrafted, useLit, useOpenProject, type SidebarModel } from './Sidebar.tsx'
+import { Carded, Mark, ThreadMenu, useDrafted, useLit, useOpenProject, type SidebarModel } from './Sidebar.tsx'
 import { isSuperego, SUPEREGO_AGENT_OPEN, useSuperegoAgent } from './superego.ts'
 import { promptDrop, threadDrop } from './drop.ts'
 import { sayFailure } from './state.ts'
@@ -96,28 +95,30 @@ function Group({ row: given }: { row: ProjectRow }) {
   )
 }
 
+/** What a thread's menu couldn't do, said in the window: the column has no room for it. */
+const menuFailed = (doing: string) => (error: unknown) => sayFailure('Threads', doing, error)
+
 /** A group's threads, a button each, and "+3" for the rest (which opens the sidebar). */
 function Threads({ threads, more }: { threads: readonly At[]; more: number }) {
   const { select } = useSelection()
   const { selection } = useLit()
   const sidebar = useSidebar()
-  const machines = useMachines()
   return (
     <>
       {threads.map((at) => {
-        const machine = machines.find((m) => m.id === at.machine)
         const on = selection?.machine === at.machine && selection.thread === at.thread.id
         const open = () => select({ machine: at.machine, thread: at.thread.id })
-        const button = (
-          <button type="button" className={`psb-col__thread ${on ? 'is-on' : ''} ${unread(at.thread) ? 'is-unread' : ''}`} data-thread={keyOf(at)}
-            {...threadDrop(at, open)}
-            aria-label={at.thread.title} aria-current={on || undefined} onClick={open}>
-            <Mark thread={at.thread} />
-          </button>
+        return (
+          <ThreadMenu key={keyOf(at)} at={at} failed={menuFailed}>
+            <Carded at={at}>
+              <button type="button" className={`psb-col__thread ${on ? 'is-on' : ''} ${unread(at.thread) ? 'is-unread' : ''}`} data-thread={keyOf(at)}
+                {...threadDrop(at, open)}
+                aria-label={at.thread.title} aria-current={on || undefined} onClick={open}>
+                <Mark thread={at.thread} />
+              </button>
+            </Carded>
+          </ThreadMenu>
         )
-        return machine
-          ? <HoverCard key={keyOf(at)} card={<ThreadCard machine={machine} thread={at.thread} />}>{button}</HoverCard>
-          : <span key={keyOf(at)}>{button}</span>
       })}
       {more > 0 && (
         <Tooltip content={`${more} more: open the sidebar`}>
