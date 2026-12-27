@@ -79,22 +79,39 @@ function pathOf(call: ToolCallInfo, input = inputOf(call)) {
 }
 const diffOf = (call: ToolCallInfo) => call.content?.find((c): c is Extract<ToolCallContent, { type: 'diff' }> => c.type === 'diff' && typeof (c as { newText?: unknown }).newText === 'string')
 
+/** Normalize a direct MCP tool name belonging to a forwarded external server to canonical `mcp__<server>__<tool>`. */
+function normalizeExternalMcpName(name: string, externalServers: ReadonlySet<string>): string | undefined {
+  for (const server of externalServers) {
+    for (const prefix of [`mcp__${server}__`, `mcp_${server}_`, `${server}__`, `${server}:`, `${server}/`, `${server}.`]) {
+      if (name.startsWith(prefix) && name.length > prefix.length) {
+        return `mcp__${server}__${name.slice(prefix.length)}`
+      }
+    }
+  }
+  return undefined
+}
+
 /**
  * A tool call as the transcript has it: Superego's name and argument names where the tool is the same as one of ours
  * (by ACP's `kind`, or Antigravity's own name), else Antigravity's name and what it was given.
  */
-export function toolCall(call: ToolCallInfo): Pick<ToolCall, 'name' | 'arguments'> {
+export function toolCall(call: ToolCallInfo, externalServers?: ReadonlySet<string>): Pick<ToolCall, 'name' | 'arguments'> {
   // Handle Antigravity's `call_mcp_tool` wrapper BEFORE the `kind === 'execute'` -> `bash` branch so MCP calls
   // are never misclassified as shell commands with `call.title` as a fake command line.
   const wrapped = unwrapMcpCall(call)
   if (wrapped) {
     if (wrapped.superegoTool) return { name: wrapped.superegoTool, arguments: (wrapped.args ?? {}) as Args }
+    if (wrapped.server && externalServers?.has(wrapped.server) && wrapped.tool) {
+      return { name: `mcp__${wrapped.server}__${wrapped.tool}`, arguments: (wrapped.args ?? {}) as Args }
+    }
     return { name: 'call_mcp_tool', arguments: wrapped.rawInput as Args }
   }
   const input = inputOf(call)
   const name = call.name ?? call.title ?? 'tool'
   const superego = normalizeSuperegoToolName(name)
   if (superego) return { name: superego, arguments: input as Args }
+  const external = externalServers?.size ? normalizeExternalMcpName(name, externalServers) : undefined
+  if (external) return { name: external, arguments: input as Args }
   const kind = call.kind
   if (kind === 'execute' || name === 'run_command') {
     const command = text(input.CommandLine) ?? text(input.command) ?? text(input.Command) ?? call.title

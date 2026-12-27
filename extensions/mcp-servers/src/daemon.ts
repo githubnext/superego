@@ -217,7 +217,7 @@ export function mcpServersExtension(options: McpServersOptions = {}): DaemonExte
           if (server.config.allowed === false && server.config.command) return left.push({ name, why: 'waiting' })
           chosen.push(server)
         }
-        if (thread.profile) {
+        if (thread.profile && thread.profile.spec[PROFILE_KEY] !== undefined) {
           const { ref, spec } = thread.profile
           const { names, own } = profileServers(spec[PROFILE_KEY] as ProfileServers | undefined)
           for (const [name, config] of Object.entries(own)) chosen.push(await runtime.profileServer(ref, name, config))

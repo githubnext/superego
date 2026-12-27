@@ -55,8 +55,22 @@ const answers = new Map()
 const ask = (method, params) => new Promise((resolve) => { const id = String(++asked); answers.set(id, resolve); send({ jsonrpc: '2.0', id, method, params }) })
 /** The turn of each session going on: what cancels it. */
 const cancels = new Map()
-/** Active MCP stdio clients per sessionId. */
+/** Active MCP stdio clients per sessionId, keyed by server name. */
 const mcpClients = new Map()
+
+function closeSessionMcp(sessionId) {
+  const map = mcpClients.get(sessionId)
+  if (!map) return
+  for (const client of map.values()) client.close()
+  mcpClients.delete(sessionId)
+}
+
+function mcpClientFor(sessionId, serverName) {
+  const map = mcpClients.get(sessionId)
+  if (!map || map.size === 0) return undefined
+  if (serverName) return map.get(serverName)
+  return map.get('superego') ?? map.values().next().value
+}
 
 function spawnMcpClient(cfg) {
   const env = { ...process.env }
@@ -103,20 +117,23 @@ function spawnMcpClient(cfg) {
 }
 
 async function connectMcp(sessionId, mcpServers) {
-  const prev = mcpClients.get(sessionId)
-  if (prev) { prev.close(); mcpClients.delete(sessionId) }
+  closeSessionMcp(sessionId)
   if (existsSync(join(dir, 'skip-mcp'))) return
-  const first = (mcpServers ?? []).find((s) => s && typeof s.command === 'string')
-  if (!first) return
-  const client = spawnMcpClient(first)
-  mcpClients.set(sessionId, client)
-  await client.request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'fake-agy', version: '1.5.25' } }).promise
-  client.notify('notifications/initialized', {})
-  await client.request('tools/list', {}).promise
+  const stdioServers = (mcpServers ?? []).filter((s) => s && typeof s.command === 'string')
+  if (!stdioServers.length) return
+  const map = new Map()
+  mcpClients.set(sessionId, map)
+  for (const cfg of stdioServers) {
+    const client = spawnMcpClient(cfg)
+    map.set(cfg.name ?? `server-${map.size}`, client)
+    await client.request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'fake-agy', version: '1.5.25' } }).promise
+    client.notify('notifications/initialized', {})
+    await client.request('tools/list', {}).promise
+  }
 }
 
 function closeAllMcp() {
-  for (const client of mcpClients.values()) client.close()
+  for (const map of mcpClients.values()) for (const client of map.values()) client.close()
   mcpClients.clear()
 }
 
@@ -190,14 +207,15 @@ async function prompt(sessionId, blocks) {
     await new Promise((resolve) => setTimeout(resolve, 400))
     say('Slow done')
   } else if (text.startsWith('McpList')) {
-    const client = mcpClients.get(sessionId)
+    const serverName = text.slice('McpList'.length).trim() || undefined
+    const client = mcpClientFor(sessionId, serverName)
     if (!client) say('NO_MCP')
     else {
       const listed = await client.request('tools/list', {}).promise
       say(`TOOLS:${listed.tools.map((t) => t.name).join(',')}`)
     }
   } else if (text.startsWith('McpCall ')) {
-    const client = mcpClients.get(sessionId)
+    const client = mcpClientFor(sessionId)
     if (!client) say('NO_MCP')
     else {
       const rest = text.slice('McpCall '.length)
@@ -213,7 +231,7 @@ async function prompt(sessionId, blocks) {
       }
     }
   } else if (text.startsWith('McpConcurrent')) {
-    const client = mcpClients.get(sessionId)
+    const client = mcpClientFor(sessionId)
     if (!client) say('NO_MCP')
     else {
       const results = await Promise.all([1, 2, 3].map((n) =>
@@ -222,16 +240,18 @@ async function prompt(sessionId, blocks) {
       say(`CONCURRENT:${results.join('|')}`)
     }
   } else if (text.startsWith('McpSteps ')) {
-    const client = mcpClients.get(sessionId)
-    if (!client) say('NO_MCP')
+    const defaultClient = mcpClientFor(sessionId)
+    if (!defaultClient) say('NO_MCP')
     else {
       const steps = JSON.parse(text.slice('McpSteps '.length))
-      const listed = await client.request('tools/list', {}).promise
+      const listed = await defaultClient.request('tools/list', {}).promise
       const results = []
       let stepIdx = 0
       for (const step of steps) {
+        const serverName = step.server ?? 'superego'
+        const client = mcpClientFor(sessionId, step.server) ?? defaultClient
         const callId = step.id ?? `mcp_step_${++stepIdx}`
-        const acpName = step.acpName ?? `mcp_superego_${step.name}`
+        const acpName = step.acpName ?? `mcp_${serverName}_${step.name}`
         const call = {
           toolCallId: callId,
           name: acpName,
@@ -340,7 +360,7 @@ async function prompt(sessionId, blocks) {
       say(`STEPS_DONE:${results.length}`)
     }
   } else if (text.startsWith('McpParallel ')) {
-    const client = mcpClients.get(sessionId)
+    const client = mcpClientFor(sessionId)
     if (!client) say('NO_MCP')
     else {
       const steps = JSON.parse(text.slice('McpParallel '.length))
@@ -373,7 +393,7 @@ async function prompt(sessionId, blocks) {
       say(`MCP_PARALLEL_DONE:${results.length}`)
     }
   } else if (text.startsWith('McpWait')) {
-    const client = mcpClients.get(sessionId)
+    const client = mcpClientFor(sessionId)
     if (!client) { await cancelled; return { stopReason: 'cancelled' } }
     const call = client.request('tools/call', { name: 'slow', arguments: {} })
     say('Waiting on MCP tool')
@@ -452,8 +472,7 @@ async function handle(message) {
       return cancels.get(params.sessionId)?.()
     case 'session/close':
       loaded.delete(params.sessionId)
-      mcpClients.get(params.sessionId)?.close()
-      mcpClients.delete(params.sessionId)
+      closeSessionMcp(params.sessionId)
       return reply({})
     default:
       if (id !== undefined) error({ code: -32601, message: `Method not found: ${method}` })

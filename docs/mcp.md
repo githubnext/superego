@@ -29,8 +29,8 @@ whether each is set.
 
 | Thread | Servers |
 |---|---|
-| with a profile | those its profile names: `mcpServers: ['linear', 'sentry']` |
-| without a profile | those switched to *Use in threads without a profile* (off by default) |
+| with a profile that lists `mcpServers` | those its profile names: `mcpServers: ['linear', 'sentry']` (or `[]` for none) |
+| without a profile (or whose profile omits `mcpServers`) | those switched to *Use in threads without a profile* (off by default) |
 | The Superego agent's | none |
 
 A server that's off, waiting for Allow, or not on this machine is left out. The thread's header shows a plug with how

@@ -24,7 +24,7 @@ import { McpCallTracker } from './call-tracker.ts'
 import { ThreadMcpTransport, type McpBridgeEvent, type McpToolProvider, type McpTurnBinding } from './mcp.ts'
 import { appendChunk, assistantMessage, contentText, toolCall, toolResultMessage, unwrapMcpCall } from './messages.ts'
 import { MCP_SERVER_NAME, SESSION_RECOVERY_KIND, SIGN_IN, type AcpSessionMode, type AntigravityAgentOptions, type Answer, type Approval, type ApprovalMcp, type BridgeHealth, type Kept, type Mode, type QuotaRejection } from './shared.ts'
-import { appendedPrompt as renderAntigravityPrompt, explicitSuperegoToolName, offeredTools, runTool, SECTIONS, superegoToolProvider, type ToolRun } from './tools.ts'
+import { appendedPrompt as renderAntigravityPrompt, explicitSuperegoToolName, externalMcpProvider, externalMcpTools, offeredTools, runTool, SECTIONS, superegoToolProvider, type ToolRun } from './tools.ts'
 
 /**
  * A thread's Antigravity session: its id, resumed by every turn after the first, and the context it belongs to (`head`,
@@ -101,8 +101,14 @@ export function contentFor(content: UserInput): ContentBlock[] {
 export { SECTIONS }
 
 /** What Superego appends to Antigravity's system prompt (a new session's `_meta`): native MCP discovery and the thread's sections. */
-export async function appendedPrompt(runtime: Runtime, agent: Agent, context: Context, tools = offeredTools(agent)): Promise<string> {
-  return renderAntigravityPrompt(runtime, agent, tools, context)
+export async function appendedPrompt(
+  runtime: Runtime,
+  agent: Agent,
+  context: Context,
+  tools = offeredTools(agent),
+  externalServers = externalMcpTools(agent),
+): Promise<string> {
+  return renderAntigravityPrompt(runtime, agent, tools, context, externalServers)
 }
 
 /** The turn task: `name` is its kind (pi-durable's agent `runner` names it). */
@@ -299,7 +305,8 @@ type SessionSetupContext = {
   resume: string | undefined
   choices: AntigravityAgentOptions & { mode: Mode }
   tools: ReturnType<typeof offeredTools>
-  provider: McpToolProvider | undefined
+  externalServers: ReturnType<typeof externalMcpTools>
+  providers: ReadonlyMap<string, McpToolProvider>
   takeProcess: () => Promise<{ process: AgyProcess; reused: boolean }>
   syncReusedHealth: (agy: AgyProcess, reused: boolean) => void
   reportHealth: (health: BridgeHealth) => void
@@ -313,16 +320,16 @@ async function acquireSession(
   initial: { agy: AgyProcess; reused: boolean },
   setup: SessionSetupContext,
 ): Promise<{ open: LoadedSession; agy: AgyProcess; mcpBinding: McpTurnBinding | undefined }> {
-  const { runtime, host, agent, context, thread, cwd, head, session, resume, choices, tools, provider, takeProcess, syncReusedHealth, reportHealth } = setup
+  const { runtime, host, agent, context, thread, cwd, head, session, resume, choices, tools, externalServers, providers, takeProcess, syncReusedHealth, reportHealth } = setup
   const conversationId = runtime.conversationId
   let agy = initial.agy
   let reused = initial.reused
   let mcpBinding: McpTurnBinding | undefined
   const bindMcp = () => {
     mcpBinding?.unbind()
-    mcpBinding = provider && agy.mcp ? agy.mcp.bindTurn(provider, runtime.signal) : undefined
+    mcpBinding = providers.size && agy.mcp ? agy.mcp.bindTurn(providers, runtime.signal) : undefined
   }
-  const mcpServersOf = (): McpServerConfig[] => agy.mcp ? [agy.mcp.serverConfig] : []
+  const mcpServersOf = (): McpServerConfig[] => agy.mcp ? agy.mcp.serverConfigs([...providers.keys()]) : []
   const retireProcess = () => {
     mcpBinding?.unbind()
     agy.close()
@@ -381,7 +388,7 @@ async function acquireSession(
     if (!found) {
       await ensureCleanProcess()
       init = await withAbort(agy.ready, runtime.signal)
-      const append = supportsPromptAppend(init) ? await withAbort(appendedPrompt(runtime, agent, context, tools), runtime.signal) : undefined
+      const append = supportsPromptAppend(init) ? await withAbort(appendedPrompt(runtime, agent, context, tools, externalServers), runtime.signal) : undefined
       found = loaded(await withAbort(agy.client.newSession(cwd, append, mcpServersOf()), runtime.signal))
     }
     const open = found
@@ -416,7 +423,7 @@ async function acquireSession(
       agy.close()
       runtime.signal.throwIfAborted()
     }
-    if (provider && !agy.mcp?.verified) {
+    if (providers.has(MCP_SERVER_NAME) && !agy.mcp?.verified) {
       reportHealth({ state: 'unhealthy', offered: tools.length, error: agy.mcp?.lastError ?? said(error, agy.stderr), at: runtime.now() })
     }
     // An `agy` that couldn't start the turn isn't kept: what failed it (its sign-in, say) is read as it starts.
@@ -446,13 +453,15 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   ]
   const tools = offeredTools(agent)
   const activeHostTools = new Set(tools.map((t) => t.name))
+  const externalServers = externalMcpTools(agent)
+  const externalServerNames = new Set(externalServers.keys())
 
   const { write, show, drain } = createWriteQueue(runtime, conversationId, context)
 
   // ── Tool calls: their rows, live progress/details, and MCP correlation ───────────────────────────────────────────
   const tracker = new McpCallTracker((id, value) => {
     show((doc) => { const slot = doc.tools?.find((s) => s.callId === id); if (slot) slot.details = value })
-  })
+  }, externalServerNames)
   let updates: Promise<void> = Promise.resolve()
   const queuedUpdates: SessionUpdate[] = []
   const hasQueuedClaim = () => queuedUpdates.some(
@@ -486,9 +495,15 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     }
   }
 
-  const provider = host.mcpTools
+  const hostProvider = host.mcpTools
     ? await host.mcpTools({ thread, runtime, agent, context })
     : (tools.length ? superegoToolProvider(tools, runHostTool) : undefined)
+  const providers = new Map<string, McpToolProvider>()
+  if (hostProvider) providers.set(MCP_SERVER_NAME, hostProvider)
+  for (const [serverName, serverTools] of externalServers) {
+    providers.set(serverName, externalMcpProvider(serverName, serverTools, runHostTool))
+  }
+  const hasHostBridge = Boolean(hostProvider)
 
   const reportHealth = (health: BridgeHealth) => {
     host.bridgeHealth?.(thread, health)
@@ -506,19 +521,20 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     args,
     cwd,
     head,
-    mcp: Boolean(provider),
+    mcp: providers.size > 0,
     tools: host.mcpTools ? undefined : tools.map((t) => t.name),
+    externalServers: [...externalServers.entries()].map(([name, list]) => [name, list.map((t) => t.name)]),
   })
   const takeProcess = async () => {
     const taken = await host.processes.take(thread, key, async (onClosed) => {
       let mcp: ThreadMcpTransport | undefined
-      if (provider) {
-        reportHealth({ state: 'connecting', offered: tools.length, at: runtime.now() })
+      if (providers.size > 0) {
+        if (hasHostBridge) reportHealth({ state: 'connecting', offered: tools.length, at: runtime.now() })
         try {
           mcp = await ThreadMcpTransport.start({ thread, version: host.version, onHealth: onBridgeEvent })
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error)
-          reportHealth({ state: 'unhealthy', offered: tools.length, error: message, at: runtime.now() })
+          if (hasHostBridge) reportHealth({ state: 'unhealthy', offered: tools.length, error: message, at: runtime.now() })
           throw error
         }
       }
@@ -539,7 +555,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     return taken
   }
 
-  if (!provider) reportHealth({ state: 'unconfigured', offered: 0, at: runtime.now() })
+  if (!hasHostBridge) reportHealth({ state: 'unconfigured', offered: 0, at: runtime.now() })
 
   let agy: AgyProcess
   let reused: boolean
@@ -551,7 +567,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   }
 
   const syncReusedHealth = (proc: AgyProcess, isReused: boolean) => {
-    if (!provider || !proc.mcp) return
+    if (!hasHostBridge || !proc.mcp) return
     proc.mcp.setHealthListener(onBridgeEvent)
     if (isReused) {
       if (proc.mcp.verified) {
@@ -569,7 +585,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   let mcpBinding: McpTurnBinding | undefined
   try {
     ;({ open, agy, mcpBinding } = await acquireSession({ agy, reused }, {
-      runtime, host, agent, context, thread, cwd, head, session, resume, choices, tools, provider,
+      runtime, host, agent, context, thread, cwd, head, session, resume, choices, tools, externalServers, providers,
       takeProcess, syncReusedHealth, reportHealth,
     }))
   } catch (wrapped) {
@@ -758,7 +774,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
         call: merged,
         options: request.options,
         activeHostTools,
-        hasHostBridge: Boolean(provider),
+        hasHostBridge,
       })
       if (auto) return { outcome: { outcome: 'selected', optionId: auto.optionId } }
       const answer = await host.ask(approvalOf({ ...request, toolCall: merged }, thread, runtime.now()), runtime.signal)
@@ -809,7 +825,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   runtime.signal.throwIfAborted()
   await updates
   if (timer) { clearTimeout(timer); timer = undefined }
-  if (provider && !agy.mcp?.verified) {
+  if (hasHostBridge && !agy.mcp?.verified) {
     reportHealth({
       state: 'unhealthy',
       offered: tools.length,

@@ -5,6 +5,7 @@ import type { Context } from '@earendil-works/chord/context'
 import type { Agent, ToolRegistration } from '@earendil-works/pi-durable'
 import {
   createMcpToolHost,
+  externalMcpTools,
   firstSentence,
   OFFERED_TOOLS as OFFERED,
   offeredTools,
@@ -17,7 +18,7 @@ import {
 } from '@superegotools/daemon/agent-tools'
 import { MCP_SERVER_NAME, type McpToolProvider } from './mcp.ts'
 
-export { OFFERED, SECTIONS, offeredTools, runTool, type ToolRun }
+export { externalMcpTools, OFFERED, SECTIONS, offeredTools, runTool, type ToolRun }
 
 /** MCP server prefixes Antigravity or ACP clients may prepend to a Superego tool name. */
 const MCP_PREFIXES = [
@@ -116,6 +117,7 @@ export async function appendedPrompt(
   agent: Agent,
   tools: readonly ToolRegistration[],
   context: Context,
+  externalServers: ReadonlyMap<string, readonly ToolRegistration[]> = externalMcpTools(agent),
 ): Promise<string> {
   const parts = [
     'You are working in a Superego thread: Superego is the app showing this conversation to the user, beside others, '
@@ -133,6 +135,17 @@ export async function appendedPrompt(
       '</superego_tools>',
     ].join('\n'))
   }
+  if (externalServers.size) {
+    const lines = [...externalServers.entries()].map(([server, list]) =>
+      `- ${server}: ${list.length} tool${list.length === 1 ? '' : 's'} (call on MCP server "${server}")`,
+    )
+    parts.push([
+      '<mcp_servers>',
+      'Additional MCP servers configured in Superego are connected directly to this session:',
+      ...lines,
+      '</mcp_servers>',
+    ].join('\n'))
+  }
   parts.push(...await renderPromptSections(runtime, agent, context, { label: 'Antigravity' }))
   return parts.join('\n\n')
 }
@@ -146,12 +159,7 @@ function metaCallId(meta: Record<string, unknown> | undefined): string | undefin
   return undefined
 }
 
-/**
- * Build a per-turn `McpToolProvider` backed by the shared daemon `createMcpToolHost`.
- * Refuses unknown or disabled tools and converts results (including image blocks) to MCP format.
- */
-export function superegoToolProvider(tools: readonly ToolRegistration[], run: McpToolRunner): McpToolProvider {
-  const host = createMcpToolHost(tools, run)
+function toMcpProvider(host: ReturnType<typeof createMcpToolHost>): McpToolProvider {
   return {
     list: () => host.listTools().tools,
     call: (name, args, ctx) => host.callTool(name, args, {
@@ -159,4 +167,23 @@ export function superegoToolProvider(tools: readonly ToolRegistration[], run: Mc
       signal: ctx.signal,
     }),
   }
+}
+
+/**
+ * Build a per-turn `McpToolProvider` backed by the shared daemon `createMcpToolHost`.
+ * Refuses unknown or disabled tools and converts results (including image blocks) to MCP format.
+ */
+export function superegoToolProvider(tools: readonly ToolRegistration[], run: McpToolRunner): McpToolProvider {
+  return toMcpProvider(createMcpToolHost(tools, run))
+}
+
+/**
+ * Build a per-turn `McpToolProvider` for an external Superego MCP server (`mcp__<server>__<tool>`), exposing each tool
+ * under its clean short name while preserving the canonical `mcp__<server>__<tool>` registration for execution & UI.
+ */
+export function externalMcpProvider(server: string, tools: readonly ToolRegistration[], run: McpToolRunner): McpToolProvider {
+  const prefix = `mcp__${server}__`
+  return toMcpProvider(createMcpToolHost(tools, run, {
+    exposeName: (tool) => (tool.name.startsWith(prefix) ? tool.name.slice(prefix.length) : tool.name),
+  }))
 }

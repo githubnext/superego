@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { ConfigFile, profileServerNames, profileServers, profileServersProblem } from '../src/config.ts'
+import { ConfigFile, configProblem, profileServerNames, profileServers, profileServersProblem } from '../src/config.ts'
 
 let dir: string
 beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'superego-mcp-config-')) })
@@ -42,6 +42,8 @@ it("reads a profile's mcpServers: the machine's servers by name, and its own (a 
     [[{ docs: { args: ['x'] } }], /docs needs one of a command or a URL$/],
     [[{ docs: { url: 'http://docs.example/mcp' } }], /must use https/],
     [[{ docs: { command: 'node', args: 'x' } }], /docs.args must be a list of strings/],
+    [[{ superego: { command: 'node' } }], /"superego" is reserved/],
     [[3], /neither a server's name nor an object/],
   ] as const) expect(profileServersProblem(value as never)).toMatch(problem)
+  expect(configProblem('superego', { command: 'node' })).toMatch(/"superego" is reserved/)
 })

@@ -62,6 +62,7 @@ const loopback = (host: string) => host === 'localhost' || host === '[::1]' || h
 /** Why a server's config won't do, if it won't: its name, one of a command or a URL, `https` off loopback, its auth. */
 export function configProblem(name: string, config: ServerConfig): string | undefined {
   if (!SERVER_NAME.test(name)) return `${JSON.stringify(name)} isn't a server name: lower-case letters, digits and hyphens, starting with a letter, up to 24`
+  if (name === 'superego') return `"superego" is reserved for Superego's own tools`
   if (!config || typeof config !== 'object') return `${name} must be an object`
   const command = typeof config.command === 'string' && config.command.trim() !== ''
   const url = typeof config.url === 'string' && config.url.trim() !== ''

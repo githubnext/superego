@@ -54,6 +54,30 @@ export function offeredTools(agent: Agent, allowed: ReadonlySet<string> = OFFERE
   )
 }
 
+const EXTERNAL_MCP_PREFIX = 'mcp__'
+
+/**
+ * External MCP server tools attached to `agent` by `mcp-servers` (named `mcp__<server>__<tool>`), grouped by server
+ * name in registration order. Excludes any server literally named `superego`.
+ */
+export function externalMcpTools(agent: Agent): ReadonlyMap<string, ToolRegistration[]> {
+  const seen = new Set<string>()
+  const grouped = new Map<string, ToolRegistration[]>()
+  for (const tool of [...agent.tools, ...agent.deferred]) {
+    if (!tool.name.startsWith(EXTERNAL_MCP_PREFIX) || seen.has(tool.name)) continue
+    seen.add(tool.name)
+    const rest = tool.name.slice(EXTERNAL_MCP_PREFIX.length)
+    const sep = rest.indexOf('__')
+    if (sep <= 0 || sep + 2 >= rest.length) continue
+    const server = rest.slice(0, sep)
+    if (server === 'superego') continue
+    const list = grouped.get(server) ?? []
+    list.push(tool)
+    grouped.set(server, list)
+  }
+  return grouped
+}
+
 /** A tool's first sentence: its summary line in the prompt. */
 export const firstSentence = (text: string): string =>
   (/^[\s\S]*?[.!?](?=\s|$)/.exec(text.trim())?.[0] ?? text.trim()).replace(/\s+/g, ' ')
@@ -239,9 +263,12 @@ export type McpCallResult = {
 }
 
 /** Convert a thread's offered tools to MCP `tools/list` descriptors. */
-export function mcpToolList(tools: readonly ToolRegistration[]): McpToolDescriptor[] {
+export function mcpToolList(
+  tools: readonly ToolRegistration[],
+  exposeName: (tool: ToolRegistration) => string = (tool) => tool.name,
+): McpToolDescriptor[] {
   return tools.map((tool) => ({
-    name: tool.name,
+    name: exposeName(tool),
     description: tool.description,
     inputSchema: { ...(tool.parameters as object), type: 'object' as const },
   }))
@@ -280,12 +307,16 @@ export type McpToolHost = {
  * Create a transport-agnostic MCP tool host over `tools`: serves `tools/list` and dispatches `tools/call` to `run`,
  * refusing unknown or disabled tools and converting results to MCP format.
  */
-export function createMcpToolHost(tools: readonly ToolRegistration[], run: McpToolRunner): McpToolHost {
-  const byName = new Map(tools.map((tool) => [tool.name, tool]))
+export function createMcpToolHost(
+  tools: readonly ToolRegistration[],
+  run: McpToolRunner,
+  { exposeName = (tool: ToolRegistration) => tool.name }: { exposeName?: (tool: ToolRegistration) => string } = {},
+): McpToolHost {
+  const byName = new Map(tools.map((tool) => [exposeName(tool), tool]))
   return {
     tools,
     listTools() {
-      return { tools: mcpToolList(tools) }
+      return { tools: mcpToolList(tools, exposeName) }
     },
     async callTool(name, args, { callId, signal }) {
       const tool = byName.get(name)

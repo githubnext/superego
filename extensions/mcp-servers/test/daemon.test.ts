@@ -267,6 +267,8 @@ it('gives a thread the servers its profile names, unprofiled ones to threads wit
   await act(d, 'add', { name: 'fx', server: fixture() })
   await act(d, 'add', { name: 'other', server: fixture(), allowed: false })
   write(join(dir, 'profiles', 'tri'), { 'profile.ts': profileTs({ mcpServers: ['fx', 'nope', 'other'] }) })
+  write(join(dir, 'profiles', 'plain-profile'), { 'profile.ts': profileTs({ prompt: 'Plain profile omitting mcpServers' }) })
+  write(join(dir, 'profiles', 'no-mcp'), { 'profile.ts': profileTs({ mcpServers: [] }) })
 
   const plain = await d.thread('hi')
   expect(await partsOf(d, plain.id)).not.toContain('mcp:fx')
@@ -275,6 +277,14 @@ it('gives a thread the servers its profile names, unprofiled ones to threads wit
   await act(d, 'set', { name: 'fx', unprofiled: true })
   await d.send(plain.id, 'again')
   expect(await partsOf(d, plain.id)).toContain('mcp:fx')
+
+  // Profiles that omit mcpServers (like bare agent profiles or bundled Lead) inherit unprofiled servers; mcpServers: [] opts out.
+  const inherited = await d.call<ThreadInfo>('thread.start', { prompt: 'hi', profile: 'plain-profile' })
+  await done(d, inherited.id)
+  expect(await partsOf(d, inherited.id)).toContain('mcp:fx')
+  const optedOut = await d.call<ThreadInfo>('thread.start', { prompt: 'hi', profile: 'no-mcp' })
+  await done(d, optedOut.id)
+  expect(await partsOf(d, optedOut.id)).not.toContain('mcp:fx')
 
   const profiled = await d.call<ThreadInfo>('thread.start', { prompt: 'hi', profile: 'tri' })
   await done(d, profiled.id)

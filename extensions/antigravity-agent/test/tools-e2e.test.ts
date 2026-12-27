@@ -5,8 +5,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { LiveState } from '@earendil-works/pi-durable'
-import { PROTOCOL_VERSION, RpcError, siteOf, type PageDrive, type ThreadInfo } from '@superegotools/protocol'
+import { defineExtension, defineTool, type LiveState } from '@earendil-works/pi-durable'
+import { defineDaemonExtension } from '@superegotools/daemon'
+import { obj, PROTOCOL_VERSION, RpcError, siteOf, str, type PageDrive, type ThreadInfo } from '@superegotools/protocol'
 import { testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
 import agentUi from '@superegotools/agent-ui/daemon'
 import browser from '@superegotools/browser/daemon'
@@ -679,5 +680,90 @@ describe('Antigravity Agent shared host tools e2e (fake-agy ACP/stdio)', () => {
     const { calls, results } = await transcriptTools(daemon, thread.id)
     expect(calls.filter((c) => c.name === 'ask_user')).toHaveLength(1)
     expect(results.filter((r) => r.toolName === 'pane_open')).toHaveLength(1)
+  })
+
+  it('forwards external mcp-servers over separate ACP stdio entries without auto-allowing them and recycles on change', async () => {
+    let enabled = true
+    const externalExt = defineDaemonExtension({
+      name: 'fake-mcp-servers',
+      setup(superego) {
+        const part = defineExtension({
+          name: 'mcp:fx',
+          tools: [defineTool({
+            name: 'mcp__fx__echo',
+            description: 'Echo text back.',
+            parameters: obj({ text: str() }),
+            async execute({ text }) {
+              return {
+                output: [{ type: 'text', text: `fx:${text}` }],
+                details: { server: 'fx', tool: 'echo' },
+              }
+            },
+          })],
+        })
+        superego.agent(part, { always: false })
+        superego.agentParts(() => (enabled ? [part] : []))
+      },
+    })
+
+    const { daemon, fake, cwd, report } = await setup({
+      extensions: [agentUi, processes, browser, tasks, externalExt],
+      idleMs: 60_000,
+    })
+    const thread = await daemon.thread(undefined, { cwd })
+    const waiting = await daemon.watch<Approval[]>(AGY_WAITING, { scope: thread.id })
+    const health = await daemon.watch<BridgeHealth | null>(BRIDGE_HEALTH, { scope: thread.id })
+
+    // 1. session/new receives both `superego` and `fx` as separate stdio MCP servers; appendedPrompt lists `fx`.
+    const listedFx = await daemon.send(thread, 'McpList fx')
+    expect(listedFx.status.msg).toBe('TOOLS:echo')
+    const [created] = fake.calls('session/new')
+    expect(created.mcpServers.map((s: { name: string }) => s.name)).toEqual(['superego', 'fx'])
+    expect(created.mcpServers[1].env.find((e: { name: string }) => e.name === 'SUPEREGO_MCP_URL')?.value).toMatch(/\/rpc\/fx$/)
+    expect(created._meta.antigravity.systemPrompt.append).toContain('<mcp_servers>')
+    expect(created._meta.antigravity.systemPrompt.append).toContain('- fx: 1 tool (call on MCP server "fx")')
+    expect(health.value).toMatchObject({ state: 'healthy' })
+
+    // 2. Calling `fx:echo` in `auto` mode MUST prompt AGY_WAITING (never auto-allowed by the `superego` rule),
+    //    and once allowed pairs to a single `mcp__fx__echo` transcript row with CallDetails.
+    const steps = [
+      { id: 'host_1', name: 'pane_open', acpName: 'mcp_superego_pane_open', requirePermission: true, arguments: { kind: 'editor', params: { path: 'a.txt' } } },
+      {
+        id: 'ext_1',
+        server: 'fx',
+        name: 'echo',
+        acpName: 'call_mcp_tool',
+        kind: 'execute',
+        title: 'MCP Tool echo',
+        acpArgs: null,
+        acpRawInput: { serverName: 'fx', toolName: 'echo', arguments: { text: 'hello' } },
+        arguments: { text: 'hello' },
+        requirePermission: true,
+      },
+    ]
+    void daemon.call('thread.send', { thread: thread.id, text: `McpSteps ${JSON.stringify(steps)}` })
+    const [approval] = await waiting.until((list) => list.length > 0, 'external MCP server approval')
+    expect(approval!.id).toBe('ext_1')
+    expect(approval!.tool).toBe('call_mcp_tool')
+    expect(approval!.mcp).toMatchObject({ server: 'fx', tool: 'echo', args: { text: 'hello' } })
+    await daemon.dispatch(AGY_ANSWER, { id: approval!.id, choice: 'allow' })
+    await daemon.idle(thread.id)
+
+    expect(report().results.find((r) => r.id === 'ext_1')?.result?.content[0]?.text).toBe('fx:hello')
+    const { calls, results } = await transcriptTools(daemon, thread.id)
+    expect(calls.filter((c) => c.name === 'mcp__fx__echo')).toHaveLength(1)
+    expect(results.find((r) => r.toolName === 'mcp__fx__echo')).toMatchObject({
+      toolName: 'mcp__fx__echo',
+      details: { server: 'fx', tool: 'echo' },
+      isError: false,
+    })
+
+    // 3. Removing `fx` recycles AgyProcess and resumes with only `superego` in mcpServers.
+    expect(fake.spawns()).toBe(1)
+    enabled = false
+    expect((await daemon.send(thread, 'McpList fx')).status.msg).toBe('NO_MCP')
+    expect(fake.spawns()).toBe(2)
+    expect(fake.calls('session/resume')).toHaveLength(1)
+    expect(fake.calls('session/resume')[0].mcpServers.map((s: { name: string }) => s.name)).toEqual(['superego'])
   })
 })

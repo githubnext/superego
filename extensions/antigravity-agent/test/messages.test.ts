@@ -106,6 +106,24 @@ describe('toolCall', () => {
     expect(unwrapMcpCall(missingServer)?.superegoTool).toBeUndefined()
     expect(toolCall(missingServer)).toEqual({ name: 'call_mcp_tool', arguments: missingServer.rawInput })
   })
+
+  it('normalizes forwarded external MCP server calls to mcp__<server>__<tool> before the bash branch', () => {
+    const external = new Set(['executor'])
+    expect(toolCall({
+      toolCallId: 'e1',
+      name: 'call_mcp_tool',
+      kind: 'execute',
+      title: 'MCP Tool run_query',
+      rawInput: { serverName: 'executor', toolName: 'run_query', arguments: { sql: 'SELECT 1' } },
+    }, external)).toEqual({ name: 'mcp__executor__run_query', arguments: { sql: 'SELECT 1' } })
+
+    expect(toolCall({
+      toolCallId: 'e2',
+      name: 'mcp_executor_run_query',
+      kind: 'execute',
+      args: { sql: 'SELECT 1' },
+    }, external)).toEqual({ name: 'mcp__executor__run_query', arguments: { sql: 'SELECT 1' } })
+  })
 })
 
 describe('approvalOf', () => {

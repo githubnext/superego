@@ -85,10 +85,10 @@ type JsonRpcMessage = {
 
 type ActiveTurn = {
   id: number
-  provider: McpToolProvider
+  providers: ReadonlyMap<string, McpToolProvider>
   controller: AbortController
   cleanup: () => void
-  /** In-flight `tools/call` requests for this turn, keyed by JSON-RPC request id. */
+  /** In-flight `tools/call` requests for this turn, keyed by `<server>\0<requestId>`. */
   inFlight: Map<string, AbortController>
 }
 
@@ -318,33 +318,46 @@ export class ThreadMcpTransport {
    * Uses `process.execPath` with `ELECTRON_RUN_AS_NODE=1` so it works identically in Node and packaged Electron.
    */
   get serverConfig(): McpStdioServer {
+    return this.#serverConfigOf(this.name)
+  }
+
+  /** ACP stdio configs for every server name active on the current turn. */
+  serverConfigs(names: readonly string[]): McpStdioServer[] {
+    return names.map((name) => this.#serverConfigOf(name))
+  }
+
+  #serverConfigOf(name: string): McpStdioServer {
     if (this.#state.kind === 'closed') throw new Error('ThreadMcpTransport is closed')
+    const url = name === this.name ? this.#state.url : `${this.#state.url}/${encodeURIComponent(name)}`
     return {
-      name: this.name,
+      name,
       command: process.execPath,
       args: ['-e', BRIDGE_SCRIPT],
       env: [
         { name: 'ELECTRON_RUN_AS_NODE', value: '1' },
-        { name: 'SUPEREGO_MCP_URL', value: this.#state.url },
+        { name: 'SUPEREGO_MCP_URL', value: url },
         { name: 'SUPEREGO_MCP_TOKEN', value: this.#state.tokenHex },
       ],
     }
   }
 
   /**
-   * Bind the active turn's tool provider and cancellation signal. Any previously bound turn is unbound and its
+   * Bind the active turn's tool provider(s) and cancellation signal. Any previously bound turn is unbound and its
    * in-flight calls are aborted first so stale calls can never cross turn boundaries.
    */
-  bindTurn(provider: McpToolProvider, signal?: AbortSignal): McpTurnBinding {
+  bindTurn(providerOrMap: McpToolProvider | ReadonlyMap<string, McpToolProvider>, signal?: AbortSignal): McpTurnBinding {
     if (this.#state.kind === 'closed') throw new Error('ThreadMcpTransport is closed')
     this.#unbindCurrent('Superseded by a new turn')
+    const providers: ReadonlyMap<string, McpToolProvider> = providerOrMap instanceof Map
+      ? new Map(providerOrMap)
+      : new Map([[this.name, providerOrMap as McpToolProvider]])
     const id = ++this.#nextTurn
     const controller = new AbortController()
     const onAbort = () => {
       this.#abortTurn(turn, signal?.reason ?? new Error('Turn aborted'))
     }
     const cleanup = () => { signal?.removeEventListener('abort', onAbort) }
-    const turn: ActiveTurn = { id, provider, controller, cleanup, inFlight: new Map() }
+    const turn: ActiveTurn = { id, providers, controller, cleanup, inFlight: new Map() }
     if (signal?.aborted) {
       controller.abort(signal.reason ?? new Error('Turn aborted'))
     } else if (signal) {
@@ -393,12 +406,21 @@ export class ThreadMcpTransport {
     return this.#state.kind === 'open' ? this.#state.active : undefined
   }
 
+  #serverNameOf(url: string | undefined): string | undefined {
+    if (url === '/rpc') return this.name
+    if (!url?.startsWith('/rpc/')) return undefined
+    const raw = url.slice('/rpc/'.length)
+    if (!raw || raw.includes('/')) return undefined
+    try { return decodeURIComponent(raw) } catch { return undefined }
+  }
+
   async #handleHttp(req: IncomingMessage, res: ServerResponse) {
     if (this.#state.kind !== 'open' || !authorized(req.headers.authorization, this.#state.token)) {
       sendJson(res, 401, { jsonrpc: '2.0', id: null, error: { code: NO_ACTIVE_TURN, message: 'Unauthorized' } })
       return
     }
-    if (req.method !== 'POST' || req.url !== '/rpc') {
+    const serverName = req.method === 'POST' ? this.#serverNameOf(req.url) : undefined
+    if (!serverName) {
       res.writeHead(404)
       res.end()
       return
@@ -423,13 +445,13 @@ export class ThreadMcpTransport {
     }
     const hasId = message.id !== undefined && message.id !== null
     if (!hasId) {
-      this.#handleNotification(message.method, message.params)
+      this.#handleNotification(serverName, message.method, message.params)
       sendNoContent(res)
       return
     }
     const id = message.id as string | number
     try {
-      const result = await this.#handleRequest(id, message.method, message.params, res)
+      const result = await this.#handleRequest(serverName, id, message.method, message.params, res)
       sendJson(res, 200, { jsonrpc: '2.0', id, result })
     } catch (error) {
       const code = error instanceof RpcFailure ? error.code : INTERNAL_ERROR
@@ -438,11 +460,11 @@ export class ThreadMcpTransport {
     }
   }
 
-  #handleNotification(method: string, params: unknown) {
+  #handleNotification(serverName: string, method: string, params: unknown) {
     if (method === 'notifications/cancelled') {
       const requestId = (params as { requestId?: string | number } | undefined)?.requestId
       if (requestId === undefined || requestId === null) return
-      const key = String(requestId)
+      const key = `${serverName}\0${requestId}`
       const active = this.#activeTurn()
       const inFlight = active?.inFlight.get(key)
       if (inFlight && !inFlight.signal.aborted) {
@@ -453,7 +475,8 @@ export class ThreadMcpTransport {
     }
   }
 
-  async #handleRequest(id: string | number, method: string, params: unknown, res: ServerResponse): Promise<unknown> {
+  async #handleRequest(serverName: string, id: string | number, method: string, params: unknown, res: ServerResponse): Promise<unknown> {
+    const isHost = serverName === this.name
     switch (method) {
       case 'initialize': {
         const requested = (params as { protocolVersion?: unknown } | undefined)?.protocolVersion
@@ -461,27 +484,32 @@ export class ThreadMcpTransport {
         return {
           protocolVersion,
           capabilities: { tools: {} },
-          serverInfo: { name: this.name, version: this.version },
+          serverInfo: { name: serverName, version: this.version },
         }
       }
       case 'ping':
         return {}
       case 'tools/list': {
         const turn = this.#activeTurn()
-        if (!turn || turn.controller.signal.aborted) return { tools: [] }
+        const provider = turn && !turn.controller.signal.aborted ? turn.providers.get(serverName) : undefined
+        if (!turn || !provider) return { tools: [] }
         let tools: readonly McpToolDefinition[]
         try {
-          tools = await turn.provider.list(turn.controller.signal)
+          tools = await provider.list(turn.controller.signal)
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error)
-          this.#state.verification = { kind: 'error', error: message }
-          this.#onHealth?.({ kind: 'error', error: message, at: Date.now() })
+          if (isHost) {
+            this.#state.verification = { kind: 'error', error: message }
+            this.#onHealth?.({ kind: 'error', error: message, at: Date.now() })
+          }
           throw error
         }
         if (this.#activeTurn()?.id !== turn.id || turn.controller.signal.aborted) return { tools: [] }
-        const at = Date.now()
-        this.#state.verification = { kind: 'verified', count: tools.length, at }
-        this.#onHealth?.({ kind: 'verified', count: tools.length, at })
+        if (isHost) {
+          const at = Date.now()
+          this.#state.verification = { kind: 'verified', count: tools.length, at }
+          this.#onHealth?.({ kind: 'verified', count: tools.length, at })
+        }
         return {
           tools: tools.map((t) => ({
             name: t.name,
@@ -495,6 +523,10 @@ export class ThreadMcpTransport {
         if (!turn || turn.controller.signal.aborted) {
           throw new RpcFailure(NO_ACTIVE_TURN, 'No active turn for tool call')
         }
+        const provider = turn.providers.get(serverName)
+        if (!provider) {
+          throw new RpcFailure(NO_ACTIVE_TURN, `No MCP server ${serverName} bound for this turn`)
+        }
         const p = params as { name?: unknown; arguments?: unknown; _meta?: unknown } | undefined
         if (!p || typeof p.name !== 'string' || !p.name) {
           throw new RpcFailure(INVALID_PARAMS, 'tools/call requires a tool name')
@@ -507,7 +539,7 @@ export class ThreadMcpTransport {
           : undefined
 
         const callController = new AbortController()
-        const key = String(id)
+        const key = `${serverName}\0${id}`
         turn.inFlight.set(key, callController)
         const onTurnAbort = () => {
           if (!callController.signal.aborted) callController.abort(turn.controller.signal.reason ?? new Error('Turn aborted'))
@@ -518,7 +550,7 @@ export class ThreadMcpTransport {
         turn.controller.signal.addEventListener('abort', onTurnAbort, { once: true })
         res.once('close', onDisconnect)
         try {
-          const result = await turn.provider.call(p.name, args, {
+          const result = await provider.call(p.name, args, {
             thread: this.thread,
             requestId: id,
             signal: callController.signal,

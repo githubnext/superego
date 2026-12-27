@@ -89,9 +89,14 @@ export class McpCallTracker {
   #calls = new Map<string, AcpCall>()
   #unpaired: McpRunBox[] = []
   #onDetails: (acpId: string, details: JsonValue) => void
+  #externalServers: ReadonlySet<string>
 
-  constructor(onDetails: (acpId: string, details: JsonValue) => void = () => {}) {
+  constructor(
+    onDetails: (acpId: string, details: JsonValue) => void = () => {},
+    externalServers: ReadonlySet<string> = new Set(),
+  ) {
     this.#onDetails = onDetails
+    this.#externalServers = externalServers
   }
 
   /** Record an ACP `tool_call`, `tool_call_update`, or permission preview; pairs with any matching unpaired MCP run. */
@@ -99,7 +104,7 @@ export class McpCallTracker {
     const known = this.#calls.get(info.toolCallId)
     if (known) {
       mergeInfo(known.info, info)
-      known.call = toolCall(known.info)
+      known.call = toolCall(known.info, this.#externalServers)
       if (known.mcp.state === 'unpaired') {
         const claimedDetails = this.#claimUnpaired(known)
         if (claimedDetails !== undefined) this.#onDetails(known.id, claimedDetails)
@@ -109,7 +114,7 @@ export class McpCallTracker {
     const made: AcpCall = {
       id: info.toolCallId,
       info: { ...info },
-      call: toolCall(info),
+      call: toolCall(info, this.#externalServers),
       status: 'open',
       mcp: { state: 'unpaired' },
     }
@@ -211,7 +216,7 @@ export class McpCallTracker {
    */
   couldClaim(info: ToolCallInfo): boolean {
     if (!this.#unpaired.length) return false
-    const parsed = toolCall(info)
+    const parsed = toolCall(info, this.#externalServers)
     return this.#unpaired.some((box) => {
       if (box.current.state !== 'unpaired' || box.current.entry.state !== 'completed') return false
       const entry = box.current.entry
