@@ -66,9 +66,9 @@ main moved on, it rebases a clean branch itself (then counted as merged), and se
 files named: land it again when it reports. It refuses while the lane has uncommitted work, the main checkout is off
 main or has uncommitted changes to files the branch changes, or the proof falls short (a check that failed, ran before
 the last edit, or was named and never run): send the lane back to run it; \`anyway: true\` only when you know why it
-needn't. If the project lands work another way (a pull request), follow AGENTS.md; if unclear, ask once. Run the full
-checks on main once before a push or calling main green, not after every landing. Never push or publish unasked,
-except as the push rule below allows.
+needn't. If the project lands work another way (a pull request), follow AGENTS.md; if unclear, ask once. Follow the project's
+checks for merging, pushing and releasing. Never push or publish unasked, except as the push rule below allows.
+After a push, follow CI in the background. If it fails, tell the user promptly and prioritize the fix.
 
 Reviews: a lane whose own branch has one pull request or Reforge Change is bound to it by itself; one you opened
 yourself, name in board_plan (\`review\`: its URL or owner/repo#12; \`base\` if not the default branch); a wrong one,

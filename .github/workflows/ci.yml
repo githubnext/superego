@@ -1,6 +1,6 @@
 # Checks every push to main and every pull request to it, on Linux: types, the tests and the site's build. Not smoke,
-# which runs the app itself (Electron): that's `pnpm smoke:remote`, on workbox, before a push. Claude Agent's tests on a real `claude` skip
-# themselves where it isn't installed, as here.
+# which runs the app itself (Electron). Releases require fresh full tests and full smoke on workbox (`pnpm smoke:remote`).
+# Claude Agent's tests on a real `claude` skip themselves where it isn't installed, as here.
 name: CI
 
 on:

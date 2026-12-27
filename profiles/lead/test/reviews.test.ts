@@ -374,12 +374,16 @@ it("tells the lead the push rule as it stands: the user's grant alone, pinned to
   const project = await t.daemon!.dispatch<Project>('project.create', { path: root })
   await t.daemon!.dispatch('project.update', { id: project.id, settings: { leadReviewRemote: 'origin' } })
   const lead = await t.daemon!.thread('Hi', { cwd: root, title: 'Lead' })
+  const instructions = (await t.daemon!.transcript(lead.id)).replaceAll('\\n', ' ')
+  expect(instructions).toContain("Follow the project's checks for merging, pushing and releasing")
+  expect(instructions).not.toContain('Run the full checks on main')
+  expect(instructions).toContain('follow CI in the background')
   const prompt = async () => {
     const transcript = await t.daemon!.transcript(lead.id)
     return transcript.slice(transcript.lastIndexOf('Pushing:'))
   }
   const again = () => t.daemon!.send(lead.id, 'Again')
-  expect(await prompt()).toContain('Pushing: no standing permission')
+  expect(instructions).toContain('Pushing: no standing permission')
   const board = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
   // The board offers each remote, as it pushes now, its credentials left out.
   expect((await board.until((b) => Boolean(b.push?.remotes), 'remotes offered')).push).toMatchObject({

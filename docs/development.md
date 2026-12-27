@@ -36,9 +36,15 @@ again (`--force` to). Smoke and the screenshot scripts
 build the app only when its sources changed. Run tests through `pnpm test`, not `vitest` straight: it refuses, as it
 wouldn't wait for a slot.
 
+Before merging, run `pnpm check:diff` on the branch and `pnpm test:perf` for performance changes. An ordinary
+push still needs permission, but doesn't require the full test or smoke suite. Follow CI for the pushed commit in
+the background, report failures promptly and prioritize fixing them.
+
 GitHub Actions runs `pnpm typecheck`, `pnpm test` and the site's build on every push to `main` and every pull request
-to it, on Linux ([.github/workflows/ci.yml](../.github/workflows/ci.yml)). Not smoke: that's `pnpm smoke:remote`,
-before a push.
+to it, on Linux ([.github/workflows/ci.yml](../.github/workflows/ci.yml)). It doesn't run Electron smoke tests.
+
+Before a [release](releasing.md), both full suites must pass afresh on the release commit: `pnpm test --force`
+from that checkout and `pnpm smoke:remote <commit> --force` on workbox. A green CI run doesn't replace either.
 
 After changing daemon code, `superego daemon restart` runs it (the dev app offers the same).
 

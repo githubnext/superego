@@ -10,8 +10,8 @@
 // A branch main has moved past since it left is rebased here, onto main as it is now, in a scratch worktree of its own
 // (never the main checkout, nor the lane's worktree, which may be at work; in Lead's folder in the daemon's data folder,
 // `scratch`, not the OS temp folder, which may be short of room or cleared), its commits and their authors kept; clean,
-// main is fast-forwarded onto the result. Its proof still holds: the lead's full check on main before a push catches
-// what two lanes break together. The lane's branch itself stays as it was, said merged as it is (`worktrees.merged`,
+// main is fast-forwarded onto the result. The lane's proof still holds after a clean rebase.
+// The lane's branch itself stays as it was, said merged as it is (`worktrees.merged`,
 // with its tip, here or on its machine), so archiving it deletes its branch and worktree as for any landed one. Only a
 // rebase that conflicts sends it back, the files named, nothing moved.
 //
