@@ -45,11 +45,11 @@ export default defineDaemonExtension({
       asks.delete(thread)
       next.delete(thread)
     }
-    // The machine's skills, from the skills extension; none while it's switched off (its method gone).
-    const listSkills = async (): Promise<SkillInfo[]> => {
+    // The machine's and thread's skills, from the skills extension; none while it's switched off (its method gone).
+    const listSkills = async (thread: string): Promise<SkillInfo[]> => {
       if (!superego.extensions().some((e) => e.name === 'skills' && e.on)) return []
       try {
-        return await superego.call('skills.list') as SkillInfo[]
+        return await superego.call('skills.list', { thread }) as SkillInfo[]
       } catch (error) {
         // Suggestions without skills are still worth offering: the failure is logged, and they go on without.
         console.error('suggestions: listing skills:', error)
@@ -170,7 +170,7 @@ export default defineDaemonExtension({
           // Not awaited: the run ends now, and the suggestions follow when they come (the thread's state gathered, then
           // the model asked). Cut off as the thread moves on, or this extension is torn down.
           void (async () => {
-            const [listed, around] = await Promise.all([listSkills(), superego.threads.get(thread).then(contextOf)])
+            const [listed, around] = await Promise.all([listSkills(thread), superego.threads.get(thread).then(contextOf)])
             // Moved on, or torn down (the daemon closing) while the state was gathered: nothing to ask.
             if (ask.signal.aborted || superego.signal.aborted) return
             const skills = offeredSkills(listed, transcript)

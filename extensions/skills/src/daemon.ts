@@ -5,7 +5,7 @@
 import { defineExtension, section } from '@earendil-works/pi-durable'
 import { defineDaemonExtension, type DaemonExtension } from '@superegotools/daemon'
 import { join } from 'node:path'
-import { BLOCK_LIMITS, type Block, type ListItem } from '@superegotools/protocol'
+import { BLOCK_LIMITS, obj, opt, str, type Block, type ListItem } from '@superegotools/protocol'
 import { about, LIST, VIEW, type SkillInfo } from './shared.ts'
 import { listSkills, mentionedSkills, skillBlock, skillsPrompt } from './skills.ts'
 
@@ -22,16 +22,23 @@ export function skillsExtension({ own = [] }: SkillsOptions = {}): DaemonExtensi
     ...about,
     setup(superego) {
       const dir = join(superego.agentsDir, 'skills')
-      const skills = () => listSkills(dir, own)
-      superego.agent(defineExtension({ name: 'skills', sections: [section('skills', async () => skillsPrompt(await skills()))] }))
+      const skills = (cwd?: string) => listSkills(dir, own, cwd)
+      superego.agent(defineExtension({ name: 'skills', sections: [section('skills', async ({ env }) => skillsPrompt(await skills(env?.cwd)))] }))
       // Named skills go after the message's own content, in the order it names them.
-      superego.beforeSend(async ({ text, content }) => {
+      superego.beforeSend(async ({ thread, text, content }) => {
         if (!/[$/]/.test(text)) return
-        const named = mentionedSkills(text, await skills())
+        const named = mentionedSkills(text, await skills(thread.cwd))
         if (!named.length) return
         return [...content, ...await Promise.all(named.map(async (skill) => ({ type: 'text' as const, text: await skillBlock(skill) })))]
       })
-      superego.method(LIST, async (): Promise<SkillInfo[]> => (await skills()).map(({ name, description, manual }) => ({ name, description, ...(manual ? { manual: true as const } : {}) })))
+      superego.method(
+        LIST,
+        async (params?: { thread?: string; cwd?: string }): Promise<SkillInfo[]> => {
+          const cwd = (params?.thread ? (await superego.threads.get(params.thread).catch(() => undefined))?.cwd : undefined) ?? params?.cwd
+          return (await skills(cwd)).map(({ name, description, manual }) => ({ name, description, ...(manual ? { manual: true as const } : {}) }))
+        },
+        { params: obj({ thread: opt(str()), cwd: opt(str()) }) },
+      )
       // The skills to browse, drawn by the window from data: offered beside the thread, placed by the user.
       superego.method(VIEW, async (): Promise<Block[]> => {
         const all = await skills()
