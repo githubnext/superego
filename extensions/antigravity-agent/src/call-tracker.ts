@@ -205,12 +205,15 @@ export class McpCallTracker {
     return ids
   }
 
-  /** Whether `info` would claim any currently unpaired MCP run (used to avoid flushing before a queued `tool_call` claims it). */
+  /**
+   * Whether `info` would claim a completed unpaired MCP run (used to avoid flushing before a queued `tool_call` claims
+   * it). Running runs aren't flushed, so a call that would claim one mustn't hold back the completed ones.
+   */
   couldClaim(info: ToolCallInfo): boolean {
     if (!this.#unpaired.length) return false
     const parsed = toolCall(info)
     return this.#unpaired.some((box) => {
-      if (box.current.state !== 'unpaired') return false
+      if (box.current.state !== 'unpaired' || box.current.entry.state !== 'completed') return false
       const entry = box.current.entry
       return entry.callId === info.toolCallId || entry.name === parsed.name
     })

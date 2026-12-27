@@ -590,4 +590,29 @@ describe('Antigravity Agent shared host tools e2e (fake-agy ACP/stdio)', () => {
     expect(calls.filter((c) => c.name === 'pane_open')).toHaveLength(1)
     expect(results.filter((r) => r.toolName === 'pane_open')).toHaveLength(1)
   })
+
+  it('shows an MCP-only row mid-turn when the next call reaches MCP before its ACP update does', async () => {
+    const { daemon, cwd } = await setup()
+    const thread = await daemon.thread(undefined, { cwd })
+    const uiWaiting = await daemon.watch<UiWaiting[]>(UI_WAITING, { scope: thread.id })
+
+    const steps = [
+      { id: 'mcp_live_1', name: 'pane_open', emitAcp: false, arguments: { kind: 'diff' } },
+      // ask_user runs (unpaired) before its chunk and tool_call arrive over ACP, as on a slow CI runner.
+      { id: 'ask_hold', name: 'ask_user', acpName: 'mcp_superego_ask_user', lateAcpMs: 300, sayBefore: 'Opened diff, now asking', arguments: { question: 'Continue?' } },
+    ]
+    await daemon.call('thread.send', { thread: thread.id, text: `McpSteps ${JSON.stringify(steps)}` })
+    const [asked] = await uiWaiting.until((list) => list.length > 0, 'ask_user holding turn open')
+
+    await daemon.until(async () => {
+      const { calls, results } = await transcriptTools(daemon, thread.id)
+      return calls.some((c) => c.name === 'ask_user') && results.some((r) => r.toolName === 'pane_open')
+    }, 'MCP-only row visible mid-turn')
+
+    await daemon.dispatch(UI_ANSWER, { id: asked!.id, text: 'Yes' })
+    await daemon.idle(thread.id)
+    const { calls, results } = await transcriptTools(daemon, thread.id)
+    expect(calls.filter((c) => c.name === 'ask_user')).toHaveLength(1)
+    expect(results.filter((r) => r.toolName === 'pane_open')).toHaveLength(1)
+  })
 })

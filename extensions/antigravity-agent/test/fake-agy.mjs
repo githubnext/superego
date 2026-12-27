@@ -232,7 +232,7 @@ async function prompt(sessionId, blocks) {
           title: step.title ?? acpName,
           ...(step.acpRawInput !== undefined ? (step.acpRawInput === null ? {} : { rawInput: step.acpRawInput }) : { rawInput: step.arguments ?? {} }),
         }
-        if (step.emitAcp !== false && !step.emitAcpAfterMcp) {
+        if (step.emitAcp !== false && !step.emitAcpAfterMcp && step.lateAcpMs === undefined) {
           update(sessionId, { sessionUpdate: 'tool_call', ...call, status: 'in_progress' })
         }
         if (step.lateRawInput) {
@@ -267,6 +267,16 @@ async function prompt(sessionId, blocks) {
           arguments: step.arguments ?? {},
           ...(step.passMetaId ? { _meta: { toolCallId: callId } } : {}),
         })
+        // ACP lagging MCP: the step's `sayBefore` and `tool_call` reach the client in one read, after the MCP request.
+        if (typeof step.lateAcpMs === 'number') {
+          setTimeout(() => {
+            const updates = [
+              ...(step.sayBefore ? [{ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: step.sayBefore } }] : []),
+              { sessionUpdate: 'tool_call', ...call, status: 'in_progress' },
+            ]
+            process.stdout.write(updates.map((u) => `${JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId, update: u } })}\n`).join(''))
+          }, step.lateAcpMs)
+        }
         let cancelTimer
         if (typeof step.cancelAfterMs === 'number') {
           cancelTimer = setTimeout(() => {

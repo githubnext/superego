@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Antigravity shows a Superego tool it ran without reporting it right away, not only once the turn ends.
 - Lead's board no longer closes itself just after a Lead starts its first lane.
 - In iPad portrait, scrolling panes and Thread start nearly full width and scroll together unless you pin Thread.
 - Canvas has a movable touch toolbar, Pencil drawing and an optional review stepper beside zoom.
