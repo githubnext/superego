@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Changes lists source files before docs and config, so a changelog or package.json no longer comes ahead of the code.
 - Right-click a thread in the collapsed sidebar for the same menu as in the open one: Pin, Snooze, Archive and the rest.
 - The Terminal pane opens fish right away, instead of after 10 seconds with a warning about Primary Device Attributes. A terminal open in two windows no longer types a program’s answer twice.
 - Scroll up even a little while an agent streams and the thread stays where you put it. Scroll back to the bottom, or send a message, to follow again.

@@ -104,7 +104,7 @@ function ChangesPane({ machine, thread, pane }: PaneProps) {
   useLayoutEffect(() => {
     if (!changes?.repo) return
     of.current = { base: changes.base, ref: changes.ref }
-    // The change itself first; its tests, lockfiles and generated files after it, folded.
+    // Its source first, then docs and config; its tests, lockfiles and generated files after those, folded.
     files.set(coreFirst(changes.files), `${changes.ref}:${++looks}`)
   }, [changes, files])
 

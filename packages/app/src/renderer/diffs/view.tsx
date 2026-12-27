@@ -89,7 +89,7 @@ let diffs = 0
 
 /**
  * A unified diff's files (`git diff`'s text, or `parseDiff`'s files), drawn as `DiffFilesView` draws them, filling what
- * it's in: its core files first, then its tests, lockfiles and generated files, folded until asked for.
+ * it's in: its source first, then docs and config, then its tests, lockfiles and generated files, folded until asked for.
  */
 export function Diff({ diff }: { diff: string | DiffFile[] }) {
   const files = useMemo(() => {

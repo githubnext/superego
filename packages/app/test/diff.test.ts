@@ -92,9 +92,24 @@ it('tells the change itself from the tests, lockfiles and generated files that c
   // Marked generated otherwise (a .gitattributes), whatever its name; a lockfile is one still.
   expect(diffKind('src/schema.ts', true)).toBe('generated')
   expect(diffKind('pnpm-lock.yaml', true)).toBe('lockfile')
-  // Listed apart: the core first, then tests, lockfiles and generated files, each kind in its own order.
-  const listed = ['dist/a.js', 'src/b.test.ts', 'src/a.ts', 'yarn.lock', 'src/a.test.ts', 'README.md'].map((path) => ({ path }))
-  expect(coreFirst(listed).map((f) => f.path)).toEqual(['src/a.ts', 'README.md', 'src/b.test.ts', 'src/a.test.ts', 'yarn.lock', 'dist/a.js'])
+})
+
+it('lists source before docs and config, then tests, lockfiles and generated files, each in its own order', () => {
+  const order = (...paths: string[]) => coreFirst(paths.map((path) => ({ path }))).map((f) => f.path)
+  expect(order('CHANGELOG.md', 'dist/a.js', 'package.json', 'src/b.test.ts', 'src/b.ts', 'yarn.lock', 'src/a.test.ts', 'src/a.ts', 'README.md')).toEqual([
+    'src/b.ts', 'src/a.ts', 'CHANGELOG.md', 'package.json', 'README.md', 'src/b.test.ts', 'src/a.test.ts', 'yarn.lock', 'dist/a.js',
+  ])
+  for (const p of ['docs/spec.md', '.github/workflows/ci.yml', 'pyproject.toml', 'tsconfig.json', 'vite.config.ts', '.gitignore', '.env.local', '.eslintrc.cjs', 'LICENSE', 'Dockerfile.site']) {
+    expect(order(p, 'src/a.ts')).toEqual(['src/a.ts', p])
+    // Still the change itself: counted in its size, and shown.
+    expect([p, diffKind(p), foldedApart({ path: p, additions: 1, deletions: 0 })]).toEqual([p, 'core', undefined])
+  }
+  // Source all the same, whatever its folder or name says.
+  for (const p of ['src/docs/page.tsx', 'docs/theme.css', '.github/scripts/release.ts', 'src/changelog.tsx', 'src/config.ts', 'src/env.ts']) {
+    expect(order(p, 'src/a.ts')).toEqual([p, 'src/a.ts'])
+  }
+  // Marked generated (a .gitattributes), a doc goes with the generated files.
+  expect(coreFirst([{ path: 'docs/api.md', generated: true }, { path: 'src/a.test.ts' }, { path: 'README.md' }]).map((f) => f.path)).toEqual(['README.md', 'src/a.test.ts', 'docs/api.md'])
 })
 
 it("sizes a change by its core files, the rest counted apart and said in words", () => {

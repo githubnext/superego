@@ -4,7 +4,8 @@
 // scrolling rests on them (or one is asked for), and keeps what came. Drawing it is the lazily loaded list.tsx's, by way
 // of `DiffFilesView` (view.tsx). Lockfiles, generated files and large diffs are folded until asked for. What a change
 // amounts to is its core files': tests, lockfiles and generated files (`diffKind`) are counted apart (`diffSize`), and
-// where a pane says so (Changes, the kit's `Diff`) listed after the rest, folded (`coreFirst`, `foldedApart`).
+// where a pane says so (Changes, the kit's `Diff`) listed after the rest, folded (`coreFirst`, `foldedApart`). Docs and
+// config are core files too, listed after the source.
 // No React and no @pierre/diffs here: what's loaded with the window stays small.
 
 /** How a file changed. */
@@ -49,6 +50,8 @@ const LOCKFILE = /(^|\/)(pnpm-lock\.yaml|package-lock\.json|npm-shrinkwrap\.json
 const GENERATED = /\.min\.[^/]+$|[.-]bundle\.js$|\.(js|mjs|cjs|css)\.map$|\.generated\.[^/]+$|\.snap$|(^|\/)(__snapshots__|dist)\//
 /** Tests: `*.test.*` and `*.spec.*`, what's in a `test/`, `tests/` or `__tests__/` folder, Go's and Python's by name. */
 const TEST = /\.(test|spec)\.[^/]+$|(^|\/)(__tests__|tests?)\/|_test\.go$|(^|\/)test_[^/]*\.py$|_test\.py$|_spec\.rb$/
+/** Docs and config, by name rather than folder (code in `docs/` is code): `*.md`, `*.json`, `*.config.*`, dotfiles, README, Dockerfile… */
+const DOCS_OR_CONFIG = /\.(mdx?|txt|rst|jsonc?|ya?ml|toml|ini|cfg|conf)$|\.config\.[cm]?[jt]s$|(^|\/)(\.[^/]+|README|CHANGELOG|LICENSE|CONTRIBUTING|CODEOWNERS|Makefile|Dockerfile(\.[^/]+)?)$/i
 
 /** What a file is, by its path; `generated`: marked so otherwise (a .gitattributes' `linguist-generated`). */
 export function diffKind(path: string, generated = false): DiffKind {
@@ -94,11 +97,17 @@ export function describeSize(size: DiffSize): string | undefined {
   return size.core.additions || size.core.deletions ? `Core changes: ${signed(size.core)} · Excluded: ${parts}` : `No core changes, only ${parts}`
 }
 
-/** `files` with their tests, lockfiles and generated files after the rest, in that order, each kind's own order kept. */
+/**
+ * `files` in the order they're reviewed: source, then docs and config, then the tests, lockfiles and generated files,
+ * each in its own order.
+ */
 export function coreFirst<F extends Pick<DiffEntry, 'path' | 'generated'>>(files: readonly F[]): F[] {
-  const order: readonly DiffKind[] = ['core', ...SECONDARY]
-  const kinds = files.map((f) => order.indexOf(diffKind(f.path, f.generated)))
-  return files.map((file, i) => ({ file, i })).sort((a, b) => kinds[a.i]! - kinds[b.i]! || a.i - b.i).map(({ file }) => file)
+  const order = ['source', 'docs or config', ...SECONDARY] as const
+  const groups = files.map(({ path, generated }) => {
+    const kind = diffKind(path, generated)
+    return kind !== 'core' ? kind : DOCS_OR_CONFIG.test(path) ? 'docs or config' : 'source'
+  })
+  return order.flatMap((group) => files.filter((_, i) => groups[i] === group))
 }
 
 // ── Folded until asked for ───────────────────────────────────────────────────────────────────────────────────────────

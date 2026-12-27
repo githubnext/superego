@@ -1,7 +1,9 @@
 // git's UI half in a window: Changes sized by its core files, its tests, lockfiles and generated files counted apart
-// (said on hover) and listed after the rest, folded until asked for.
+// (said on hover) and listed after the rest, folded until asked for; docs and config after the source, shown.
 // @vitest-environment happy-dom
+import { createElement } from 'react'
 import { afterEach, expect, it } from 'vitest'
+import { defineUiExtension, Diff } from '@superegotools/app/ui'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
 import git from '../src/ui.tsx'
 import { CHANGES, DIFF, PATCHES, type ChangedFile, type Changes } from '../src/shared.ts'
@@ -28,8 +30,8 @@ async function changes(files: ChangedFile[]) {
 const rows = () => [...document.querySelectorAll<HTMLElement>('.diffs-file')]
   .map((r) => [r.querySelector('.diffs-file__path')!.getAttribute('title'), r.hasAttribute('data-open'), r.querySelector('.diffs-file__show')?.textContent ?? ''])
 
-it('sizes the changes by their core files, and lists the tests, lockfiles and generated files after them, folded', async () => {
-  const pane = await changes([file('src/a.test.ts', 6, 2), file('pnpm-lock.yaml', 12, 3), file('src/fix.ts', 3, 1), file('dist/app.js', 2, 2), file('README.md', 1, 0)])
+it('sizes the changes by their core files, and lists source first, then docs and config, then the rest, folded', async () => {
+  const pane = await changes([file('README.md', 1, 0), file('src/a.test.ts', 6, 2), file('pnpm-lock.yaml', 12, 3), file('src/fix.ts', 3, 1), file('dist/app.js', 2, 2)])
   const stat = pane.find('.pane-header__note .diff-size')!
   expect(stat.textContent).toBe('+4 −1')
   expect(stat.getAttribute('aria-label')).toBe('Core changes: +4 −1 · Excluded: 1 test file (+6 −2), 1 lockfile (+12 −3), 1 generated file (+2 −2)')
@@ -37,6 +39,17 @@ it('sizes the changes by their core files, and lists the tests, lockfiles and ge
     ['src/fix.ts', true, ''], ['README.md', true, ''],
     ['src/a.test.ts', false, 'Test · Show diff'], ['pnpm-lock.yaml', false, 'Lockfile · Show diff'], ['dist/app.js', false, 'Generated · Show diff'],
   ])
+})
+
+it("lists a unified diff's files in the same order in the kit's Diff", async () => {
+  const diff = ['README.md', 'package.json', 'src/fix.ts', 'src/a.test.ts'].map((path) => `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1,2 @@\n-old\n+new ${path}\n+more`).join('\n')
+  const plan = defineUiExtension({ name: 'plan', setup(superego) { superego.pane('plan', { title: 'Plan', component: () => createElement(Diff, { diff }) }) } })
+  ui = await mountUi({ extensions: [plan], machines: [fakeMachine({ threads: [testThread({ id: 't1' })] })] })
+  await ui.render({ pane: { kind: 'plan' }, thread: 't1' })
+  await ui.until(() => rows().length === 4, 'a row for each file', 20_000)
+  expect(rows()).toEqual([['src/fix.ts', true, ''], ['README.md', true, ''], ['package.json', true, ''], ['src/a.test.ts', false, 'Test · Show diff']])
+  const drawn = () => [...document.querySelectorAll('diffs-container')].map((d) => d.shadowRoot?.textContent ?? '')
+  await ui.until(() => drawn().some((text) => text.includes('new src/fix.ts')), 'the source drawn')
 })
 
 it("says how much when there's nothing but tests and lockfiles, rather than +0 −0", async () => {
