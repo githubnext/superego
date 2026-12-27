@@ -27,8 +27,8 @@ export { copyText } from './copy-text.ts'
 export { saveFile } from './save-file.ts'
 export { useAppDark } from './appearance.ts'
 // Changed files and their diffs, fetched as they're scrolled to and drawn by @pierre/diffs (loaded only when shown).
-export { coreFirst, DiffFiles, diffRelevance, folded, foldedApart, LARGE_DIFF, RELEVANCE_LABEL, RELEVANCE_ORDER, splitDiff, type DiffChange, type DiffEntry, type DiffPatch, type DiffRelevance, type FileChange, type FileState, type FoldReason, type PatchFetcher } from './diffs/files.ts'
-export { DiffFilesView, DiffWrapToggle, type DiffAnnotation, type DiffFilesViewProps, type DiffNote } from './diffs/view.tsx'
+export { coreFirst, DiffFiles, diffRelevance, folded, foldedApart, LARGE_DIFF, splitDiff, type DiffChange, type DiffEntry, type DiffPatch, type DiffRelevance, type FileChange, type FileState, type FoldReason, type PatchFetcher } from './diffs/files.ts'
+export { DiffFilesView, DiffTreeToggle, DiffWrapToggle, useDiffTree, type DiffAnnotation, type DiffFilesViewProps, type DiffNote } from './diffs/view.tsx'
 // Changes by intent (the `diff.intents` setting): a diff's hunks grouped by the thread's model, drawn as cards or an outline.
 export { hunkFiles, IntentCards, IntentDiff, IntentOutline, IntentToggle, INTENTS_SETTING, useIntents, useIntentsMode, useSetIntentsMode, type DiffView, type HunkFile, type IntentsMode } from './intents.tsx'
 export { ToolSteps } from './transcript.tsx'

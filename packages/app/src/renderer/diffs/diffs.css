@@ -30,3 +30,100 @@
 .diffs-file__show:hover { text-decoration: none !important; background: var(--superego-selected) !important; }
 .diffs-file__problem { color: var(--superego-status-error-text); }
 .diffs-file__stat { flex: none; font-family: var(--superego-mono); font-size: 11px; font-variant-numeric: tabular-nums; }
+
+/* Collapsible changed-files tree beside the virtualized diff scroll (stacks cleanly on narrow panes). */
+.diffs-shell { flex: 1; min-height: 0; display: flex; container-type: inline-size; overflow: hidden; }
+.diffs-shell__body { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: row; overflow: hidden; }
+.diffs-tree {
+  flex: none; width: clamp(180px, 24%, 230px); min-height: 0; display: flex; flex-direction: column;
+  border-right: 1px solid var(--superego-line); background: var(--superego-sidebar-bg, var(--superego-bg));
+  -webkit-user-select: none; user-select: none;
+  --diffs-modified: light-dark(#b07800, #f0c040); --diffs-renamed: light-dark(#7a4cc2, #b89cf6);
+}
+.diffs-tree__head {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding: 6px 8px 4px;
+}
+.diffs-tree__modes {
+  display: inline-flex; padding: 2px; border-radius: 7px; background: var(--superego-fill);
+}
+.diffs-tree__modes button {
+  font: var(--superego-text-xs) var(--superego-font); border: 0; border-radius: 5px; background: none;
+  color: var(--superego-muted); padding: 2px 8px; cursor: default;
+}
+.diffs-tree__modes button:hover { color: var(--superego-text); }
+.diffs-tree__modes button[aria-pressed="true"] {
+  background: var(--superego-raised); box-shadow: var(--superego-card-edge); color: var(--superego-text); font-weight: 500;
+}
+.diffs-tree__search-btn {
+  flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: none;
+  display: grid; place-items: center; color: var(--superego-faint); cursor: default;
+}
+.diffs-tree__search-btn:hover { background: var(--superego-hover); color: var(--superego-text); }
+.diffs-tree__search-btn.is-on { background: var(--superego-fill); color: var(--superego-text); }
+.diffs-tree__filter { flex: none; padding: 2px 8px 6px; }
+.diffs-tree__filter input {
+  width: 100%; box-sizing: border-box; padding: 3px 8px; border: 0; border-radius: 6px;
+  background: var(--superego-fill); color: var(--superego-text);
+  font: var(--superego-text-xs) var(--superego-font); outline: none;
+}
+.diffs-tree__filter input:focus { box-shadow: 0 0 0 1.5px var(--superego-accent); background: var(--superego-bg); }
+.diffs-tree__list { flex: 1; min-height: 0; overflow: auto; padding: 2px 6px 12px; display: flex; flex-direction: column; gap: 1px; }
+.diffs-tree__empty { padding: 14px 8px; font-size: var(--superego-text-xs); color: var(--superego-faint); text-align: center; }
+.diffs-tree__core { display: flex; flex-direction: column; gap: 1px; }
+.diffs-tree__section { display: flex; flex-direction: column; gap: 1px; margin-top: 8px; }
+.diffs-tree__section:first-child { margin-top: 0; }
+/* Hairline section divider matching Superego's sidebar (.psb-inactive__head). */
+.diffs-tree__divider {
+  display: flex; align-items: center; gap: 6px; width: 100%; height: 22px; padding: 0 6px; border: 0;
+  border-radius: 5px; background: none; color: var(--superego-muted);
+  font: var(--superego-text-xs) var(--superego-font); text-align: left; cursor: default;
+}
+.diffs-tree__divider:hover { color: var(--superego-text); }
+.diffs-tree__divider-label { flex: none; white-space: nowrap; }
+.diffs-tree__divider-rule { flex: 1 1 auto; min-width: 8px; height: 1px; background: var(--superego-line); }
+.diffs-tree__branch { display: flex; flex-direction: column; }
+.diffs-tree__children {
+  display: flex; flex-direction: column; gap: 1px;
+  margin-left: 11px; padding-left: 8px; border-left: 1px solid var(--superego-line);
+}
+.diffs-tree__folder {
+  display: flex; align-items: center; gap: 5px; width: 100%; height: 24px; padding: 0 6px; border: 0;
+  border-radius: 6px; background: none; color: var(--superego-muted);
+  font: var(--superego-text-xs) var(--superego-font); text-align: left; cursor: default;
+}
+.diffs-tree__folder:hover { background: var(--superego-hover); color: var(--superego-text); }
+.diffs-tree__folder-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diffs-tree__folder-icon { flex: none; color: var(--superego-faint); }
+.diffs-tree__caret { flex: none; color: var(--superego-faint); transition: rotate .12s; }
+.diffs-tree__divider[aria-expanded="false"] .diffs-tree__caret,
+.diffs-tree__folder[aria-expanded="false"] .diffs-tree__caret { rotate: -90deg; }
+.diffs-tree__count { flex: none; font: 10.5px var(--superego-font); color: var(--superego-faint); font-variant-numeric: tabular-nums; }
+.diffs-tree__file {
+  display: flex; align-items: center; gap: 6px; width: 100%; height: 25px; padding: 0 6px; border: 0;
+  border-radius: 6px; background: none; color: var(--superego-text);
+  font: var(--superego-text-sm) var(--superego-font); text-align: left; cursor: default;
+}
+.diffs-tree__file:hover { background: var(--superego-hover); }
+.diffs-tree__file[aria-current="true"] { background: var(--superego-selected); font-weight: 500; }
+.diffs-tree__file.is-muted { color: var(--superego-muted); }
+.diffs-tree__change {
+  flex: none; width: 11px; text-align: center;
+  font: 600 10px var(--superego-mono); color: var(--superego-faint);
+}
+.diffs-tree__file.is-added .diffs-tree__change { color: var(--superego-diff-added-text); }
+.diffs-tree__file.is-removed .diffs-tree__change { color: var(--superego-diff-removed-text); }
+.diffs-tree__file.is-modified .diffs-tree__change, .diffs-tree__file.is-changed .diffs-tree__change { color: var(--diffs-modified); }
+.diffs-tree__file.is-renamed .diffs-tree__change, .diffs-tree__file.is-copied .diffs-tree__change { color: var(--diffs-renamed); }
+.diffs-tree__name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diffs-tree__hint { flex: 0 1 auto; max-width: 8ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--superego-faint); }
+.diffs-tree__stat {
+  flex: none; display: inline-flex; gap: 3px; font: 10.5px var(--superego-mono);
+  font-variant-numeric: tabular-nums; opacity: .78;
+}
+.diffs-tree__file:is(:hover, [aria-current="true"]) .diffs-tree__stat { opacity: 1; }
+.diffs-tree-toggle.is-open { color: var(--superego-accent); }
+@container (max-width: 620px) {
+  .diffs-shell__body { flex-direction: column; }
+  .diffs-tree { width: auto; max-height: 28vh; border-right: 0; border-bottom: 1px solid var(--superego-line); }
+}

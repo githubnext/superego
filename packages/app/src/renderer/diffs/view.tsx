@@ -1,10 +1,10 @@
 // The kit's diffs, as a pane shows them: `DiffFilesView` draws a `DiffFiles` (files.ts) with the list (list.tsx), which
 // is loaded with @pierre/diffs only as one is first shown, so it costs nothing at startup or to whoever never looks.
 // `Diff` draws a unified diff's text the same way. `DiffWrapToggle` is the checkbox a pane puts in its bar over them.
-import { lazy, Suspense, useEffect, useMemo, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { DIFF_WRAP } from '../../shared/app-settings.ts'
 import { useAppSetting } from '../client.ts'
-import { Menu } from '@superegotools/ui'
+import { Menu, TreeStructureIcon } from '@superegotools/ui'
 import { PaneMessage } from '../panes.tsx'
 import { PaneItem } from '../pane-header.tsx'
 import type { DiffFile } from '@superegotools/protocol'
@@ -33,7 +33,42 @@ export type DiffFilesViewProps<F extends DiffEntry, A = undefined> = {
   footer?: ReactNode
   /** Sub-key for scroll position persistence (e.g. the diff base or tab). */
   scrollKey?: string
+  /** Show the collapsible changed-files tree beside the diff (`false`: collapsed; omitted: no tree wrapper). */
+  tree?: boolean
   className?: string
+}
+
+/** Auto-open the file tree on larger diffs (>= 4 files), remembering manual toggles for the pane's lifetime. */
+export const DIFF_TREE_AUTO = 4
+export function useDiffTree(fileCount: number) {
+  const [manual, setManual] = useState<boolean>()
+  const open = fileCount > 1 && (manual ?? fileCount >= DIFF_TREE_AUTO)
+  const toggle = useCallback(() => setManual((was) => !(was ?? fileCount >= DIFF_TREE_AUTO)), [fileCount])
+  return { open, toggle }
+}
+
+/** Toggle the changed-files tree sidebar from a pane header or bar. */
+export function DiffTreeToggle({ open, onToggle }: { open: boolean; onToggle(): void }) {
+  const label = open ? 'Hide file tree' : 'Show file tree'
+  return (
+    <PaneItem
+      label={label}
+      icon={TreeStructureIcon}
+      priority={35}
+      menu={<Menu.CheckboxItem checked={open} onCheckedChange={onToggle}>File tree</Menu.CheckboxItem>}
+    >
+      <button
+        type="button"
+        className={`pane-header__button diffs-tree-toggle${open ? ' is-open' : ''}`}
+        aria-label={label}
+        aria-pressed={open}
+        title={label}
+        onClick={onToggle}
+      >
+        <TreeStructureIcon size={14} aria-hidden />
+      </button>
+    </PaneItem>
+  )
 }
 
 /** The list, drawn with @pierre/diffs: loaded as one is first shown, never before. */

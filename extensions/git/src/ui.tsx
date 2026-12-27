@@ -11,7 +11,7 @@
 // group them.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  call, coreFirst, defineAction, defineUiExtension, DiffFiles, DiffFilesView, DiffSizeStat, diffSize, DiffWrapToggle, describeSize, foldedApart, fileKind, has, IntentDiff, IntentToggle, PaneAction, PaneHeader, PaneItem, PaneMessage, PaneNote, preloadMethod, useDispatch, useMethod, usePaneMention, useRegistry,
+  call, coreFirst, defineAction, defineUiExtension, DiffFiles, DiffFilesView, DiffSizeStat, diffSize, DiffTreeToggle, DiffWrapToggle, describeSize, foldedApart, fileKind, has, IntentDiff, IntentToggle, PaneAction, PaneHeader, PaneItem, PaneMessage, PaneNote, preloadMethod, useDiffTree, useDispatch, useMethod, usePaneMention, useRegistry,
   useIntents, useIntentsMode, useSetIntentsMode, useShell, useTabNote, type DiffView, type MachineEntry, type PaneProps, type PaneSuggestion, type ThreadInfo,
 } from '@superegotools/app/ui'
 import { ArrowClockwiseIcon, CaretDownIcon, FileTextIcon, GitBranchIcon, GitDiffIcon, Menu } from '@superegotools/ui'
@@ -114,6 +114,8 @@ function ChangesPane({ machine, thread, pane }: PaneProps) {
   }, [changes, files])
 
   const size = useMemo(() => diffSize(changes?.repo ? changes.files : []), [changes])
+  const fileCount = changes?.repo ? changes.files.length : 0
+  const tree = useDiffTree(fileCount)
   const sized = changes?.repo && (changes.additions > 0 || changes.deletions > 0)
   useTabNote(sized ? <DiffSizeStat size={size} /> : null, `${size.core.additions}/${size.core.deletions}/${describeSize(size) ?? ''}`)
   const choice = changes?.repo ? changes.bases.find((b) => b.base === changes.base) : undefined
@@ -160,7 +162,7 @@ function ChangesPane({ machine, thread, pane }: PaneProps) {
   const pick = (next: Base) => update({ base: next }, 'change what the changes are from')
   const show = (next: DiffView) => update({ view: next }, 'change how the changes show')
   const list = changes.files.length
-    ? <DiffFilesView<ChangedFile> key={changes.base} files={files} extra={extra} footer={footer} scrollKey={changes.base} />
+    ? <DiffFilesView<ChangedFile> key={changes.base} files={files} extra={extra} footer={footer} scrollKey={changes.base} tree={tree.open} />
     : footer ?? <PaneMessage>No changes.</PaneMessage>
   return (
     <div className="git-changes">
@@ -168,6 +170,7 @@ function ChangesPane({ machine, thread, pane }: PaneProps) {
         <BasePicker bases={changes.bases} base={changes.base} onPick={pick} />
         {offered && <IntentToggle value={view} onChange={show} />}
         <PaneNote>{count(changes.files.length, 'file')}{changes.untracked.length ? ` · ${changes.untracked.length.toLocaleString()} untracked` : ''}{sized && <> · <DiffSizeStat size={size} /></>}</PaneNote>
+        {view === 'files' && changes.files.length > 1 && <DiffTreeToggle open={tree.open} onToggle={tree.toggle} />}
         <PaneAction label="Refresh" icon={ArrowClockwiseIcon} shrink onClick={refetch} />
         {changes.files.length > 0 && <DiffWrapToggle onError={setFailed} />}
       </PaneHeader>

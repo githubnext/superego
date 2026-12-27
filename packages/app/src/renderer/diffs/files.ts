@@ -10,6 +10,9 @@
 /** How a file changed. */
 export type FileChange = 'added' | 'removed' | 'modified' | 'renamed' | 'copied' | 'changed'
 
+/** Single-letter git status code for a `FileChange`. */
+export const CHANGE_LETTER: Record<FileChange, string> = { added: 'A', removed: 'D', renamed: 'R', copied: 'C', modified: 'M', changed: 'M' }
+
 /**
  * A changed file as listed, before its patch is fetched: its path (and `previous`, before a rename, when the list knows
  * it), how it changed, the lines it adds and removes, and whether the repository marks it generated

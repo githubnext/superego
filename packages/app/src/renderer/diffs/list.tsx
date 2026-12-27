@@ -11,7 +11,7 @@ import { DIFF_WRAP } from '../../shared/app-settings.ts'
 import { useAppDark } from '../appearance.ts'
 import { useAppSetting } from '../client.ts'
 import { usePaneScroll } from '../pane-scroll.ts'
-import { type DiffChange, type FoldReason, type DiffEntry, type DiffFiles, type DiffPatch, type FileChange } from './files.ts'
+import { CHANGE_LETTER, type DiffChange, type FoldReason, type DiffEntry, type DiffFiles, type DiffPatch, type FileChange } from './files.ts'
 import type { DiffFilesViewProps, DiffNote } from './view.tsx'
 import { diffSelection, type DiffRange } from './selection.ts'
 import { WebViewPane } from '../web-view.tsx'
@@ -20,6 +20,7 @@ import { PaneMoved, refuse, usePaneActs, type PaneActHow } from '../pane-acts.ts
 import { diffRead, diffRev, hunkRange, hunksOf, placeIn, stepFrom, type DiffPlace } from './reveal.ts'
 import { holdScroll, usePaneResume } from '../pane-resume.tsx'
 import type { Json, PaneActAnswer } from '@superegotools/protocol'
+import { DiffTree } from './tree.tsx'
 import './diffs.css'
 
 /** Over this many lines, a diff is drawn as plain text: highlighting it would take too long. */
@@ -31,7 +32,6 @@ const LINE = 18
 const NEAR_END = 2_000
 
 const CHANGE: Record<FileChange, ChangeTypes> = { added: 'new', removed: 'deleted', renamed: 'rename-changed', copied: 'change', modified: 'change', changed: 'change' }
-const LETTER: Record<FileChange, string> = { added: 'A', removed: 'D', renamed: 'R', copied: 'C', modified: 'M', changed: 'M' }
 const FOLDED_WORD: Record<FoldReason, string> = { test: 'Test', lockfile: 'Lockfile', generated: 'Generated', large: 'Large diff' }
 
 /** A file before its patch is here: no lines, its row only. */
@@ -74,7 +74,7 @@ export function diffOf(file: DiffEntry, patch: DiffPatch, key: string): FileDiff
 /** What an item was last made of, so it's given to the list again only as it changes. */
 type Made = { patch?: DiffPatch; diff?: FileDiffMetadata; collapsed: boolean; notes: string; version: number }
 
-export default function DiffList<F extends DiffEntry, A>({ files, more, onMore, note, extra, annotations, renderAnnotation, footer, scrollKey, className }: DiffFilesViewProps<F, A>) {
+export default function DiffList<F extends DiffEntry, A>({ files, more, onMore, note, extra, annotations, renderAnnotation, footer, scrollKey, tree, className }: DiffFilesViewProps<F, A>) {
   const dark = useAppDark()
   // Long lines wrapped within the pane (the library's own: each line a grid row as tall as it wraps, its number and
   // gutter at its first line, measured again by the list), or scrolled sideways.
@@ -181,11 +181,38 @@ export default function DiffList<F extends DiffEntry, A>({ files, more, onMore, 
     view.current?.getInstance()?.setItems(files.files.map((_, i) => itemOf(i, Boolean(made.current.get(files.files[i]!.path)?.notes !== '[]'))))
   }, [annotations, files, itemOf])
 
+  /** The file currently at the top of the diff scroll, highlighted in the file tree. */
+  const [activePath, setActivePath] = useState<string | undefined>(() => files.files[0]?.path)
+  const currentActive = activePath && files.indexOf(activePath) >= 0 ? activePath : files.files[0]?.path
+  const syncFrame = useRef(0)
+  const syncActive = useCallback(() => {
+    if (!tree) return
+    if (syncFrame.current) return
+    syncFrame.current = requestAnimationFrame(() => {
+      syncFrame.current = 0
+      const el = box.current
+      if (!el) return
+      const anchor = view.current?.getInstance()?.getScrollAnchor(el.scrollTop)
+      const path = anchor?.id ?? files.files[0]?.path
+      setActivePath((was) => was === path ? was : path)
+    })
+  }, [tree, files])
+  useEffect(() => () => { if (syncFrame.current) cancelAnimationFrame(syncFrame.current) }, [])
+
+  /** Jump from the file tree to `path`, unfolding it if it was folded. */
+  const selectFile = useCallback((path: string) => {
+    setActivePath(path)
+    const index = files.indexOf(path)
+    if (index >= 0 && !files.open(index)) files.toggle(index, true)
+    view.current?.scrollTo({ type: 'item', id: path, align: 'start' })
+  }, [files])
+
   /** The list's next page, once its end is near (or it doesn't fill the pane). */
   const nearEnd = useCallback(() => {
     const el = box.current
     if (el && more && onMore && el.scrollTop + el.clientHeight > el.scrollHeight - NEAR_END) onMore()
-  }, [more, onMore])
+    syncActive()
+  }, [more, onMore, syncActive])
   useEffect(() => { const frame = requestAnimationFrame(nearEnd); return () => cancelAnimationFrame(frame) }, [nearEnd])
   useEffect(() => { const el = box.current; if (el) return dropSelectionScrolledAway(el) }, [])
 
@@ -373,10 +400,18 @@ export default function DiffList<F extends DiffEntry, A>({ files, more, onMore, 
   const annotation = useCallback((...[at]: CodeViewAnnotationArgs<A>) => renderAnnotation?.(at.metadata as A) ?? null, [renderAnnotation])
   const end = useCallback(() => footer ?? null, [footer])
 
-  const list = (
+  const codeView = (
     <CodeView<A, undefined> ref={view} className={`diffs${className ? ` ${className}` : ''}`} initialItems={initialItems} options={options}
       containerRef={box} onScroll={nearEnd} renderCustomHeader={header} onSelectedLinesChange={onSelectedLines} renderAnnotation={annotation} {...(footer ? { renderCodeViewFooter: end } : {})} />
   )
+  const list = tree !== undefined ? (
+    <div className="diffs-shell">
+      <div className="diffs-shell__body">
+        {tree && <DiffTree files={files} activePath={currentActive} onSelect={selectFile} />}
+        {codeView}
+      </div>
+    </div>
+  ) : codeView
   if (!inPane) return list
   // Over the list, in what holds it (its layout untouched): what the agent showed.
   return (
@@ -428,7 +463,7 @@ function FileRow<F extends DiffEntry>({ files, path, note, extra }: { files: Dif
   return (
     <div className={`diffs-file is-${file.change}`} data-open={open ? '' : undefined} onClick={toggles ? (e) => { if (!selecting(e.currentTarget)) files.toggle(index) } : undefined}>
       <CaretDownIcon className="diffs-file__caret" size={11} weight="bold" aria-hidden />
-      <span className="diffs-file__change" title={file.change}>{LETTER[file.change]}</span>
+      <span className="diffs-file__change" title={file.change}>{CHANGE_LETTER[file.change]}</span>
       <span className="diffs-file__path superego-selectable" title={previous ? `${previous} → ${file.path}` : file.path}>
         {previous && <span className="diffs-file__dir">{previous} → </span>}<span className="diffs-file__dir">{file.path.slice(0, slash)}</span>{file.path.slice(slash)}
       </span>

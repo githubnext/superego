@@ -9,7 +9,7 @@
 // outline beside it), once the user says to group it.
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { call, DiffSizeStat, diffSize, has, Markdown, PaneMessage, secondary, useShell, type DiffSize, type MachineEntry, type ThreadInfo } from '@superegotools/app/ui'
-import { DiffFiles, DiffFilesView, DiffWrapToggle, IntentDiff, IntentToggle, useIntents, useIntentsMode, useSetIntentsMode, type DiffAnnotation, type DiffPatch, type DiffView } from '@superegotools/app/ui'
+import { DiffFiles, DiffFilesView, DiffTreeToggle, DiffWrapToggle, IntentDiff, IntentToggle, useDiffTree, useIntents, useIntentsMode, useSetIntentsMode, type DiffAnnotation, type DiffPatch, type DiffView } from '@superegotools/app/ui'
 import { CommentGlyph } from './glyphs.tsx'
 import { FILES, FILES_CAP, FILES_PAGE, INTENTS, PATCH_CHUNK, PATCHES, type ChangedFile, type FilesPage, type PatchesAnswer, type PrDetail, type ReviewComment } from './shared.ts'
 
@@ -129,8 +129,9 @@ export function FilesTab({ machine: entry, thread, pr }: { machine: MachineEntry
   const setIntentsMode = useSetIntentsMode(setWrapFailed)
   const newer = source.moved || (pr.head && source.head && pr.head !== source.head)
   void version
+  const tree = useDiffTree(source.diffs.files.length)
   const list = source.head !== undefined && (source.diffs.files.length
-    ? <Diffs source={source} pr={pr} />
+    ? <Diffs source={source} pr={pr} tree={tree.open} />
     : <PaneMessage>No files changed.</PaneMessage>)
   return (
     <div className="github-files" data-more={source.more || source.listing === 'loading' ? '' : undefined}>
@@ -141,6 +142,7 @@ export function FilesTab({ machine: entry, thread, pr }: { machine: MachineEntry
         {source.listing === 'loading' && source.diffs.files.length > 0 && <span>Listing more…</span>}
         {source.total > FILES_CAP && <a className="github-files__cap" href={`${pr.url}/files`} target="_blank" rel="noreferrer">GitHub lists the first {FILES_CAP.toLocaleString()}: the rest on GitHub</a>}
         {newer && <button type="button" className="github-files__reload" onClick={reload}>Pushed to since: Reload</button>}
+        {view === 'files' && source.diffs.files.length > 1 && <DiffTreeToggle open={tree.open} onToggle={tree.toggle} />}
         {source.diffs.files.length > 0 && <DiffWrapToggle onError={setWrapFailed} />}
       </div>
       {wrapFailed && <div className="github-pane__problem github-files__problem superego-selectable" role="alert">{wrapFailed}</div>}
@@ -157,7 +159,7 @@ export function FilesTab({ machine: entry, thread, pr }: { machine: MachineEntry
 }
 
 /** Its files and their diffs, drawn by the kit: GitHub's link where it doesn't show a diff, comments at their lines. */
-function Diffs({ source, pr }: { source: FilesSource; pr: PrDetail }) {
+function Diffs({ source, pr, tree }: { source: FilesSource; pr: PrDetail; tree: boolean }) {
   const comments = useMemo(() => {
     const by = new Map<string, ReviewComment[]>()
     for (const c of pr.comments) (by.get(c.path) ?? by.set(c.path, []).get(c.path)!).push(c)
@@ -179,7 +181,7 @@ function Diffs({ source, pr }: { source: FilesSource; pr: PrDetail }) {
     .filter((c) => !c.outdated && c.line)
     .map((c): DiffAnnotation<ReviewComment> => ({ side: c.side === 'LEFT' ? 'old' : 'new', line: c.line!, data: c })), [comments])
   const renderAnnotation = useCallback((comment: ReviewComment) => <Comment comment={comment} />, [])
-  return <DiffFilesView<ChangedFile, ReviewComment> files={source.diffs} more={source.more} onMore={onMore} note={note} extra={extra} annotations={annotations} renderAnnotation={renderAnnotation} />
+  return <DiffFilesView<ChangedFile, ReviewComment> files={source.diffs} more={source.more} onMore={onMore} note={note} extra={extra} annotations={annotations} renderAnnotation={renderAnnotation} tree={tree} />
 }
 
 /** An unresolved review comment, at its line: who, what, and its thread on GitHub. */
