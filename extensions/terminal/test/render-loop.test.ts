@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Demand-driven rendering and native resource teardown for ghostty-web (patches/ghostty-web@0.4.0.patch).
+// Demand-driven rendering and native resource teardown for ghostty-web (patches/ghostty-web@0.4.0-next.3.gc7e37fb.patch).
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Ghostty, Terminal } from 'ghostty-web'
 

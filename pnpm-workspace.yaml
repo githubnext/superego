@@ -41,5 +41,6 @@ overrides:
 patchedDependencies:
   '@base-ui/react@1.9.0': patches/@base-ui__react@1.9.0.patch
   '@earendil-works/pi-durable@1.11.0': patches/@earendil-works__pi-durable@1.11.0.patch
-  ghostty-web@0.4.0: patches/ghostty-web@0.4.0.patch
+  # Upstream's build of 0.4.0 and three fixes: 0.4.0 itself leaves Device Attributes unanswered, which fish waits for.
+  ghostty-web@0.4.0-next.3.gc7e37fb: patches/ghostty-web@0.4.0-next.3.gc7e37fb.patch
   happy-dom@21.0.4: patches/happy-dom@21.0.4.patch

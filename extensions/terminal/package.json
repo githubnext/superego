@@ -16,7 +16,7 @@
     "@superegotools/protocol": "workspace:*",
     "@superegotools/app": "workspace:*",
     "@superegotools/ui": "workspace:*",
-    "ghostty-web": "0.4.0"
+    "ghostty-web": "0.4.0-next.3.gc7e37fb"
   },
   "peerDependencies": {
     "react": "^19"

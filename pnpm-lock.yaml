@@ -177,7 +177,7 @@ pnpmfileChecksum: sha256-IGR+5r5dDJ0xOYoO4D+qdoZ3wgkImwUFcoDr5EiGBLY=
 patchedDependencies:
   '@base-ui/react@1.9.0': ec1221bddf19669c1cd9088ce3d8f6c82b27911a68f118ba96d0a6d53ae3d568
   '@earendil-works/pi-durable@1.11.0': e17e597db87408f7c532c20e3ab3aedd05e630c4fdfc6f57490dbdd529508ec0
-  ghostty-web@0.4.0: f56a5b05d601f38a7a8196dc404debafe6fab09ce8c2055200ef7520242dc523
+  ghostty-web@0.4.0-next.3.gc7e37fb: 1452770c907d562d61dd50915e20dba008234026c7df11960cc767da1c665ca2
   happy-dom@21.0.4: 073ba7570959a39dfbfa04a84dbbd1f05f61b2452b9bcad99ce7ecf307496907
 
 importers:
@@ -1136,8 +1136,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/ui
       ghostty-web:
-        specifier: 0.4.0
-        version: 0.4.0(patch_hash=f56a5b05d601f38a7a8196dc404debafe6fab09ce8c2055200ef7520242dc523)
+        specifier: 0.4.0-next.3.gc7e37fb
+        version: 0.4.0-next.3.gc7e37fb(patch_hash=1452770c907d562d61dd50915e20dba008234026c7df11960cc767da1c665ca2)
     devDependencies:
       '@superegotools/sdk':
         specifier: workspace:*
@@ -3132,8 +3132,8 @@ packages:
     resolution: {integrity: sha512-sTSfBjoXBp89JvIKIefqw7U2CCebsc74kiY6awiGogKtoSGbgjYE/G/+l9sF3MWFPNc9IcoOC4ODfKHfxFmp0g==}
     engines: {node: '>= 0.4'}
 
-  ghostty-web@0.4.0:
-    resolution: {integrity: sha512-0puDBik2qapbD/QQBW9o5ZHfXnZBqZWx/ctBiVtKZ6ZLds4NYb+wZuw1cRLXZk9zYovIQ908z3rvFhexAvc5Hg==}
+  ghostty-web@0.4.0-next.3.gc7e37fb:
+    resolution: {integrity: sha512-TCXUaJQ/sxaDTsTJtYPjG9REYTzCYYtnykhtOAX78cdYk8z89l5F5LK4f0QGehJ+LKQevmIfKkvZcHInasoJtw==}
 
   google-auth-library@10.9.1:
     resolution: {integrity: sha512-i1ydyHrqcIxXkWh/uBmVkzCvIuq5yiK2ATndIe5XxKholrG/MTYP9xGYka4sQhrbIAgGjL2B6NOE7rFaiF3fXw==}
@@ -5866,7 +5866,7 @@ snapshots:
       dunder-proto: 1.0.1
       es-object-atoms: 1.1.2
 
-  ghostty-web@0.4.0(patch_hash=f56a5b05d601f38a7a8196dc404debafe6fab09ce8c2055200ef7520242dc523): {}
+  ghostty-web@0.4.0-next.3.gc7e37fb(patch_hash=1452770c907d562d61dd50915e20dba008234026c7df11960cc767da1c665ca2): {}
 
   google-auth-library@10.9.1:
     dependencies:
