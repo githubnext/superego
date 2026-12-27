@@ -15,11 +15,11 @@ import { renameIn } from './renamed.ts'
 import { titleOf } from './names.ts'
 import type { InstalledHost } from './installed.ts'
 import type { ProfileHost } from './profile-host.ts'
-import { currentRef, findProfile, whoseProfile, type ProfileRef } from './profiles.ts'
+import { checkProfileModel, currentRef, findProfile, NATIVE_AGENT, whoseProfile, type ProfileRef } from './profiles.ts'
 import { lastRun, newsWalk, noteRecap, recapOf, startsRun } from './recap.ts'
 import { failureKind } from './request-budget.ts'
 import { pickModel, runCompletion, type Completion, type CompletionRequest } from './complete.ts'
-import { isBundledLeadRole, LEAD_COMPATIBLE_KINDS, resolveThreadModelChange } from './runtime-resolution.ts'
+import { resolveThreadModelChange } from './runtime-resolution.ts'
 import { replayAnswers } from './replay.ts'
 import { archivedOf, archiveInfoOf, catalogEntryOf, createThreadArchive, archiveStale, isArchived, upgradeArchive } from './thread-archive.ts'
 import { createThreadGate } from './thread-gate.ts'
@@ -1077,8 +1077,14 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     const ref = name ? findProfile(m.meta.cwd, profileSources.roots(), name) : name === undefined ? await profiles.defaultRefFor(m.meta.cwd) : undefined
     // Checked (and allowed) now, as a new thread's is: a thread isn't left with one it can't run.
     const loaded = ref ? await profiles.profileOf(ref) : undefined
-    const pinnedKind = typeof loaded?.spec.agent === 'string' && loaded.spec.agent ? loaded.spec.agent : undefined
-    const kind = pinnedKind ?? (isBundledLeadRole(ref, loaded) && m.meta.agent && LEAD_COMPATIBLE_KINDS.has(m.meta.agent) ? m.meta.agent : undefined)
+    const { kind: profileModelKind, allowed, conflict } = checkProfileModel(loaded?.spec, extensions.kindModel, extensions.kindTitle)
+    if (conflict) throw new RpcError('invalid', `The ${ref!.name} profile's model ${conflict}`)
+    const currentRuntime = m.meta.agent ?? NATIVE_AGENT
+    const kind = loaded?.spec.model
+      ? profileModelKind
+      : allowed.includes(currentRuntime)
+        ? m.meta.agent
+        : (allowed.includes(NATIVE_AGENT) ? undefined : allowed[0])
     const was = m.meta.profile
     if (was?.dir === ref?.dir) return ref ?? null
     const moving = kind !== m.meta.agent

@@ -220,9 +220,10 @@ export function createThreadStart({
     const root = checkout?.root ?? dir
     await host.projects.discover(root).catch((error: Error) => console.error(`Projects: looking at ${root}: ${error.message}`))
     const project = host.projects.at(root)
-    // Expose the resolved external agent kind on `draft.profile.spec` (without mutating `loaded.spec`) so vendor
-    // adapters' `starting` hooks initialize per-thread state and project-config trust checks for flexible roles too.
-    const draftSpec = loaded ? (kind && !loaded.spec.agent ? { ...loaded.spec, agent: kind } : loaded.spec) : undefined
+    // Expose the resolved single external agent kind on `draft.profile.spec` (without mutating `loaded.spec`) so vendor
+    // adapters' `starting` hooks always see a single `agent` string (or none for native).
+    const { agent: _, ...restSpec } = loaded?.spec ?? {}
+    const draftSpec = loaded ? (kind ? { ...restSpec, agent: kind } : restSpec) : undefined
     const draft: ThreadDraft = {
       cwd: dir, root, ...(checkout ? { checkout } : {}), ...(project ? { project } : {}), title: title?.trim() ?? '',
       ...(prompt ? { prompt } : {}), ...(parent ? { parent } : {}), ...(parentAt ? { parentAt: { ...parentAt } } : {}), ...(ref && draftSpec ? { profile: { ref, spec: draftSpec } } : {}),

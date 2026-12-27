@@ -13,7 +13,7 @@ import type { ExtensionHost } from './extension-host.ts'
 import { defineAction } from './extension.ts'
 import type { Host, ThreadMeta } from './host.ts'
 import {
-  allUserProfiles, broughtBy, currentRef, DEFAULT_PROFILE, defaultProfile, findDefault, findProfile, hashProfile, isProfileDir, listedFiles, listProfiles, loadProfile, profileModule, uiFiles,
+  allUserProfiles, broughtBy, checkProfileModel, currentRef, DEFAULT_PROFILE, defaultProfile, findDefault, findProfile, hashProfile, isProfileDir, listedFiles, listProfiles, loadProfile, profileModule, uiFiles,
   shadowing, userProfiles, type LoadedProfile, type ProfileDaemonExtension, type ProfileRef,
 } from './profiles.ts'
 import { projectRootOf } from './git.ts'
@@ -257,6 +257,8 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
       if (!extensions.known(name)) loaded.problems.push(`load: ${name} isn't an extension here`)
       else if (!extensions.loadsOnRequest(name)) loaded.problems.push(`load: ${name} is in every thread from the start already`)
     }
+    const modelCheck = checkProfileModel(loaded.spec, extensions.kindModel, extensions.kindTitle)
+    if (modelCheck.conflict) loaded.problems.push(`model: ${modelCheck.conflict}`)
     for (const problem of loaded.problems) console.error(`Profile ${ref.name}: ${problem}`)
     return loaded
   }
