@@ -1,4 +1,4 @@
-# Superego on iPhone
+# Superego on iPhone and iPad
 
 The app is an XcodeGen project in `ios/`, not a new web client. It runs against **one**
 Web access address: the first run asks for a hostname or HTTPS origin, and every launch
@@ -70,6 +70,14 @@ and operation. There is no generic native command or URL opener. An address the 
 is not proof of server identity: require independent approval before adding sensitive calls.
 Older daemons still get native link handling; the JS API requires serving the updated UI.
 
+## iPad
+
+The same app, universal (`TARGETED_DEVICE_FAMILY: '1,2'`). On iPad it takes every orientation and
+doesn't require full screen, so Split View, Slide Over and Stage Manager size its window freely; the
+page lays itself out by the window's width (`media.ts`), as in a browser. The web view asks for the
+mobile page (`preferredContentMode = .mobile`): an iPad web view otherwise asks for the desktop one,
+posing as a Mac. The one 1024px universal AppIcon covers iPad's sizes.
+
 ## Push notifications (design only)
 
 Start with one personal daemon as the APNs provider, not a
@@ -132,7 +140,11 @@ Check the page runs under the status bar and home indicator with its own padding
 status bar text reads in light and dark. Tap a web link and a new-window link; return and
 check the thread is intact. Try a failed load and Retry, switch addresses from the icon's
 Change Address, relaunch into the chosen one and verify pairing persists. Simulator networking
-may differ from the phone VPN: the simulator may not reach `*.ts.net` addresses at all. Linux checks do not compile Swift or exercise WebKit.
+may differ from the phone VPN: the simulator may not reach `*.ts.net` addresses at all.
+On iPad (an iPad mini and an 11" and 13" iPad Pro or Air simulator), also turn it through all four
+orientations, open it in Split View at a third, a half and two thirds, in Slide Over and in a Stage Manager window
+resized by its corner, and check the page fills the window with the composer above the on-screen keyboard, the
+floating keyboard and a hardware keyboard. Linux checks do not compile Swift or exercise WebKit.
 
 ### TestFlight
 

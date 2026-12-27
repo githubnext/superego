@@ -46,7 +46,7 @@ export type SuperegoBridge = {
   /** Set in a browser (the daemon's Web access), where there is no desktop: no machines to add, no folders to pick. */
   web?: boolean
   /**
-   * Only inside the iPhone window: what its native side offers that a page can't do itself. Nothing yet beyond
+   * Only inside the iOS app's window (iPhone and iPad): what its native side offers that a page can't do itself. Nothing yet beyond
    * naming it (`capabilities`); external links use normal browser navigation, and the page closes the keyboard by
    * `blur()`, as in a browser.
    */

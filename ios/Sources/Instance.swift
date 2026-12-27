@@ -47,6 +47,9 @@ private struct Page: UIViewRepresentable {
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.addScriptMessageHandler(context.coordinator, contentWorld: .page, name: "superegoIOS")
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        // The page as on an iPhone, on an iPad too: an iPad web view otherwise asks for desktop sites, posing as a Mac
+        // and scaling the page to fit. The page lays itself out by its width alone (media.ts), at any window's size.
+        configuration.defaultWebpagePreferences.preferredContentMode = .mobile
         let view = WKWebView(frame: .zero, configuration: configuration)
         // No automatic insets: env(safe-area-inset-*) reports the real ones and the page applies them once.
         view.scrollView.contentInsetAdjustmentBehavior = .never

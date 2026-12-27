@@ -7,6 +7,7 @@
 - Lead follows your project's checks instead of requiring a full run before every push, and alerts you when CI fails.
 - Lead no longer blocks landing just because a lane describes a check it changed or says it skipped.
 - On a phone, Settings → Remote & Access no longer runs off the screen sideways: a long address is cut short and long errors wrap.
+- The iOS app runs on iPad, in any orientation and in Split View, Slide Over and Stage Manager.
 - Agents are told which panes are open only with messages you send from a window, and no longer with each message about the Lead board, which is always open.
 
 ## 0.22.0

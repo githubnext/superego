@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// The app's one connection: the first saved address, opened straight away; asked for on first run.
 /// Other saved addresses live in the Addresses sheet (the icon's Change Address action, or a failed load's screen).
@@ -119,7 +120,7 @@ private struct Addresses: View {
                             save(remaining)
                         }
                     } footer: {
-                        Text("Removing an address doesn’t revoke this iPhone’s access. Revoke it in Web access on the daemon.")
+                        Text("Removing an address doesn’t revoke this \(UIDevice.current.localizedModel)’s access. Revoke it in Web access on the daemon.")
                     }
                 }
                 AddressField(connect: use)
