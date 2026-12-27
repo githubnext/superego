@@ -308,8 +308,13 @@
   .sc__zoom button { font-size: 15px; }
   .sc__tools { left: 50%; top: auto; bottom: calc(var(--sc-foot, 0px) + 24px + env(safe-area-inset-bottom)); transform: translateX(-50%); flex-direction: row; }
   .sc__tools[data-edge="top"] { top: 112px; bottom: auto; }
-  @container sc (max-width: 599px) { .sc__step + .sc__tools[data-edge="top"] { top: 166px; } }
   .sc__tools:is([data-edge="left"], [data-edge="right"]) { left: 12px; top: clamp(248px, 50%, calc(100% - var(--sc-foot, 0px) - 156px)); bottom: auto; transform: translateY(-50%); flex-direction: column; }
+  @container sc (max-width: 599px) {
+    .sc__step + .sc__tools[data-edge="top"] { top: 166px; }
+    /* With the keyboard up, tuck the tools between the stepper and the prompt. */
+    .sc__step:has(+ .sc__tools[data-short]) { top: 106px; }
+    .sc__step + .sc__tools[data-short] { top: 152px; bottom: auto; }
+  }
   .sc__tools[data-edge="right"] { left: auto; right: 12px; }
   .sc__tools button, .sc__zoom button, .sc__grip { display: grid; place-items: center; min-width: 44px; height: 44px; border-radius: 24px; }
   .sc__tools svg { width: 22px; height: 22px; stroke-width: 1; }

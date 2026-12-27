@@ -5,7 +5,7 @@
 // pinch stays off the page; and words picked in the drawer by a finger (no mouseup) can be commented on.
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Board, pinchView, type BoardProps, type View } from '../src/board.tsx'
 import { EMPTY, type Canvas, type Frame, type Pos } from '../src/shared.ts'
 
@@ -301,9 +301,68 @@ it('drops cancelled Pencil pins and ink, then accepts a pinch and a fresh Pencil
   expect(marked).toEqual([['r1a', { kind: 'ellipse', x: 0.1, y: 0.1, w: 0.3, h: 0.3 }]])
 })
 
+const click = (label: string) => act(() => board().querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!.click())
+function press(key: string, metaKey = false) {
+  const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, metaKey })
+  act(() => { board().dispatchEvent(event) })
+  return event
+}
+
+it('drops selections on entering, stepping and leaving Review and consumes its Escape', () => {
+  const onRemove = vi.fn(), escaped = vi.fn()
+  mount({ onRemove })
+  drag(item('f:r1a'), 1, [50, 50], [])
+  click('Review stepper')
+  expect(selected()).toBe(0)
+  drag(item('f:r1a'), 1, [50, 50], [], 'mouse')
+  expect(selected()).toBe(1)
+  click('Next frame')
+  press('ArrowRight')
+  press('Enter')
+  press('Delete')
+  expect(placed).toEqual([])
+  expect(board().querySelector('.sc-focus')).toBeNull()
+  expect(onRemove).not.toHaveBeenCalled()
+  press('a', true)
+  expect(selected()).toBe(1)
+  document.body.addEventListener('keydown', escaped, { once: true })
+  expect(press('Escape').defaultPrevented).toBe(true)
+  expect(escaped).not.toHaveBeenCalled()
+  expect(board().querySelector('.sc__step')).toBeNull()
+  expect(selected()).toBe(0)
+  press('Escape')
+  expect(escaped).toHaveBeenCalledOnce()
+  press('a', true)
+  expect(selected()).toBeGreaterThan(1)
+  click('Review stepper')
+  expect(selected()).toBe(0)
+})
+
+it('does not reopen a stroke saved after stepping away', async () => {
+  mount({ onMark: async () => 'm', canvas: { ...canvas, marks: [{ id: 'm', on: 'r1a', status: 'pending', at: 0,
+    shape: { kind: 'pen', points: [[0, 0], [1, 1]] } }] } })
+  click('Review stepper')
+  pick('Pen')
+  drag(item('f:r1a'), 1, [20, 20], [[50, 50]])
+  click('Next frame')
+  await act(async () => {})
+  expect(board().querySelector('[data-sc-mark].is-selected')).toBeNull()
+})
+
+it('does not delete a pending mark left behind by Review', () => {
+  const onUnmark = vi.fn()
+  mount({ onUnmark, canvas: { ...canvas, marks: [{ id: 'm', on: 'r1a', status: 'pending', at: 0,
+    shape: { kind: 'ellipse', x: 0, y: 0, w: 1, h: 1 } }] } })
+  click('Review stepper')
+  drag(board().querySelector('[data-sc-mark]')!, 1, [50, 0], [], 'mouse')
+  expect(board().querySelector('[data-sc-mark].is-selected')).not.toBeNull()
+  click('Next frame')
+  press('Backspace')
+  expect(onUnmark).not.toHaveBeenCalled()
+})
+
 it('reviews in place on just this board, retaining the tool and returning to the overview', () => {
   mount()
-  const click = (label: string) => act(() => board().querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!.click())
   const step = () => board().querySelector('.sc__step b')?.textContent
   expect(step()).toBeUndefined()
   pick('Pen')
@@ -348,4 +407,21 @@ it('parks the touch tools by their grip, restoring the original edge if capture 
   fire(grip, 'pointercancel', 2, 400, 60)
   expect(edge()).toBe('left')
   close(view(), START)
+})
+
+it('temporarily lays a parked side dock across a keyboard-shortened board', () => {
+  const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(320)
+  try {
+    mount()
+    const grip = board().querySelector<HTMLElement>('.sc__grip')!
+    grip.setPointerCapture = () => {}
+    board().getBoundingClientRect = () => new DOMRect(0, 0, 800, 320)
+    fire(grip, 'pointerdown', 1, 300, 270)
+    fire(grip, 'pointermove', 1, 790, 150)
+    fire(grip, 'pointerup', 1, 790, 150)
+    expect(grip.parentElement!.dataset.edge).toBe('top')
+    pick('Pen')
+  } finally {
+    height.mockRestore()
+  }
 })

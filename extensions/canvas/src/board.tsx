@@ -262,16 +262,23 @@ export function Board(props: BoardProps) {
   const a = useMemo(() => arrange(canvas, heights), [canvas, heights])
 
   const box = useRef<HTMLDivElement>(null)
-  const [edge, setEdge] = useState<DockEdge>('bottom')
+  const [parked, setParked] = useState<DockEdge>('bottom')
   const [review, setReview] = useState<{ id: string; overview: View }>()
-  const [size, setSize] = useState({ w: 0, h: 0 })
+  const currentReview = useRef(review)
+  currentReview.current = review
+  const [size, setSize] = useState({ w: 0, h: 0, foot: 0 })
+  // Keep the parked edge while the keyboard is up. A side needs 112 above, six 44px targets, 8 padding and 20 below.
+  const room = size.h - size.foot
+  const side = parked === 'left' || parked === 'right'
+  const edge = size.h && side && room < 404 ? 'top' : parked
   useLayoutEffect(() => {
     const el = box.current
     if (!el) return
     const prompt = el.querySelector<HTMLElement>('.sc-gen')
     const read = () => {
-      el.style.setProperty('--sc-foot', `${prompt?.offsetHeight ?? 0}px`)
-      setSize({ w: el.clientWidth, h: el.clientHeight })
+      const foot = prompt?.offsetHeight ?? 0
+      el.style.setProperty('--sc-foot', `${foot}px`)
+      setSize({ w: el.clientWidth, h: el.clientHeight, foot })
     }
     read()
     const o = new ResizeObserver(read)
@@ -301,14 +308,12 @@ export function Board(props: BoardProps) {
 
   // Fit between the navigation and the prompt, leaving room on whichever edge holds the touch tools.
   const clear = useCallback((): Rect => {
-    const board = box.current
     const touch = window.matchMedia?.('(any-pointer: coarse)').matches
     if (!touch && !review && size.w >= NARROW) return { x: FIT_PAD, y: FIT_PAD, w: size.w - FIT_PAD * 2, h: size.h - FIT_PAD * 2 - FIT_FOOT }
-    const foot = board?.querySelector<HTMLElement>('.sc-gen')?.offsetHeight ?? 0
     const x = !touch || edge === 'left' ? 76 : 16
     const y = (touch || review ? 136 : 112) + (review && size.w < NARROW ? 54 : 0) + (touch && edge === 'top' ? 64 : 0)
     const right = touch && edge === 'right' ? 76 : 16
-    const bottom = foot + (touch && edge === 'bottom' ? 88 : 24)
+    const bottom = size.foot + (touch && edge === 'bottom' ? 88 : 24)
     return { x, y, w: size.w - x - right, h: size.h - y - bottom }
   }, [size, edge, review])
   const roomy = useMemo(() => { const c = clear(); return c.w > 40 && c.h > 40 }, [clear])
@@ -448,7 +453,12 @@ export function Board(props: BoardProps) {
     onPointerDown: down, onPointerMove: move, onPointerUp: up, onPointerLost: lost, onFreeKey: freeKey,
   } = useBoardGestures({
     box, canvas, a, heights, view, size, tool, panning, snap, selected, ours, toWorld,
-    setView, setSelected, setMarkSel, setPinDraft, setOpenPin, setFocus, setToast, openNote, place, onMark: props.onMark,
+    setView, setSelected, setMarkSel, setPinDraft, setOpenPin, setFocus, setToast, openNote, place,
+    // A saved stroke can return after the user has stepped away. Don't select or open it then.
+    onMark: async (on, shape) => {
+      const id = await props.onMark(on, shape)
+      return currentReview.current === review ? id ?? undefined : undefined
+    },
   })
 
   function setTool(next: Tool) {
@@ -505,19 +515,20 @@ export function Board(props: BoardProps) {
   const frames = useMemo(() => a.items.filter((i): i is Extract<Item, { kind: 'frame' }> => i.kind === 'frame'), [a])
   const ordered = useMemo(() => frames.map((f) => f.frame), [frames])
   const reviewing = review && frames.length > 1 ? frames.find((f) => f.id === review.id) : undefined
-  function stopReview() {
-    if (review) setView(review.overview)
-    setReview(undefined)
-  }
-  function showFrame(id: string) {
+  function reviewFrame(id?: string) {
+    resetGesture()
+    setSelected(new Set())
+    setMarkSel(undefined)
     setOpenPin(undefined)
-    setReview({ id, overview })
+    setPinDraft(undefined)
+    if (!id) setView(overview)
+    setReview(id ? { id, overview } : undefined)
   }
-  const step = reviewing && frameNavigation(ordered, reviewing.frame, showFrame)
+  const step = reviewing && frameNavigation(ordered, reviewing.frame, reviewFrame)
   // Only fit on a step, not as the user pans or annotates the frame.
   useLayoutEffect(() => {
     if (reviewing) fitTo(reviewing.rect, 2)
-    else if (review) stopReview()
+    else if (review) reviewFrame()
   }, [reviewing?.id])
   const selectedFrames = useMemo(() => frames.filter((f) => selected.has(f.key)), [frames, selected])
   const selectedFrameObjects = useMemo(() => selectedFrames.map((f) => f.frame), [selectedFrames])
@@ -539,7 +550,7 @@ export function Board(props: BoardProps) {
     if (!ours(e) || inField(e) || freeKey(e)) return
     if (e.key === ' ') { setSpace(true); e.preventDefault(); return }
     const mod = e.metaKey || e.ctrlKey
-    if (mod && e.key === 'a') { setSelected(new Set(a.items.map((i) => i.key))); e.preventDefault(); return }
+    if (mod && e.key === 'a') { setSelected(new Set(reviewing ? [reviewing.key] : a.items.map((i) => i.key))); e.preventDefault(); return }
     if (mod || e.altKey) return
 
     const lower = e.key.toLowerCase()
@@ -550,8 +561,12 @@ export function Board(props: BoardProps) {
       if (lower === 'g') { setGrid(!grid); e.preventDefault(); return }
     }
     if (e.key === 'Escape') {
+      if (reading || review || selected.size || markSel || pinDraft || tool !== 'select') {
+        e.preventDefault()
+        e.stopPropagation()
+      }
       if (reading) { setReading(undefined); return }
-      if (review) { stopReview(); return }
+      if (review) { reviewFrame(); return }
       setTool('select'); setSelected(new Set()); setMarkSel(undefined); setPinDraft(undefined)
       return
     }
@@ -814,8 +829,8 @@ export function Board(props: BoardProps) {
         </div>
       )}
 
-      <div className="sc__tools" data-edge={edge} role="toolbar" aria-label="Tools" data-sc-stop>
-        <DockGrip edge={edge} onDock={setEdge} />
+      <div className="sc__tools" data-edge={edge} data-short={room < 242 || undefined} role="toolbar" aria-label="Tools" data-sc-stop>
+        <DockGrip edge={parked} onDock={setParked} />
         {TOOLS.map((t) => (
           <button key={t.id} type="button" className={tool === t.id ? 'is-on' : ''} aria-pressed={tool === t.id}
             title={`${t.label} (${t.key})`} aria-label={t.label} aria-keyshortcuts={t.key} onClick={() => setTool(t.id)}>{t.icon}<kbd className="sc__key" aria-hidden>{t.key}</kbd></button>
@@ -824,7 +839,7 @@ export function Board(props: BoardProps) {
 
       <div className="sc__zoom" data-sc-stop>
         {frames.length > 1 && <button type="button" className={`sc__review sc__toggle${review ? ' is-on' : ''}`} aria-pressed={Boolean(review)} aria-label="Review stepper" title="Review stepper"
-          onClick={() => review ? stopReview() : showFrame((selectedFrames[0] ?? frames[0]!).id)}>{svg(<path d="M3 5 1 8l2 3m10-6 2 3-2 3M5 3h6v10H5z" />)}</button>}
+          onClick={() => reviewFrame(review ? undefined : (selectedFrames[0] ?? frames[0]!).id)}>{svg(<path d="M3 5 1 8l2 3m10-6 2 3-2 3M5 3h6v10H5z" />)}</button>}
         <button type="button" aria-label="Zoom out" onClick={() => zoomBy(1 / 1.25)}>−</button>
         <button type="button" className="sc__pct" title={`Fit (${keyLabel('shift+1')})`} onClick={fit}>{Math.round(view.z * 100)}%</button>
         <button type="button" aria-label="Zoom in" onClick={() => zoomBy(1.25)}>+</button>
