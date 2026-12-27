@@ -12,28 +12,78 @@ function write(path: string, text = '') {
   mkdirSync(join(cwd, dirname(path)), { recursive: true })
   writeFileSync(join(cwd, path), text)
 }
-function checkout() {
+function checkout(setup?: () => void) {
   cwd = mkdtempSync(join(tmpdir(), 'check-'))
   for (const file of ['scripts/check.ts', 'scripts/check-diff.ts', 'app/test/smoke/areas.mjs']) write(file, readFileSync(join(root, file), 'utf8'))
+  write('app/tsconfig.json', '{}')
   write('packages/app/tsconfig.json', '{}')
+  write('packages/app/test/release.test.ts', `import '../src/release.ts'`)
   write('packages/app/test/app-window.test.ts')
   write('packages/protocol/src/index.ts')
   for (let i = 0; i < 40; i++) write(`packages/protocol/test/${i}.test.ts`, `import '../src/index.ts'`)
+  setup?.()
   for (const args of [['init', '-q', '-b', 'main'], ['add', '.'], ['commit', '-qm', 'base']]) execFileSync('git', args, { cwd })
 }
 function plan() {
   return execFileSync(process.execPath, ['scripts/check-diff.ts', '--plan'], { cwd, encoding: 'utf8' })
 }
 
-it('keeps app checks local, including prerequisites but not the whole first phase for restart', () => {
+it.each(['restart', 'lifecycle', 'command-line'])('checks the desktop consumer and exercises %s on a fresh process', (name) => {
   checkout()
-  write('packages/app/src/main/restart.ts')
+  write(`packages/app/src/main/${name}.ts`)
+  const output = plan()
+  expect(output).toContain('pnpm typecheck app packages/app:')
+  expect(output).toContain('pnpm smoke restart: including prerequisites: threads, restart')
+})
+
+it('keeps test-only edits local', () => {
+  checkout()
   write('packages/app/test/new.test.ts')
   const output = plan()
   expect(output).toContain('pnpm typecheck packages/app:')
   expect(output).toContain('pnpm test packages/app/test/new.test.ts:')
-  expect(output).toContain('pnpm smoke session: including prerequisites: threads, panes, session')
-  expect(output).toContain('reopen requires')
+  expect(output).not.toContain('pnpm smoke')
+})
+
+it.each(['release', 'release-checks'])('runs release tests for %s alone', (name) => {
+  checkout()
+  write(`app/scripts/${name}.ts`)
+  const output = plan()
+  expect(output).toContain(name === 'release' ? 'pnpm typecheck app:' : 'pnpm typecheck app packages/app:')
+  expect(output).toContain('pnpm test packages/app/test/release.test.ts:')
+  expect(output).not.toContain('pnpm smoke')
+})
+
+it('checks release helpers without starting Electron', () => {
+  checkout()
+  write('packages/app/src/release.ts')
+  const output = plan()
+  expect(output).toContain('pnpm typecheck app packages/app:')
+  expect(output).toContain('pnpm test packages/app/test/release.test.ts:')
+  expect(output).not.toContain('pnpm smoke')
+})
+
+it('checks extension consumers including type-only imports without running type-only tests', () => {
+  checkout(() => {
+    for (const dir of ['extensions/example', 'evals']) write(`${dir}/tsconfig.json`, '{}')
+    write('extensions/example/src/shared.ts')
+    write('extensions/example/src/ui.ts')
+    write('evals/example.ts', `import '../extensions/example/src/ui.ts'`)
+    write('packages/app/test/example.test.ts', `import type { T } from '../../../extensions/example/src/shared.ts'`)
+  })
+  write('extensions/example/src/shared.ts', 'export type T = string')
+  const output = plan()
+  expect(output).toContain('pnpm typecheck evals extensions/example packages/app:')
+  expect(output).not.toContain('pnpm test')
+})
+
+it('falls back to workspace types for extensions re-exported by a shared library', () => {
+  checkout(() => {
+    write('extensions/example/tsconfig.json', '{}')
+    write('packages/sdk/src/index.ts', `export type { T } from '../../../extensions/example/src/shared.ts'`)
+  })
+  write('extensions/example/src/shared.ts', 'export type T = string')
+  expect(plan()).toContain('pnpm typecheck:')
 })
 
 it('checks shared types, samples broad fan-out and always includes changed tests', () => {
@@ -58,7 +108,7 @@ it('reports both concurrent failures and still runs the targeted smoke', () => {
   const env = { ...process.env, PATH: `${cwd}:${process.env.PATH}`, SUPEREGO_CHECK_SLOT: '' }
   const result = spawnSync(process.execPath, ['scripts/check-diff.ts'], { cwd, env, encoding: 'utf8' })
   expect(result.status).toBe(1)
-  expect(result.stdout).toContain('FAIL pnpm typecheck packages/app (exit 3)')
+  expect(result.stdout).toContain('FAIL pnpm typecheck app packages/app (exit 3)')
   expect(result.stdout).toContain('FAIL pnpm test packages/app/test/app-window.test.ts (exit 4)')
   expect(result.stdout).toContain('pass pnpm smoke threads panes generation')
   expect(result.stdout).toContain('2 of 3 failed')

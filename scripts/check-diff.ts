@@ -7,9 +7,9 @@
 //
 // Leaf projects check their own types. Shared code checks the workspace. Follow two imports to tests, sampling
 // broad fan-out (the window and daemon harnesses reach nearly everything). Smoke exercises the affected areas,
-// not the whole app: even reopen alone needs every first-phase area. Full coverage belongs to the release gate.
+// not the whole app. Full coverage belongs to the release gate.
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { basename, dirname, join, relative } from 'node:path'
 import { AREAS, resolveAreas } from '../app/test/smoke/areas.mjs'
 
@@ -60,6 +60,7 @@ for (const path of changed) {
   if (SHARED_RUNNER.some((re) => re.test(path))) {
     for (const test of boundaryTests) add(test, `shared test inputs: ${path}`)
   } else if (/^scripts\/check(-diff)?\.ts$/.test(path)) add('packages/cli/test/check.test.ts', path)
+  else if (/^app\/scripts\/release(-checks)?\.ts$/.test(path)) add('packages/app/test/release.test.ts', path)
   else if (path === 'CHANGELOG.md') add('packages/cli/test/repo-lint.test.ts', path)
   else testsFor(path)
   for (const area of smokeAreas(path)) why.smoke.set(area, [...why.smoke.get(area) ?? [], path])
@@ -115,7 +116,7 @@ function smokeAreas(path: string): string[] {
   if (path === 'pnpm-lock.yaml') return [...shared, 'author', 'oauth']
   if (!/^(app|packages\/app|packages\/protocol)\//.test(path) || /\.md$/.test(path) || /^packages\/[^/]+\/test\//.test(path)) return []
   // The app's own scripts besides its build, and app/test's other than the smoke's (look, showcase, profile): not smoke's.
-  if (/^app\/scripts\/(?!build\.ts$)/.test(path)) return []
+  if (path === 'packages/app/src/release.ts' || /^app\/scripts\/(?!build\.ts$)/.test(path)) return []
   const test = /^app\/test\/(.+)$/.exec(path)?.[1]
   if (test !== undefined) {
     const area = /^smoke\/([^/]+)\.mjs$/.exec(test)?.[1]
@@ -140,16 +141,22 @@ function project(path: string) {
   return dir && existsSync(join(root, dir, 'tsconfig.json')) ? dir : ''
 }
 const targets = new Set(why.typecheck.map(project))
+for (const path of why.typecheck) {
+  if (path.startsWith('packages/app/src/')) targets.add('app')
+  if (path === 'app/scripts/release-checks.ts') targets.add('packages/app')
+  if (/^extensions\/[^/]+\/src\//.test(path)) {
+    if (!existsSync(join(root, path))) targets.add('') // A deleted module no longer resolves in the graph.
+    for (const consumer of graph?.consumers.get(project(path)) ?? []) targets.add(consumer)
+  }
+}
 const projects = targets.has('') ? [] : [...targets].sort()
 if (why.typecheck.length) steps.push({ command: ['pnpm', 'typecheck', ...projects], why: `TypeScript changed: ${list(why.typecheck)}` })
 if (why.tests.size) steps.push({ command: ['pnpm', 'test', ...[...why.tests.keys()].sort()], why: [...why.tests].sort().map(([test, reason]) => `\n    ${test}: ${reason}`).join('') })
 if (why.smoke.size) {
-  // Reopen needs every first-phase area. Keep it when editing that smoke itself, unless that would run full smoke.
-  const reopen = why.smoke.get('reopen')
-  if (reopen && (!reopen.includes('app/test/smoke/reopen.mjs') || resolveAreas([...why.smoke.keys()]).length === AREAS.length)) {
-    deferred.push('reopen requires every first-phase area; checking session locally')
-    why.smoke.set('session', [...why.smoke.get('session') ?? [], ...reopen])
-    why.smoke.delete('reopen')
+  if (resolveAreas([...why.smoke.keys()]).length === AREAS.length) {
+    deferred.push('all smoke areas selected; leaving author and oauth to release')
+    why.smoke.delete('author')
+    why.smoke.delete('oauth')
   }
   const areas = AREAS.map((area) => area.name).filter((name) => why.smoke.has(name))
   steps.push({
@@ -197,10 +204,11 @@ process.exit(failed ? 1 : 0)
 
 // ---- The import graph ----
 
-/** Who imports each module, among the packages, extensions and profiles (what the tests can reach). */
+/** Who imports each module, and which projects consume each extension. */
 function loadGraph() {
-  const files = git('ls-files', '--cached', '--others', '--exclude-standard', '--', 'packages', 'extensions', 'profiles')
-    .split('\n').filter((file) => MODULE.test(file) && !file.includes('node_modules/') && existsSync(join(root, file)))
+  const paths = git('ls-files', '--cached', '--others', '--exclude-standard', '--', 'packages', 'extensions', 'profiles', 'evals', 'app')
+    .split('\n').filter((file) => file && !file.includes('node_modules/') && existsSync(join(root, file)))
+  const files = paths.filter((file) => MODULE.test(file))
   const sources = new Map<string, string>()
   const source = (file: string) => {
     let text = sources.get(file)
@@ -216,9 +224,10 @@ function loadGraph() {
   const aliases: Record<string, string> = {
     superego: 'packages/daemon/src/sdk-shim.ts', 'superego/ui': 'packages/sdk/src/runner/ui-with-dom.ts', 'superego/testing': 'packages/sdk/src/runner/testing-with-dom.ts',
   }
+  const modules = new Set(paths)
   const asFile = (path: string) => {
     for (const candidate of [path, path.replace(/\.js$/, '.ts'), path.replace(/\.js$/, '.tsx'), `${path}.ts`, `${path}.tsx`, `${path}/index.ts`, `${path}/index.tsx`]) {
-      if (existsSync(join(root, candidate)) && statSync(join(root, candidate)).isFile()) return candidate
+      if (modules.has(candidate)) return candidate
     }
   }
   const resolve = (specifier: string, importer: string) => {
@@ -229,19 +238,26 @@ function loadGraph() {
     const target = found && found.exports[`.${bare[2] ?? ''}`]
     return target ? asFile(join(found.dir, target)) : undefined
   }
-  // Static imports and re-exports, side-effect imports and import(): not `import type`/`export type` (gone as it runs).
+  // Static imports and re-exports, side-effect imports and import(). Type-only imports matter only to consumers.
   const IMPORT = /(?:^|[;\n}])\s*(?:import|export)\s+(type\s+)?(?:[^'";]*?\sfrom\s*)?['"]([^'"\n]+)['"]|\bimport\(\s*['"]([^'"\n]+)['"]\s*\)/g
+  const consumers = new Map<string, Set<string>>()
   const importers = new Map<string, Set<string>>()
   for (const file of files) {
     for (const match of source(file).matchAll(IMPORT)) {
-      if (match[1]) continue
       const target = resolve(match[2] ?? match[3]!, file)
       if (!target) continue
+      // Other projects (including tests and evals) consume extension sources, even via type-only imports.
+      if (target.startsWith('extensions/')) {
+        const extension = project(target)
+        if (!consumers.has(extension)) consumers.set(extension, new Set())
+        consumers.get(extension)!.add(project(file))
+      }
+      if (match[1]) continue
       if (!importers.has(target)) importers.set(target, new Set())
       importers.get(target)!.add(file)
     }
   }
-  return { importers, tests: files.filter((file) => TEST_FILE.test(file)), source }
+  return { importers, consumers, tests: files.filter((file) => TEST_FILE.test(file)), source }
 }
 
 function list(paths: string[]) {

@@ -20,8 +20,9 @@ app.commandLine.appendSwitch('host-resolver-rules', 'MAP plain.test 127.0.0.1')
 const phase = process.env.SUPEREGO_SMOKE_PHASE ?? 'first'
 // The areas smoke.sh was asked for, with what they need (smoke/areas.mjs): all of them, unless named.
 const asked = process.env.SUPEREGO_SMOKE_AREAS?.split(' ').filter(Boolean) ?? []
-const first = resolveAreas(asked).filter((name) => AREAS.find((area) => area.name === name).phase === 'first')
-const areas = Object.fromEntries(await Promise.all((phase === 'first' ? first : phase === 'reopen' ? ['reopen'] : []).map(async (name) =>
+const selected = phase === 'first' || phase === 'reopen'
+  ? resolveAreas(asked).filter((name) => AREAS.find((area) => area.name === name).phase === phase) : []
+const areas = Object.fromEntries(await Promise.all(selected.map(async (name) =>
   [name, (await import(`./smoke/${name}.mjs`)).default])))
 
 await openApp({ name: `smoke(${phase})`, timeout: 240_000, size: [1100, 760], shots: process.env.SUPEREGO_SMOKE_SHOTS, console: 'all', connected: phase !== 'generation' }, async (t) => {

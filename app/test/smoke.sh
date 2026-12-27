@@ -138,7 +138,7 @@ if has threads; then
   run_app env SUPEREGO_SMOKE_PHASE=first $ELECTRON test/smoke.mjs
   kill -0 "$(cat "$SUPEREGO_HOME/daemon.pid" 2>/dev/null)" 2>/dev/null || { echo "daemon did not outlive the app"; exit 1; }
 fi
-if has reopen; then run_app env SUPEREGO_SMOKE_PHASE=reopen $ELECTRON test/smoke.mjs; fi
+if has restart; then run_app env SUPEREGO_SMOKE_PHASE=reopen $ELECTRON test/smoke.mjs; fi
 # A daemon of another protocol generation in its place: it refuses the app, which offers to restart it all the same.
 if has generation; then
   pid=$(cat "$SUPEREGO_HOME/daemon.pid")

@@ -27,8 +27,9 @@ export const AREAS = [
   { name: 'remote', phase: 'first', needs: ['threads', 'settings'], paths: ['packages/app/src/renderer/profile-ui', 'packages/app/src/renderer/machine-', 'packages/app/src/main/forwards.ts'] },
   { name: 'outside', phase: 'first', needs: ['threads', 'settings'], paths: ['packages/app/src/renderer/sidebar/'] },
   { name: 'project', phase: 'first', needs: ['threads'] },
-  // Finds what the first phase left: its threads, the one window left open, the second machine.
-  { name: 'reopen', phase: 'reopen', needs: ['threads', 'profile', 'images', 'layout', 'panes', 'browser', 'permissions', 'session', 'settings', 'web', 'remote', 'outside', 'project'], paths: ['packages/app/src/main/restart.ts', 'packages/app/src/main/lifecycle.ts', 'packages/app/src/main/command-line.ts'] },
+  // Finds what the first phase left: its threads, the one window left open, the second machine’s project.
+  { name: 'reopen', phase: 'reopen', needs: ['session', 'remote', 'restart'] },
+  { name: 'restart', phase: 'reopen', needs: ['threads'], paths: ['packages/app/src/main/restart.ts', 'packages/app/src/main/lifecycle.ts', 'packages/app/src/main/command-line.ts'] },
   { name: 'generation', phase: 'generation', needs: ['threads'], paths: ['packages/app/src/main/service.ts'] },
   { name: 'owner', phase: 'owner', needs: ['threads'], paths: ['packages/app/src/main/owner.ts', 'packages/app/src/renderer/OwnerNotice.tsx'] },
   { name: 'author', phase: 'beside' },

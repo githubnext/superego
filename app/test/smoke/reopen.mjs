@@ -1,10 +1,7 @@
-// A fresh app process on the daemon that outlived the first: the threads, the one window left open and its state, the
-// second machine reconnected; a provider that rejects its key there; `superego <dir>` from a terminal; a restart back
-// onto the build as it is; and a window reloaded onto another build than the app's.
-import { app, BrowserWindow, net } from 'electron'
-import { execFileSync } from 'node:child_process'
-import { readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { home, notice, openNotice, openRow, rebuilt, restartOntoNewCode, row, STRAY } from './common.mjs'
+// A fresh app process on the daemon that outlived the first: threads, window state and the second machine.
+import { BrowserWindow } from 'electron'
+import { writeFileSync } from 'node:fs'
+import { home, notice, openNotice, openRow, row } from './common.mjs'
 
 export default async function reopen(t) {
   await t.until(`Boolean(${row('hello from smoke')})`, 'thread after reopen')
@@ -51,43 +48,6 @@ export default async function reopen(t) {
   await t.until(`!document.querySelector('.auth-notice') && !document.querySelector('.transcript__waiting') && document.querySelector('.transcript')?.textContent.includes('echo: keyed one')
     && Boolean(${row('keyed two')}?.querySelector('.superego-status--done'))`, 'a new key: the threads went on and answered', 20_000)
 
-  // `superego <dir> -p ...` from a terminal: a new thread there, shown in this (already running) app.
-  const cli = new URL('../../bin/superego.ts', import.meta.url).pathname
-  execFileSync('node', [cli, home, '-p', 'from the cli'], { env: { ...process.env, SUPEREGO_APP: new URL('../..', import.meta.url).pathname } })
-  await t.until(`document.querySelector('.thread__title')?.textContent === 'from the cli' && document.querySelector('.transcript')?.textContent.includes('echo: from the cli')`, 'thread opened from the command line', 30_000)
-  // The extra file is gone again: the daemon is out of date once more, and restarts back.
-  await restartOntoNewCode(t, rebuilt(() => rmSync(STRAY, { force: true })), { atRest: true })
   // App settings persisted in the app's own file.
   await t.until(`document.documentElement.style.getPropertyValue('--superego-mono').includes('Menlo')`, 'font after reopen')
-  await windowOfAnotherBuild(t)
-}
-
-/**
- * The window reloaded onto another build than the main process's (its code served with another build in it, as if out/
- * had been rebuilt under the app): "App updated", whose Restart relaunches the app and quits (both held here). Served as
- * built again, a reload finds them alike.
- */
-async function windowOfAnotherBuild(t) {
-  await t.check(`!document.querySelector('.build-notice')`, 'app updated, though built together')
-  const { build } = JSON.parse(readFileSync(new URL('../../out/main/build.json', import.meta.url), 'utf8'))
-  const contents = t.contents()
-  const renderer = new URL('../../out/renderer/', import.meta.url).href
-  contents.session.protocol.handle('file', async (request) => {
-    const response = await net.fetch(request, { bypassCustomProtocolHandlers: true })
-    if (!request.url.startsWith(renderer) || !request.url.endsWith('.js')) return response
-    return new Response((await response.text()).replaceAll(build, 'smoke0builds'), { headers: response.headers })
-  })
-  contents.reload()
-  await openNotice(t, 'build', 'app updated')
-  await t.until(`document.querySelector('${notice('build')} .service-notice__label')?.textContent === 'App updated' && document.querySelector('${notice('build')}')?.textContent.includes('The app was updated: restart to use it.')`, 'app updated, in full')
-  const held = { relaunch: app.relaunch, quit: app.quit }
-  const asked = []
-  app.relaunch = () => asked.push('relaunch')
-  app.quit = () => asked.push('quit')
-  await t.click(`${notice('build')} button`, 'Restart')
-  await t.until(() => asked.length >= 2, 'the restart to relaunch and quit', 5000).finally(() => Object.assign(app, held))
-  if (asked.join() !== 'relaunch,quit') t.fail(`restart asked for ${asked.join() || 'nothing'}`)
-  contents.session.protocol.unhandle('file')
-  contents.reload()
-  await t.until(`Boolean(document.querySelector('.psb.is-ready')) && !document.querySelector('.build-notice')`, 'built together again, after a reload')
 }
