@@ -2,9 +2,10 @@
 // answers, and taken away as the thread moves on; one may run a skill of the machine's.
 import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { MESSAGE_ENTRY, type ThreadInfo } from '@superegotools/protocol'
 import { testDaemon } from '@superegotools/sdk/testing'
 import skills from '@superegotools/skills/daemon'
@@ -144,4 +145,36 @@ it('says how a draft might open from its folder here and its peers, three at mos
   expect(await scripted.call<Opened>(OPENING, { cwd: dir })).toEqual({ prompts: [] })
   await scripted.close()
   await rm(dir, { recursive: true, force: true })
+})
+
+it('publishes and logs a failure when asking for next prompts fails, and clears it when the thread moves on', async () => {
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const server = createServer((request, response) => {
+    request.resume()
+    request.on('end', () => {
+      response.writeHead(400, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ error: { message: 'Request is missing x-opencode-session and cannot be routed efficiently.' } }))
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address() as { port: number }
+  const daemon = await testDaemon({ extensions: [suggestions], model: 'echo' })
+  try {
+    await daemon.call('providers.save', { name: 'Broken Quick', baseUrl: `http://127.0.0.1:${port}/v1`, models: ['fast-1'] })
+    await daemon.dispatch('settings.set', { key: 'agent.quick', value: 'broken-quick/fast-1' })
+    const thread = await daemon.thread()
+    const next = await daemon.watch<Suggested | null>(NEXT, { scope: thread.id })
+    await daemon.send(thread.id, 'Hello')
+    const result = await next.until((value) => Boolean(value?.failed), 'the suggestion failure')
+    expect(result).toEqual({ prompts: [], failed: expect.stringContaining('Request is missing x-opencode-session') })
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining(`suggestions: asking for thread ${thread.id}`), expect.anything())
+
+    await daemon.dispatch('settings.set', { key: 'agent.quick', value: null })
+    await daemon.send(thread.id, '[]')
+    expect(next.value).toBeNull()
+  } finally {
+    logged.mockRestore()
+    await daemon.close()
+    await new Promise((resolve) => server.close(resolve))
+  }
 })

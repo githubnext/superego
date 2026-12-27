@@ -13,8 +13,8 @@ export const ARCHIVE = '/archive'
 /** The composer's command that starts the thread over, in a new one like it: as `ARCHIVE`, sent as it is, shown as a word. */
 export const CLEAR = '/clear'
 
-/** What a thread's user might send next, after its last answer. */
-export type Suggested = { prompts: Suggestion[] }
+/** What a thread's user might send next, after its last answer, or why asking failed. */
+export type Suggested = { prompts: Suggestion[]; failed?: string }
 
 /**
  * How a conversation not started yet might open (`OpeningParams` in, `Opened` out): asked of the draft's machine, which
@@ -41,6 +41,6 @@ export const OTHER_MACHINES = 'suggestions.otherMachines'
 export const OPENING_SINCE = '^2.4'
 
 export const about = {
-  name: 'suggestions', version: '2.6.1', api: '^5.68', title: 'Prompt suggestions', group: 'agent',
+  name: 'suggestions', version: '2.6.2', api: '^5.68', title: 'Prompt suggestions', group: 'agent',
   description: "After each answer, suggest what you might send next, a skill when one fits; in a new conversation, how it might open. A quick side call on the thread's machine reads the recent conversation; for a new one, its folder's branch, recent commits and open tickets, and what the project's other conversations on that machine last said (on your other machines too, if you turn that on in Settings → Workspace → Prompt suggestions).",
 } satisfies ExtensionAbout

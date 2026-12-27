@@ -3,7 +3,11 @@
 // set, else a light model of the thread's provider (recommended.ts's `LIGHT`), else the thread's own; `thread` work to
 // the thread's own model. Cut off by the caller's signal, its owner's (an extension torn down) or a timeout, each said
 // as such; a provider's failure is said in its words.
-import type { Models } from '@earendil-works/pi-ai/models'
+import { randomUUID } from 'node:crypto'
+import type { SimpleStreamOptions } from '@earendil-works/pi-ai'
+import { clampReasoning, thinkingBudgetForLevel } from '@earendil-works/pi-ai/api/simple-options'
+import { clampThinkingLevel, type Models } from '@earendil-works/pi-ai/models'
+import { cleanupSessionResources } from '@earendil-works/pi-ai/session-resources'
 import type { ModelRef } from '@earendil-works/pi-durable'
 import { RpcError } from '@superegotools/protocol'
 import { authFailure, providerWords } from './provider-auth.ts'
@@ -27,7 +31,7 @@ export type CompletionRequest = {
   system: string
   /** What it's asked, as the user's message. */
   prompt: string
-  /** At most this many tokens in its answer: 1000 for `quick`, 4000 for `thread`, unless said. */
+  /** At most this many tokens in its answer: 1000 for `quick`, 4000 for `thread`, unless said. A model that always thinks gets room for that on top. */
   maxTokens?: number
   /** Aborted: the request is cut off, and it rejects `cancelled`. */
   signal?: AbortSignal
@@ -61,6 +65,40 @@ export function pickModel({ tier, quick, base, offered, fallback = true }: {
   return base && { ref: base, by: 'thread' }
 }
 
+/** The most a model that always thinks is given for it, beside a one-off request's answer, however hard its least is. */
+const MAX_THINKING = 4096
+
+/**
+ * How a one-off request of `model` spends: no thinking, or the least it can do where it always thinks, with room for
+ * that (`MAX_THINKING` at most) on top of the answer's `maxTokens`. Said as a budget where pi-ai adds that to the cap
+ * itself (an Anthropic API's model without adaptive thinking), so it's never counted twice.
+ */
+function spending(model: Parameters<Models['completeSimple']>[0], maxTokens: number): Pick<SimpleStreamOptions, 'maxTokens' | 'reasoning' | 'thinkingBudgets'> {
+  const reasoning = clampThinkingLevel(model, 'off')
+  if (reasoning === 'off') return { maxTokens }
+  const room = Math.min(thinkingBudgetForLevel(reasoning), MAX_THINKING)
+  const compat = model.compat as { forceAdaptiveThinking?: boolean } | undefined
+  if (model.api === 'anthropic-messages' && !compat?.forceAdaptiveThinking) return { maxTokens, reasoning, thinkingBudgets: { [clampReasoning(reasoning)!]: room } }
+  return { maxTokens: Math.min(maxTokens + room, model.maxTokens), reasoning }
+}
+
+/**
+ * Every request made outside a conversation goes through here. It's a session of its own (some providers, OpenCode Go
+ * for one, refuse a request that names none), let go once it's answered. `maxTokens` is the answer's (`spending`).
+ */
+export async function completeOnce(
+  models: Pick<Models, 'completeSimple'>, model: Parameters<Models['completeSimple']>[0], context: Parameters<Models['completeSimple']>[1],
+  { maxTokens, ...options }: Omit<SimpleStreamOptions, 'sessionId' | 'reasoning'> & { maxTokens: number },
+) {
+  const sessionId = randomUUID()
+  try {
+    return await models.completeSimple(model, context, { ...options, ...spending(model, maxTokens), sessionId })
+  } finally {
+    // The answer stands though its session couldn't be let go.
+    try { cleanupSessionResources(sessionId) } catch (error) { console.error(`Letting go of a one-off request's session (${model.provider}/${model.id}):`, error) }
+  }
+}
+
 /**
  * Ask `ref` once: `request.system` and `request.prompt`, answered as text. Rejects with an `RpcError`: `cancelled`
  * (the request's `signal`, or `owner`'s: the extension asking was torn down), `timeout`, `rejected` (the provider
@@ -87,7 +125,7 @@ export async function runCompletion(
   if (early) throw early
   let reply: Awaited<ReturnType<Models['completeSimple']>>
   try {
-    reply = await models.completeSimple(model, {
+    reply = await completeOnce(models, model, {
       systemPrompt: request.system, messages: [{ role: 'user', content: request.prompt, timestamp: Date.now() }],
     }, {
       maxTokens: request.maxTokens ?? MAX_TOKENS[tier], signal,
@@ -99,5 +137,6 @@ export async function runCompletion(
   if (reply.stopReason === 'aborted') throw stopped() ?? new RpcError('cancelled', `${name} stopped without answering`)
   if (reply.stopReason === 'error') throw stopped() ?? failed(reply.errorMessage ?? 'It failed without saying why')
   const text = reply.content.map((block) => block.type === 'text' ? block.text : '').join('').trim()
+  if (reply.stopReason === 'length' && !text) throw new RpcError('model_failed', `${name} ran out of tokens before answering`)
   return { text, model: `${ref.provider}/${ref.modelId}`, truncated: reply.stopReason === 'length' }
 }

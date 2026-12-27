@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- OpenCode Go works as the Quick model and in model tests, and models that always think have room left to answer.
+- When prompt suggestions can't be made, the thread says why above the composer.
 - When a process runs several servers (Laravel beside Vite), pick which one Open in Browser opens in the Processes pane. Agents can set it as they start one, with `url`.
 - Changes lists source files before docs and config, so a changelog or package.json no longer comes ahead of the code.
 - Skills in a project's `.agents/skills` now work in its threads: agents see them, and `$` and `/` complete them in the composer. The nearest folder's skill wins over one of the same name in `~/.agents/skills`.
