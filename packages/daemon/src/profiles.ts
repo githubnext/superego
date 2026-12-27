@@ -37,7 +37,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { Extension } from '@earendil-works/pi-durable'
 import { OFFERED_TOOLS, PROMPT_SECTIONS } from './agent-tools.ts'
 import type { DaemonExtension } from './extension.ts'
-import { RpcError, type Json, type ProfileUiEntry } from '@superegotools/protocol'
+import { NATIVE_AGENT, RpcError, type Json, type ProfileUiEntry } from '@superegotools/protocol'
 import { CODE, Uncompilable, importsIn, digestOf, graphNow, graphOf, moduleAt, prepareJsx, profileImport, readingJsx, uiEntryProblem, versionedUrl, within } from './module-graph.ts'
 import { projectFolders, trusted } from './project-files.ts'
 import { writeAtomic } from './write-atomic.ts'
@@ -172,8 +172,7 @@ export type LoadedProfile = ProfileRef & {
   withoutFrom?: string
 }
 
-/** The token naming Superego's own native agent in `ProfileSpec.agent`. */
-export const NATIVE_AGENT = 'superego'
+export { NATIVE_AGENT }
 
 const BAD_AGENT = 'agent must be a non-empty agent name or a non-empty list of them'
 
@@ -209,6 +208,31 @@ export function isFlexibleProfile(loaded: Pick<LoadedProfile, 'spec'> | undefine
   return Boolean(loaded && !loaded.spec.model && profileAgents(loaded.spec).length > 1)
 }
 
+const modelKindOf = (model: string, kindModel: (m: string) => boolean): string | undefined =>
+  kindModel(model) ? model.slice(0, model.indexOf('/')) : undefined
+
+/**
+ * Effective runtime metadata for `ProfileInfo`: `agent` (single pinned external kind), `agents` (allowed runtime names),
+ * and `flexibleRole` (true when multiple runtimes are allowed without pinning a `model`).
+ */
+export function profileRuntimeInfo(
+  spec: Pick<LoadedSpec, 'agent' | 'model'>,
+  kindModel: (model: string) => boolean,
+): { agent?: string; agents: string[]; flexibleRole?: true } {
+  const allowed = profileAgents(spec)
+  if (spec.model) {
+    const kind = modelKindOf(spec.model, kindModel)
+    const runtime = kind ?? NATIVE_AGENT
+    if (allowed.includes(runtime)) return { ...(kind ? { agent: kind } : {}), agents: [runtime] }
+  }
+  const agent = pinnedProfileAgent(spec)
+  return {
+    ...(agent ? { agent } : {}),
+    agents: [...allowed],
+    ...(allowed.length > 1 && !spec.model ? { flexibleRole: true as const } : {}),
+  }
+}
+
 /**
  * The external agent kind a profile's pinned `model` runs on (`undefined` for native Superego or when unset),
  * plus a conflict message if that runtime is not permitted by `spec.agent`.
@@ -220,7 +244,7 @@ export function checkProfileModel(
 ): { kind: string | undefined; allowed: readonly string[]; conflict?: string } {
   const allowed = profileAgents(spec)
   if (!spec?.model) return { kind: undefined, allowed }
-  const kind = kindModel(spec.model) ? spec.model.slice(0, spec.model.indexOf('/')) : undefined
+  const kind = modelKindOf(spec.model, kindModel)
   const runtime = kind ?? NATIVE_AGENT
   if (allowed.includes(runtime)) return { kind, allowed }
   return {
@@ -754,6 +778,12 @@ async function specOf(ref: ProfileRef, guard?: (file: string) => void): Promise<
   return spec
 }
 
+function extendsRef(specExtends: string | undefined, roots: UserRoot[]): ProfileRef | undefined {
+  const [scope, name] = specExtends?.split(':') ?? []
+  if (!name) return undefined
+  return scope === 'app' ? appProfile(roots, name) : scope === 'user' ? userProfile(roots, name) : undefined
+}
+
 /**
  * The files a profile lists in `extensions`, and those of what it extends, by their profile.ts alone (nothing of them
  * loaded or set up): which daemon halves its threads have before it loads. A project's profile not allowed as it is
@@ -766,10 +796,37 @@ export async function listedFiles(ref: ProfileRef, roots: UserRoot[], allowances
   if (!permission) return new Set()
   const spec = await specOf(ref, permission === true ? undefined : permission)
   const files = new Set((spec.extensions ?? []).map((path) => resolve(ref.dir, path)))
-  const [scope, name] = spec.extends?.split(':') ?? []
-  const base = !name ? undefined : scope === 'app' ? appProfile(roots, name) : scope === 'user' ? userProfile(roots, name) : undefined
+  const base = extendsRef(spec.extends, roots)
   if (base) for (const file of await listedFiles(base, roots, allowances, seen)) files.add(file)
   return files
+}
+
+/**
+ * Read a profile's effective `{ agent, model }` along its `extends` chain by `profile.ts` alone (no extensions loaded or
+ * set up). Returns `undefined` for unallowed project profiles, missing bases, cycles, or specs that don't load.
+ */
+export async function readProfileRuntimeSpec(
+  ref: ProfileRef,
+  roots: UserRoot[],
+  allowances: Allowances,
+  seen = new Set<string>(),
+): Promise<Pick<LoadedSpec, 'agent' | 'model'> | undefined> {
+  if (seen.has(ref.dir) || !profileThere(ref)) return undefined
+  seen.add(ref.dir)
+  const permission = ref.scope === 'project' ? await allowances.permission(ref, await hashProfile(ref.dir)) : true
+  if (!permission) return undefined
+  const spec = await specOf(ref, permission === true ? undefined : permission)
+  parseProfileAgents(spec.agent)
+  let base: Pick<LoadedSpec, 'agent' | 'model'> | undefined
+  if (spec.extends) {
+    const found = extendsRef(spec.extends, roots)
+    if (!found) return undefined
+    base = await readProfileRuntimeSpec(found, roots, allowances, seen)
+    if (!base) return undefined
+  }
+  const agent = spec.agent ?? base?.agent
+  const model = spec.model ?? base?.model
+  return { ...(agent !== undefined ? { agent } : {}), ...(model !== undefined ? { model } : {}) }
 }
 
 /** Load a profile (and what it extends) fresh from disk; refuses a project's profile that isn't allowed as it is now. */

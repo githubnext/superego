@@ -1114,4 +1114,56 @@ export default defineExtension({
     const nativeReload = await h.peer.call<{ problems?: string[] }>('profile.reload', { name: 'native-pi' })
     expect(nativeReload.problems).toBeUndefined()
   })
+
+  it('exposes effective agents and flexibleRole in profile.list for unloaded allowed profiles without executing unallowed project profiles', async () => {
+    const h = await openHarness({ nativeModel: 'faux' })
+
+    // Unloaded user profiles covering flexible extends, native-only, pinned external model, and external-only multi-runtime.
+    const writeProfile = (dir: string, body: string) => {
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, 'profile.ts'), `${body}\n`)
+    }
+    writeProfile(join(h.dataDir, 'profiles', 'lead'), "export default { extends: 'app:lead', prompt: 'User rule.' }")
+    writeProfile(join(h.dataDir, 'profiles', 'coder'), 'export default {}')
+    writeProfile(join(h.dataDir, 'profiles', 'claude-lead'), "export default { extends: 'app:lead', model: 'claude-agent/sonnet' }")
+    writeProfile(join(h.dataDir, 'profiles', 'vendors-only'), "export default { agent: ['claude-agent', 'antigravity-agent'] }")
+
+    // Unallowed project profile extending app:lead: must NOT execute or expose agents/flexibleRole until allowed.
+    const projDir = join(h.root, 'proj-list')
+    const sentinel = join(h.root, 'unallowed-ran')
+    writeProfile(
+      join(projDir, '.superego', 'profiles', 'proj-lead'),
+      `import { writeFileSync } from 'node:fs'\nwriteFileSync(${JSON.stringify(sentinel)}, 'ran')\nexport default { extends: 'app:lead' }`,
+    )
+
+    const before = await h.peer.call<ProfileInfo[]>('profile.list', { cwd: projDir })
+    expect(existsSync(sentinel)).toBe(false)
+    expect(before.find((p) => p.name === 'lead')).toMatchObject({
+      scope: 'user',
+      agents: ['superego', 'claude-agent', 'antigravity-agent'],
+      flexibleRole: true,
+    })
+    expect(before.find((p) => p.name === 'coder')).toMatchObject({ agents: ['superego'] })
+    expect(before.find((p) => p.name === 'coder')?.flexibleRole).toBeUndefined()
+    expect(before.find((p) => p.name === 'claude-lead')).toMatchObject({ agent: 'claude-agent', agents: ['claude-agent'] })
+    expect(before.find((p) => p.name === 'claude-lead')?.flexibleRole).toBeUndefined()
+    expect(before.find((p) => p.name === 'vendors-only')).toMatchObject({
+      agents: ['claude-agent', 'antigravity-agent'],
+      flexibleRole: true,
+    })
+    const unallowed = before.find((p) => p.name === 'proj-lead')!
+    expect(unallowed.allowed).toBe(false)
+    expect(unallowed.agents).toBeUndefined()
+    expect(unallowed.flexibleRole).toBeUndefined()
+
+    // Once allowed, profile.list inspects it and reports its inherited flexible runtimes even before any thread loads it.
+    await h.peer.call('profile.allow', { cwd: projDir, name: 'proj-lead' })
+    const after = await h.peer.call<ProfileInfo[]>('profile.list', { cwd: projDir })
+    expect(after.find((p) => p.name === 'proj-lead')).toMatchObject({
+      scope: 'project',
+      allowed: true,
+      agents: ['superego', 'claude-agent', 'antigravity-agent'],
+      flexibleRole: true,
+    })
+  })
 })

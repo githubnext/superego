@@ -546,12 +546,19 @@ export type ProfileUiEntry = { dir: string; path: string; scope?: string }
  * A profile as `profile.list` tells it: once loaded, what it brings (its extensions, and what extensions' keys in it
  * bring, by their titles) and its problems: what's wrong with it that doesn't stop it loading (a key nothing reads).
  */
+/** The runtime name representing Superego's own native agent in `ProfileSpec.agent` and `ProfileInfo.agents`. */
+export const NATIVE_AGENT = 'superego'
+
 export type ProfileInfo = ProfileRef & {
   /** Project revision for profile.allow, paired with dir. */
   hash?: string
   description?: string; allowed: boolean; extensions?: string[]; brings?: Record<string, string[]>; problems?: string[]
-  /** The kind of agent its threads run on (an extension's: `claude-agent`), once loaded; unset, Superego's own. */
+  /** The single external agent kind its threads are pinned to (`claude-agent`), once known; unset when native-only or multi-runtime. */
   agent?: string
+  /** The allowed runtime names (`'superego'`, `'claude-agent'`, `'antigravity-agent'`, …), once known. */
+  agents?: string[]
+  /** True when the profile allows multiple runtimes without pinning a `model`. */
+  flexibleRole?: true
 }
 
 /**
@@ -597,7 +604,7 @@ export type ThreadResolution = {
   modelFrom: 'explicit' | 'profile' | 'machine' | 'none'
   /** The effective thinking level, if any. */
   thinking?: string
-  /** True when the resolved profile is a runtime-flexible role (bundled Lead) rather than pinned to one runtime. */
+  /** True when the resolved profile is a multi-runtime flexible profile rather than pinned to one runtime. */
   flexibleRole?: true
   /** Whether a thread started with these inputs can run now. */
   available: boolean

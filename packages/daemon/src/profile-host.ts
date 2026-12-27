@@ -13,7 +13,7 @@ import type { ExtensionHost } from './extension-host.ts'
 import { defineAction } from './extension.ts'
 import type { Host, ThreadMeta } from './host.ts'
 import {
-  allUserProfiles, broughtBy, checkProfileModel, currentRef, DEFAULT_PROFILE, defaultProfile, findDefault, findProfile, hashProfile, isProfileDir, listedFiles, listProfiles, loadProfile, profileModule, uiFiles,
+  allUserProfiles, broughtBy, checkProfileModel, currentRef, DEFAULT_PROFILE, defaultProfile, findDefault, findProfile, hashProfile, isProfileDir, listedFiles, listProfiles, loadProfile, profileModule, profileRuntimeInfo, readProfileRuntimeSpec, uiFiles,
   shadowing, userProfiles, type LoadedProfile, type ProfileDaemonExtension, type ProfileRef,
 } from './profiles.ts'
 import { projectRootOf } from './git.ts'
@@ -388,8 +388,10 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
         const hash = retained?.hash ?? disk
         const allowed = !!retained || runnable
         const brought = loaded ? broughtBy(loaded, profileKeys) : {}
+        const runtimeSpec = loaded && allowed ? loaded.spec : runnable ? await readProfileRuntimeSpec(ref, roots, allowances).catch(() => undefined) : undefined
+        const runtime = runtimeSpec ? profileRuntimeInfo(runtimeSpec, extensions.kindModel) : {}
         const problems = [...shadows.get(ref.dir) ?? [], ...brought.problems ?? [], ...extensions.problemsOfProfile(ref.dir)]
-        return { ...ref, ...(ref.scope === 'project' && hash ? { hash } : {}), ...(description ? { description } : {}), allowed, ...brought, ...(problems.length ? { problems } : {}) }
+        return { ...ref, ...(ref.scope === 'project' && hash ? { hash } : {}), ...(description ? { description } : {}), allowed, ...brought, ...runtime, ...(problems.length ? { problems } : {}) }
       }))
     },
   }))

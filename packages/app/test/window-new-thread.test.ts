@@ -813,3 +813,89 @@ it('opens Advanced by itself beside a thread in a worktree of its own: the new o
   expect($<HTMLButtonElement>('.new-thread__disclosure')!.disabled).toBe(true)
   expect(localStorage.getItem('superego.newThread.advanced')).toBeNull()
 })
+
+it('preserves compatible vendor models when picking a user/project profile with multi-runtime agents and strictly filters the model picker', async () => {
+  localStorage.clear()
+  const catalog: ModelCatalog = {
+    models: [{ value: 'anthropic/claude-sonnet-4', label: 'Claude Sonnet 4', group: 'Anthropic', thinking: ['low', 'high'] }],
+    favourites: [{ value: 'anthropic/claude-sonnet-4', label: 'Claude Sonnet 4', group: 'Anthropic' }],
+    agents: [
+      { kind: 'claude-agent', title: 'Claude Agent', description: 'Claude', profile: 'claude', models: [{ value: 'claude-agent/sonnet', label: 'Sonnet', thinking: ['high'] }] },
+      { kind: 'antigravity-agent', title: 'Antigravity', description: 'Agy', profile: 'antigravity', models: [{ value: 'antigravity-agent/gemini-pro', label: 'Gemini Pro', thinking: ['high'] }] },
+      { kind: 'other-agent', title: 'Other Agent', description: 'Other', profile: 'other', models: [{ value: 'other-agent/big', label: 'Big', thinking: [] }] },
+    ],
+    default: { model: 'antigravity-agent/gemini-pro', thinking: 'high' },
+  }
+  const machine = fakeMachine({
+    id: 'local',
+    features: [...FEATURES],
+    methods: {
+      'agent.models': () => catalog,
+      'profile.list': () => [
+        { name: 'lead', scope: 'user', dir: '/u/lead', allowed: true, agents: ['superego', 'claude-agent', 'antigravity-agent'], flexibleRole: true },
+        { name: 'vendors-only', scope: 'user', dir: '/u/vendors', allowed: true, agents: ['claude-agent', 'antigravity-agent'], flexibleRole: true },
+        { name: 'native-only', scope: 'user', dir: '/u/native', allowed: true, agents: ['superego'] },
+      ],
+      'profile.default': () => ({ root: '/tmp/work', from: 'none', fallback: { from: 'none' } }),
+      'thread.resolve': (params: { profile?: string; model?: string }) => {
+        const model = params.model ?? (params.profile === 'native-only' ? 'anthropic/claude-sonnet-4' : 'antigravity-agent/gemini-pro')
+        const kind = model.startsWith('claude-agent/') ? 'claude-agent' : model.startsWith('antigravity-agent/') ? 'antigravity-agent' : undefined
+        const flex = params.profile === 'lead' || params.profile === 'vendors-only'
+        return {
+          ...(params.profile ? { profile: { name: params.profile, scope: 'user' as const, dir: `/u/${params.profile}` } } : {}),
+          profileFrom: params.profile ? 'explicit' as const : 'kind' as const,
+          ...(kind ? { agent: kind } : {}),
+          agentTitle: kind === 'claude-agent' ? 'Claude Agent' : kind === 'antigravity-agent' ? 'Antigravity' : 'Superego',
+          model,
+          modelFrom: params.model ? 'explicit' as const : 'machine' as const,
+          ...(flex ? { flexibleRole: true as const } : {}),
+          available: true,
+        }
+      },
+    },
+  })
+
+  ui = await mountUi({ window: true, machines: [machine] })
+  await ui.key('mod+n')
+  await ui.until(() => Boolean($('.new-thread [aria-label="Model"]')), 'dialog open')
+  $('.new-thread__disclosure')!.click()
+  await ui.until(() => Boolean($('.new-thread select[aria-label="Profile"]')), 'Advanced open')
+
+  const openModelMenu = async () => {
+    $('.new-thread [aria-label="Model"]')!.click()
+    await ui!.until(() => $$('.model-picker__item').length > 0, 'model picker open')
+  }
+  const headings = () => $$('.model-picker__heading-title').map((el) => el.textContent)
+  const selectProfile = (value: string) => {
+    const el = $<HTMLSelectElement>('.new-thread select[aria-label="Profile"]')!
+    const view = el.ownerDocument.defaultView as unknown as typeof globalThis
+    el.value = value
+    el.dispatchEvent(new view.Event('change', { bubbles: true }))
+  }
+
+  // Explicitly pick Antigravity, then switch to user-scoped `lead` (extending app:lead): model stays intact and incompatible Other Agent is hidden.
+  await openModelMenu()
+  $$('.model-picker__item').find((el) => el.textContent === 'Gemini Pro')!.click()
+  await ui.until(() => model() === 'Antigravity · Gemini Pro', 'Gemini Pro picked')
+  selectProfile('lead')
+  await ui.until(() => runs().startsWith('Lead on Antigravity'), 'user lead kept Antigravity')
+  expect(model()).toBe('Antigravity · Gemini Pro')
+  await openModelMenu()
+  expect(headings()).toEqual(['Favourites', 'Claude Agent', 'Antigravity'])
+  await ui.key('escape')
+
+  // Switch to `vendors-only`: keeps Antigravity and hides native Favourites/Anthropic + Other Agent.
+  selectProfile('vendors-only')
+  await ui.until(() => runs().startsWith('vendors-only on Antigravity'), 'vendors-only resolved')
+  expect(model()).toBe('Antigravity · Gemini Pro')
+  await openModelMenu()
+  expect(headings()).toEqual(['Claude Agent', 'Antigravity'])
+  await ui.key('escape')
+
+  // Switch to `native-only`: clears incompatible Antigravity model and hides all external agents.
+  selectProfile('native-only')
+  await ui.until(() => runs().startsWith('Superego'), 'native-only resolved')
+  expect(model()).toBe('Default · Claude Sonnet 4')
+  await openModelMenu()
+  expect(headings()).toEqual(['Favourites'])
+})

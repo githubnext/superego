@@ -30,23 +30,37 @@ type Group = {
 }
 type Favourite = NonNullable<ModelCatalog['favourites']>[number]
 
+export type ModelPickerAgents =
+  | 'all'
+  | 'none'
+  | { only: string }
+  | { allow: readonly string[]; native?: boolean }
+
 /**
  * The list's groups: the default (`nullLabel`), the favourites, other kinds of agent's (`agents`), then each provider's.
  * `placed`: the favourites as they were when the list opened, which say where each row goes (the favourites' group, or
  * its provider's), while its star says whether it's starred now: a star never moves a row while the list is open.
  */
 export function modelGroups(catalog: ModelCatalog, { nullLabel, agents, where, abouts, placed = catalog.favourites ?? [], starred: heading = 'Favourites' }: {
-  nullLabel?: string | undefined; agents?: 'all' | { only: string } | undefined; where?: string | undefined; abouts?: Readonly<Record<string, string>> | undefined; placed?: readonly Favourite[]; starred?: string | undefined
+  nullLabel?: string | undefined; agents?: ModelPickerAgents | undefined; where?: string | undefined; abouts?: Readonly<Record<string, string>> | undefined; placed?: readonly Favourite[]; starred?: string | undefined
 }): Group[] {
   const starred = new Set((catalog.favourites ?? []).map((f) => f.value))
   const atTop = new Set(placed.map((f) => f.value))
   const out: Group[] = []
   if (nullLabel !== undefined) out.push({ group: '', items: [{ value: null, label: nullLabel, group: '', starred: false }] })
-  const only = agents && agents !== 'all' ? agents.only : undefined
-  if (!only && placed.length) out.push({ group: heading, items: placed.map((f) => ({ ...f, starred: starred.has(f.value) })) })
+  const showNative = !agents || agents === 'all' || agents === 'none' || ('allow' in agents && Boolean(agents.native))
+  const allowedKinds: ReadonlySet<string> | 'all' | undefined =
+    !agents || agents === 'none'
+      ? undefined
+      : agents === 'all'
+        ? 'all'
+        : 'only' in agents
+          ? new Set([agents.only])
+          : new Set(agents.allow)
+  if (showNative && placed.length) out.push({ group: heading, items: placed.map((f) => ({ ...f, starred: starred.has(f.value) })) })
   // Other kinds of agent next: few, and a choice of their own.
-  for (const menu of agents ? catalog.agents ?? [] : []) {
-    if (only && menu.kind !== only) continue
+  if (allowedKinds) for (const menu of catalog.agents ?? []) {
+    if (allowedKinds !== 'all' && !allowedKinds.has(menu.kind)) continue
     const summary = menu.unavailable ? undefined : summarizeAgentCapabilities(menu.capabilities)
     const degraded = summary && summary.state !== 'healthy' ? summary : undefined
     const capabilityReason = degraded ? degraded.gaps.map((g) => g.reason ?? g.label).join(' ') : undefined
@@ -61,7 +75,7 @@ export function modelGroups(catalog: ModelCatalog, { nullLabel, agents, where, a
       })),
     })
   }
-  if (!only) {
+  if (showNative) {
     const byProvider = new Map<string, Row[]>()
     for (const model of catalog.models) {
       if (atTop.has(model.value)) continue
@@ -91,7 +105,7 @@ export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label
   disabled?: boolean
   /** What the button says with no model to show (none chosen and no `nullLabel`, or no catalog yet): "Loading…". */
   placeholder?: string
-  agents?: 'all' | { only: string }
+  agents?: ModelPickerAgents
   where?: string | undefined
   /** Its button a quiet chip, as the composer's own controls are (under a draft's composer), not a field. */
   chip?: boolean
@@ -125,8 +139,13 @@ export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label
       return next
     })
   }
+  const agentsKey = !agents || typeof agents === 'string'
+    ? agents
+    : 'only' in agents
+      ? `only:${agents.only}`
+      : `allow:${agents.native ? '1' : '0'}:${agents.allow.join(',')}`
   const groups = useMemo<Group[]>(() => catalog ? modelGroups(catalog, { nullLabel, agents, where, starred, abouts, ...(placed ? { placed } : {}) }) : [],
-    [catalog, nullLabel, agents && agents !== 'all' ? agents.only : agents, where, placed, starred, abouts])
+    [catalog, nullLabel, agentsKey, where, placed, starred, abouts])
 
   const shown = useMemo(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
