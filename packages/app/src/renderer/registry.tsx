@@ -6,7 +6,7 @@
 // (profile-style.ts). Where a profile lives says how far its UI reaches: a project's profile's mention sources are its
 // project's (`Owner.project`), seen in that project's threads only. An extension the user installed on a machine (`Owner.installed`) is the app's, as a bundled one is.
 import { createContext, useContext, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
-import { contractProblem, Lifetime, mentionKindProblem, paneKindAbout, parseVersion, UNVERSIONED } from '@superegotools/protocol'
+import { contractProblem, EXTENSION_API, newerSatisfies, satisfies, Lifetime, mentionKindProblem, paneKindAbout, parseVersion, UNVERSIONED } from '@superegotools/protocol'
 import type { AppConfig, DataViewInfo, DeclaredSection, ExtensionAbout, ExtensionManifest, ProfileRef, SettingsSnapshot, ThreadInfo } from '@superegotools/protocol'
 import { createWindowRouter, type WindowAction, type WindowContext, type WindowRouter } from './actions.tsx'
 import { watched } from './client.ts'
@@ -108,6 +108,12 @@ const paneKeyOf = (extensions: readonly ExtensionAbout[], kind: string): string[
   return about === undefined ? undefined : paneKindAbout(about).key
 }
 
+type SetupFailure = {
+  extension: string; message: string; stack?: string; update: boolean
+  /** Clear the notice in Settings on the next setup. */
+  clear(): void
+}
+
 /** Everything the app's extensions registered, in the order they were listed, each with its owner. */
 export type Registry = {
   app: AppConfig
@@ -149,6 +155,8 @@ export type Registry = {
   problems: Record<string, string[]>
   /** The same of a profile's own UI, by the profile's scope (`profileScope`): said on its row in Settings → Agents & Profiles. */
   profileProblems: Record<string, string[]>
+  /** Setup failures in this window only, including installed UI, by machine and profile. */
+  setupFailures: Map<string, { machine: string; profile: ProfileRef; errors: SetupFailure[] }>
   work: Owned<{ divide: (run: WorkRun) => WorkPart[] | undefined }>[]
   settings: Owned<{ ui: string; component: ComponentType<SettingsComponentProps> }>[]
   /** The New thread dialog's fields, by the extension each is of (its `options` key). */
@@ -198,8 +206,6 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
   /** The teardown of each extension set up, by owner (`<profile scope>/<name>`). */
   const teardowns = new Map<string, () => void>()
   const ownerKey = (owner: Owner) => `${owner.profile ?? owner.installed ?? ''}/${owner.extension}`
-  /** Undoing what's said of each profile's setup failures (`installProfile`), by its scope: until it's set up again. */
-  const failures = new Map<string, (() => void)[]>()
   /**
    * Say a problem on a row in Settings: an extension's (`name`), or a profile's (`scope`). Undone by what it returns.
    * Not a change to redraw for by itself: it's said as the extension is set up, which is one.
@@ -219,7 +225,7 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
       ...(version ? { version } : {}), ...(api ? { api } : {}), ...(panes ? { panes } : {}),
     })),
     slots: { 'header.chips': [], 'thread.badge': [], 'thread.menu': [], 'sidebar.heading': [], 'composer.above': [], 'composer.footer': [], 'draft.below': [], 'thread.lead': [], 'details.section': [], 'editor.side': [], 'editor.bar': [], 'overlay': [], 'home.section': [], 'project.settings': [], 'project.badge': [], 'board.section': [], 'onboarding': [], 'welcome': [] },
-    views: [], dataViews: {}, machineExtensions: {}, machineOwners: {}, tools: [], entries: [], links: [], codeBlocks: [], panes: [], problems: {}, profileProblems: {}, work: [], settings: [], newThreadFields: [], router: createWindowRouter({ paneKey: (kind) => paneKeyOf(registry.extensions, kind) }), appSettings: [], themes: [], completions: [], sentWith: [], mentions: [], commands: [], sidebarFilters: [], destinations: [], asks: [], paneSuggestions: [], listeners: [],
+    views: [], dataViews: {}, machineExtensions: {}, machineOwners: {}, tools: [], entries: [], links: [], codeBlocks: [], panes: [], setupFailures: new Map(), problems: {}, profileProblems: {}, work: [], settings: [], newThreadFields: [], router: createWindowRouter({ paneKey: (kind) => paneKeyOf(registry.extensions, kind) }), appSettings: [], themes: [], completions: [], sentWith: [], mentions: [], commands: [], sidebarFilters: [], destinations: [], asks: [], paneSuggestions: [], listeners: [],
     window: {
       focused: typeof document === 'undefined' || document.hasFocus(),
       visible: typeof document === 'undefined' || document.visibilityState !== 'hidden',
@@ -265,18 +271,24 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
     installProfile(machine, profile, list, options = {}) {
       const scope = profileScope(machine, profile)
       for (const [key, teardown] of [...teardowns]) if (key.startsWith(`${scope}/`)) teardown()
-      for (const unsay of failures.get(scope) ?? []) unsay()
-      failures.delete(scope)
+      for (const failure of registry.setupFailures.get(scope)?.errors ?? []) failure.clear()
+      registry.setupFailures.delete(scope)
+      const errors: SetupFailure[] = []
       const failed: { extension: string; error: unknown }[] = []
       for (const extension of list) {
         try { setUp(extension, scope, options.installed ? 'installed' : projectOfProfile(machine, profile)) } catch (error) {
           console.error(`Profile extension ${extension.name} failed to start`, error)
           failed.push({ extension: extension.name, error })
           const why = error instanceof Error ? error.message : String(error)
-          const unsay = options.installed ? say({ name: extension.name }, `Its UI didn’t start: ${why}`) : say({ scope }, `${extension.name} didn’t start: ${why}`)
-          failures.set(scope, [...failures.get(scope) ?? [], unsay])
+          const update = typeof extension.api === 'string' && !satisfies(EXTENSION_API, extension.api) && newerSatisfies(EXTENSION_API, extension.api)
+          const message = update
+            ? `${extension.title ?? extension.name} needs extension API ${extension.api}. This window has ${EXTENSION_API}.`
+            : `${extension.name} didn’t start: ${why}`
+          const clear = options.installed ? say({ name: extension.name }, `Its UI didn’t start: ${why}`) : say({ scope }, message)
+          errors.push({ extension: extension.name, message, update, clear, ...(error instanceof Error && error.stack ? { stack: error.stack } : {}) })
         }
       }
+      if (errors.length) registry.setupFailures.set(scope, { machine, profile, errors })
       registry.version++
       for (const listener of listeners) listener()
       return failed

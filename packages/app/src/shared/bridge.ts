@@ -4,7 +4,7 @@ import type { AllowedUi } from '@superegotools/client'
 import type { ActionInfo, ActionLogEntry, DeclaredSection, Methods, VersionDrift } from '@superegotools/protocol'
 import type { OwnerState } from './owner.ts'
 import type { ServiceState } from './service.ts'
-import type { UpdateState } from './updates.ts'
+import type { DesktopRuntime, UpdateState } from './updates.ts'
 
 export type { ConnectionState, MachineConfig, MachineId }
 
@@ -285,7 +285,7 @@ export type AppHandlers = {
   /** Whether another install has this computer's daemon, service or command line (main/owner.ts). */
   'owner.get'(): Promise<OwnerState>
   /** Where updating the app itself stands (main/updates.ts). */
-  'update.get'(): Promise<UpdateState>
+  'update.get'(): Promise<UpdateState & { runtime?: DesktopRuntime | undefined }>
   /**
    * The page is listening for app events: answer with what it was asked to show before it was, and whether the window
    * is full screen (then `app.fullScreen` as that changes).

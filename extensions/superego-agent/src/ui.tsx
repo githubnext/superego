@@ -135,8 +135,8 @@ export default defineUiExtension({
     superego.view('superego-agent.machine', { title: 'Machine', context: 'thread', fits: ['header'], default: 'header', component: MachineSwitch })
     superego.view('superego-agent.clear', { title: 'Clear', icon: BroomIcon, context: 'thread', fits: ['header'], default: 'header', component: ClearButton })
     superego.slot('welcome', (props) => <Welcome {...props} welcoming={welcoming} />)
-    // What a row's button asks, waiting for the composer to take it in.
-    const asked = superego.store<string | null>('asked', null)
+    // A Home row or a diagnostic request, for this machine and conversation only.
+    const asked = superego.store<AskDraft>('asked', null)
     const mode = superego.store<Mode>('mode', 'ask')
     const vendorAgent = superego.store<string | null>('vendor-agent', null, { persist: true })
     const tracker = new HomeAvailabilityTracker()
@@ -149,14 +149,19 @@ export default defineUiExtension({
     // Offered (⌘0, ⌘K, the sidebar's row) while a machine the window reaches has the agent on.
     superego.action(defineAction({
       id: OPEN, title: `Open ${agentName(superego.app)}`, keys: 'mod+0',
-      params: obj({ machine: opt(str()) }),
+      params: obj({ machine: opt(str()), draft: opt(str()) }), secret: ['draft'],
       when: (c) => withAgent(c.machines).length > 0,
-      run: async ({ machine }, c) => {
+      run: async ({ machine, draft }, c) => {
         const at = machine ?? agentMachine(c.machines, chosen.get())
         if (!at) throw new Error(`No machine the window reaches has ${agentName(superego.app)} on`)
         const thread = await c.dispatch(ASK, {}, { machine: at, source: about.name }) as ThreadInfo
         // Only a choice is remembered: one gone for now is opened again once it's back.
         if (machine) chosen.set(machine)
+        if (draft) {
+          const catalog = await call<ModelCatalog>(at, 'agent.models', EMPTY_PARAMS)
+          if (homeAvailability(catalog, thread.chosen?.model).kind !== 'native') throw new Error('Ask Superego needs a native model')
+          asked.set({ machine: at, thread: thread.id, text: draft })
+        }
         c.select({ machine: at, thread: thread.id })
       },
     }))
@@ -227,16 +232,17 @@ function OutsideChip() {
 
 // ── Home ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 /** What its composer does with what's typed: asks the agent, or starts a thread of its own. */
+type AskDraft = { machine: string; thread: string; text: string } | null
 type Mode = 'ask' | 'new'
 
 /** At the head of its conversation: Home's briefing while it's empty, its strip once you're talking. */
-function AgentHome({ machine, thread, empty, asked, tracker }: SlotProps['thread.lead'] & { asked: Store<string | null>; tracker: HomeAvailabilityTracker }) {
+function AgentHome({ machine, thread, empty, asked, tracker }: SlotProps['thread.lead'] & { asked: Store<AskDraft>; tracker: HomeAvailabilityTracker }) {
   const machines = useMachines()
   const { check } = useHomeAvailability(tracker, machine, thread)
   const ask = useMemo<HomeAsk>(() => ({
-    ask: (text) => asked.set(text),
+    ask: (text) => { if (thread) asked.set({ machine: machine.id, thread: thread.id, text }) },
     ref: (on, id) => mentionRef('thread', on === machine.id ? id : `${on}/${id}`),
-  }), [machine.id])
+  }), [machine.id, thread?.id])
   if (!isAgent(thread)) return null
   const canAsk = check.status === 'ready' && check.availability.kind === 'native'
   return <HomeBriefing machines={machines} compact={empty !== true} ask={canAsk ? ask : undefined} />
@@ -368,7 +374,7 @@ function UnavailableHome({ error, onRetry }: { error?: Error; onRetry(): void })
  * follow-up). Takes in what a Home row asked. Fails closed while `agent.models` is loading or errored; when Home cannot
  * run natively and an external agent is installed, shows `VendorStart` instead.
  */
-function Modes({ machine, thread, asked, mode, vendorAgent, tracker }: SlotProps['composer.above'] & { asked: Store<string | null>; mode: Store<Mode>; vendorAgent: Store<string | null>; tracker: HomeAvailabilityTracker }) {
+function Modes({ machine, thread, asked, mode, vendorAgent, tracker }: SlotProps['composer.above'] & { asked: Store<AskDraft>; mode: Store<Mode>; vendorAgent: Store<string | null>; tracker: HomeAvailabilityTracker }) {
   const agent = isAgent(thread)
   const { check, retry } = useHomeAvailability(tracker, machine, thread)
   if (!agent) return null
@@ -382,7 +388,7 @@ function Modes({ machine, thread, asked, mode, vendorAgent, tracker }: SlotProps
 
 function NativeModes({
   machine, thread, asked, mode,
-}: SlotProps['composer.above'] & { asked: Store<string | null>; mode: Store<Mode> }) {
+}: SlotProps['composer.above'] & { asked: Store<AskDraft>; mode: Store<Mode> }) {
   const app = useApp()
   const machines = useMachines()
   const composer = useComposer()
@@ -409,11 +415,11 @@ function NativeModes({
   } : undefined)
   // A row's ask, in the composer to send (Ask Superego).
   useEffect(() => {
-    if (waiting === null) return
+    if (waiting?.machine !== machine.id || waiting.thread !== thread?.id) return
     mode.set('ask')
-    composer.fill(waiting)
+    composer.fill(composer.text ? `${composer.text}\n\n${waiting.text}` : waiting.text)
     asked.set(null)
-  }, [waiting])
+  }, [waiting, machine.id, thread?.id])
   // ⌘⏎ from Ask Superego: a thread of its own, with what's typed.
   useEffect(() => {
     if (chosen !== 'ask') return

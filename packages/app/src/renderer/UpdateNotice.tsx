@@ -4,22 +4,32 @@
 import { useEffect, useState } from 'react'
 import { Button } from '@superegotools/ui'
 import { useApp, useRegistry } from './registry.tsx'
-import type { UpdateState } from '../shared/updates.ts'
+import type { DesktopRuntime, UpdateState } from '../shared/updates.ts'
 import { APP } from '../shared/app-settings.ts'
 
-export function UpdateNotice() {
-  const { name } = useApp()
+export function useUpdates() {
   const [state, setState] = useState<UpdateState>()
+  const [runtime, setRuntime] = useState<DesktopRuntime>()
   const [error, setError] = useState<string>()
   useEffect(() => {
     if (window.superego.web) return
     let live = true
     const off = window.superego.onEvent((event) => { if (event.machine === APP && event.method === 'update.changed') setState(event.params as UpdateState) })
-    void (window.superego.call(APP, 'update.get', {}) as Promise<UpdateState>).then(
-      (next) => { if (live) setState((current) => current ?? next) },
+    void (window.superego.call(APP, 'update.get', {}) as Promise<UpdateState & { runtime?: DesktopRuntime }>).then(
+      (next) => {
+        if (live) { setRuntime(next?.runtime); setState((current) => current ?? next) }
+      },
       (e: Error) => { console.error('update.get:', e); if (live) setError(e.message) })
     return () => { live = false; off() }
   }, [])
+  return { state, runtime, error }
+}
+
+export function UpdateNotice() {
+  const { name } = useApp()
+  const { state, error: loadError } = useUpdates()
+  const [actionError, setError] = useState<string>()
+  const error = actionError ?? loadError
   const dispatch = useRegistry().router.dispatch
   if (!state && !error) return null
   const phase = state?.phase

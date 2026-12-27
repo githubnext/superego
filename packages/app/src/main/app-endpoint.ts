@@ -7,6 +7,7 @@ import { extname, isAbsolute, resolve } from 'node:path'
 import { dialog, Menu, shell } from 'electron'
 import { arr, bool, defineAction, grantableSite, lit, nullable, num, obj, opt, RpcError, str, union, unknown, type AppConfig, type Json, type Router } from '@superegotools/protocol'
 import { declaredSpec, serveSettings, type SettingsRegistry } from '@superegotools/settings'
+import type { DesktopRuntime } from '../shared/updates.ts'
 import type { AppHandlers } from '../shared/bridge.ts'
 import type { LayoutView } from '../shared/layout.ts'
 import type { ServiceAction } from '../shared/service.ts'
@@ -40,10 +41,11 @@ export type EndpointOptions = {
   desktop: Pick<Desktop, 'state'>
   /** The main process's build; unknown in a packaged app, whose windows never run another. */
   build: string | undefined
+  runtime?: DesktopRuntime
 }
 
 /** A window's methods on the app's endpoint. */
-export function appMethods(window: AppWindow, { settings, router, service, owner, updates, notifier, machines, windows, desktop, build }: EndpointOptions): AppHandlers {
+export function appMethods(window: AppWindow, { settings, router, service, owner, updates, notifier, machines, windows, desktop, build, runtime }: EndpointOptions): AppHandlers {
   return {
     'settings.watch': serveSettings(settings, (params) => window.sendApp('settings.changed', params), window.subs)['settings.watch'],
     async unwatch({ sub }) { window.subs.get(sub)?.(); window.subs.delete(sub); return null },
@@ -56,7 +58,7 @@ export function appMethods(window: AppWindow, { settings, router, service, owner
     'action.log': async () => router.log(),
     async 'service.get'() { return service.state },
     async 'owner.get'() { return owner.state },
-    async 'update.get'() { return updates.state },
+    async 'update.get'() { return { ...updates.state, runtime } },
     async 'app.build'({ build: window }) { return { differs: buildsDiffer(window, build) } },
     async 'app.ready'() {
       window.ready = true

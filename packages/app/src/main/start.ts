@@ -70,6 +70,7 @@ export function startApp(appConfig: AppConfig) {
   const build = readMainBuild(import.meta.dirname)
   // Under `pnpm dev` (scripts/dev.ts), restarting is quitting with this code: the dev script builds the main process
   // again and starts it. Not passed on to the daemon this starts, nor its agents.
+  const packaged = /\.asar([/\\]|$)/.test(import.meta.dirname)
   const devRestart = Number(appEnv(appConfig)('DEV_RESTART')) || undefined
   delete process.env[envName(appConfig, 'DEV_RESTART')]
 
@@ -184,7 +185,7 @@ export function startApp(appConfig: AppConfig) {
   const service = createService({
     app: appConfig, dataDir, headless, machines, foreignDaemon: () => owner.daemonForeign(),
     // Packaged (its build in an app.asar), the daemon runs from inside the app, which only an update replaces.
-    restartsAfterUpdate: /\.asar([/\\]|$)/.test(import.meta.dirname),
+    restartsAfterUpdate: packaged,
     changed(state) {
       windows.broadcast({ machine: APP, method: 'service.changed', params: state })
       desktop.refresh()
@@ -225,7 +226,7 @@ export function startApp(appConfig: AppConfig) {
   const unsaved = createUnsavedGuard<AppWindow>((files, of) => askUnsaved(files, { parent: of.length === 1 ? of[0]!.browser : windows.focused()?.browser, headless }))
   const windows = createWindows({
     app: appConfig, dataDir, headless,
-    methods: (window) => appMethods(window, { settings, router, service, owner, updates, notifier, machines, windows, desktop, build }),
+    methods: (window) => appMethods(window, { settings, router, service, owner, updates, notifier, machines, windows, desktop, build, runtime: devRestart ? 'dev' : packaged ? 'packaged' : 'checkout' }),
     changed: () => desktop.refresh(),
     lookedAtChanged: () => notifier.refreshBadge(),
     leave: (of) => unsaved.leave(of),

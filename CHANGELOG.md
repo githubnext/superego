@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Failed panes show when this window needs an update and can prepare a diagnosis request for Superego.
 - Lead now asks for smoke results when a lane reports that smoke tests passed, even if it names a specific smoke area.
 - Lead follows your project's checks instead of requiring a full run before every push, and alerts you when CI fails.
 - Lead no longer blocks landing just because a lane describes a check it changed or says it skipped.

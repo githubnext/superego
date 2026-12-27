@@ -32,6 +32,7 @@ import { useRegistry, whose, styleScope } from './registry.tsx'
 import { fileKind, paneKind, paneTitle, shownPanes } from './lookups.ts'
 import { ViewScopeProvider } from './placement.tsx'
 import { useNarrow } from './media.ts'
+import { Diagnose } from './diagnose.tsx'
 import { Contained } from './contained.tsx'
 import { Inspected, paneInfo } from './inspect.tsx'
 import { useLocalState } from './local-state.ts'
@@ -974,9 +975,13 @@ export function PaneBody({ machine, thread, pane }: PaneProps) {
   return (
     <ViewScopeProvider value={{ machine: machine.id, thread }}>
       <WebViewPane.Provider value={{ machine: machine.id, thread: thread.id, pane: pane.id }}>
-        {scope && <PaneLoadError scope={scope} machine={machine} thread={thread} />}
+        {scope && <PaneLoadError kind={pane.kind} scope={scope} machine={machine} thread={thread} />}
         <PaneParams.Provider value={pane.params}>
-          <Contained name={whose(kind, pane.kind)} scope={scope}><Component machine={machine} thread={thread} pane={pane} /></Contained>
+          <Contained name={whose(kind, pane.kind)} scope={scope} diagnose={(error) => (
+            <Diagnose machine={machine} thread={thread} kind={pane.kind} extension={whose(kind, pane.kind)} problem={error instanceof Error ? error.stack ?? error.message : String(error)} />
+          )}>
+            <Component machine={machine} thread={thread} pane={pane} />
+          </Contained>
         </PaneParams.Provider>
       </WebViewPane.Provider>
     </ViewScopeProvider>

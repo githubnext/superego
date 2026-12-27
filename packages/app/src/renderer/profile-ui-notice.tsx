@@ -10,6 +10,7 @@ import { isLive, nounOf } from './machine-state.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import type { PaneProps, UiApi } from './extension-api.ts'
 import type { ThreadInfo } from '@superegotools/protocol'
+import { Diagnose } from './diagnose.tsx'
 import { Markdown } from './Markdown.tsx'
 import { usePaneScroll } from './pane-scroll.ts'
 import { declineUi, dismissRevokedUi, reopenUi, usePendingUis, useProfileSource, useRevokedUi, refreshProfileUi, useUnloadedUis, type PendingUi, type UnloadedUi } from './profile-ui.ts'
@@ -108,11 +109,13 @@ function ProfileUiNotice({ machine, thread }: { machine: MachineEntry; thread: T
 }
 
 /** The daemon's permission to run a project is separate from this window's consent to remote UI. */
-function PaneIssue({ issue, thread, machine }: { issue: UnloadedUi; thread: ThreadInfo; machine: MachineEntry }) {
+function PaneIssue({ issue, thread, machine, kind }: { kind: string; issue: UnloadedUi; thread: ThreadInfo; machine: MachineEntry }) {
   const registry = useRegistry()
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
   const { profile, problems, approvalHash } = issue
+  const failed = registry.setupFailures.get(profileScope(machine.id, profile))?.errors ?? []
+  const update = failed.some(f => f.update)
   const retry = async () => {
     setBusy(true)
     setError(undefined)
@@ -135,15 +138,16 @@ function PaneIssue({ issue, thread, machine }: { issue: UnloadedUi; thread: Thre
           : <><b>{profile.name}</b>{problems.map((problem, i) => <div key={i}>{problem}</div>)}</>}
         {error && <div className="setting__error">{error}</div>}
       </div>
-      <Button disabled={busy || !isLive(machine)} onClick={() => void retry()}>{approvalHash ? 'Allow profile' : 'Retry'}</Button>
+      {(!update || approvalHash) && <Button disabled={busy || !isLive(machine)} onClick={() => void retry()}>{approvalHash ? 'Allow profile' : 'Retry'}</Button>}
+      {!approvalHash && <Diagnose machine={machine} thread={thread} kind={kind} update={update} extension={failed[0]?.extension} problem={[...problems, ...failed.map(f => f.stack)].join('\n')} />}
     </div>
   )
 }
 
 /** A failed replacement can leave the previous component mounted. Keep the error next to it. */
-export function PaneLoadError({ scope, machine, thread }: Pick<PaneProps, 'machine' | 'thread'> & { scope: string }) {
+export function PaneLoadError({ scope, machine, thread, kind }: Pick<PaneProps, 'machine' | 'thread'> & { scope: string; kind: string }) {
   const issue = useUnloadedUis().get(scope)
-  return issue ? <PaneIssue issue={issue} thread={thread} machine={machine} /> : null
+  return issue ? <PaneIssue kind={kind} issue={issue} thread={thread} machine={machine} /> : null
 }
 
 /**
@@ -155,13 +159,21 @@ export function MissingPane({ machine, thread, kind }: { machine: MachineEntry; 
   const registry = useRegistry()
   const dispatch = registry.router.dispatch
   const issues = [...useUnloadedUis().values()].filter((issue) => issue.machine === machine.id && (issue.profile.extension || issue.profile.dir === thread.profile?.dir))
+  for (const failure of registry.setupFailures.values()) {
+    if (failure.machine === machine.id && failure.profile.extension) {
+      issues.push({ machine: machine.id, profile: failure.profile, problems: failure.errors.map(f => f.message) })
+    }
+  }
   if (thread.profile) {
     const problems = registry.profileProblems[profileScope(machine.id, thread.profile)]
     if (problems?.length) issues.push({ machine: machine.id, profile: thread.profile, problems })
   }
   const [error, setError] = useState<string>()
   // Where it was left is kept by its machine (pane-resume.tsx) for when what draws it is here: nothing of it is lost.
-  if (!pending.length && !issues.length) return <div className="pane-empty">No pane of kind “{kind}” here{thread.profile ? '' : ' (a profile may add it)'}. Where it was left is kept for when it’s back.</div>
+  if (!pending.length && !issues.length) return <div className="pane-empty missing-pane">
+    <div>No pane of kind “{kind}” here{thread.profile ? '' : ' (a profile may add it)'}. Where it was left is kept for when it’s back.</div>
+    <Diagnose machine={machine} thread={thread} kind={kind} problem="No UI registered for this pane in this window" />
+  </div>
   const allow = (p: PendingUi) => {
     setError(undefined)
     void sayUi(dispatch, 'profile.allowUi', p).catch((e: Error) => {
@@ -171,7 +183,7 @@ export function MissingPane({ machine, thread, kind }: { machine: MachineEntry; 
   }
   return (
     <div className="pane-empty missing-pane">
-      {issues.map((issue, i) => <PaneIssue key={`${issue.profile.dir}:${i}`} issue={issue} machine={machine} thread={thread} />)}
+      {issues.map((issue, i) => <PaneIssue kind={kind} key={`${issue.profile.dir}:${i}`} issue={issue} machine={machine} thread={thread} />)}
       {!!pending.length && <div>No pane of kind “{kind}” here yet. It may come from UI waiting to be allowed:</div>}
       {pending.map((p) => (
         <div key={p.profile.dir} className="missing-pane__ui">

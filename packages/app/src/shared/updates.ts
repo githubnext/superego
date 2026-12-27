@@ -9,6 +9,8 @@
  */
 export type UpdatePhase = 'off' | 'translocated' | 'unwritable' | 'idle' | 'checking' | 'downloading' | 'ready' | 'installing' | 'error'
 
+export type DesktopRuntime = 'dev' | 'checkout' | 'packaged'
+
 export type UpdateState = {
   phase: UpdatePhase
   /** This app's version. */

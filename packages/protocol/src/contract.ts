@@ -497,7 +497,7 @@ export function contractProblem(about: Pick<ExtensionAbout, 'name' | 'version' |
 }
 
 /** Whether a host newer than `host` could be in `range`: then it's the host that's behind, not the extension. */
-function newerSatisfies(host: string, range: string) {
+export function newerSatisfies(host: string, range: string) {
   const [major, minor] = parseVersion(host) ?? [0, 0, 0]
   const later = [
     ...Array.from({ length: 50 }, (_, k) => `${major}.${minor + k + 1}.0`),

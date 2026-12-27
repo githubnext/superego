@@ -9,6 +9,7 @@ type Props = {
   /** Whose it is: "<name> failed to draw". */
   name: string
   children: ReactNode
+  diagnose?: (error: unknown) => ReactNode
   /** In running text (a chip, a link): a span rather than a block. */
   inline?: boolean
   /** The scope its styles reach (`styleScope`): a profile's, or an installed extension's on its machine. */
@@ -31,6 +32,7 @@ export class Contained extends Component<Props, { error: unknown }> {
         <span className="extension-failed__what">{this.props.name} failed to draw</span>
         {message && <code className="extension-failed__error" title={message}>{message}</code>}
         <button type="button" className="extension-failed__retry" onClick={() => this.setState({ error: undefined })}>Retry</button>
+        {this.props.diagnose?.(error)}
       </Box>
     )
   }
