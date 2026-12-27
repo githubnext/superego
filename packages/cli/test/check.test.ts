@@ -63,6 +63,31 @@ it('checks release helpers without starting Electron', () => {
   expect(output).not.toContain('pnpm smoke')
 })
 
+it('checks shared SDK consumers through app re-exports, not ordinary imports', () => {
+  checkout(() => {
+    write('packages/app/package.json', JSON.stringify({ name: '@superegotools/app', exports: { './internals': './src/internals.ts' } }))
+    write('packages/sdk/src/testing/panes.ts', `import { run } from '@superegotools/app/internals'`)
+    write('packages/app/src/internals.ts', `export { run } from './pane.ts'`)
+    write('packages/app/src/pane.ts', `import './private.ts'`)
+  })
+  write('packages/app/src/private.ts')
+  expect(plan()).toContain('pnpm typecheck app packages/app:')
+  write('packages/app/src/pane.ts', 'export function run() {}')
+  expect(plan()).toContain('pnpm typecheck:')
+})
+
+it('checks tests consuming profile exports only when the source changes', () => {
+  checkout(() => {
+    for (const dir of ['profiles', 'extensions/threads']) write(`${dir}/tsconfig.json`, '{}')
+    write('extensions/threads/test/details.test.ts', `import { leadBoard } from '../../../profiles/lead/board.tsx'`)
+    write('profiles/lead/board.tsx')
+  })
+  write('profiles/lead/test/board.test.ts')
+  expect(plan()).toContain('pnpm typecheck profiles:')
+  write('profiles/lead/board.tsx', 'export function leadBoard() {}')
+  expect(plan()).toContain('pnpm typecheck extensions/threads profiles:')
+})
+
 it('checks extension consumers including type-only imports without running type-only tests', () => {
   checkout(() => {
     for (const dir of ['extensions/example', 'evals']) write(`${dir}/tsconfig.json`, '{}')

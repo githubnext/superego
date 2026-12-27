@@ -140,14 +140,21 @@ function project(path: string) {
   const dir = /^(packages\/app|packages\/[^/]+(?=\/test\/)|extensions\/[^/]+|profiles|scripts|app|site|evals)\//.exec(path)?.[1]
   return dir && existsSync(join(root, dir, 'tsconfig.json')) ? dir : ''
 }
-const targets = new Set(why.typecheck.map(project))
-for (const path of why.typecheck) {
+// Extensions share consumers across their sources. For the app and profiles follow only the affected exports.
+function consumerKey(path: string) {
+  if (/^extensions\/[^/]+\/src\//.test(path)) return project(path)
+  if (path.startsWith('packages/app/src/') || (path.startsWith('profiles/') && !path.includes('/test/'))) return path
+}
+const targets = new Set<string>()
+const affected = new Set(why.typecheck)
+for (const path of affected) {
+  targets.add(project(path))
   if (path.startsWith('packages/app/src/')) targets.add('app')
   if (path === 'app/scripts/release-checks.ts') targets.add('packages/app')
-  if (/^extensions\/[^/]+\/src\//.test(path)) {
-    if (!existsSync(join(root, path))) targets.add('') // A deleted module no longer resolves in the graph.
-    for (const consumer of graph?.consumers.get(project(path)) ?? []) targets.add(consumer)
-  }
+  const key = consumerKey(path)
+  if (!key) continue
+  if (!existsSync(join(root, path))) targets.add('') // A deleted module no longer resolves in the graph.
+  for (const consumer of graph?.consumers.get(key) ?? []) affected.add(consumer)
 }
 const projects = targets.has('') ? [] : [...targets].sort()
 if (why.typecheck.length) steps.push({ command: ['pnpm', 'typecheck', ...projects], why: `TypeScript changed: ${list(why.typecheck)}` })
@@ -204,7 +211,7 @@ process.exit(failed ? 1 : 0)
 
 // ---- The import graph ----
 
-/** Who imports each module, and which projects consume each extension. */
+/** Who imports each module, and who consumes its types and re-exports. */
 function loadGraph() {
   const paths = git('ls-files', '--cached', '--others', '--exclude-standard', '--', 'packages', 'extensions', 'profiles', 'evals', 'app')
     .split('\n').filter((file) => file && !file.includes('node_modules/') && existsSync(join(root, file)))
@@ -239,20 +246,20 @@ function loadGraph() {
     return target ? asFile(join(found.dir, target)) : undefined
   }
   // Static imports and re-exports, side-effect imports and import(). Type-only imports matter only to consumers.
-  const IMPORT = /(?:^|[;\n}])\s*(?:import|export)\s+(type\s+)?(?:[^'";]*?\sfrom\s*)?['"]([^'"\n]+)['"]|\bimport\(\s*['"]([^'"\n]+)['"]\s*\)/g
+  const IMPORT = /(?:^|[;\n}])\s*(import|export)\s+(type\s+)?(?:[^'";]*?\sfrom\s*)?['"]([^'"\n]+)['"]|\bimport\(\s*['"]([^'"\n]+)['"]\s*\)/g
   const consumers = new Map<string, Set<string>>()
   const importers = new Map<string, Set<string>>()
   for (const file of files) {
-    for (const match of source(file).matchAll(IMPORT)) {
-      const target = resolve(match[2] ?? match[3]!, file)
+    for (const [, kind, typeOnly, specifier, dynamic] of source(file).matchAll(IMPORT)) {
+      const target = resolve(specifier ?? dynamic!, file)
       if (!target) continue
-      // Other projects (including tests and evals) consume extension sources, even via type-only imports.
-      if (target.startsWith('extensions/')) {
-        const extension = project(target)
-        if (!consumers.has(extension)) consumers.set(extension, new Set())
-        consumers.get(extension)!.add(project(file))
+      // Follow re-exports within a project, and all imports across projects (including type-only imports).
+      const key = consumerKey(target)
+      if (key && (kind === 'export' || project(target) !== project(file))) {
+        if (!consumers.has(key)) consumers.set(key, new Set())
+        consumers.get(key)!.add(file)
       }
-      if (match[1]) continue
+      if (typeOnly) continue
       if (!importers.has(target)) importers.set(target, new Set())
       importers.get(target)!.add(file)
     }
