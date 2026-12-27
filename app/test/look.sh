@@ -1,6 +1,6 @@
 #!/bin/bash
 # The window's layout in the states the design covers, screenshotted:
-# `test/look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|big-images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|titlebar-drag|pins|folds|states|cards|dialogs|machines|lead|lead-looks|lead-close|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|antigravity-agent|setup|extensions|phone-look|header|hotkeys|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|cloud|cloud-real|join|canvas|canvas-lines|canvas-big|work-folds|storage|settings-choices|unsaved|mentions|fast-mode|tuning|lead-settings|tiles|snooze|bundle|quiet-failed|unread-pill|skeleton|thread-sheet|folders|pane-target|pane-reveal|pane-kit|pane-resume|decisions]` (look, unless given), each a script of
+# `test/look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|big-images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|titlebar-drag|pins|folds|states|cards|dialogs|machines|lead|lead-looks|lead-close|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|antigravity-agent|setup|extensions|phone-look|header|hotkeys|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|cloud|cloud-real|join|canvas|canvas-lines|canvas-big|work-folds|storage|settings-choices|unsaved|mentions|fast-mode|tuning|lead-settings|tiles|snooze|bundle|quiet-failed|unread-pill|skeleton|thread-sheet|folders|pane-target|pane-reveal|pane-kit|pane-resume|decisions|ipad-look]` (look, unless given), each a script of
 # that name here:
 # - `pane-target`: lines selected in an editor and in Changes as the composer's chip ("why this?"), its card, the
 #   message sent with it (the chip under it, what the agent was given printed), a selection whose pane closed (Changes'
@@ -98,6 +98,9 @@
 # - `phone-look`: the web build on an iPhone (402×874 at 3×, a finger, its safe areas), paired by Web access: the drawer (a row swiped open; its foot narrowed, to its ···),
 #   its search (empty, with matches, with none), a thread, the keyboard up, the thread's menu, New thread, a pane, Settings;
 #   the thread as a home-screen web app and in the iPhone app (host-standalone, host-wrapper), its bar padded once in each.
+# - `ipad-look`: the web build on an iPad (a finger, its safe areas, 2×) at each iPad size, portrait and landscape, and
+#   a Split View half: today's layout and four directions for it (cards, a sidebar collapsed on its own, width
+#   bands), each today's build with its widths moved as the page loads; dark (ipad-look.mjs).
 # - `header`: threads in three projects, one building a page with the page in a Browser pane beside it (the README's
 #   header and the site's link preview: ../site/shots.sh).
 # - `hotkeys`: the header's scene with the command key held: every control's shortcut at its corner, none overlapping;
@@ -214,7 +217,7 @@ if [ "$(uname)" = Linux ] && [ -z "$DISPLAY" ] && [ -z "$WAYLAND_DISPLAY" ] && [
   exec env SUPEREGO_XVFB=1 SUPEREGO_XVFB_SHOW=1 xvfb-run -a bash "$0" "$@"
 fi
 node scripts/build.ts
-OUT="$(cd "$(dirname "${1:?usage: look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|big-images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|titlebar-drag|pins|folds|states|cards|dialogs|machines|lead|lead-looks|lead-close|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|antigravity-agent|setup|extensions|phone-look|header|hotkeys|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|join|canvas|canvas-lines|canvas-big|work-folds|storage|settings-choices|unsaved|mentions|fast-mode|tuning|lead-settings|tiles|snooze|bundle|quiet-failed|unread-pill|skeleton|thread-sheet|folders|pane-target|pane-reveal|pane-kit|pane-resume|decisions]}")" && pwd)/$(basename "$1")"
+OUT="$(cd "$(dirname "${1:?usage: look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|big-images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|titlebar-drag|pins|folds|states|cards|dialogs|machines|lead|lead-looks|lead-close|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|antigravity-agent|setup|extensions|phone-look|header|hotkeys|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|join|canvas|canvas-lines|canvas-big|work-folds|storage|settings-choices|unsaved|mentions|fast-mode|tuning|lead-settings|tiles|snooze|bundle|quiet-failed|unread-pill|skeleton|thread-sheet|folders|pane-target|pane-reveal|pane-kit|pane-resume|decisions|ipad-look]}")" && pwd)/$(basename "$1")"
 mkdir -p "$OUT"
 unset ANTHROPIC_API_KEY ANTHROPIC_OAUTH_TOKEN OPENAI_API_KEY GEMINI_API_KEY OPENROUTER_API_KEY REPLICATE_API_TOKEN
 export SUPEREGO_HOME="$(mktemp -d)" SUPEREGO_HEADLESS=1 SUPEREGO_SHOWCASE_OUT="$OUT" SUPEREGO_REPLAY_SPEED=0 TZ=Europe/Copenhagen
