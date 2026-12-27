@@ -575,13 +575,13 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       }
 
       /**
-       * Whether the lead's board has nothing on it (shared.ts's `isEmpty`, as the pane says it): `lead`, its thread as
-       * just read, and `lanes`, its lanes here not archived, where the caller has them.
+       * Whether the lead's board has nothing on it (shared.ts's `isEmpty`, as the pane says it), read now: never from a
+       * tick's earlier snapshot, which a lane started since (and the board it opened) isn't in.
        */
-      async function boardEmpty(leadId: string, lead?: ThreadInfo, lanes?: ThreadInfo[]): Promise<boolean> {
+      async function boardEmpty(leadId: string): Promise<boolean> {
         const s = await state.get(leadId)
-        const thread = lead ?? await live(leadId)
-        const here = lanes ?? (await superego.threads.list()).filter((t) => t.parent === leadId && !t.archived)
+        const thread = await live(leadId)
+        const here = (await superego.threads.list()).filter((t) => t.parent === leadId && !t.archived)
         const asked = await asks.of(leadId)
         return isEmpty({
           plan: Boolean(s?.plan), asks: asked.length, reports: s?.reports?.length ?? 0, queued: s?.queue?.length ?? 0,
@@ -608,8 +608,8 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
        * opened, if it's still open, and say so in its thread, with the plan it ended on and a way back (`RECEIPT`). A pane
        * the user opened stays (it shows only Now, and that line). Closing that fails is said in the thread, and logged.
        */
-      async function settle(leadId: string, lead?: ThreadInfo, lanes?: ThreadInfo[]) {
-        if (!(await state.get(leadId))?.opened || !(await boardEmpty(leadId, lead, lanes))) return
+      async function settle(leadId: string) {
+        if (!(await state.get(leadId))?.opened || !(await boardEmpty(leadId))) return
         let opened: State['opened']
         let last: Finished | undefined
         await state.update(leadId, (s) => {
@@ -918,7 +918,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           const known = await knownOf(leadThread, now?.plan, all, merged, problems)
           board.set(leadThread.id, { activity, stalled, changes, problems, known, push, ...(Object.keys(failed).length ? { failed } : {}), ...(own?.intent ? { own } : {}), ...kept(now, asked) })
         })
-        await settle(leadThread.id, leadThread, lanes)
+        await settle(leadThread.id)
       }
 
       // One tick at a time; a failed one is logged and the next tries again. A poke during a tick has one more run
