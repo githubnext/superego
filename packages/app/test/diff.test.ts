@@ -3,7 +3,7 @@
 // files; which files are folded until asked for; and a list's patches fetched only for the files shown, kept by path as
 // the list is given again.
 import { expect, it, vi } from 'vitest'
-import { coreFirst, describeSize, diffKind, DiffFiles, diffSize, folded, foldedApart, secondary, splitDiff, type DiffEntry, type DiffPatch } from '../src/renderer/diffs/files.ts'
+import { coreFirst, describeSize, diffKind, DiffFiles, diffRelevance, diffSize, folded, foldedApart, secondary, splitDiff, type DiffEntry, type DiffPatch } from '../src/renderer/diffs/files.ts'
 import { parseDiff } from '../src/renderer/diffs/view.tsx'
 
 const diff = [
@@ -92,9 +92,23 @@ it('tells the change itself from the tests, lockfiles and generated files that c
   // Marked generated otherwise (a .gitattributes), whatever its name; a lockfile is one still.
   expect(diffKind('src/schema.ts', true)).toBe('generated')
   expect(diffKind('pnpm-lock.yaml', true)).toBe('lockfile')
-  // Listed apart: the core first, then tests, lockfiles and generated files, each kind in its own order.
-  const listed = ['dist/a.js', 'src/b.test.ts', 'src/a.ts', 'yarn.lock', 'src/a.test.ts', 'README.md'].map((path) => ({ path }))
-  expect(coreFirst(listed).map((f) => f.path)).toEqual(['src/a.ts', 'README.md', 'src/b.test.ts', 'src/a.test.ts', 'yarn.lock', 'dist/a.js'])
+  // Listed apart: core code first, then docs & config, tests, lockfiles and generated files, each tier in its own order.
+  const listed = ['CHANGELOG.md', 'package.json', '.github/workflows/ci.yml', 'dist/a.js', 'src/b.test.ts', 'src/a.ts', 'yarn.lock', 'src/a.test.ts', 'README.md'].map((path) => ({ path }))
+  expect(coreFirst(listed).map((f) => f.path)).toEqual([
+    'src/a.ts',
+    'CHANGELOG.md', 'package.json', '.github/workflows/ci.yml', 'README.md',
+    'src/b.test.ts', 'src/a.test.ts',
+    'yarn.lock',
+    'dist/a.js',
+  ])
+  expect(diffRelevance('src/a.ts')).toBe('code')
+  expect(diffRelevance('CHANGELOG.md')).toBe('meta')
+  expect(diffRelevance('package.json')).toBe('meta')
+  expect(diffRelevance('docs/spec.md')).toBe('meta')
+  expect(diffRelevance('src/a.test.ts')).toBe('test')
+  expect(diffRelevance('pnpm-lock.yaml')).toBe('lockfile')
+  expect(diffRelevance('dist/a.js')).toBe('generated')
+  expect(diffRelevance('src/a.ts', true)).toBe('generated')
 })
 
 it("sizes a change by its core files, the rest counted apart and said in words", () => {

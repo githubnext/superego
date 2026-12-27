@@ -43,12 +43,26 @@ export const LARGE_DIFF = 800
 /** What a changed file is: the change itself (`core`), or what comes with it: a test, a lockfile, a generated file. */
 export type DiffKind = 'core' | 'test' | 'lockfile' | 'generated'
 
+/** Review-order relevance tier: core code first, then docs & config, tests, lockfiles, and generated files. */
+export type DiffRelevance = 'code' | 'meta' | 'test' | 'lockfile' | 'generated'
+export const RELEVANCE_ORDER: readonly DiffRelevance[] = ['code', 'meta', 'test', 'lockfile', 'generated']
+export const RELEVANCE_LABEL: Record<DiffRelevance, string> = {
+  code: 'Core',
+  meta: 'Docs & config',
+  test: 'Tests',
+  lockfile: 'Lockfiles',
+  generated: 'Generated',
+}
+
 /** Lockfiles, by name: what a package manager writes. */
 const LOCKFILE = /(^|\/)(pnpm-lock\.yaml|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|bun\.lockb?|Cargo\.lock|Gemfile\.lock|composer\.lock|poetry\.lock|Pipfile\.lock|uv\.lock|go\.sum|flake\.lock|mix\.lock|pubspec\.lock|Podfile\.lock|packages\.lock\.json|[^/]*\.lock)$/
 /** Generated: minified and bundled code, source maps, `*.generated.*`, snapshots, and what's built into `dist/`. */
 const GENERATED = /\.min\.[^/]+$|[.-]bundle\.js$|\.(js|mjs|cjs|css)\.map$|\.generated\.[^/]+$|\.snap$|(^|\/)(__snapshots__|dist)\//
 /** Tests: `*.test.*` and `*.spec.*`, what's in a `test/`, `tests/` or `__tests__/` folder, Go's and Python's by name. */
 const TEST = /\.(test|spec)\.[^/]+$|(^|\/)(__tests__|tests?)\/|_test\.go$|(^|\/)test_[^/]*\.py$|_test\.py$|_spec\.rb$/
+/** Docs, changelogs, repo metadata, and config files sorted after core code in review order. */
+const META = /(^|\/)(docs?|\.github|\.vscode)\/|\.(md|mdx|txt|rst|json|jsonc|yaml|yml|toml|ini|cfg|conf|env(\.[^/]+)?|gitignore|gitattributes|editorconfig|npmrc|nvmrc|prettierrc|eslintrc)$/i
+const META_NAME = /(^|\/)(README|CHANGELOG|LICENSE|CONTRIBUTING|CODEOWNERS|Makefile|Dockerfile)(\.[^/]+)?$/i
 
 /** What a file is, by its path; `generated`: marked so otherwise (a .gitattributes' `linguist-generated`). */
 export function diffKind(path: string, generated = false): DiffKind {
@@ -56,6 +70,13 @@ export function diffKind(path: string, generated = false): DiffKind {
   if (generated || GENERATED.test(path)) return 'generated'
   if (TEST.test(path)) return 'test'
   return 'core'
+}
+
+/** Review-order relevance bucket of a file: splits `core` into `code` and `meta` (docs & config) while keeping secondary kinds intact. */
+export function diffRelevance(path: string, generated = false): DiffRelevance {
+  const kind = diffKind(path, generated)
+  if (kind !== 'core') return kind
+  return META.test(path) || META_NAME.test(path) ? 'meta' : 'code'
 }
 
 /** How many files, adding and removing how many lines. */
@@ -94,11 +115,10 @@ export function describeSize(size: DiffSize): string | undefined {
   return size.core.additions || size.core.deletions ? `Core changes: ${signed(size.core)} · Excluded: ${parts}` : `No core changes, only ${parts}`
 }
 
-/** `files` with their tests, lockfiles and generated files after the rest, in that order, each kind's own order kept. */
+/** `files` ordered for review: core code first, then docs & config, tests, lockfiles, and generated files, preserving order within each bucket. */
 export function coreFirst<F extends Pick<DiffEntry, 'path' | 'generated'>>(files: readonly F[]): F[] {
-  const order: readonly DiffKind[] = ['core', ...SECONDARY]
-  const kinds = files.map((f) => order.indexOf(diffKind(f.path, f.generated)))
-  return files.map((file, i) => ({ file, i })).sort((a, b) => kinds[a.i]! - kinds[b.i]! || a.i - b.i).map(({ file }) => file)
+  const tiers = files.map((f) => RELEVANCE_ORDER.indexOf(diffRelevance(f.path, f.generated)))
+  return files.map((file, i) => ({ file, i })).sort((a, b) => tiers[a.i]! - tiers[b.i]! || a.i - b.i).map(({ file }) => file)
 }
 
 // ── Folded until asked for ───────────────────────────────────────────────────────────────────────────────────────────
