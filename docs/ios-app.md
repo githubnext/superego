@@ -9,6 +9,24 @@ switch (it becomes the one opened at launch), add one, or swipe to remove it; re
 **does not revoke access**. Revoke the device in the daemon's Web access settings.
 Addresses are saved on Connect, not verified as Superego servers. Only enter an address you trust.
 
+## Dictation Lab
+
+Long-press the app icon → **Dictation Lab**, or open it from Addresses or the first-run
+screen. No server or pairing required. Tap the download arrow beside a model to fetch
+it from Hugging Face. Cancel during download, or use the model’s menu to remove it later.
+New downloads are selected automatically. Use the switches to choose which models to run.
+
+Tap **Record**, allow microphone access and say a phrase. Stop or wait 30 seconds, then
+**Compare selected models**. Each runs in turn on the same in-memory 16 kHz mono audio.
+Compare the text, load time and inference time, or change the selection and run again.
+Copy is manual. Nothing goes to the composer or server. Only model downloads need a network
+connection. Clear, record again or close the lab to discard the clip and results. Cancel
+skips remaining models; an inference already running may take time to finish.
+
+On device, check denial and re-enabling the microphone in Settings, a call interrupting
+recording, switching apps and dismissing mid-recording. The microphone should stop each
+time. Try two downloaded models in airplane mode, then clear and compare a different clip.
+
 ## Which fleet?
 
 Start with **one reachable daemon**. On the iPhone connect Tailscale, then enter e.g.

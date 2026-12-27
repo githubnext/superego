@@ -15,11 +15,16 @@ struct Connection: View {
                 // A new address is a new page: its own web view and failure state.
                 Instance(origin: current, shell: shell).id(current)
             } else {
-                FirstRun(connect: use)
+                FirstRun(connect: use) { shell.sheet = .lab }
             }
         }
-        .sheet(isPresented: $shell.showsAddresses) {
-            Addresses(addresses: addresses, use: { use($0); shell.showsAddresses = false }, save: save)
+        .sheet(item: $shell.sheet) { sheet in
+            switch sheet {
+            case .addresses:
+                Addresses(addresses: addresses, use: { use($0); shell.sheet = nil }, save: save) { shell.sheet = .lab }
+            case .lab:
+                DictationLab()
+            }
         }
     }
 
@@ -81,13 +86,25 @@ private struct AddressField: View {
     }
 }
 
+private struct LabEntry: View {
+    let open: () -> Void
+
+    var body: some View {
+        Section { Button("Dictation Lab", systemImage: "waveform", action: open) }
+    }
+}
+
 private struct FirstRun: View {
     let connect: (URL) -> Void
+    let openLab: () -> Void
 
     var body: some View {
         NavigationStack {
-            Form { AddressField(connect: connect) }
-                .navigationTitle("Superego")
+            Form {
+                AddressField(connect: connect)
+                LabEntry(open: openLab)
+            }
+            .navigationTitle("Superego")
         }
     }
 }
@@ -96,6 +113,7 @@ private struct Addresses: View {
     let addresses: [URL]
     let use: (URL) -> Void
     let save: ([URL]) -> Void
+    let openLab: () -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -124,6 +142,7 @@ private struct Addresses: View {
                     }
                 }
                 AddressField(connect: use)
+                LabEntry(open: openLab)
             }
             .navigationTitle("Addresses")
             .navigationBarTitleDisplayMode(.inline)

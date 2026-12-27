@@ -9,8 +9,10 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
                      didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         // Long-press the app icon: the way to the saved addresses, out of the page's way.
         application.shortcutItems = [UIApplicationShortcutItem(
-            type: Shell.addressesShortcut, localizedTitle: "Change Address", localizedSubtitle: nil,
-            icon: UIApplicationShortcutIcon(systemImageName: "server.rack"), userInfo: nil)]
+            type: Shell.Sheet.addresses.rawValue, localizedTitle: "Change Address", localizedSubtitle: nil,
+            icon: UIApplicationShortcutIcon(systemImageName: "server.rack"), userInfo: nil),
+            UIApplicationShortcutItem(type: Shell.Sheet.lab.rawValue, localizedTitle: "Dictation Lab", localizedSubtitle: nil,
+                icon: UIApplicationShortcutIcon(systemImageName: "waveform"), userInfo: nil)]
         // iOS restores a scene session with the delegate it was created with, without asking for a configuration
         // below. Sessions from build 1, a SwiftUI App, name SwiftUI's own: with no SwiftUI App it shows nothing,
         // then asserts saving the scene's state as it leaves the foreground. Take such a scene over.
@@ -34,8 +36,11 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
 /// A scene's native state around the page: the Addresses sheet, and the page's ground for the status bar.
 final class Shell: ObservableObject {
-    static let addressesShortcut = "addresses"
-    @Published var showsAddresses = false
+    enum Sheet: String, Identifiable {
+        case addresses, lab
+        var id: Self { self }
+    }
+    @Published var sheet: Sheet?
     /// Whether the page's ground is dark; nil until it has one, or with no page. Only the status bar reads it.
     var dark: Bool? { didSet { if dark != oldValue { darkChanged?() } } }
     var darkChanged: (() -> Void)?
@@ -66,8 +71,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     private func perform(_ item: UIApplicationShortcutItem) -> Bool {
-        guard item.type == Shell.addressesShortcut else { return false }
-        shell.showsAddresses = true
+        guard let sheet = Shell.Sheet(rawValue: item.type) else { return false }
+        shell.sheet = sheet
         return true
     }
 }

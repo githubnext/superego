@@ -17,7 +17,7 @@ struct Instance: View {
             } actions: {
                 Button("Retry") { self.failure = nil }
                     .buttonStyle(.borderedProminent)
-                Button("Change Address") { shell.showsAddresses = true }
+                Button("Change Address") { shell.sheet = .addresses }
             }
             .onAppear { shell.dark = nil }
         } else {
