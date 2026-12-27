@@ -451,18 +451,19 @@ it('takes a message sent again for the same one, whatever the window shows besid
 /** What a window has of a watch there: asked again as it's told it ended, as a window does. */
 function watching<T>(h: Home, id: string, method: string, params: object) {
   const seen: { value?: T } = {}
-  let sub = '', from = 0
+  let sub = '', from = 0, again: Promise<void> | undefined
   const ask = async () => { from = h.events.length; const answer = await h.call<{ sub: string; value: T }>(id, method, params); sub = answer.sub; seen.value = answer.value }
   const heard = setInterval(() => {
     for (; from < h.events.length; from++) {
       const { method: told, params: given } = h.events[from]!
       const change = given as { sub: string; value: T }
       if (change.sub !== sub) continue
-      if (told === 'watch.end') { void ask(); return }
+      if (told === 'watch.end') { again = ask(); return }
       if (told !== 'watch.ops') seen.value = change.value
     }
   }, 1)
-  w.cleanups.push(() => clearInterval(heard))
+  // Before home closes: one asked again as the test ends is answered, or fails the test.
+  w.cleanups.push(async () => { clearInterval(heard); await again })
   return { seen, open: ask }
 }
 
