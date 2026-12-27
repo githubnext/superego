@@ -3,7 +3,7 @@
 // setup is given (`DaemonApi`), everything it registers going through its lifetime, undone together at teardown.
 import { chmodSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { defineExtension, type Extension, hook, ToolTask } from '@earendil-works/pi-durable'
+import { defineExtension, type Extension, hook, type SignalToken, ToolTask } from '@earendil-works/pi-durable'
 import { DEFAULT_IMAGE_LIMITS } from '@earendil-works/pi-durable/tools'
 import {
   type ChannelAcceptor, Channels, compareVersion, Teardown, type TeardownReason, consentRefused, contractProblem, dataViewProblem, withoutGonePlaces, machineConsent, FEATURES, Lifetime, manifestOf, mentionKindProblem, paramsParser,
@@ -17,6 +17,7 @@ import { createExtensionKinds } from './extension-kinds.ts'
 import { createExtensionReports } from './extension-reports.ts'
 import { createExtensionProviderKeys, type ProviderKeyRecord } from './extension-provider-keys.ts'
 import type { AgentChoice, AgentPartsThread, DaemonApi, DaemonExtension, LiveValue, MentionResolve, ScopedValue, SendTransform, StatusContribution, ThreadHooks, ToolCallRecord } from './extension.ts'
+import type { Parked, ParkedCalls } from './parked.ts'
 import { clone, stateOf, type Host, type ThreadMeta } from './host.ts'
 import { machineGit } from './machine-git.ts'
 import type { ProfileHost } from './profile-host.ts'
@@ -78,7 +79,7 @@ export function archiveCheck(api: DaemonApi) {
 }
 
 /** The extension host: made before the profile host and the threads, which it reaches as they're needed (`later`). */
-export function createExtensionHost(host: Host, later: { profiles(): ProfileHost; threads(): Threads; relay(): Relay; pages(): Pages; away(): Away }) {
+export function createExtensionHost(host: Host, later: { profiles(): ProfileHost; threads(): Threads; relay(): Relay; pages(): Pages; away(): Away; parked(): Parked }) {
   /** git between this machine's checkouts and another's (`machines.git`). */
   const machineGits = machineGit({ relay: later.relay, projects: host.projects, self: { id: host.machine.id } })
   const { options, settings, router, registry, values, changed } = host
@@ -957,6 +958,14 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
             }
           }), 'a new project listener')
         },
+      },
+      parked<C extends Json, T>(signal: SignalToken<T>, changed: (checkpoint: C) => void): ParkedCalls<C, T> {
+        life.live(`the calls parked on ${signal.name}`)
+        undo(later.parked().onChange(signal, life.guard(`calls parked on ${signal.name}`, (call) => {
+          try { changed(call.checkpoint as C) } catch (error) { reportProblem(extension.name, `parked's listener failed: ${error instanceof Error ? error.message : String(error)}`) }
+        })), 'a watch of parked calls')
+        note('parked calls', signal.name)
+        return later.parked().calls<C, T>(signal)
       },
       status(contribute) { own(contributors, contribute, 'a status'); note('status', 'a status') },
       beforeSend(transform) { own(transforms, transform, 'a send transform'); note('beforeSend', 'a send transform') },

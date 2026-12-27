@@ -26,6 +26,7 @@ import { createPaneActs } from './pane-acts.ts'
 import { awayHere } from './away-here.ts'
 import { createAway } from './away/index.ts'
 import { Pages } from './pages.ts'
+import { openParked } from './parked.ts'
 import { coreExtensions } from './core-extensions.ts'
 import { watchTailnets } from './tailscale.ts'
 import { whereYouRun } from './where.ts'
@@ -236,7 +237,7 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   const { mounted } = host
 
   // The parts, each reaching those made after it as it needs them.
-  const extensions = createExtensionHost(host, { profiles: () => profiles, threads: () => threads, relay: () => relay, pages: () => pages, away: () => away })
+  const extensions = createExtensionHost(host, { profiles: () => profiles, threads: () => threads, relay: () => relay, pages: () => pages, away: () => away, parked: () => parked })
   const profiles = createProfileHost(host, extensions, { threads: () => threads, installed: () => installed })
   // The user's installed extensions: set up once the bundled ones are, and again as their files change.
   const installed = createInstalledHost(host, extensions)
@@ -261,6 +262,7 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
       contextRetentionMs: 30_000,
     }),
   }, context)
+  const parked = await openParked(harness)
   const threads = createThreads(host, { harness, extensions, profiles, installed })
   const files = threadFiles({ cwdOf: async (id) => (await threads.get(id)).meta.cwd })
   const images = createWindowImages({ dataDir: options.dataDir, processor: agent.images.processor, file: files.resolve, block: threads.imageBlock })
@@ -380,6 +382,8 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
     if (ref) await profiles.profileOf(ref).catch((error: Error) => console.error(`Profile ${ref.name}: ${error.message}`))
   }
   harness.resume()
+  // What waited on the user as the last process stopped still does: said once more, as it is when asked.
+  threads.heedStatus()
   away.resume()
   // Waiting on threads gone since (deleted, say) no longer; a provider whose credentials changed while the daemon was
   // down is retried. Then the value says which are rejected (ProviderRejection[]), as it keeps saying.

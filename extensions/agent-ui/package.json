@@ -19,6 +19,7 @@
     "react": "^19"
   },
   "devDependencies": {
+    "@earendil-works/chord": "1.11.0",
     "@superegotools/sdk": "workspace:*",
     "@types/react": "^19",
     "react": "^19"

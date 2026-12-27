@@ -9,7 +9,7 @@
 // Everything it registers is its own, named `<name>.<something>`, and undone when it's torn down: when the daemon
 // stops, or (a profile's) when the profile's files change. Torn down, its `signal` aborts, what it registers after is
 // refused, and its live values' `set` and `update` do nothing.
-import type { AnyTask, Conversation, EntryRecord, Extension } from '@earendil-works/pi-durable'
+import type { AnyTask, Conversation, EntryRecord, Extension, SignalToken } from '@earendil-works/pi-durable'
 import type { Teardown } from '@superegotools/protocol'
 import type { GitFetched, GitMirror, GitPlaces } from './machine-git.ts'
 import type { ActionDef, ActionInfo, AgentCapability, AgentKindMenu, AppConfig, Attachment, ChannelAcceptor, BlockedKind, DataView, Exposure, ExtensionAbout, Json, JsonSchema, MachineEntry, MessageOrigin, NewThread, NoticeAction, PageCapture, PageCaptureRequest, PageSite, Pane, PaneView, Project, ProjectSettingSpec, SettingsSnapshot, SettingType, Static, ThreadActivity, ThreadAt, ThreadInfo } from '@superegotools/protocol'
@@ -24,9 +24,11 @@ import type { LoadedSpec, ProfileKey, ProfileRef } from './profiles.ts'
 import type { RunRecord } from './recap.ts'
 import type { MachineDraft, MachinePatch } from './relay.ts'
 import type { PageSession } from './pages.ts'
+import type { ParkedCall, ParkedCalls } from './parked.ts'
 
 export type { AgentCapability } from '@superegotools/protocol'
 export type { AuthFlow, Completion, CompletionModelRequest, CompletionRequest, CompletionTier, MachineDraft, MachinePatch, RunRecord }
+export type { ParkedCall, ParkedCalls }
 
 /**
  * (API ^5.40) The tool call a thread is in now (`threads.activity`; the protocol's, `thread.activity`, since ^5.65).
@@ -705,6 +707,15 @@ export type DaemonApi = {
     /** (API ^5.99) Hear every change to them (one made, renamed, joined, removed, a setting): read `list` again. */
     onChange(listener: () => void): void
   }
+  /**
+   * (API ^5.101) The tool calls parked on a signal of this extension's (`defineSignal`): a tool that waits for something
+   * outside it returns `{ kind: 'sleep', signals: [signal.key(…)], checkpoint }` rather than waiting in `execute`, and
+   * runs again once `signal` wakes its call, `api.readSignal` having the value. Parked, a call and its answer outlive
+   * the daemon: those from before a restart are listed from the start. `changed` hears each call's checkpoint as it
+   * parks and as it stops waiting (answered, or its run stopped). Only a tool a thread's own agent calls can park: one
+   * run in another kind of agent's turn (Claude Agent's) can't.
+   */
+  parked<C extends Json, T>(signal: SignalToken<T>, changed: (checkpoint: C) => void): ParkedCalls<C, T>
   /** Say a thread needs the user (it shows as blocked) while `contribute` returns something for it. */
   status(contribute: (threadId: string) => StatusContribution | undefined): void
   /** Something `status` depends on changed: recompute and tell clients. */

@@ -1,7 +1,14 @@
+import { join } from 'node:path'
+import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
+import { createSession, defineExtension, defineTool, ToolTask } from '@earendil-works/pi-durable'
+import { SqliteStorage } from '@earendil-works/pi-durable/storage/sqlite'
+import { openNodeSqliteDatabase } from '@earendil-works/pi-durable/storage/sqlite/node'
+import { obj, str } from '@earendil-works/pi-schema'
+import { defineAction, defineDaemonExtension } from '@superegotools/daemon'
 import { afterEach, expect, it } from 'vitest'
 import { callTool, callTools, say, testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
 import type { Json, ThreadInfo } from '@superegotools/protocol'
-import agentUi from '../src/daemon.ts'
+import agentUi, { ANSWERED, KEY } from '../src/daemon.ts'
 import { ANSWER, PANES, WAITING, type ThreadPanes, type Waiting } from '../src/shared.ts'
 
 let daemon: TestDaemon | undefined
@@ -170,6 +177,121 @@ it('withdraws what a stopped thread waits on, both kinds, and the queue empties'
   const results = await toolResults(thread.id)
   expect(results.map((r) => [r.isError, r.content![0]!.text])).toEqual([[true, expect.stringMatching(/aborted/)], [true, expect.stringMatching(/aborted/)]])
   await expect(daemon.dispatch(ANSWER, { id: 'q', text: 'red' })).rejects.toMatchObject({ kind: 'not_found' })
+})
+
+it('waits through restarts, both kinds as they were asked: listed, blocked, answered once', async () => {
+  daemon = await testDaemon({
+    extensions: [agentUi],
+    model: [callTools({ name: 'ask_user', id: 'q', args: { question: 'Which colour?', options: ['red'] } }, { name: 'ask_ui', id: 'f', args: { title: 'Pick a layout', blocks: BLOCKS } })],
+  })
+  const thread = await daemon.thread('ask me')
+  const waiting = await daemon.watch<Waiting[]>(WAITING, { scope: thread.id })
+  const asked = await waiting.until((list) => list.length === 2, 'both to wait')
+  await daemon.restart()
+  // The same two, not asked again (`at`), before anything is answered.
+  expect(waiting.value).toEqual(asked)
+  expect(await statusOf(thread.id)).toEqual({ state: 'blocked', kind: 'question', msg: 'Which colour?' })
+  await daemon.dispatch(ANSWER, { id: 'f', values: { layout: 'list' }, button: 'submit', from: { where: 'on the board' } })
+  await waiting.until((list) => list.length === 1, 'the form answered')
+  // The form's answer is in; the question waits on, and a late second answer to the form is refused then too.
+  await daemon.restart({ model: [say('Red lists.')] })
+  expect(waiting.value).toEqual([asked[0]])
+  await expect(daemon.dispatch(ANSWER, { id: 'f', text: 'late' })).rejects.toMatchObject({ kind: 'not_found' })
+  await daemon.dispatch(ANSWER, { id: 'q', text: 'red' })
+  await daemon.waitFor(thread, (info) => info.status.state === 'done', 'the run to end')
+  const [form, question] = await toolResults(thread.id)
+  expect(question).toMatchObject({ isError: false, details: { id: 'q', question: 'Which colour?', answer: 'red' } })
+  expect(form).toMatchObject({ isError: false, details: { id: 'f', blocks: BLOCKS, answer: { values: { layout: 'list' }, button: 'submit' }, from: { where: 'on the board' } } })
+})
+
+it('takes in an answer the daemon ended on before the agent had it: never asked again, a second refused', async () => {
+  daemon = await testDaemon({ extensions: [agentUi], model: [callTool('ask_user', { question: 'Which colour?' }, 'q')] })
+  const thread = await daemon.thread('ask me')
+  const waiting = await daemon.watch<Waiting[]>(WAITING, { scope: thread.id })
+  await waiting.until((list) => list.length === 1, 'the question')
+  const file = join(daemon.dataDir, `${daemon.app.id}.sqlite`)
+  await daemon.restart({
+    model: [say('Blue it is.')],
+    // As a process killed right after it accepted the answer leaves it: delivered, and nothing run since.
+    async whileStopped() {
+      const session = createSession(await SqliteStorage.open(await openNodeSqliteDatabase(file)))
+      const answer = (text: string) => session.commit(async (tx) => {
+        const [task] = (await tx.scanTasks({ kind: ToolTask.definition.name, status: 'sleeping' }, 10)).items
+        return tx.signal(task!.id, ANSWERED, KEY, { reply: { values: {}, text } })
+      }, BACKGROUND_CONTEXT)
+      expect(await answer('blue')).toBe('delivered')
+      expect(await answer('red')).toBe('duplicate')
+      await session.close(BACKGROUND_CONTEXT)
+    },
+  })
+  await daemon.waitFor(thread, (info) => info.status.state === 'done', 'the run to end')
+  // Its watchers never saw it waiting again: only the question, then nothing.
+  expect(waiting.seen.map((list) => list?.length ?? 0).join('')).toMatch(/^0*1+0+$/)
+  await expect(daemon.dispatch(ANSWER, { id: 'q', text: 'red' })).rejects.toMatchObject({ kind: 'not_found' })
+  expect((await toolResults(thread.id)).map((r) => r.content![0]!.text)).toEqual(['The user answered: blue'])
+})
+
+it('keeps a decision’s answer though the daemon stops as it is being kept: the call takes it in again', async () => {
+  let keeping = 0
+  const decisions = defineDaemonExtension({
+    name: 'decisions',
+    setup(superego) {
+      superego.action(defineAction({
+        id: 'decisions.keep', title: 'Keep', expose: [],
+        async run() {
+          if (++keeping === 1) await new Promise((_, reject) => superego.signal.addEventListener('abort', () => reject(new Error('stopping')), { once: true }))
+          return { id: 'd', number: 7, by: 'user' }
+        },
+      }))
+    },
+  })
+  daemon = await testDaemon({ extensions: [agentUi, decisions], model: [callTool('ask_user', { question: 'Which colour?', decision: true }, 'q')] })
+  const thread = await daemon.thread('ask me')
+  await daemon.dispatch(ANSWER, { id: 'q', text: 'blue' })
+  await daemon.until(() => keeping === 1, 'the answer being kept')
+  await daemon.restart({ model: [say('Blue it is.')] })
+  await daemon.waitFor(thread, (info) => info.status.state === 'done', 'the run to end')
+  expect((await toolResults(thread.id)).map((r) => r.content![0]!.text)).toEqual(['The user answered: blue (kept as D7)'])
+})
+
+it('withdraws a question from before a restart when its thread is stopped', async () => {
+  daemon = await testDaemon({ extensions: [agentUi], model: [callTool('ask_user', { question: 'Which colour?' }, 'q')] })
+  const thread = await daemon.thread('ask me')
+  await daemon.restart()
+  const waiting = await daemon.watch<Waiting[]>(WAITING, { scope: thread.id })
+  expect(waiting.value).toHaveLength(1)
+  await daemon.dispatch('thread.stop', { thread: thread.id })
+  await waiting.until((list) => list.length === 0, 'the queue to empty')
+  await expect(daemon.dispatch(ANSWER, { id: 'q', text: 'red' })).rejects.toMatchObject({ kind: 'not_found' })
+  expect((await statusOf(thread.id)).state).not.toBe('blocked')
+})
+
+it('takes over a question an older Superego was waiting on in memory', async () => {
+  const older = defineDaemonExtension({
+    name: 'agent-ui', version: '1.5.0', api: '^5.87', title: 'Agent UI',
+    setup(superego) {
+      superego.agent(defineExtension({ name: 'agent-ui', tools: [defineTool({
+        name: 'ask_user', description: 'Ask', parameters: obj({ question: str() }), replay: 'safe',
+        async execute({ question }, api, context) {
+          await api.details({ id: api.callId, question, options: [] }, context)
+          superego.dispatch('thread.rename', { thread: String(api.conversationId), title: 'Asked' }).catch(() => {})
+          return new Promise<never>((_, reject) => context.abortSignal?.addEventListener('abort', () => reject(new Error('withdrawn'))))
+        },
+      })] }))
+    },
+  })
+  const extensions = [older]
+  daemon = await testDaemon({ extensions, model: [callTool('ask_user', { question: 'Which colour?' }, 'q')] })
+  const thread = await daemon.thread()
+  await daemon.call('thread.send', { thread: thread.id, text: 'ask me' })
+  await daemon.waitFor(thread, (info) => info.title === 'Asked', 'the older one to ask')
+  extensions[0] = agentUi
+  await daemon.restart({ model: [say('Red it is.')] })
+  const waiting = await daemon.watch<Waiting[]>(WAITING, { scope: thread.id })
+  await waiting.until((list) => list?.[0]?.id === 'q', 'the question')
+  await daemon.dispatch(ANSWER, { id: 'q', text: 'red' })
+  await daemon.waitFor(thread, (info) => info.status.state === 'done', 'the run to end')
+  expect((await toolResults(thread.id)).map((r) => r.content![0]!.text)).toEqual(['The user answered: red'])
 })
 
 it("tells a pane watching already of each change, live; a thread keeps its newest 20 panes' UI", async () => {

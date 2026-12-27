@@ -73,7 +73,7 @@ machine    this computer, or one reached over ssh
 - Files named in a thread (`[[Note]]`, a relative link, `` `src/app.ts` ``) open beside it. `⌘P` opens any file in the
   thread's folder.
 - An agent can ask you something (`ask_user`), show a form (`ask_ui`) or draw [blocks](blocks.md). A question waits
-  above the message box, and the thread shows as blocked until you answer.
+  above the message box, through restarts of Superego too, and the thread shows as blocked until you answer.
 - Images an agent shows (`show_images`) appear in the thread; click to zoom. An image on the web loads only when you
   click it.
 

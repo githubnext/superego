@@ -142,17 +142,21 @@ it('takes only the user’s word: an agent’s message, its shell and an extensi
 })
 
 it('keeps the answer to a question that asks for a standing choice, once it’s given; nothing while it waits, nor of an ordinary one', async () => {
-  const { cwd, project } = await up([
-    callTool('ask_user', { question: 'Context.\n\nWhose name goes on **pull requests**?', options: ['Mine', 'The bot’s'], decision: true }), say('Ok.'),
+  const { cwd, project } = await up([callTool('ask_user', { question: 'Context.\n\nWhose name goes on **pull requests**?', options: ['Mine', 'The bot’s'], decision: true })])
+  const rest = [
+    say('Ok.'),
     callTool('ask_user', { question: 'The bot after all?', options: ['Yes'], decision: true, replaces: 'D1' }), say('Ok.'),
     callTool('ask_user', { question: 'Which colour?', options: ['Red'] }), say('Ok.'),
-  ])
+  ]
   const lane = await thread(cwd, undefined)
   const asked = async () => {
     const waiting = await daemon.watch<{ id: string }[]>('agent-ui.waiting', { scope: lane.id })
     return (await waiting.until((list) => list.length === 1, 'asked'))[0]!.id
   }
   await daemon.call('thread.send', { thread: lane.id, text: 'Go' })
+  await asked()
+  // A restart as it waits leaves it a question for a decision.
+  await daemon.restart({ model: rest })
   const first = await asked()
   expect(await records(project)).toEqual([])
   await daemon.dispatch('agent-ui.answer', { id: first, text: 'Mine' })

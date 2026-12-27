@@ -118,6 +118,7 @@ describe('archive state across daemons', () => {
       profiles: () => profiles, threads: () => threads,
       relay: () => { throw new Error('no relay') }, pages: () => { throw new Error('no pages') },
       away: () => { throw new Error('nothing away') },
+      parked: () => { throw new Error('nothing parked') },
     })
     const profiles = createProfileHost(host, extensions, { threads: () => threads, installed: () => installed })
     const installed = createInstalledHost(host, extensions)

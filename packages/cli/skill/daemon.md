@@ -80,6 +80,7 @@ it does all of this, and the user sees and stops them.
 | `call(id, params)` | call another extension's method on this machine (`skills.list`); rejects if none has it |
 | `value(key, initial)` | a live value `<name>.<key>`: `get()`, `set(next)`, `update(fn)`. In memory. UI: `useValue(machine, key)` (null until published) |
 | `scopedValue(key, initial)` | a live value per scope: `get(scope)`, `set(scope, next)`, `update(scope, fn)`, `delete(scope)`, `scopes()`. UI: `useValue(machine, key, { scope })`, which hears only that scope. Use it for anything per thread. A scope is any non-empty string: a thread's id, or what several threads share, a folder (`thread.cwd`) or a project's id, so threads in one checkout watch one runner. Nothing forgets a scope for you: `delete` it when its last thread is done with it (an `archived` hook). In memory |
+| `parked(signal, changed)` | (API ^5.101) the tool calls parked on a signal of yours, `list()`, and `signal(call, value)` to wake one: see [Waiting on the user](#common-patterns) |
 | `view(id, { title, icon?, context, fits, default?, narrow?, order?, value \| method, about? })` | a view drawn from blocks, no UI code: see [Data-only views](window.md#data-only-views) |
 
 ### Threads
@@ -289,9 +290,15 @@ const where = defineTool({
 **Data for a pane:** the pane calls a method with the thread's id; the method returns JSON. Keep actions for changes.
 See [ui](ui.md).
 
-**Waiting on the user** (as `agent-ui` does): a tool stores a resolver in a `Map`, publishes the question as a live
-value, and contributes `status` so the thread shows blocked; an action (`<name>.answer`) resolves it. Mark the tool
-`replay: 'safe'` so a restart asks again.
+**Waiting on the user** (as `agent-ui` does; API ^5.101): the tool parks its call rather than waiting in `execute`, so
+the question and its answer outlive a restart. Define the answer (`defineSignal({ name, version, schema })`); `execute`
+reads it (`api.readSignal(Answered, 'answer', context)`), and with none yet returns
+`{ kind: 'sleep', signals: [Answered.key('answer')], checkpoint: question }`. `superego.parked(Answered, changed)` lists
+the calls that wait (`list()`, each `checkpoint` what it parked with; those from before a restart too): publish them as a
+live value as `setup` runs and on each `changed`, contribute `status` so the thread shows blocked, and have an action
+(`<name>.answer`) wake one with `signal(call, value)`, which answers `delivered` once and `duplicate` or `closed` to a
+later one. Mark the tool `replay: 'safe'`: it runs again with the answer. A tool Claude Agent or Antigravity runs can't
+park (its task isn't pi-durable's `ToolTask`).
 
 ## Mentions
 

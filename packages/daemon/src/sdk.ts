@@ -7,7 +7,7 @@
 // what its setup is given, a profile, the agent's tools and schemas, then the shapes these use.
 export { defineDaemonExtension, defineAction } from './extension.ts'
 export type {
-  DaemonExtension, DaemonApi, AgentChoice, AgentPart, AgentPartsAnswer, AgentPartsThread, ExtensionEntry, LiveValue, ScopedValue, ThreadState, ThreadHooks, ThreadStarting,
+  DaemonExtension, DaemonApi, AgentChoice, AgentPart, AgentPartsAnswer, AgentPartsThread, ExtensionEntry, LiveValue, ScopedValue, ParkedCall, ParkedCalls, ThreadState, ThreadHooks, ThreadStarting,
   ThreadDraft, OutgoingMessage, MessageBlock, SendTransform, MentionResolve, MentionTarget, ThreadNotice, WakeBudget, Woken, StatusContribution, ArchiveNote, ArchiveNotes, AuthFlow, AuthFlowEvent, RunRecord, ToolCallRecord, ThreadActivity, SettingsSection, ExtensionProvider, ProviderSignIn, MachineDraft, MachinePatch,
   GitFetched, GitMirror, GitPlaces,
   Brought, JobChoice, JobHandle, JobQuestion, MachineArchive, MachineClaim, MachineKind, MachineOwner, MachineQuestion, MachineStands, OwnerCall, PlaceDescription, PlaceOffer, PlaceOutline, PlaceQuery, PlaceSpec, PlaceStart, Slept, Stopped, ThreadCopy, ThreadEnded,
@@ -21,7 +21,7 @@ export { defineProfile } from './profiles.ts'
 export { describeReport, reportExcerpt } from './reports.ts'
 export type { ReportHow } from './reports.ts'
 export type { LoadedSpec, ProfileSpec, ProfileRef, ProfileKey } from './profiles.ts'
-export { defineExtension, defineTool, GenerationTask, hook, section, wrapSection, wrapTool } from '@earendil-works/pi-durable'
+export { defineExtension, defineSignal, defineTool, GenerationTask, hook, section, wrapSection, wrapTool } from '@earendil-works/pi-durable'
 export type { Extension as AgentExtension } from '@earendil-works/pi-durable'
 export { WAKES_PER_HOUR, arr, blockErrors, bool, currentDecision, decisionName, decisionWords, int, lit, mentionHref, mentionRef, nullable, num, obj, opt, questionLine, RpcError, standingFor, str, union, unknown } from '@superegotools/protocol'
 export { adoptGroup, processTable, spawnGroup } from './process-group.ts'

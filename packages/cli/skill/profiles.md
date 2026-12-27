@@ -221,7 +221,7 @@ one: `testThread({ profile })`, with the same `ref` in `mountUi({ profile: { ref
 ```ts
 import {
   defineProfile,                                     // profile.ts
-  defineExtension, defineTool, section,              // agent parts
+  defineExtension, defineSignal, defineTool, section, // agent parts
   wrapTool, wrapSection, hook, GenerationTask,       // decorating other extensions' tools and sections, a model request
   defineDaemonExtension, defineAction, RpcError, spawnGroup,   // daemon halves (`runs: 'machine'` is implied)
   adoptGroup, processTable,                          // a process group that outlives the daemon, taken back
