@@ -88,7 +88,9 @@ describe("a thread's changes, by git, from the base asked for", () => {
     // Another base is another diff: nothing kept, and no model asked until the user says to group (the test's scripted
     // model then refusing a side call).
     const staged = whole('--cached', at('HEAD'))
-    expect(await daemon.call<IntentsAnswer>(INTENTS, { thread: thread.id, base: 'staged' })).toEqual({ state: 'ungrouped', diff: staged })
+    expect(await daemon.call<IntentsAnswer>(INTENTS, { thread: thread.id, base: 'staged' })).toEqual({
+      state: 'ungrouped', diff: staged, model: intentModel(thread), by: 'thread',
+    })
     await expect(daemon.call(INTENTS, { thread: thread.id, base: 'staged', group: true })).rejects.toMatchObject({ kind: 'scripted' })
   })
 

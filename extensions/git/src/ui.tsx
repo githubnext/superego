@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   call, coreFirst, defineAction, defineUiExtension, DiffFiles, DiffFilesView, DiffSizeStat, diffSize, DiffWrapToggle, describeSize, foldedApart, fileKind, has, IntentDiff, IntentToggle, PaneAction, PaneHeader, PaneItem, PaneMessage, PaneNote, preloadMethod, useDispatch, useMethod, usePaneMention, useRegistry,
-  useIntents, useIntentsMode, useTabNote, type DiffView, type MachineEntry, type PaneProps, type PaneSuggestion, type ThreadInfo,
+  useIntents, useIntentsMode, useSetIntentsMode, useShell, useTabNote, type DiffView, type MachineEntry, type PaneProps, type PaneSuggestion, type ThreadInfo,
 } from '@superegotools/app/ui'
 import { ArrowClockwiseIcon, CaretDownIcon, FileTextIcon, GitBranchIcon, GitDiffIcon, Menu } from '@superegotools/ui'
 import './styles.css'
@@ -83,6 +83,7 @@ let looks = 0
 function ChangesPane({ machine, thread, pane }: PaneProps) {
   const registry = useRegistry()
   const dispatch = useDispatch()
+  const shell = useShell()
   const params = (pane.params ?? {}) as ChangesParams
   const { base } = params
   const refresh = `${thread.activeAt}/${thread.status.state}`
@@ -115,6 +116,7 @@ function ChangesPane({ machine, thread, pane }: PaneProps) {
   usePaneMention(choice ? { kind: MENTION, id: choice.base, title: changesLabel(choice) } : undefined)
   // What a button here asked that failed (a file's pane, another base, Wrap lines), said under the header.
   const [failed, setFailed] = useState<string>()
+  const setIntentsMode = useSetIntentsMode(setFailed)
   const act = useCallback((action: string, params: Record<string, unknown>, what: string) => {
     setFailed(undefined)
     dispatch(action, params, { machine: machine.id, source: 'git' }).catch((e: unknown) => {
@@ -157,7 +159,7 @@ function ChangesPane({ machine, thread, pane }: PaneProps) {
       </PaneHeader>
       {failed && <div className="git-failed superego-selectable" role="alert">{failed}</div>}
       {view === 'intents' && mode !== 'off' && changes.files.length > 0
-        ? <IntentDiff direction={mode} data={intents.data} error={intents.error} loading={intents.loading} grouping={intents.grouping} moved={intents.moved} model={thread.model} onGroup={intents.group}>{list}</IntentDiff>
+        ? <IntentDiff direction={mode} data={intents.data} error={intents.error} loading={intents.loading} grouping={intents.grouping} moved={intents.moved} model={thread.model} onDirection={setIntentsMode} onOpenSettings={() => shell.openSettings(machine.id)} onGroup={intents.group}>{list}</IntentDiff>
         : list}
     </div>
   )

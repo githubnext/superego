@@ -8,8 +8,8 @@
 // intent: the pull request's whole diff, grouped by the thread's model and drawn as the setting says (cards, or an
 // outline beside it), once the user says to group it.
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { call, DiffSizeStat, diffSize, has, Markdown, PaneMessage, secondary, type DiffSize, type MachineEntry, type ThreadInfo } from '@superegotools/app/ui'
-import { DiffFiles, DiffFilesView, DiffWrapToggle, IntentDiff, IntentToggle, useIntents, useIntentsMode, type DiffAnnotation, type DiffPatch, type DiffView } from '@superegotools/app/ui'
+import { call, DiffSizeStat, diffSize, has, Markdown, PaneMessage, secondary, useShell, type DiffSize, type MachineEntry, type ThreadInfo } from '@superegotools/app/ui'
+import { DiffFiles, DiffFilesView, DiffWrapToggle, IntentDiff, IntentToggle, useIntents, useIntentsMode, useSetIntentsMode, type DiffAnnotation, type DiffPatch, type DiffView } from '@superegotools/app/ui'
 import { CommentGlyph } from './glyphs.tsx'
 import { FILES, FILES_CAP, FILES_PAGE, INTENTS, PATCH_CHUNK, PATCHES, type ChangedFile, type FilesPage, type PatchesAnswer, type PrDetail, type ReviewComment } from './shared.ts'
 
@@ -109,6 +109,7 @@ export function cutShort(file: ChangedFile, patch: string) {
  */
 export function FilesTab({ machine: entry, thread, pr }: { machine: MachineEntry; thread: ThreadInfo; pr: PrDetail }) {
   const machine = entry.id
+  const shell = useShell()
   const [source, setSource] = useState(() => new FilesSource(machine, pr.url, pr.head))
   // By intent where the setting offers it (and the machine's github can), once the user chooses it.
   const mode = useIntentsMode()
@@ -125,6 +126,7 @@ export function FilesTab({ machine: entry, thread, pr }: { machine: MachineEntry
   const reload = () => setSource(new FilesSource(machine, pr.url, undefined))
   // Wrap lines failing, said under the bar with the list's own failure.
   const [wrapFailed, setWrapFailed] = useState<string>()
+  const setIntentsMode = useSetIntentsMode(setWrapFailed)
   const newer = source.moved || (pr.head && source.head && pr.head !== source.head)
   void version
   const list = source.head !== undefined && (source.diffs.files.length
@@ -148,7 +150,7 @@ export function FilesTab({ machine: entry, thread, pr }: { machine: MachineEntry
         </div>
       )}
       {view === 'intents' && mode !== 'off' && source.diffs.files.length > 0
-        ? <IntentDiff direction={mode} data={intents.data} error={intents.error} loading={intents.loading} grouping={intents.grouping} moved={intents.moved} model={thread.model} onGroup={intents.group}>{list}</IntentDiff>
+        ? <IntentDiff direction={mode} data={intents.data} error={intents.error} loading={intents.loading} grouping={intents.grouping} moved={intents.moved} model={thread.model} onDirection={setIntentsMode} onOpenSettings={() => shell.openSettings(machine)} onGroup={intents.group}>{list}</IntentDiff>
         : list}
     </div>
   )

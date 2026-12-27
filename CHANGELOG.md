@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Changes by intent and handoff on external-agent threads (Antigravity, Claude Agent) now use your configured Quick model, key cached groupings by the resolved model, show upfront when a Quick model is needed, and let you switch Cards and Outline inline.
 - Antigravity shows a Superego tool it ran without reporting it right away, not only once the turn ends.
 - Lead's board no longer closes itself just after a Lead starts its first lane.
 - In iPad portrait, scrolling panes and Thread start nearly full width and scroll together unless you pin Thread.

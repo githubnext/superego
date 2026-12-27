@@ -218,4 +218,30 @@ describe('grouping a diff', () => {
     expect(intentModel({ provider: 'anthropic', model: 'claude-opus' })).toBe('anthropic/claude-opus')
     expect(intentModel(undefined)).toBe('default')
   })
+
+  it('uses resolved completion targets for upfront model info, cache keying, and unavailable errors', async () => {
+    let target: { model: string; by: 'quick' | 'thread' } | { unavailable: { message: string; hint?: string } } = {
+      model: 'openai/gpt-5.4-mini', by: 'quick',
+    }
+    const complete = vi.fn(async (): Promise<Completion> => ({ text: groups, model: 'model' in target ? target.model : '', truncated: false }))
+    const grouper = intentGrouper({ complete, resolve: async () => target, dir })
+
+    // Ungrouped answers with the resolved model before spending tokens.
+    expect(await grouper.group({ diff, thread: 't1' })).toEqual({ state: 'ungrouped', diff, model: 'openai/gpt-5.4-mini', by: 'quick' })
+    expect(complete).not.toHaveBeenCalled()
+
+    // Grouped caches under the resolved Quick model, not a stale thread model.
+    expect(await grouper.group({ diff, thread: 't1', group: true })).toMatchObject({ state: 'grouped', model: 'openai/gpt-5.4-mini', cached: false })
+    expect(await grouper.group({ diff, thread: 't1' })).toMatchObject({ state: 'grouped', model: 'openai/gpt-5.4-mini', cached: true })
+
+    // Changing the resolved Quick model invalidates the cache key.
+    target = { model: 'anthropic/claude-haiku-4-5', by: 'quick' }
+    expect(await grouper.group({ diff, thread: 't1' })).toEqual({ state: 'ungrouped', diff, model: 'anthropic/claude-haiku-4-5', by: 'quick' })
+
+    // Unavailable reports upfront without asking the model, and rejects no_model if asked to group.
+    target = { unavailable: { message: 'Antigravity threads need a Quick model for this', hint: 'Pick a Quick model in Settings.' } }
+    expect(await grouper.group({ diff, thread: 't1' })).toEqual({ state: 'ungrouped', diff, unavailable: target.unavailable })
+    await expect(grouper.group({ diff, thread: 't1', group: true })).rejects.toMatchObject({ kind: 'no_model', message: target.unavailable.message })
+    expect(complete).toHaveBeenCalledTimes(1)
+  })
 })

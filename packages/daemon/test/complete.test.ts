@@ -43,9 +43,13 @@ describe('pickModel', () => {
     expect(pickModel({ tier: 'quick', base: ref('anthropic/claude-opus-5-5'), offered, fallback: false })).toEqual({ ref: ref('anthropic/claude-haiku-5-5'), by: 'light' })
   })
 
-  it("runs thread work on the thread's own, whatever the Quick model; and finds none with no model at all", () => {
+  it("runs thread work on the thread's own, whatever the Quick model; falls back to Quick when base is absent; and finds none with no model at all", () => {
     expect(pickModel({ tier: 'thread', quick: ref('openai/gpt-5.4-mini'), base: ref('anthropic/claude-opus-5-5'), offered }))
       .toEqual({ ref: ref('anthropic/claude-opus-5-5'), by: 'thread' })
+    expect(pickModel({ tier: 'thread', quick: ref('openai/gpt-5.4-mini'), offered }))
+      .toEqual({ ref: ref('openai/gpt-5.4-mini'), by: 'quick' })
+    expect(pickModel({ tier: 'thread', quick: ref('openai/gpt-gone'), offered })).toBeUndefined()
+    expect(pickModel({ tier: 'thread', offered })).toBeUndefined()
     expect(pickModel({ tier: 'quick', offered })).toBeUndefined()
     expect(pickModel({ tier: 'quick', quick: ref('openai/gpt-5.4-mini'), offered })).toEqual({ ref: ref('openai/gpt-5.4-mini'), by: 'quick' })
   })

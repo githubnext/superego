@@ -1931,9 +1931,19 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .intents-intro__title { margin: 0; font-weight: 600; color: var(--superego-text); }
 .intents-intro__text { margin: 0; font-size: var(--superego-text-sm); color: var(--superego-muted); }
 .intents-intro__go { margin-top: 6px; }
+.intents-intro__actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin-top: 6px; }
+.intents-intro__actions .intents-intro__go { margin-top: 0; }
+.intents-intro__problem { margin: 4px 0 0; font-size: var(--superego-text-sm); color: var(--superego-status-error-text); }
+.intents-intro__hint { margin: 0; font-size: var(--superego-text-xs); color: var(--superego-muted); }
 .intents-intro__model { margin: 0; font-size: var(--superego-text-xs); color: var(--superego-faint); }
 /* Grouped: filling the pane under its bar, as its files would. */
 .intent-diff { flex: 1; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; }
+.intent-diff__bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--superego-line); font-size: var(--superego-text-xs); color: var(--superego-muted); }
+.intent-diff__meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.intent-diff__modes { flex: none; display: inline-flex; border: 1px solid var(--superego-border); border-radius: var(--superego-radius-sm); overflow: hidden; }
+.intent-diff__modes button { font: inherit; border: 0; background: none; color: var(--superego-muted); padding: 2px 8px; cursor: default; }
+.intent-diff__modes button:hover { background: var(--superego-hover); color: var(--superego-text); }
+.intent-diff__modes button[aria-pressed="true"] { background: var(--superego-selected); color: var(--superego-text); font-weight: 500; }
 /* Cards: one per group, stacked, its number in its colour; opened, its hunks under it, as tall as they are. */
 .intent-cards { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 8px; }
 .intent-card { flex: none; border: 1px solid var(--superego-line); border-radius: var(--superego-radius); overflow: hidden; background: var(--superego-bg); }

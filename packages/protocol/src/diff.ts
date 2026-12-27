@@ -56,11 +56,18 @@ export function hunksOf(file: DiffFile, index: number): DiffHunk[] {
 /** Every hunk of a diff's files, in order. */
 export const hunksOfDiff = (files: readonly DiffFile[]): DiffHunk[] => files.flatMap((file, i) => hunksOf(file, i))
 
+/** Why grouping by intent cannot run yet, shown before the user asks. */
+export type IntentsUnavailable = { message: string; hint?: string }
+
+/** How the model that will group a diff was chosen. */
+export type IntentsModelBy = 'quick' | 'light' | 'thread'
+
 /**
  * What a diff's grouping by intent answers (git's `git.intents`, github's `github.intents`): the diff it grouped, and its
  * hunks' groups (`model`: which wrote them; `cached`: kept from before). `ungrouped`: nothing kept for this diff, and
- * the model is asked only when the user says so (`group: true`), its tokens theirs to spend.
+ * the model is asked only when the user says so (`group: true`), its tokens theirs to spend. When resolved by the
+ * daemon, `ungrouped` also says which model will run (`model`, `by`), or why none can (`unavailable`).
  */
 export type IntentsAnswer =
   | { state: 'grouped'; diff: string; intents: Intent[]; model: string; cached: boolean }
-  | { state: 'ungrouped'; diff: string }
+  | { state: 'ungrouped'; diff: string; model?: string; by?: IntentsModelBy; unavailable?: IntentsUnavailable }

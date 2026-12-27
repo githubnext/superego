@@ -1097,6 +1097,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
         note('places', spec.id)
       },
       complete: (request) => later.threads().complete(request, { signal: life.signal }),
+      completeModel: (request) => later.threads().completeModel(request),
       pages: {
         async attach(pane) {
           life.live('a page')

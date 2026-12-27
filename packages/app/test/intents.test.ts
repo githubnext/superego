@@ -50,10 +50,13 @@ describe('the hunks, as the kit draws a diff', () => {
 
 describe('until it is grouped', () => {
   const raw = h('div', { className: 'raw' }, 'the raw diff')
-  type Shown = { data?: IntentsAnswer; error?: Error; loading?: boolean; grouping?: boolean; moved?: boolean; model?: string; direction?: 'cards' | 'outline' }
-  const shown = async ({ data, error, loading = false, grouping = false, moved, model, direction = 'cards' }: Shown) => {
+  type Shown = {
+    data?: IntentsAnswer; error?: Error; loading?: boolean; grouping?: boolean; moved?: boolean; model?: string; direction?: 'cards' | 'outline'
+    onDirection?(next: 'cards' | 'outline'): void; onOpenSettings?(): void
+  }
+  const shown = async ({ data, error, loading = false, grouping = false, moved, model, direction = 'cards', onDirection, onOpenSettings }: Shown) => {
     const onGroup = vi.fn()
-    await draw(h(IntentDiff, { direction, data, error, loading, grouping, moved, model, onGroup, children: raw }))
+    await draw(h(IntentDiff, { direction, data, error, loading, grouping, moved, model, onDirection, onOpenSettings, onGroup, children: raw }))
     return onGroup
   }
   const line = () => container!.querySelector('.intents-line')?.textContent
@@ -61,13 +64,38 @@ describe('until it is grouped', () => {
 
   it('says what grouping does before spending anything, the model asked only on Group by intent', async () => {
     const onGroup = await shown({ data: { state: 'ungrouped', diff }, model: 'claude-opus-4-5' })
-    expect(intro()!.textContent).toBe("Read these changes by intent"
-      + "The thread's model reads the diff and sorts its hunks into a few groups by what each part is for, in an order to review them. Every line stays as it is."
+    expect(intro()!.textContent).toBe('Read these changes by intent'
+      + 'Groups related hunks across files by purpose, ordered from foundations to tests and docs. Every line stays as it is.'
       + 'Group by intentRuns claude-opus-4-5 once on this diff.')
     expect(container!.querySelector('.raw')).toBeNull()
     expect(onGroup).not.toHaveBeenCalled()
     await click(container!.querySelector('.intents-intro__go'))
     expect(onGroup).toHaveBeenCalledOnce()
+  })
+
+  it('shows the resolved Quick model truthfully before clicking when the daemon provides it', async () => {
+    await shown({
+      data: { state: 'ungrouped', diff, model: 'openai/gpt-5.4-mini', by: 'quick' },
+      model: 'Gemini 4 Neon',
+    })
+    expect(container!.querySelector('.intents-intro__text')!.textContent).toContain('Your Quick model')
+    expect(container!.querySelector('.intents-intro__model')!.textContent).toBe('Runs openai/gpt-5.4-mini (Quick model) once on this diff.')
+  })
+
+  it('disables grouping upfront and offers Open Settings when unavailable', async () => {
+    const onOpenSettings = vi.fn()
+    const onGroup = await shown({
+      data: { state: 'ungrouped', diff, unavailable: { message: 'Antigravity threads need a Quick model for this', hint: 'Pick a Quick model in Settings.' } },
+      model: 'Gemini 4 Neon',
+      onOpenSettings,
+    })
+    expect(container!.querySelector('.intents-intro__problem')!.textContent).toBe('Antigravity threads need a Quick model for this')
+    expect(container!.querySelector('.intents-intro__hint')!.textContent).toBe('Pick a Quick model in Settings.')
+    expect((container!.querySelector('.intents-intro__go') as HTMLButtonElement).disabled).toBe(true)
+    expect(container!.querySelector('.intents-intro__model')).toBeNull()
+    await click(container!.querySelector('.intents-intro__settings'))
+    expect(onOpenSettings).toHaveBeenCalledOnce()
+    expect(onGroup).not.toHaveBeenCalled()
   })
 
   it('says when the changes moved on since they were grouped, to group again', async () => {

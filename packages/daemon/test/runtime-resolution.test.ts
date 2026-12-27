@@ -496,15 +496,33 @@ describe('daemon role/runtime resolution', () => {
     let claudeState: KindState = 'in'
     // Unrelated native provider (`faux`) is configured alongside Claude Agent.
     const h = await openHarness({ nativeModel: 'faux', claudeState: () => claudeState })
+    const nativeTarget = await h.api.completeModel({ tier: 'thread' })
+    expect(nativeTarget).toMatchObject({ model: expect.stringMatching(/^faux\//), by: 'thread' })
+    const quickId = 'model' in nativeTarget ? nativeTarget.model : ''
     await h.peer.call('settings.set', { key: 'agent.model', value: 'claude-agent/sonnet' })
 
     const leadThread = await h.peer.call<ThreadInfo>('thread.start', { profile: 'lead', prompt: 'Start on Claude' })
     await h.waitDone(leadThread.id)
 
     // Auxiliary complete() calls for a vendor-agent thread or with a vendor machine default must NOT silently call `faux`.
-    await expect(h.api.complete({ thread: leadThread.id, tier: 'quick', system: 's', prompt: 'p' })).rejects.toMatchObject({ kind: 'no_model' })
-    await expect(h.api.complete({ thread: leadThread.id, tier: 'thread', system: 's', prompt: 'p' })).rejects.toMatchObject({ kind: 'no_model' })
+    await expect(h.api.complete({ thread: leadThread.id, tier: 'quick', system: 's', prompt: 'p' })).rejects.toMatchObject({ kind: 'no_model', message: /Claude Agent threads need a Quick model/ })
+    await expect(h.api.complete({ thread: leadThread.id, tier: 'thread', system: 's', prompt: 'p' })).rejects.toMatchObject({ kind: 'no_model', message: /Claude Agent threads need a Quick model/ })
     await expect(h.api.complete({ tier: 'quick', system: 's', prompt: 'p' })).rejects.toMatchObject({ kind: 'no_model' })
+    expect(await h.api.completeModel({ thread: leadThread.id, tier: 'thread' })).toMatchObject({
+      unavailable: { message: expect.stringMatching(/Claude Agent threads need a Quick model/), hint: expect.stringMatching(/Quick model/) },
+    })
+
+    // Once a Quick model is explicitly configured, tier: 'thread' side completions on external-agent threads use it.
+    await h.peer.call('settings.set', { key: 'agent.quick', value: quickId })
+    expect(await h.api.completeModel({ thread: leadThread.id, tier: 'thread' })).toEqual({ model: quickId, by: 'quick' })
+    expect(await h.api.complete({ thread: leadThread.id, tier: 'thread', system: 's', prompt: 'Group me' })).toMatchObject({ text: 'echo: Group me', model: quickId })
+
+    // Clearing the Quick model returns to no_model cleanly (never falling back to `faux`).
+    await h.peer.call('settings.set', { key: 'agent.quick', value: null })
+    expect(await h.api.completeModel({ thread: leadThread.id, tier: 'thread' })).toMatchObject({
+      unavailable: { message: expect.stringMatching(/Claude Agent threads need a Quick model/) },
+    })
+    await expect(h.api.complete({ thread: leadThread.id, tier: 'thread', system: 's', prompt: 'p' })).rejects.toMatchObject({ kind: 'no_model' })
 
     // When Claude Agent signs out, starting bundled Lead (default or explicit) fails with model_unavailable — never falls back to `faux`.
     claudeState = 'out'
