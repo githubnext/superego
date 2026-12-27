@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Claude Agent and Antigravity Leads allow compatible non-Lead lane profiles (`lane_start`'s `profile` and Project settings → Lanes run as), keeping the parent's agent, model, and thinking.
 - Completion labels like `/skill:pr` no longer get cut off with an ellipsis when their description is long.
 - From the Lead board, give a lane you took over back to its lead.
 

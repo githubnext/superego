@@ -246,6 +246,18 @@ async function handleTurn(userText) {
       await callMcp('lane_start', { title: 'Bad remote', prompt: 'Should fail', machine: 'box' })
       await callMcp('lane_start', { title: 'Bad cwd', prompt: 'Should fail', cwd: '/nonexistent/lead/folder' })
       answer = 'Failed admission checks complete.'
+    } else if (isLead && userText.includes('Test compatible lane profiles')) {
+      await callMcp('lane_start', { title: 'Blocked unallowed', prompt: 'Should fail', profile: 'unallowed-impl', worktree: false })
+      await callMcp('lane_start', { title: 'Blocked lead', prompt: 'Should fail', profile: 'lead', worktree: false })
+      await callMcp('lane_start', { title: 'Blocked no-reports', prompt: 'Should fail', profile: 'no-reports', worktree: false })
+      await callMcp('lane_start', { title: 'Blocked broken', prompt: 'Should fail', profile: 'broken-impl', worktree: false })
+      await callMcp('lane_start', { title: 'Blocked native', prompt: 'Should fail', profile: 'native-only', worktree: false })
+      await callMcp('lane_start', { title: 'Implementer lane', prompt: 'Quick done', profile: 'implementer', worktree: false })
+      await callMcp('lane_start', { title: 'Setting lane', prompt: 'Quick done', worktree: false })
+      answer = 'Compatible lane profile checks complete.'
+    } else if (isLead && userText.includes('Try setting lane once')) {
+      await callMcp('lane_start', { title: 'Setting check lane', prompt: 'Quick done', worktree: false })
+      answer = 'Setting check done.'
     } else if (isLead && userText.includes('Start cancellable lane')) {
       await callMcp('lane_start', { title: 'Slow lane', prompt: 'Hold until cancelled', worktree: false })
       answer = 'Queued Slow lane.'

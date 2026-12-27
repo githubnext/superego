@@ -259,6 +259,14 @@ async function handle(msg) {
         }
       } else if (isLead && promptText.includes('Decision ')) {
         answer = 'Noted Agy decision.'
+      } else if (isLead && promptText.includes('Test compatible agy lane profiles')) {
+        await callMcp(rec, 'lane_start', { title: 'Agy blocked unallowed', prompt: 'Should fail', profile: 'unallowed-impl', worktree: false })
+        await callMcp(rec, 'lane_start', { title: 'Agy blocked no-reports', prompt: 'Should fail', profile: 'no-reports', worktree: false })
+        await callMcp(rec, 'lane_start', { title: 'Agy blocked broken', prompt: 'Should fail', profile: 'broken-impl', worktree: false })
+        await callMcp(rec, 'lane_start', { title: 'Agy blocked wrong kind', prompt: 'Should fail', profile: 'claude-only', worktree: false })
+        await callMcp(rec, 'lane_start', { title: 'Agy implementer lane', prompt: 'Agy quick done', profile: 'implementer', worktree: false })
+        await callMcp(rec, 'lane_start', { title: 'Agy setting lane', prompt: 'Agy quick done', worktree: false })
+        answer = 'Compatible agy lane profile checks complete.'
       } else if (isLead && promptText.includes('Queue then sign out')) {
         await callMcp(rec, 'lane_start', {
           title: 'Unavailable lane',

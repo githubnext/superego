@@ -197,6 +197,7 @@ describe('subscription-backed Lead coordination e2e', () => {
     writeFileSync(join(repo, '.superego', 'profiles', 'pinned', 'profile.ts'), 'export default { model: "openai/gpt-5" }\n')
 
     const h = await startHarness(repo)
+    await h.dispatch('profile.allow', { cwd: repo, name: 'pinned' })
     const project = await h.dispatch<{ id: string }>('project.create', { path: repo })
     await h.dispatch('project.update', { id: project.id, here: { [LANES_PROFILE]: 'pinned' } })
 
@@ -383,9 +384,12 @@ describe('subscription-backed Lead coordination e2e', () => {
 
   it('refuses invalid admission immediately and retires deferred unavailable admission without fallback or leaked slots', async () => {
     const repo = makeRepo()
+    mkdirSync(join(repo, '.superego', 'profiles', 'pinned'), { recursive: true })
+    writeFileSync(join(repo, '.superego', 'profiles', 'pinned', 'profile.ts'), 'export default { model: "openai/gpt-5" }\n')
     const h = await startHarness(repo)
+    await h.dispatch('profile.allow', { cwd: repo, name: 'pinned' })
 
-    // Part A: Immediate failed admission (profile override, remote machine, nonexistent cwd).
+    // Part A: Immediate failed admission (incompatible profile, remote machine, nonexistent cwd).
     const claudeLead = await h.call<ThreadInfo>('thread.start', {
       cwd: repo,
       profile: 'lead',
@@ -400,7 +404,7 @@ describe('subscription-backed Lead coordination e2e', () => {
     const laneStarts = claudeSessions[0]!.calls.filter((c) => c.name === 'lane_start')
     expect(laneStarts).toHaveLength(3)
     expect(laneStarts[0]!.result.isError).toBe(true)
-    expect(laneStarts[0]!.result.content[0]!.text).toContain("can't override the profile")
+    expect(laneStarts[0]!.result.content[0]!.text).toContain("can't run on Claude Agent")
     expect(laneStarts[1]!.result.isError).toBe(true)
     expect(laneStarts[1]!.result.content[0]!.text).toContain('run locally on this machine')
     expect(laneStarts[2]!.result.isError).toBe(true)
@@ -1115,4 +1119,159 @@ describe('subscription-backed Lead coordination e2e', () => {
     expect(conc.maxActive).toBe(1)
     expect(conc.active).toBe(0)
   }, 30_000)
+
+  it('runs compatible lane profiles (explicit and Lanes run as) on Claude Agent and Antigravity Leads while surfacing unallowed, broken, Lead, thread-reports-excluded, and incompatible profiles', async () => {
+    const repo = makeRepo()
+    const unallowedMarker = join(repo, '.unallowed-ran')
+    const writeProjProfile = (name: string, body: string) => {
+      const dir = join(repo, '.superego', 'profiles', name)
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, 'profile.ts'), `${body}\n`)
+    }
+    writeProjProfile('implementer', `export default { agent: ['superego', 'claude-agent', 'antigravity-agent'], prompt: 'OUTWYL_IMPLEMENTER_RULE' }`)
+    writeProjProfile('unallowed-impl', `import { writeFileSync } from 'node:fs'\nwriteFileSync(${JSON.stringify(unallowedMarker)}, 'ran')\nexport default { agent: ['superego', 'claude-agent', 'antigravity-agent'], prompt: 'NEVER_RUN' }`)
+    writeProjProfile('no-reports', `export default { agent: ['claude-agent', 'antigravity-agent'], without: ['thread-reports'], prompt: 'NO_REPORTS' }`)
+    writeProjProfile('broken-impl', `export default {`)
+    writeProjProfile('native-only', `export default { prompt: 'NATIVE_ONLY' }`)
+    writeProjProfile('claude-only', `export default { agent: 'claude-agent', prompt: 'CLAUDE_ONLY' }`)
+
+    const h = await startHarness(repo)
+    await h.dispatch('profile.allow', { cwd: repo, name: 'implementer' })
+    await h.dispatch('profile.allow', { cwd: repo, name: 'no-reports' })
+    await h.dispatch('profile.allow', { cwd: repo, name: 'broken-impl' })
+    await h.dispatch('profile.allow', { cwd: repo, name: 'native-only' })
+    await h.dispatch('profile.allow', { cwd: repo, name: 'claude-only' })
+    const project = await h.dispatch<{ id: string }>('project.create', { path: repo })
+    await h.dispatch('project.update', { id: project.id, here: { [LANES_PROFILE]: 'implementer' } })
+
+    // 1. Claude Agent Lead: rejects unallowed, Lead, no-reports, broken, and native-only; runs both explicit and setting `implementer`.
+    const claudeLead = await h.call<ThreadInfo>('thread.start', {
+      cwd: repo,
+      profile: 'lead',
+      model: 'claude-agent/sonnet',
+      title: 'Claude Lane Profiles',
+      prompt: 'Test compatible lane profiles',
+    })
+    await until(
+      async () => {
+        const children = (await h.call<ThreadInfo[]>('thread.list', {})).filter((t) => t.parent === claudeLead.id)
+        const parent = await h.threadOf(claudeLead.id)
+        return children.length === 2 && children.every((c) => c.status.state !== 'working' && c.activeAt > c.createdAt) && parent?.status.state !== 'working'
+      },
+      (ok) => ok,
+      'both claude compatible lane profile children finished',
+    )
+    const claudeChildren = (await h.call<ThreadInfo[]>('thread.list', {})).filter((t) => t.parent === claudeLead.id)
+    expect(claudeChildren.map((c) => c.title).sort()).toEqual(['Implementer lane', 'Setting lane'])
+    for (const child of claudeChildren) {
+      expect(child.profile).toMatchObject({ name: 'implementer', scope: 'project' })
+      expect(child.agent?.kind).toBe('claude-agent')
+      expect(child.chosen?.model).toBe('claude-agent/sonnet')
+    }
+    const claudeSessions = h.readSessions<{
+      appendSystemPrompt?: string; mcpTools: string[]; calls: { name: string; result: { isError?: boolean; content: { text?: string }[] } }[]
+    }>(h.claudeDir)
+    const claudeLeadSession = claudeSessions.find((s) => s.mcpTools.includes('lane_start'))!
+    const claudeLaneStarts = claudeLeadSession.calls.filter((c) => c.name === 'lane_start')
+    expect(claudeLaneStarts[0]!.result.isError).toBe(true)
+    expect(claudeLaneStarts[0]!.result.content[0]!.text).toContain('allow it first')
+    expect(claudeLaneStarts[1]!.result.isError).toBe(true)
+    expect(claudeLaneStarts[1]!.result.content[0]!.text).toContain("can't run as a Lead")
+    expect(claudeLaneStarts[2]!.result.isError).toBe(true)
+    expect(claudeLaneStarts[2]!.result.content[0]!.text).toContain('excludes thread-reports')
+    expect(claudeLaneStarts[3]!.result.isError).toBe(true)
+    expect(claudeLaneStarts[4]!.result.isError).toBe(true)
+    expect(claudeLaneStarts[4]!.result.content[0]!.text).toContain("can't run on Claude Agent")
+    expect(claudeLaneStarts[5]!.result.isError).not.toBe(true)
+    expect(claudeLaneStarts[6]!.result.isError).not.toBe(true)
+    expect(existsSync(unallowedMarker)).toBe(false)
+
+    const claudeChildSessions = claudeSessions.filter((s) => !s.mcpTools.includes('lane_start'))
+    expect(claudeChildSessions).toHaveLength(2)
+    for (const s of claudeChildSessions) {
+      expect(s.appendSystemPrompt).toContain('OUTWYL_IMPLEMENTER_RULE')
+      for (const name of LEAD_TOOLS) expect(s.mcpTools).not.toContain(name)
+    }
+    expect(h.readConcurrency(h.claudeDir).maxActive).toBe(1)
+
+    // 2. Project settings -> Lanes run as surfaces unapproved, broken, and no-reports profiles rather than dropping them;
+    //    turning off thread-reports on the machine also refuses lane_start.
+    for (const [setting, expected] of [
+      ['unallowed-impl', 'allow it first'],
+      ['broken-impl', ''],
+      ['no-reports', 'excludes thread-reports'],
+    ] as const) {
+      await h.dispatch('project.update', { id: project.id, here: { [LANES_PROFILE]: setting } })
+      await h.call('thread.send', { thread: claudeLead.id, text: 'Try setting lane once' })
+      await until(() => h.threadOf(claudeLead.id), (t) => t?.status.state !== 'working', `claude lead idle after ${setting}`)
+      const latest = h.readSessions<{ mcpTools: string[]; calls: { name: string; result: { isError?: boolean; content: { text?: string }[] } }[] }>(h.claudeDir)
+        .filter((s) => s.mcpTools.includes('lane_start'))
+        .flatMap((s) => s.calls.filter((c) => c.name === 'lane_start'))
+        .at(-1)!
+      expect(latest.result.isError, setting).toBe(true)
+      if (expected) expect(latest.result.content[0]!.text, setting).toContain(expected)
+    }
+    expect((await h.call<ThreadInfo[]>('thread.list', {})).filter((t) => t.parent === claudeLead.id)).toHaveLength(2)
+    expect(existsSync(unallowedMarker)).toBe(false)
+
+    await h.dispatch('project.update', { id: project.id, here: { [LANES_PROFILE]: 'implementer' } })
+    await h.call('settings.set', { key: 'extensions.thread-reports', value: false })
+    await h.call('thread.send', { thread: claudeLead.id, text: 'Try setting lane once' })
+    await until(() => h.threadOf(claudeLead.id), (t) => t?.status.state !== 'working', 'claude lead idle with thread-reports off')
+    const offCall = h.readSessions<{ mcpTools: string[]; calls: { name: string; result: { isError?: boolean; content: { text?: string }[] } }[] }>(h.claudeDir)
+      .filter((s) => s.mcpTools.includes('lane_start'))
+      .flatMap((s) => s.calls.filter((c) => c.name === 'lane_start'))
+      .at(-1)!
+    expect(offCall.result.isError).toBe(true)
+    expect(offCall.result.content[0]!.text).toContain("Thread reports isn't turned on")
+    await h.call('settings.set', { key: 'extensions.thread-reports', value: true })
+
+    // 3. Antigravity Lead: rejects unallowed, no-reports, broken, and claude-only; runs both explicit and setting `implementer`.
+    const agyLead = await h.call<ThreadInfo>('thread.start', {
+      cwd: repo,
+      profile: 'lead',
+      model: 'antigravity-agent/gemini-4-neon',
+      title: 'Agy Lane Profiles',
+      prompt: 'Test compatible agy lane profiles',
+    })
+    await until(
+      async () => {
+        const children = (await h.call<ThreadInfo[]>('thread.list', {})).filter((t) => t.parent === agyLead.id)
+        const parent = await h.threadOf(agyLead.id)
+        return children.length === 2 && children.every((c) => c.status.state !== 'working' && c.activeAt > c.createdAt) && parent?.status.state !== 'working'
+      },
+      (ok) => ok,
+      'both agy compatible lane profile children finished',
+    )
+    const agyChildren = (await h.call<ThreadInfo[]>('thread.list', {})).filter((t) => t.parent === agyLead.id)
+    expect(agyChildren.map((c) => c.title).sort()).toEqual(['Agy implementer lane', 'Agy setting lane'])
+    for (const child of agyChildren) {
+      expect(child.profile).toMatchObject({ name: 'implementer', scope: 'project' })
+      expect(child.agent?.kind).toBe('antigravity-agent')
+      expect(child.chosen?.model).toBe('antigravity-agent/gemini-4-neon')
+    }
+    const agySessions = h.readSessions<{
+      meta?: Record<string, unknown>; mcpTools: string[]; calls: { name: string; result: { isError?: boolean; content: { text?: string }[] } }[]
+    }>(h.agyDir)
+    const agyLeadSession = agySessions.find((s) => s.mcpTools.includes('lane_start'))!
+    const agyLaneStarts = agyLeadSession.calls.filter((c) => c.name === 'lane_start')
+    expect(agyLaneStarts[0]!.result.isError).toBe(true)
+    expect(agyLaneStarts[0]!.result.content[0]!.text).toContain('allow it first')
+    expect(agyLaneStarts[1]!.result.isError).toBe(true)
+    expect(agyLaneStarts[1]!.result.content[0]!.text).toContain('excludes thread-reports')
+    expect(agyLaneStarts[2]!.result.isError).toBe(true)
+    expect(agyLaneStarts[3]!.result.isError).toBe(true)
+    expect(agyLaneStarts[3]!.result.content[0]!.text).toContain("can't run on Antigravity")
+    expect(agyLaneStarts[4]!.result.isError).not.toBe(true)
+    expect(agyLaneStarts[5]!.result.isError).not.toBe(true)
+    expect(existsSync(unallowedMarker)).toBe(false)
+
+    const agyChildSessions = agySessions.filter((s) => !s.mcpTools.includes('lane_start'))
+    expect(agyChildSessions).toHaveLength(2)
+    for (const s of agyChildSessions) {
+      expect(JSON.stringify(s.meta)).toContain('OUTWYL_IMPLEMENTER_RULE')
+      for (const name of LEAD_TOOLS) expect(s.mcpTools).not.toContain(name)
+    }
+    expect(h.readConcurrency(h.agyDir).maxActive).toBe(1)
+  }, 45_000)
 })

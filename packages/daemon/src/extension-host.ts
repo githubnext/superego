@@ -1059,6 +1059,12 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
           const ref = listProfiles(host.folderOf(cwd), host.profileSources.roots()).find((p) => p.name === name)
           return ref && profiles ? { ...ref, mine: await isMine(ref) } : ref
         },
+        async resolve(cwd, name) {
+          const ref = listProfiles(host.folderOf(cwd), host.profileSources.roots()).find((p) => p.name === name)
+          if (!ref) return undefined
+          const loaded = await later.profiles().profileOf(ref)
+          return { ...ref, agents: [...loaded.agents], without: [...loaded.spec.without ?? []], ...(profiles ? { mine: await isMine(ref) } : {}) }
+        },
       },
       machines: {
         list: () => later.relay().entries().slice(1),
