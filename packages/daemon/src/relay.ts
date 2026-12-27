@@ -186,6 +186,14 @@ export function createRelay(reach: MachineReach | undefined, self: () => Machine
     for (const peer of peers) if (peer.used.has(machine)) peer.notify(machine, method, params)
   })
 
+  // A watch may finish opening after end(), when the link itself takes its watches down
+  // and the store used to route calls may already be closed.
+  async function unwatch(machine: string, sub: string) {
+    if (ending) return
+    try { await reach!.call(machine, 'unwatch', { sub }) }
+    catch (error) { console.error(`Ending watch ${sub} on ${machine} failed:`, error) }
+  }
+
   const linked = (machine: string) => {
     if (machine === 'local') throw new RpcError('invalid', 'This machine is called directly, not through relay.call')
     if (!reach?.list().some((m) => m.id === machine)) throw new RpcError('not_found', `No machine ${machine} here`)
@@ -253,8 +261,7 @@ export function createRelay(reach: MachineReach | undefined, self: () => Machine
       return () => {
         if (owners.get(key(machine, sub)) !== own) return
         owners.delete(key(machine, sub))
-        // Gone with its link, or the daemon closing: nothing to unwatch there.
-        void reach!.call(machine, 'unwatch', { sub }).catch(() => {})
+        void unwatch(machine, sub)
       }
     },
     /**
@@ -298,7 +305,7 @@ export function createRelay(reach: MachineReach | undefined, self: () => Machine
         try {
           const { sub: opened, value } = await reach!.call(machine, 'threads.watch', {}) as { sub: string; value: ThreadInfo[] }
           // Stopped meanwhile: nothing to follow.
-          if (stopped) { void reach!.call(machine, 'unwatch', { sub: opened }).catch(() => {}); return }
+          if (stopped) { void unwatch(machine, opened); return }
           sub = opened
           failures = 0
           owners.set(key(machine, opened), own)
@@ -335,8 +342,7 @@ export function createRelay(reach: MachineReach | undefined, self: () => Machine
         watchers.delete(follow)
         if (sub === undefined || owners.get(key(machine, sub)) !== own) return
         owners.delete(key(machine, sub))
-        // Gone with its link, or the daemon closing: nothing to unwatch there.
-        void reach!.call(machine, 'unwatch', { sub }).catch(() => {})
+        void unwatch(machine, sub)
       }
     },
     /**
@@ -391,7 +397,7 @@ export function createRelay(reach: MachineReach | undefined, self: () => Machine
             if (owners.get(k) === peer) { owners.delete(k); peer.subs.delete(k) }
           } else if (typeof sub === 'string') {
             // Gone while the watch was opened: it ends at once.
-            if (peer.closed) void reach!.call(machine, 'unwatch', { sub }).catch(() => {})
+            if (peer.closed) void unwatch(machine, sub)
             else { owners.set(key(machine, sub), peer); peer.subs.add(key(machine, sub)) }
           }
           return result
@@ -404,7 +410,7 @@ export function createRelay(reach: MachineReach | undefined, self: () => Machine
           for (const k of peer.subs) {
             owners.delete(k)
             const [machine, sub] = k.split('\n') as [string, string]
-            void reach!.call(machine, 'unwatch', { sub }).catch(() => {})
+            void unwatch(machine, sub)
           }
           peer.subs.clear()
           for (const k of peer.views!) {

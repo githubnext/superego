@@ -3,25 +3,29 @@
 // again while it was opening looks again once that settles; the link going and coming starts the tries over.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { MachineEntry, ThreadInfo } from '@superegotools/protocol'
+import { syncProjects } from '../src/project-sync.ts'
+import type { Projects } from '../src/projects.ts'
 import { createRelay, type MachineReach } from '../src/relay.ts'
 
 beforeEach(() => { vi.useFakeTimers() })
 afterEach(() => { vi.useRealTimers() })
 
-/** A link to "box" whose `threads.watch` answers as `answer` says, its state set by `state`. */
+/** A link to "box" whose watch answers as `answer` says, its state set by `state`. */
 function box(answer: () => Promise<unknown>) {
   let state: MachineEntry['state'] = 'connected'
   const listeners = new Set<(machine: string, method: string, params: unknown) => void>()
   const calls: string[] = []
+  let closed = false
   const reach = {
     list: () => [{ id: 'box', label: 'box', state }],
-    call: async (_machine: string, method: string) => {
+    call: (_machine: string, method: string) => {
       calls.push(method)
-      return method === 'threads.watch' ? answer() : null
+      if (closed) throw new Error('The daemon is stopping')
+      return method.endsWith('.watch') ? answer() : Promise.resolve(null)
     },
     offers: () => true,
     onEvent: (listener: (machine: string, method: string, params: unknown) => void) => { listeners.add(listener); return () => listeners.delete(listener) },
-    close: async () => {},
+    close: async () => { closed = true },
   } as unknown as MachineReach
   const relay = createRelay(reach, () => ({ id: 'local', label: 'mac', state: 'connected' }), { consentOf: () => undefined })
   const set = (next: MachineEntry['state']) => {
@@ -32,6 +36,20 @@ function box(answer: () => Promise<unknown>) {
 }
 
 const settle = () => vi.advanceTimersByTimeAsync(0)
+
+it.each([true, false])('stops project sync while its watch opens (relay shutting down: %s)', async (ending) => {
+  const { relay, calls } = box(async () => ({ sub: 's1', value: [] }))
+  const projects: Pick<Projects, 'onChange'> = { onChange: () => () => {} }
+  const stop = syncProjects(projects as Projects, relay, (problem) => { throw new Error(problem) })
+  // Lifetime starts all disposers in the same turn, before the watch can answer.
+  stop()
+  if (ending) {
+    relay.end()
+    await relay.close()
+  }
+  await settle()
+  expect(calls).toEqual(ending ? ['value.watch'] : ['value.watch', 'unwatch'])
+})
 
 it('says a watch that fails to open and tries it again while the link stays up, waiting longer each time', async () => {
   let fail = true
