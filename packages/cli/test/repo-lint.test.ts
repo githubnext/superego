@@ -69,7 +69,6 @@ const SILENT_CATCHES: Record<string, number> = {
   'packages/daemon/src/agent-settings.ts': 1,
   'packages/daemon/src/build.ts': 1,
   'packages/daemon/src/profile-host.ts': 1,
-  'packages/daemon/src/relay.ts': 1,
   'packages/daemon/src/write-atomic.ts': 1,
   'packages/protocol/src/channels.ts': 1,
   'packages/settings/src/file-store.ts': 1,
