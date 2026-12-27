@@ -40,8 +40,10 @@ struct DictationLab: View {
                 interrupt()
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .AVAudioEngineConfigurationChange)) { _ in
-            interrupt()
+        // Stopping or releasing the engine on its notification queue can deadlock.
+        .onReceive(NotificationCenter.default.publisher(for: .AVAudioEngineConfigurationChange)
+            .receive(on: DispatchQueue.main)) { note in
+            recorder.configurationChanged(note.object)
         }
         .onReceive(NotificationCenter.default.publisher(for: UIScene.didEnterBackgroundNotification)) { _ in
             interrupt()
@@ -172,6 +174,8 @@ struct DictationLab: View {
                     let result = try await engine.transcribe(model: url, samples: samples, language: model.language)
                     guard !Task.isCancelled else { return }
                     results[model.id] = .success(result)
+                } catch is CancellationError {
+                    return
                 } catch {
                     guard !Task.isCancelled else { return }
                     NSLog("Dictation: %@: %@", model.name, error.localizedDescription)

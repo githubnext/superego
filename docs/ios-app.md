@@ -20,8 +20,10 @@ Tap **Record**, allow microphone access and say a phrase. Stop or wait 30 second
 **Compare selected models**. Each runs in turn on the same in-memory 16 kHz mono audio.
 Compare the text, load time and inference time, or change the selection and run again.
 Copy is manual. Nothing goes to the composer or server. Only model downloads need a network
-connection. Clear, record again or close the lab to discard the clip and results. Cancel
-skips remaining models; an inference already running may take time to finish.
+connection. Clear, record again or close the lab to discard the clip and results. Cancel,
+closing the lab or switching to another app stops the current comparison and skips the
+remaining models. A model already loading finishes loading. During transcription the
+decoder stops at its next cancellation check and discards the partial transcript.
 
 On device, check denial and re-enabling the microphone in Settings, a call interrupting
 recording, switching apps and dismissing mid-recording. The microphone should stop each

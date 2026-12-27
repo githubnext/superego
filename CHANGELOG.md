@@ -5,6 +5,7 @@
 - In iPad portrait, scrolling panes and Thread start nearly full width and scroll together unless you pin Thread.
 - Canvas has a movable touch toolbar, Pencil drawing and an optional review stepper beside zoom.
 - Hold a pane tab to drag it on touchscreens. In a scrolling row you can move Thread too, unless it’s pinned.
+- Dictation Lab restores audio settings after recording and stops transcription when you cancel, close the lab or switch apps.
 - On iPhone and iPad, open Dictation Lab from the app icon or Addresses to compare on-device models on one recording.
 - Failed panes show when this window needs an update and can prepare a diagnosis request for Superego.
 - Lead now asks for smoke results when a lane reports that smoke tests passed, even if it names a specific smoke area.

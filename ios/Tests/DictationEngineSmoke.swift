@@ -21,6 +21,19 @@ struct DictationEngineSmoke {
                 print(model.lastPathComponent, result)
                 precondition(result.loadSeconds > 0 && result.inferenceSeconds > 0)
                 precondition(result.text.lowercased().contains("what you can do for your country"))
+                // Cancel during a warm decode, then run again to check cleanup and flag isolation.
+                if language != nil {
+                    let clip = samples + samples
+                    let task = Task { try await engine.transcribe(model: model, samples: clip, language: language) }
+                    try await Task.sleep(for: .milliseconds(75))
+                    task.cancel()
+                    do {
+                        _ = try await task.value
+                        fatalError("Returned a cancelled transcript")
+                    } catch is CancellationError {
+                        print(model.lastPathComponent, "cancelled")
+                    }
+                }
             }
         }
     }

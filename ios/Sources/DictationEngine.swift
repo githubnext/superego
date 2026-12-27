@@ -1,5 +1,10 @@
 import CTranscribe
 import Foundation
+import os
+
+private final class AbortFlag: Sendable {
+    let cancelled = OSAllocatedUnfairLock(initialState: false)
+}
 
 actor DictationEngine {
     typealias Result = (text: String, loadSeconds: Double, inferenceSeconds: Double)
@@ -9,10 +14,21 @@ actor DictationEngine {
 
     /// One complete recording, 16 kHz mono PCM. A nil language leaves detection to the model.
     func transcribe(model: URL, samples: [Float], language: String?) async throws -> Result {
-        try await Self.worker.run(model: model, samples: samples, language: language)
+        let flag = AbortFlag()
+        return try await withTaskCancellationHandler {
+            try await Self.worker.run(model: model, samples: samples, language: language, flag: flag)
+        } onCancel: {
+            flag.cancelled.withLock { $0 = true }
+        }
     }
 
-    private func run(model: URL, samples: [Float], language: String?) throws -> Result {
+    private func run(model: URL, samples: [Float], language: String?, flag: AbortFlag) throws -> Result {
+        try (language ?? "").withCString { hint in
+            try decode(model: model, samples: samples, language: language == nil ? nil : hint, flag: flag)
+        }
+    }
+
+    private func decode(model: URL, samples: [Float], language: UnsafePointer<CChar>?, flag: AbortFlag) throws -> Result {
         try Task.checkCancellation()
         guard !samples.isEmpty, let count = Int32(exactly: samples.count) else {
             throw Failure("Invalid recording length: \(samples.count) samples.")
@@ -22,9 +38,18 @@ actor DictationEngine {
         var loaded: OpaquePointer?
         try check(transcribe_model_load_file(model.path, nil, &loaded), "Load model")
         defer { transcribe_model_free(loaded) }
+        try Task.checkCancellation()
         var session: OpaquePointer?
         try check(transcribe_session_init(loaded, nil, &session), "Open session")
-        defer { transcribe_session_free(session) }
+        let context = Unmanaged.passRetained(flag)
+        transcribe_set_abort_callback(session, { data in
+            Unmanaged<AbortFlag>.fromOpaque(data!).takeUnretainedValue().cancelled.withLock { $0 }
+        }, context.toOpaque())
+        defer {
+            transcribe_set_abort_callback(session, nil, nil)
+            context.release()
+            transcribe_session_free(session)
+        }
         var capabilities = transcribe_capabilities()
         transcribe_capabilities_init(&capabilities)
         try check(transcribe_model_get_capabilities(loaded, &capabilities), "Read model capabilities")
@@ -34,17 +59,18 @@ actor DictationEngine {
         var params = transcribe_run_params()
         transcribe_run_params_init(&params)
         params.timestamps = TRANSCRIBE_TIMESTAMPS_NONE
-        try (language ?? "").withCString { hint in
-            params.language = language == nil ? nil : hint
-            if capabilities.supports_streaming {
-                // Feed the same clip once, then flush the decoder before reading any text.
-                try check(transcribe_stream_begin(session, &params, nil), "Start transcription")
-                try check(transcribe_stream_feed(session, samples, count, nil), "Transcribe recording")
-                try check(transcribe_stream_finalize(session, nil), "Finish transcription")
-            } else {
-                try check(transcribe_run(session, samples, count, &params), "Transcribe recording")
-            }
+        params.language = language
+        if capabilities.supports_streaming {
+            // Feed the same clip once, then flush the decoder before reading any text.
+            try check(transcribe_stream_begin(session, &params, nil), "Start transcription")
+            try Task.checkCancellation()
+            try check(transcribe_stream_feed(session, samples, count, nil), "Transcribe recording")
+            try Task.checkCancellation()
+            try check(transcribe_stream_finalize(session, nil), "Finish transcription")
+        } else {
+            try check(transcribe_run(session, samples, count, &params), "Transcribe recording")
         }
+        try Task.checkCancellation()
         guard !transcribe_was_truncated(session) else {
             throw Failure("Transcription stopped before the recording ended.")
         }
@@ -53,6 +79,7 @@ actor DictationEngine {
     }
 
     private func check(_ status: transcribe_status, _ operation: String) throws {
+        if status == TRANSCRIBE_ERR_ABORTED { throw CancellationError() }
         guard status != TRANSCRIBE_OK else { return }
         let reason = String(cString: transcribe_status_string(Int32(bitPattern: status.rawValue)))
         throw Failure("\(operation): \(reason)")

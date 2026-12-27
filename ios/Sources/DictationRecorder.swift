@@ -6,6 +6,7 @@ final class DictationRecorder {
     static let limit = 30
     private static let rate = 16_000
     private var engine: AVAudioEngine?
+    private var restoreSession: (() throws -> Void)?
     private var deadline: Task<Void, Never>?
     private var permission: Task<Void, Never>?
     private(set) var samples: [Float] = []
@@ -31,10 +32,16 @@ final class DictationRecorder {
     private func start() {
         let session = AVAudioSession.sharedInstance()
         do {
+            let category = session.category
+            let mode = session.mode
+            let policy = session.routeSharingPolicy
+            let options = session.categoryOptions
             try session.setCategory(.record, mode: .measurement)
+            restoreSession = {
+                try session.setCategory(category, mode: mode, policy: policy, options: options)
+            }
             try session.setActive(true)
             let engine = AVAudioEngine()
-            self.engine = engine
             let input = engine.inputNode
             let tap = try makeTap(source: input.outputFormat(forBus: 0), rate: Self.rate) { [weak self, weak engine] result in
                 DispatchQueue.main.async {
@@ -49,6 +56,7 @@ final class DictationRecorder {
                 }
             }
             input.installTap(onBus: 0, bufferSize: 2048, format: nil, block: tap)
+            self.engine = engine
             try engine.start()
             deadline = Task {
                 try? await Task.sleep(for: .seconds(Self.limit))
@@ -57,6 +65,11 @@ final class DictationRecorder {
         } catch {
             stop(reason: error.localizedDescription)
         }
+    }
+
+    func configurationChanged(_ source: Any?) {
+        guard let engine, source as? AVAudioEngine === engine else { return }
+        stop(reason: "Recording interrupted.")
     }
 
     func clear() {
@@ -74,20 +87,23 @@ final class DictationRecorder {
             engine.stop()
             engine.inputNode.removeTap(onBus: 0)
             self.engine = nil
-            let session = AVAudioSession.sharedInstance()
-            do {
-                try session.setActive(false, options: .notifyOthersOnDeactivation)
-                try session.setCategory(.soloAmbient, mode: .default)
-            } catch { fail(error.localizedDescription) }
-            if samples.isEmpty && reason == nil { fail("No audio recorded.") }
         }
         if let reason { fail(reason) }
+        if let restoreSession {
+            self.restoreSession = nil
+            do {
+                try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            } catch { fail(error.localizedDescription) }
+            do { try restoreSession() } catch { fail(error.localizedDescription) }
+            if samples.isEmpty && error == nil { fail("No audio recorded.") }
+        }
     }
 
     private func fail(_ message: String) {
         NSLog("Dictation: %@", message)
-        error = message
-    }}
+        error = [error, message].compactMap { $0 }.joined(separator: "\n")
+    }
+}
 
 // The tap runs off the main actor. Keep one resampler across buffers and hand over only owned samples.
 private func makeTap(source: AVAudioFormat, rate: Int,
