@@ -5,19 +5,13 @@
 // of them even after one fails, and ends with a line for each: `check:diff: pass <command>` or `check:diff: FAIL
 // <command> (exit N)`. `--plan` prints the choice and runs nothing.
 //
-// - typecheck (`pnpm typecheck`), when TypeScript or what it's configured by changed;
-// - tests (`pnpm test <files>`): the test files changed, and those that import a changed module or a module that does
-//   (two imports away, type-only imports not counted). Not every test that reaches it through more: the window's and the
-//   daemon's tests reach nearly every module of theirs through their harnesses, so that's most of the suite, and the
-//   full run before a push (the lead's) is where those are caught. A file no module imports (a fixture, the changelog):
-//   the tests that name it. What every test runs on (the lockfile, vitest.config.ts): all of them;
-// - smoke (`pnpm smoke <area…>`), for the app (app/, packages/app, packages/protocol) and only the areas a change is in:
-//   app/test/smoke/areas.mjs says which sources are an area's alone; the renderer's others, the first thread's (the
-//   window drawn and used, end to end); anything else in the app, all of them.
-import { spawnSync } from 'node:child_process'
+// Leaf projects check their own types. Shared code checks the workspace. Follow two imports to tests, sampling
+// broad fan-out (the window and daemon harnesses reach nearly everything). Smoke exercises the affected areas,
+// not the whole app: even reopen alone needs every first-phase area. Full coverage belongs to the release gate.
+import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, join, relative } from 'node:path'
-import { AREAS } from '../app/test/smoke/areas.mjs'
+import { AREAS, resolveAreas } from '../app/test/smoke/areas.mjs'
 
 const root = join(import.meta.dirname, '..')
 const say = (line: string) => console.log(`check:diff: ${line}`)
@@ -43,7 +37,7 @@ const changed = [...new Set([
 // ---- What each kind of check needs ----
 
 /** Changes what every test file runs on. */
-const ALL_TESTS = [/^vitest\.config\.ts$/, /^package\.json$/, /^pnpm-lock\.yaml$/, /^pnpm-workspace\.yaml$/, /^patches\//]
+const SHARED_RUNNER = [/^vitest\.config\.ts$/, /^package\.json$/, /^pnpm-lock\.yaml$/, /^pnpm-workspace\.yaml$/, /^patches\//]
 /** What tsc -b reads besides the TypeScript (its config, the packages' types). */
 const TYPED = [/\.(ts|tsx|mts|cts)$/, /(^|\/)tsconfig[^/]*\.json$/, /(^|\/)package\.json$/, /^pnpm-lock\.yaml$/]
 const TEST_FILE = /^(packages|extensions|profiles)\/[^/]+\/test\/.+\.test\.ts$/
@@ -52,80 +46,115 @@ const MODULE = /\.(ts|tsx|mts|mjs|js|jsx)$/
 /** How many imports away a test may be from a changed module (1: it imports it). */
 const DEPTH = 2
 
-const why = { typecheck: [] as string[], tests: new Map<string, string>(), allTests: '', smoke: new Map<string, string[]>() }
+const why = { typecheck: [] as string[], tests: new Map<string, string>(), smoke: new Map<string, string[]>() }
 const untested: string[] = []
-const graph = loadGraph()
+const deferred: string[] = []
+let graph: ReturnType<typeof loadGraph> | undefined
+const boundaryTests = ['packages/protocol/test/rpc.test.ts', 'packages/daemon/test/connection.test.ts', 'packages/app/test/app-window.test.ts']
+function add(test: string, reason: string) {
+  if (!why.tests.has(test) && existsSync(join(root, test))) why.tests.set(test, reason)
+}
 
 for (const path of changed) {
   if (TYPED.some((re) => re.test(path))) why.typecheck.push(path)
-  if (ALL_TESTS.some((re) => re.test(path))) why.allTests ||= `${path} changed, which every test runs on`
+  if (SHARED_RUNNER.some((re) => re.test(path))) {
+    for (const test of boundaryTests) add(test, `shared test inputs: ${path}`)
+  } else if (/^scripts\/check(-diff)?\.ts$/.test(path)) add('packages/cli/test/check.test.ts', path)
+  else if (path === 'CHANGELOG.md') add('packages/cli/test/repo-lint.test.ts', path)
   else testsFor(path)
   for (const area of smokeAreas(path)) why.smoke.set(area, [...why.smoke.get(area) ?? [], path])
 }
 
 /** The tests a change to `path` needs, with why: itself, its importers' up to DEPTH, or those that name it. */
 function testsFor(path: string) {
-  const add = (test: string, reason: string) => { if (!why.tests.has(test)) why.tests.set(test, reason) }
-  if (TEST_FILE.test(path)) return existsSync(join(root, path)) ? add(path, 'changed') : undefined
+  if (TEST_FILE.test(path)) return add(path, 'changed')
   if (!/^(packages|extensions|profiles)\//.test(path)) return
-  let found = false
+  graph ??= loadGraph()
+  const matches = new Map<string, string>()
   if (graph.importers.has(path) || MODULE.test(path)) {
     // Breadth first, so each test's reason is its shortest way to the change.
-    const via = new Map<string, string>([[path, '']])
+    const via = new Set([path])
     let ring = [path]
     for (let depth = 1; depth <= DEPTH && ring.length; depth++) {
       const next: string[] = []
       for (const file of ring) for (const importer of graph.importers.get(file) ?? []) {
         if (via.has(importer)) continue
-        via.set(importer, file)
+        via.add(importer)
         next.push(importer)
         if (TEST_FILE.test(importer)) {
-          found = true
-          add(importer, file === path ? `imports ${path}` : `imports ${file}, which imports ${path}`)
+          matches.set(importer, file === path ? `imports ${path}` : `imports ${file}, which imports ${path}`)
         }
       }
       ring = next
     }
   } else {
     const name = basename(path)
-    for (const test of graph.tests) if (graph.source(test).includes(name)) { found = true; add(test, `names ${name}`) }
+    for (const test of graph.tests) if (graph.source(test).includes(name)) matches.set(test, `names ${name}`)
   }
-  if (!found) untested.push(path)
+  if (!matches.size && path === 'packages/app/src/main/index.ts') return add('packages/app/test/app-window.test.ts', 'app entry point')
+  if (!matches.size) untested.push(path)
+  const limit = 24
+  if (matches.size <= limit) {
+    for (const [test, reason] of matches) add(test, reason)
+    return
+  }
+  // Prefer the module's own tests, then direct consumers, before tests reached through a shared harness.
+  const owner = path.split('/').slice(0, 2).join('/') + '/'
+  const stem = basename(path).split('.')[0]!
+  const direct = graph.importers.get(path)
+  const rank = (test: string) => (basename(test) === `${stem}.test.ts` ? 0 : 4)
+    + (test.startsWith(owner) ? 0 : 2) + (direct?.has(test) ? 0 : 1)
+  deferred.push(`${path}: sampling ${limit} of ${matches.size} related tests`)
+  for (const test of boundaryTests) add(test, `shared module: ${path}`)
+  for (const test of [...matches.keys()].sort((a, b) => rank(a) - rank(b)).slice(0, limit)) add(test, matches.get(test)!)
 }
 
 /** The smoke areas a change to `path` needs (none: not the app's). */
 function smokeAreas(path: string): string[] {
-  const all = AREAS.map((area) => area.name)
-  if (/^pnpm-lock\.yaml$/.test(path)) return all
+  const shared = ['threads', 'panes', 'generation']
+  if (path === 'pnpm-lock.yaml') return [...shared, 'author', 'oauth']
   if (!/^(app|packages\/app|packages\/protocol)\//.test(path) || /\.md$/.test(path) || /^packages\/[^/]+\/test\//.test(path)) return []
   // The app's own scripts besides its build, and app/test's other than the smoke's (look, showcase, profile): not smoke's.
   if (/^app\/scripts\/(?!build\.ts$)/.test(path)) return []
   const test = /^app\/test\/(.+)$/.exec(path)?.[1]
   if (test !== undefined) {
     const area = /^smoke\/([^/]+)\.mjs$/.exec(test)?.[1]
-    if (area && all.includes(area)) return [area]
+    if (area && AREAS.some(({ name }) => name === area)) return [area]
     const beside: Record<string, string> = { 'author-test.sh': 'author', 'oauth.sh': 'oauth', 'old-generation.mjs': 'generation' }
     if (beside[test]) return [beside[test]]
-    return /^(smoke\.sh|smoke\.mjs|harness\.mjs|run-app\.sh|smoke\/.*)$/.test(test) ? all : []
+    return /^(smoke\.sh|smoke\.mjs|harness\.mjs|run-app\.sh|smoke\/.*)$/.test(test) ? shared : []
   }
   const owned = AREAS.filter((area) => area.paths?.some((prefix) => path.startsWith(prefix))).map((area) => area.name)
   if (owned.length) return owned
-  return path.startsWith('packages/app/src/renderer/') ? ['threads'] : all
+  return path.startsWith('packages/app/src/renderer/') ? ['threads'] : shared
 }
 
 // ---- The plan ----
 
 type Step = { command: string[]; why: string }
 const steps: Step[] = []
-if (why.typecheck.length) steps.push({ command: ['pnpm', 'typecheck'], why: `TypeScript changed: ${list(why.typecheck)}` })
-if (why.allTests) steps.push({ command: ['pnpm', 'test'], why: why.allTests })
-else if (why.tests.size) steps.push({ command: ['pnpm', 'test', ...[...why.tests.keys()].sort()], why: [...why.tests].sort().map(([test, reason]) => `\n    ${test}: ${reason}`).join('') })
+// Don't narrow shared libraries or project configuration: consumers may no longer compile.
+function project(path: string) {
+  if (!MODULE.test(path)) return ''
+  const dir = /^(packages\/app|packages\/[^/]+(?=\/test\/)|extensions\/[^/]+|profiles|scripts|app|site|evals)\//.exec(path)?.[1]
+  return dir && existsSync(join(root, dir, 'tsconfig.json')) ? dir : ''
+}
+const targets = new Set(why.typecheck.map(project))
+const projects = targets.has('') ? [] : [...targets].sort()
+if (why.typecheck.length) steps.push({ command: ['pnpm', 'typecheck', ...projects], why: `TypeScript changed: ${list(why.typecheck)}` })
+if (why.tests.size) steps.push({ command: ['pnpm', 'test', ...[...why.tests.keys()].sort()], why: [...why.tests].sort().map(([test, reason]) => `\n    ${test}: ${reason}`).join('') })
 if (why.smoke.size) {
+  // Reopen needs every first-phase area. Keep it when editing that smoke itself, unless that would run full smoke.
+  const reopen = why.smoke.get('reopen')
+  if (reopen && (!reopen.includes('app/test/smoke/reopen.mjs') || resolveAreas([...why.smoke.keys()]).length === AREAS.length)) {
+    deferred.push('reopen requires every first-phase area; checking session locally')
+    why.smoke.set('session', [...why.smoke.get('session') ?? [], ...reopen])
+    why.smoke.delete('reopen')
+  }
   const areas = AREAS.map((area) => area.name).filter((name) => why.smoke.has(name))
-  const whole = areas.length === AREAS.length
   steps.push({
-    command: ['pnpm', 'smoke', ...whole ? [] : areas],
-    why: whole ? `the app changed: ${list([...new Set([...why.smoke.values()].flat())])}` : areas.map((area) => `\n    ${area}: ${list(why.smoke.get(area)!)}`).join(''),
+    command: ['pnpm', 'smoke', ...areas],
+    why: `including prerequisites: ${resolveAreas(areas).join(', ')}` + areas.map((area) => `\n    ${area}: ${list(why.smoke.get(area)!)}`).join(''),
   })
 }
 
@@ -136,21 +165,31 @@ if (!steps.length) {
   process.exit(0)
 }
 for (const step of steps) say(`will run ${step.command.join(' ')}: ${step.why}`)
+for (const note of deferred) say(note)
+say('focused checks only; remaining workspace types, tests and smoke deferred to release')
 if (plan) process.exit(0)
 
 // ---- Running it ----
 
-const results: string[] = []
-for (const step of steps) {
+async function run(step: Step) {
   const line = step.command.join(' ')
   say(`$ ${line}`)
   const started = Date.now()
-  const run = spawnSync(step.command[0]!, step.command.slice(1), { cwd: root, stdio: 'inherit' })
-  const status = run.status ?? (run.signal ? 128 : 1)
-  const result = status === 0 ? `pass ${line}` : `FAIL ${line} (exit ${status}${run.error ? `: ${run.error.message}` : ''})`
+  const { status, error } = await new Promise<{ status: number; error?: Error }>((resolve) => {
+    const child = spawn(step.command[0]!, step.command.slice(1), { cwd: root, stdio: 'inherit' })
+    child.on('error', (error) => resolve({ status: 1, error }))
+    child.on('exit', (code) => resolve({ status: code ?? 128 }))
+  })
+  const result = status === 0 ? `pass ${line}` : `FAIL ${line} (exit ${status}${error ? `: ${error.message}` : ''})`
   say(`${result} (${Math.round((Date.now() - started) / 1000)}s)`)
-  results.push(result)
+  return result
 }
+// Only overlap leaf tsc and Vitest, each still taking a machine slot. Smoke builds and starts its own daemons.
+const results: string[] = []
+if (projects.length && !process.env.SUPEREGO_CHECK_SLOT && steps[1]?.command[1] === 'test') {
+  results.push(...await Promise.all(steps.splice(0, 2).map(run)))
+}
+for (const step of steps) results.push(await run(step))
 for (const result of results) say(result)
 const failed = results.filter((result) => result.startsWith('FAIL')).length
 say(failed ? `${failed} of ${results.length} failed` : 'all passed')

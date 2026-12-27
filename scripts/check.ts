@@ -72,9 +72,18 @@ if (!nested && process.env.SUPEREGO_THREAD && process.env.SUPEREGO_ALLOW_MAIN_CH
   process.exit(2)
 }
 
-const key = inputs ? inputsKey(inputs) : undefined
-const changes = inputs ? changesKey(inputs) : undefined
-if (key && !force) {
+let key: string | undefined
+let changes: string | undefined
+let ticket: string | undefined
+checkPass()
+if (!nested) await takeSlot()
+run()
+
+function checkPass() {
+  if (!inputs) return
+  key = inputsKey(inputs)
+  changes = changesKey(inputs)
+  if (force) return
   const passed = readPass(key)
   if (passed) {
     console.error(`${label}: passed already at ${passed.commit} (${ago(passed.at)}, same ${inputs} inputs); --force to run it again`)
@@ -86,10 +95,6 @@ if (key && !force) {
     process.exit(0)
   }
 }
-
-let ticket: string | undefined
-if (!nested) await takeSlot()
-run()
 
 /** Take a ticket, and wait for a slot (with no limit, the ticket only says the run is there). */
 async function takeSlot() {
@@ -107,7 +112,11 @@ async function takeSlot() {
   let said = false
   for (;;) {
     const ahead = readdirSync(dir).filter((other) => /^\d+-\d+$/.test(other) && other < name).sort().filter((other) => live(join(dir, other)))
-    if (ahead.length < slots) return
+    if (ahead.length < slots) {
+      // A check ahead may have passed, or the checkout changed, while we waited.
+      if (said) checkPass()
+      return
+    }
     if (!said) {
       const running = ahead.slice(0, slots).map(describe).join(', ')
       console.error(`waiting for a check slot… (running: ${running})`)
