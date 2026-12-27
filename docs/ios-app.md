@@ -15,6 +15,7 @@ Long-press the app icon → **Dictation Lab**, or open it from Addresses or the 
 screen. No server or pairing required. Tap the download arrow beside a model to fetch
 it from Hugging Face. Cancel during download, or use the model’s menu to remove it later.
 New downloads are selected automatically. Use the switches to choose which models to run.
+To compare Parakeet Ultra on the same recording, select both Q4_K_M (486 MB) and Q8_0 (740 MB).
 
 Tap **Record**, allow microphone access and say a phrase. Stop or wait 30 seconds, then
 **Compare selected models**. Each runs in turn on the same in-memory 16 kHz mono audio.

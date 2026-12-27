@@ -38,6 +38,11 @@ struct DictationModel: Identifiable, Sendable {
             revision: "b4e9896606dea32ab54d35ad8751e54864fb1af2",
             sha256: "53af479a0b724cf53a4c60931bac1808f5cee6d3c0fe52bbd29a310ad8fd662c"),
         DictationModel(
+            "parakeet-ultra", "Parakeet Ultra", "Q4_K_M",
+            bytes: 486_280_096, language: nil,
+            revision: "a1539be1b849ea7463b88343e5277b373d0c4ea9",
+            sha256: "c69b7a5f9071a7afd8a1818ef7ae542c386c4b01ed0cac380c19a99947646bf9"),
+        DictationModel(
             "parakeet-ultra", "Parakeet Ultra", "Q8_0",
             bytes: 740_363_168, language: nil,
             revision: "a1539be1b849ea7463b88343e5277b373d0c4ea9",

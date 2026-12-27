@@ -25,9 +25,16 @@ private final class Fixture: URLProtocol {
 struct DictationModelsTests {
     @MainActor static func main() async throws {
         let catalog = DictationModel.all
-        precondition(Set(catalog.map(\.id)).count == 5)
-        precondition(Set(catalog.map(\.sha256)).count == 5)
-        precondition(catalog.map(\.language) == ["en-US", nil, nil, nil, "en"])
+        precondition(catalog.map(\.id) == [
+            "nemotron-3.5-asr-streaming-0.6b-Q4_K_M",
+            "nemotron-labs-unified-asr-0.6b-Q4_K_M",
+            "nemotron-labs-unified-asr-0.6b-Q8_0",
+            "parakeet-ultra-Q4_K_M",
+            "parakeet-ultra-Q8_0",
+            "moonshine-streaming-medium-Q8_0",
+        ])
+        precondition(Set(catalog.map(\.sha256)).count == catalog.count)
+        precondition(catalog.map(\.language) == ["en-US", nil, nil, nil, nil, "en"])
         for model in catalog {
             precondition(model.url.absoluteString.hasPrefix("https://huggingface.co/handy-computer/"))
             precondition(model.url.deletingLastPathComponent().lastPathComponent.count == 40)
