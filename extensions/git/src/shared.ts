@@ -26,10 +26,11 @@ export type Changes =
 
 /**
  * A file changed, as listed: how (git's status letter, in words), the lines it adds and removes (none counted for a
- * binary file), its path before a rename, and whether .gitattributes marks it `linguist-generated`.
+ * binary file), its path before a rename, whether .gitattributes marks it `linguist-generated`, and whether git does
+ * not track it yet (`untracked`).
  */
 export type ChangedFile = {
-  path: string; previous?: string; additions: number; deletions: number; binary?: boolean; generated?: boolean
+  path: string; previous?: string; additions: number; deletions: number; binary?: boolean; generated?: boolean; untracked?: boolean
   change: 'added' | 'removed' | 'modified' | 'renamed' | 'copied' | 'changed'
 }
 
@@ -39,7 +40,7 @@ export type ChangedFile = {
  * past `MAX_PATCH` characters.
  */
 export const PATCHES = 'git.patches'
-export type PatchesParams = { thread: string; base: Base; ref: string; files: { path: string; previous?: string }[] }
+export type PatchesParams = { thread: string; base: Base; ref: string; files: { path: string; previous?: string; untracked?: boolean }[] }
 export type FilePatch = { patch?: string; previous?: string; tooLarge?: boolean }
 export type Patches = { patches: FilePatch[] }
 /** Over this many characters, a file's patch isn't sent to the window. */

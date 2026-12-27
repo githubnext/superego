@@ -3,6 +3,8 @@
 // file's patch only as the pane scrolls to it (`git diff -- <path>`, a few files at a time); the whole diff only to
 // group it by intent (`git.intents`, By intent in the pane, when the user asks). And what `@changes:<base>` names, for
 // the agent (which changes, and how to read them).
+import { lstat, readFile, readlink } from 'node:fs/promises'
+import { isAbsolute, resolve, sep } from 'node:path'
 import { arr, bool, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
 import { defineDaemonExtension, intentGrouper } from '@superegotools/daemon'
 import { RpcError, type IntentsAnswer } from '@superegotools/protocol'
@@ -13,6 +15,82 @@ import {
 
 /** How many files' patches are read at once. */
 const AT_ONCE = 4
+/** How many bytes git inspects for NUL to classify a file as binary. */
+const BINARY_SNIFF = 8_000
+
+/** Resolve a relative path strictly inside `cwd`; undefined if absolute or escaping `cwd`. */
+function safeUntrackedPath(cwd: string, rel: string): string | undefined {
+  if (!rel || isAbsolute(rel)) return undefined
+  const root = resolve(cwd)
+  const full = resolve(root, rel)
+  return full.startsWith(root + sep) ? full : undefined
+}
+
+/** Format an added text file's contents into a unified diff hunk (without git's header). */
+function addedPatch(text: string): { additions: number; patch?: string } {
+  if (!text.length) return { additions: 0 }
+  const trailing = text.endsWith('\n')
+  const lines = (trailing ? text.slice(0, -1) : text).split('\n')
+  const header = `@@ -0,0 +1,${lines.length} @@`
+  const body = lines.map((l) => `+${l}`).join('\n')
+  return { additions: lines.length, patch: trailing ? `${header}\n${body}` : `${header}\n${body}\n\\ No newline at end of file` }
+}
+
+/** Count lines in a non-empty text buffer without allocating a decoded string or line array. */
+function countLines(buf: Buffer): number {
+  if (!buf.length) return 0
+  let lines = 0
+  for (let i = 0; i < buf.length; i++) if (buf[i] === 0x0a) lines++
+  return buf[buf.length - 1] === 0x0a ? lines : lines + 1
+}
+
+/** Read an untracked file's line count and (optionally) unified added-file hunk, safely bounded. */
+async function readUntracked(cwd: string, rel: string, withPatch: boolean): Promise<{ additions: number; binary?: boolean; tooLarge?: boolean; patch?: string } | undefined> {
+  const full = safeUntrackedPath(cwd, rel)
+  if (!full) return undefined
+  let info
+  try { info = await lstat(full) } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'ENOENT') return undefined
+    if (code === 'EACCES' || code === 'EPERM') {
+      console.error(`git: reading untracked file ${rel} failed:`, error)
+      return undefined
+    }
+    throw error
+  }
+  if (info.isSymbolicLink()) {
+    const target = await readlink(full)
+    return withPatch ? addedPatch(target) : { additions: target.length ? 1 : 0 }
+  }
+  if (!info.isFile()) return undefined
+  if (info.size === 0) return { additions: 0 }
+  if (info.size > MAX_PATCH) return { additions: 0, tooLarge: true }
+  let buf: Buffer
+  try { buf = await readFile(full) } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'ENOENT') return undefined
+    if (code === 'EACCES' || code === 'EPERM') {
+      console.error(`git: reading untracked file ${rel} failed:`, error)
+      return undefined
+    }
+    throw error
+  }
+  if (buf.subarray(0, BINARY_SNIFF).includes(0)) return { additions: 0, binary: true }
+  if (!withPatch) return { additions: countLines(buf) }
+  const formatted = addedPatch(buf.toString('utf8'))
+  if (formatted.patch && formatted.patch.length > MAX_PATCH) return { additions: formatted.additions, tooLarge: true }
+  return formatted
+}
+
+/** Run `fn` over `items` with at most `limit` concurrent operations, preserving order. */
+async function mapBounded<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length)
+  let next = 0
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    for (let i; (i = next++) < items.length;) results[i] = await fn(items[i]!)
+  }))
+  return results
+}
 
 /** A base a folder offers, with the commit it measures from. */
 type Offered = BaseChoice & { ref: string }
@@ -62,6 +140,18 @@ export async function changesIn(cwd: string, asked?: Base): Promise<Changes> {
     base === 'staged' ? [] : git(['ls-files', '-z', '--others', '--exclude-standard']).then((out) => out.split('\0').filter(Boolean)),
   ])
   const files = readListing(listed)
+  if (untracked.length) {
+    const seen = new Set(files.map((f) => f.path))
+    const fresh = untracked.filter((path) => !seen.has(path))
+    const measured = await mapBounded(fresh, AT_ONCE, async (path) => ({ path, info: await readUntracked(cwd, path, false) }))
+    for (const { path, info } of measured) {
+      if (!info) continue
+      files.push({
+        path, change: 'added', untracked: true, additions: info.additions, deletions: 0,
+        ...(info.binary ? { binary: true } : {}),
+      })
+    }
+  }
   if (files.length) {
     const generated = await git(['check-attr', '-z', '--stdin', 'linguist-generated'], files.map((f) => f.path).join('\0') + '\0').then(readGenerated, (error: unknown) => {
       // The files are listed all the same, none of them marked generated.
@@ -152,13 +242,36 @@ export async function wholeDiffIn(cwd: string, asked?: Base): Promise<string> {
     throw error
   }
   if (diff.length > MAX_INTENTS_DIFF) throw new RpcError('invalid', 'These changes are too large to group by intent')
+  if (base !== 'staged') {
+    const untracked = await git(['ls-files', '-z', '--others', '--exclude-standard']).then((out) => out.split('\0').filter(Boolean))
+    if (untracked.length) {
+      const parts: string[] = diff ? [diff.replace(/\n$/, '')] : []
+      let total = diff.length
+      const read = await mapBounded(untracked, AT_ONCE, async (path) => ({ path, info: await readUntracked(cwd, path, true) }))
+      for (const { path, info } of read) {
+        if (!info?.patch) continue
+        const block = `diff --git a/${path} b/${path}\nnew file mode 100644\n--- /dev/null\n+++ b/${path}\n${info.patch}`
+        total += block.length + 1
+        if (total > MAX_INTENTS_DIFF) throw new RpcError('invalid', 'These changes are too large to group by intent')
+        parts.push(block)
+      }
+      diff = parts.length ? `${parts.join('\n')}\n` : ''
+    }
+  }
   return diff
 }
 
 /** The patches of `files` of the changes from `base` against `ref`: each file's hunks, a few files read at once. */
-export async function patchesIn(cwd: string, base: Base, ref: string, files: { path: string; previous?: string }[]): Promise<Patches> {
+export async function patchesIn(cwd: string, base: Base, ref: string, files: { path: string; previous?: string; untracked?: boolean }[]): Promise<Patches> {
   const git = gitIn(cwd)
-  const one = async ({ path, previous }: { path: string; previous?: string }): Promise<FilePatch> => {
+  const one = async ({ path, previous, untracked }: { path: string; previous?: string; untracked?: boolean }): Promise<FilePatch> => {
+    if (untracked) {
+      if (base === 'staged') return {}
+      const info = await readUntracked(cwd, path, true)
+      if (!info) return {}
+      if (info.tooLarge) return { tooLarge: true }
+      return info.patch ? { patch: info.patch } : {}
+    }
     const was = previous && previous !== path ? { previous } : {}
     let out: string
     try {
@@ -173,12 +286,7 @@ export async function patchesIn(cwd: string, base: Base, ref: string, files: { p
     const patch = out.slice(at).replace(/\n$/, '')
     return patch.length > MAX_PATCH ? { ...was, tooLarge: true } : { ...was, patch }
   }
-  const patches: FilePatch[] = new Array(files.length)
-  let next = 0
-  await Promise.all(Array.from({ length: Math.min(AT_ONCE, files.length) }, async () => {
-    for (let i; (i = next++) < files.length;) patches[i] = await one(files[i]!)
-  }))
-  return { patches }
+  return { patches: await mapBounded(files, AT_ONCE, one) }
 }
 
 /**
@@ -227,7 +335,7 @@ export default defineDaemonExtension({
     })
     superego.method(PATCHES, async ({ thread, base, ref, files }) => patchesIn((await superego.threads.get(thread)).cwd, base, ref, files), {
       // `ref` is a commit (or the empty tree), by its id: never an option or a range.
-      params: obj({ thread: str(), base: oneOf(BASES), ref: str({ pattern: '^[0-9a-f]{40,64}$' }), files: arr(obj({ path: str({ minLength: 1 }), previous: opt(str({ minLength: 1 })) }), { maxItems: 50 }) }),
+      params: obj({ thread: str(), base: oneOf(BASES), ref: str({ pattern: '^[0-9a-f]{40,64}$' }), files: arr(obj({ path: str({ minLength: 1 }), previous: opt(str({ minLength: 1 })), untracked: opt(bool()) }), { maxItems: 50 }) }),
     })
     superego.method(BASES_OF, async ({ thread }): Promise<BaseChoice[]> => {
       const found = await offeredIn(gitIn((await superego.threads.get(thread)).cwd))

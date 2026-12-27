@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Untracked files now appear inline as expandable diffs in the Changes pane (with an Untracked badge) and are included in Changes by intent.
 - Changes by intent and handoff on external-agent threads (Antigravity, Claude Agent) now use your configured Quick model, key cached groupings by the resolved model, show upfront when a Quick model is needed, and let you switch Cards and Outline inline.
 
 ## 0.22.0

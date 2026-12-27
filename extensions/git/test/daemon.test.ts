@@ -37,7 +37,12 @@ describe("a thread's changes, by git, from the base asked for", () => {
     const got = await daemon.call<Changes>(DIFF, { thread: id, ...(base ? { base } : {}) })
     if (!got.repo) throw new Error('not a repository')
     // Every file's patch, read as the pane reads them: a few at a time, against the commit listed.
-    const { patches } = await daemon.call<Patches>(PATCHES, { thread: id, base: got.base, ref: got.ref, files: got.files.map((f) => ({ path: f.path })) })
+    const { patches } = await daemon.call<Patches>(PATCHES, {
+      thread: id,
+      base: got.base,
+      ref: got.ref,
+      files: got.files.map((f) => ({ path: f.path, ...(f.untracked ? { untracked: true } : {}) })),
+    })
     return { ...got, diff: patches.map((p) => p.patch ?? '').join('\n') }
   }
   beforeAll(async () => {
@@ -69,18 +74,19 @@ describe("a thread's changes, by git, from the base asked for", () => {
       { path: 'main.md', change: 'modified', additions: 1, deletions: 1 },
       { path: 'pushed.md', change: 'added', additions: 1, deletions: 0 },
       { path: 'unpushed.md', change: 'added', additions: 1, deletions: 0 },
+      { path: 'new.md', change: 'added', untracked: true, additions: 1, deletions: 0 },
     ])
-    expect(branch).toMatchObject({ additions: 3, deletions: 1 })
-    for (const line of ['+unpushed', '+staged', '+unstaged']) expect(branch.diff).toContain(line)
+    expect(branch).toMatchObject({ additions: 4, deletions: 1 })
+    for (const line of ['+unpushed', '+staged', '+unstaged', '+new']) expect(branch.diff).toContain(line)
     // Its hunks only: git's head left out.
     expect(branch.diff).not.toContain('+++ b/')
     expect(await changes('branch')).toEqual(branch)
   })
 
-  it('groups the changes by intent, reading their whole diff: a grouping kept for it answers at once, without asking a model', async () => {
+  it('groups the changes by intent, reading their whole diff (including untracked files): a grouping kept for it answers at once, without asking a model', async () => {
     const whole = (...args: string[]) => run('diff', '-M', '--no-color', '--no-ext-diff', ...args).toString()
-    const branch = whole(at('main'))
-    const intents = [{ title: 'Edit the notes', why: 'They said too little.', hunks: ['f0h0'] }, { title: 'Other changes', why: '', hunks: ['f1h0', 'f2h0'] }]
+    const branch = `${whole(at('main'))}diff --git a/new.md b/new.md\nnew file mode 100644\n--- /dev/null\n+++ b/new.md\n@@ -0,0 +1,1 @@\n+new\n`
+    const intents = [{ title: 'Edit the notes', why: 'They said too little.', hunks: ['f0h0'] }, { title: 'Other changes', why: '', hunks: ['f1h0', 'f2h0', 'f3h0'] }]
     const dir = join(daemon.dataDir, 'extensions', 'git', 'intents')
     await mkdir(dir, { recursive: true })
     await writeFile(join(dir, `${IntentCache.key(intentModel(thread), branch)}.json`), JSON.stringify({ intents, model: 'anthropic/claude-haiku', at: 1 }))
@@ -97,13 +103,22 @@ describe("a thread's changes, by git, from the base asked for", () => {
   it('the uncommitted, the staged, and since the upstream', async () => {
     const uncommitted = await changes('uncommitted')
     expect(uncommitted).toMatchObject({ base: 'uncommitted', ref: at('HEAD'), untracked: ['new.md'] })
-    for (const line of ['-main', '+staged', '-pushed', '+unstaged']) expect(uncommitted.diff).toContain(line)
+    for (const line of ['-main', '+staged', '-pushed', '+unstaged', '+new']) expect(uncommitted.diff).toContain(line)
     expect(uncommitted.diff).not.toContain('unpushed')
 
     const staged = await changes('staged')
     expect(staged).toMatchObject({ base: 'staged', ref: at('HEAD'), untracked: [] })
+    expect(staged.files.some((f) => f.untracked)).toBe(false)
     expect(staged.diff).toContain('+staged')
     expect(staged.diff).not.toContain('unstaged')
+    expect(staged.diff).not.toContain('+new')
+
+    // Path traversal on untracked patch reads is refused cleanly.
+    const traversal = await daemon.call<Patches>(PATCHES, {
+      thread: thread.id, base: 'uncommitted', ref: at('HEAD'),
+      files: [{ path: '../outside.txt', untracked: true }],
+    })
+    expect(traversal.patches).toEqual([{}])
 
     const upstream = await changes('upstream')
     expect(upstream).toMatchObject({ base: 'upstream', ref: at('origin/feature'), untracked: ['new.md'] })
