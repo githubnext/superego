@@ -3,6 +3,7 @@
 // daemon's toggle changes the default). Threads without their own follow the app setting (`app.panes.layout`), and
 // `pane.keepThread`'s `when` uses the current thread's effective layout.
 import { afterEach, expect, it, vi } from 'vitest'
+import { readLocalState } from '../src/renderer/local-state.ts'
 import { beforeThread, columnOrder, moveColumn } from '../src/renderer/pane-order.ts'
 import { FEATURES, type PaneLayout, type ThreadInfo } from '@superegotools/protocol'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '../../sdk/src/testing.ts'
@@ -13,6 +14,7 @@ let ui: TestWindow | undefined
 afterEach(async () => {
   await ui?.unmount()
   ui = undefined
+  beforeThread.set({})
   vi.restoreAllMocks()
   localStorage.clear()
 })
@@ -183,4 +185,45 @@ it('steps through a reordered row and focuses Thread when its right neighbour cl
   machine.setThreads([{ ...thread, panes: panes.slice(0, 1) }])
   await view.until(() => Boolean($('.strip__tab.is-focused:not([data-pane])')), 'back on Thread')
   await view.dispatch('pane.moveLeft', {})
+})
+
+it.each(['pinned', 'stacked'] as const)('remembers the new left neighbour after a %s move, reload and close', async (mode) => {
+  const a = { id: 'a', kind: 'nothing-drawn' }
+  const b = { ...a, id: 'b' }
+  const thread = testThread({ id: 'first', panes: [a, b], paneLayout: 'scroll' })
+  const layout = mode === 'stacked' ? 'stack' : 'scroll'
+  const machine = fakeMachine({ threads: [thread], features: [...FEATURES], methods: {
+    'pane.focus': () => null,
+    'pane.move': () => {
+      machine.setThreads([{ ...thread, paneLayout: layout, panes: [b, a] }])
+      return null
+    },
+  } })
+  const tabs = () => Array.from(document.querySelectorAll<HTMLElement>('.strip__tab'), (tab) => tab.dataset.pane ?? 'thread').join()
+  const view = await mountWith(machine)
+  await view.dispatch('pane.keepThread', { keep: false })
+  await view.until(() => !$('.panes--keep'), 'unpinned')
+  await view.dispatch('pane.moveRight', {})
+  await view.until(() => tabs() === 'a,thread,b', 'between panes')
+  if (mode === 'stacked') machine.setThreads([{ ...thread, paneLayout: layout }])
+  else await view.dispatch('pane.keepThread', { keep: true })
+  await view.until(() => tabs() === 'thread,a,b', 'Thread fixed first')
+  await view.dispatch('pane.previous', {})
+  await view.until(() => $('.strip__tab.is-focused')?.dataset.pane === 'b', 'focused b')
+  await view.dispatch('pane.moveLeft', {})
+  await view.until(() => tabs() === 'thread,b,a', 'b moved before a')
+  if (mode === 'stacked') machine.setThreads([{ ...thread, panes: [b, a] }])
+  else await view.dispatch('pane.keepThread', { keep: false })
+  await view.until(() => tabs() === 'b,thread,a', 'restored between panes')
+  await view.unmount()
+  const saved = readLocalState('pane.beforeThread', {})
+  expect(saved).toEqual({ 'local/first': ['b'] })
+  // Also exercise a window saved by an older build with a stale prefix.
+  beforeThread.set(mode === 'stacked' ? { 'local/first': ['a'] } : saved)
+  const restored = await mountWith(machine)
+  await restored.dispatch('pane.keepThread', { keep: false })
+  await restored.until(() => tabs() === 'b,thread,a', 'reloaded')
+  machine.setThreads([{ ...thread, panes: [b] }])
+  await restored.until(() => document.querySelectorAll('.strip__tab').length === 2, 'closed a')
+  expect(tabs()).toBe('b,thread')
 })

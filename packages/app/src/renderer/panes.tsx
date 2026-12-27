@@ -45,7 +45,7 @@ import { showsThread } from './window-lease.ts'
 import { HeaderSlot, PANE_PRIORITY, PaneHeader, PaneItem, PaneNote } from './pane-header.tsx'
 import { insertInComposer } from './composer-items.ts'
 import { noteEngaged } from './pane-target.ts'
-import { beforeThread, columnOrder, moveColumn } from './pane-order.ts'
+import { beforeThread, columnOrder, moveColumn, reconcilePrefix } from './pane-order.ts'
 import { noteLocalFocus, useLocalFocus } from './pane-focus.ts'
 import { besideWaking, isWaking, useWaking, withWaking, type WakingPane } from './waking-panes.ts'
 import { BRING_FORWARD, focusRegion, passFocusOn } from './focus.ts'
@@ -257,6 +257,10 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
   const stacked = mode === 'stack'
   const kept = mode === 'kept'
   const before = beforeThread.use()[threadKey]
+  useLayoutEffect(() => {
+    // Wait for a strip move to land: its optimistic order may still roll back.
+    if (panes === served) reconcilePrefix(threadKey, ids)
+  }, [threadKey, servedOrder, panes === served, before])
   const columns = columnOrder(ids, stacked || kept ? undefined : before)
   const position = (index: number) => columns.indexOf(keys[index]!)
   const inOrder = <T,>(values: T[]) => columns.map((id) => values[keys.indexOf(id)]!)
