@@ -1,0 +1,18 @@
+Local dictation models
+
+The app does not include weights. Downloads come directly from Handy Computer's
+GGUF conversions on Hugging Face. The original models and licenses are:
+
+NVIDIA — Nemotron 3.5 ASR Streaming 0.6B and Nemotron Labs Unified ASR 0.6B
+https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b
+https://huggingface.co/nvidia/nemotron-labs-unified-asr-0.6b
+OpenMDW 1.1: https://openmdw.ai/license/1-1/
+
+Moondream — Parakeet Ultra, post-trained from NVIDIA Parakeet TDT 0.6B v3
+https://huggingface.co/moondream/parakeet-ultra
+https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
+Creative Commons Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
+
+Moonshine AI (Useful Sensors) — Moonshine Streaming Medium (English)
+https://huggingface.co/moonshine-ai/moonshine-streaming-medium
+MIT: https://opensource.org/license/mit
