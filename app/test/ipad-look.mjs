@@ -1,9 +1,9 @@
 // The iPad's layouts (run by `test/look.sh <dir> ipad-look`): the web build in a browser window made an iPad's (a
 // finger, its status bar's and home indicator's safe areas, 2×), paired by Web access to this home, on a thread with
 // two editors beside it (its layout Scroll panes), at each iPad size, portrait and landscape, and Split View's ⅔ and
-// ½; then the desktop window itself at 1280, 1100 and 850, the widths either side of media.ts's bands. Into
-// $SUPEREGO_SHOWCASE_OUT as <size>.png and desktop-<width>.png, and the sidebar opened in a tight window
-// (pro13-portrait-sidebar.png) and the drawer over the cards (pro11-portrait-drawer.png). Dark, as the user's.
+// ½; then the desktop window itself at 1280, 1100 and 743, the widths either side of media.ts's bands. Into
+// $SUPEREGO_SHOWCASE_OUT as <size>.png and desktop-<width>.png, plus stacked panes, the sidebar opened on the mini
+// and the drawer over the cards in Split View. Dark, as the user's.
 import { BrowserWindow } from 'electron'
 import { writeFileSync } from 'node:fs'
 import { openApp } from './harness.mjs'
@@ -11,6 +11,7 @@ import { threads } from './showcase/threads.mjs'
 
 const SIZES = {
   'mini-portrait': [744, 1133], 'mini-landscape': [1133, 744],
+  'ipad-portrait': [768, 1024],
   'air11-portrait': [820, 1180], 'air11-landscape': [1180, 820],
   'pro11-portrait': [834, 1194], 'pro11-landscape': [1194, 834],
   'pro13-portrait': [1024, 1366], 'pro13-landscape': [1366, 1024],
@@ -112,25 +113,22 @@ await openApp({ name: 'ipad-look', timeout: 900_000 }, async (t) => {
     await p.run(`document.querySelector('.thread__scroll')?.scrollTo(0, 1e6)`)
     await shot(size)
   }
-  // A tight window's sidebar opened from its column; the cards' drawer.
-  await metrics(SIZES['pro13-portrait'])
+  // Split View's narrower half, then the mini at full width.
+  await p.run(`document.querySelector('.app__mobilebar button').click()`)
+  await p.until(`Boolean(document.querySelector('.app__drawer .psb'))`, 'the drawer')
+  await shot('split-half-drawer')
+  await metrics(SIZES['mini-portrait'])
   await ipad.loadURL(`${origin}/`)
-  await p.until(`document.querySelectorAll('.transcript .msg').length >= 2`, 'the thread, tight')
-  // (A build from before the bands has no tight window here: nothing to open.)
-  if (await p.run(`Boolean(document.querySelector('.app.is-collapsed'))`)) {
-    await p.run(`document.querySelector('.app__sidebar-button').click()`)
-    await p.until(`!document.querySelector('.app.is-collapsed') && Boolean(document.querySelector('.app__sidebar .psb'))`, 'the sidebar opened, tight')
-    await shot('pro13-portrait-sidebar')
-  }
-  await metrics(SIZES['pro11-portrait'])
-  await ipad.loadURL(`${origin}/`)
-  await p.until(`document.querySelectorAll('.transcript .msg').length >= 2`, 'the thread, 11" portrait')
-  // (Nor cards.)
-  if (await p.run(`Boolean(document.querySelector('.app.is-narrow'))`)) {
-    await p.run(`document.querySelector('.app__mobilebar button').click()`)
-    await p.until(`Boolean(document.querySelector('.app__drawer .psb'))`, 'the drawer')
-    await shot('pro11-portrait-drawer')
-  }
+  await p.until(`Boolean(document.querySelector('.app.is-collapsed .panes--keep'))`, 'scrolling, tight')
+  await p.run(`document.querySelector('.app__sidebar-button').click()`)
+  await p.until(`Boolean(document.querySelector('.app__sidebar .psb'))`, 'the sidebar opened, tight')
+  await shot('mini-portrait-sidebar')
+  await p.run(`document.querySelector('.app__sidebar-button').click()`)
+  await layout('stack')
+  await p.until(`Boolean(document.querySelector('.app.is-collapsed .panes--stack'))`, 'stacked, tight')
+  await shot('mini-portrait-stack')
+  await layout('scroll')
+  await p.until(`Boolean(document.querySelector('.panes--keep'))`, 'scrolling again')
   ipad.destroy()
 
   // The desktop window: the whole desktop, tight, and cards.
@@ -138,7 +136,7 @@ await openApp({ name: 'ipad-look', timeout: 900_000 }, async (t) => {
   await t.until(`[...document.querySelectorAll('.app__sidebar .superego-list-item')].some((row) => row.textContent.includes(${JSON.stringify(title.slice(0, 12))}))`, 'the thread’s row, desktop')
   await t.run(`[...document.querySelectorAll('.app__sidebar .superego-list-item')].find((row) => row.textContent.includes(${JSON.stringify(title.slice(0, 12))})).click()`)
   await t.until(`document.querySelectorAll('.transcript .msg').length >= 2`, 'the thread, desktop')
-  for (const width of [1280, 1100, 850]) {
+  for (const width of [1280, 1100, 743]) {
     await t.resize(width, 760)
     await t.shot(`desktop-${width}`)
     step(`desktop-${width}`)

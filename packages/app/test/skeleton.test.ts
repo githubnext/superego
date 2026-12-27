@@ -106,11 +106,11 @@ describe('skeleton.js', () => {
     expect(run('?window=a&sidebar=90')).toEqual({ shown: 'open', width: '180px' })
   })
 
-  it('is collapsed in a window too tight for the whole desktop, open again either side of it', () => {
-    expect(run('?window=a&sidebar=300', 1100)).toEqual({ shown: 'collapsed', width: '52px' })
-    expect(run('?window=a&sidebar=300', 900)).toEqual({ shown: 'collapsed', width: '52px' })
+  it('is collapsed in a tight window, open again either side of it', () => {
+    expect(run('?window=a&sidebar=300', 1199)).toEqual({ shown: 'collapsed', width: '52px' })
+    expect(run('?window=a&sidebar=300', 744)).toEqual({ shown: 'collapsed', width: '52px' })
     expect(run('?window=a&sidebar=300', 1200)).toEqual({ shown: 'open', width: '300px' })
-    expect(run('?window=a&sidebar=300', 899)).toEqual({ shown: 'open', width: '300px' })
+    expect(run('?window=a&sidebar=232', 743)).toEqual({ shown: 'open', width: '232px' })
   })
 
   it("is the app's default with nothing given: a browser's, a phone's", () => {

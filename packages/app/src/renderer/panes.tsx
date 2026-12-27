@@ -31,7 +31,7 @@ import type { PaneProps, UiApi } from './extension-api.ts'
 import { useRegistry, whose, styleScope } from './registry.tsx'
 import { fileKind, paneKind, paneTitle, shownPanes } from './lookups.ts'
 import { ViewScopeProvider } from './placement.tsx'
-import { TIGHT, useMedia, useNarrow } from './media.ts'
+import { useNarrow } from './media.ts'
 import { Diagnose } from './diagnose.tsx'
 import { Contained } from './contained.tsx'
 import { Inspected, paneInfo } from './inspect.tsx'
@@ -197,9 +197,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
   const swipeEdgeRef = useContext(SwipeEdgeRef)
   const narrow = useNarrow()
   const [defaultLayout] = useAppSetting<PaneLayout>(PANE_LAYOUT)
-  // Too tight for the whole desktop (media.ts's TIGHT), its panes are stacked beside it whatever its layout says.
-  const tight = useMedia(TIGHT)
-  const layout = tight ? 'stack' : thread.paneLayout ?? defaultLayout
+  const layout = thread.paneLayout ?? defaultLayout
   const [keepThread] = useAppSetting<boolean>(PANE_KEEP_THREAD)
   const row = useRef<HTMLDivElement>(null)
   const setRow = useCallback((element: HTMLDivElement | null) => { row.current = element; swipeEdgeRef?.(element) }, [swipeEdgeRef])
@@ -455,7 +453,7 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
 
   return (
     <div className={`sheet ${panes.length ? 'has-panes' : ''}`}>
-      {panes.length > 0 && <PaneStrip tabs={tabs} current={current} stacked={stacked} kept={kept} narrow={narrow} tight={tight} thumb={phone.thumb} onMaximize={narrow ? undefined : maximize} onShow={show} onClose={close}
+      {panes.length > 0 && <PaneStrip tabs={tabs} current={current} stacked={stacked} kept={kept} narrow={narrow} thumb={phone.thumb} onMaximize={narrow ? undefined : maximize} onShow={show} onClose={close}
         scroll={{ row, scrolled, rowWidth, maxScroll: rowLength(widths) + tail - rowWidth }}
         {...(has(machine, 'pane-move') ? { onMove: (id: string, to: number) => { flushSync(() => move(id, to)); show(panes.find((p) => p.id === id)) } } : {})} />}
       {/* Stacked, a grid: the thread, its handle, the panes on top of each other, the room at the end. */}

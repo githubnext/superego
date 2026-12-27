@@ -8,7 +8,7 @@
 - Lead now asks for smoke results when a lane reports that smoke tests passed, even if it names a specific smoke area.
 - Lead follows your project's checks instead of requiring a full run before every push, and alerts you when CI fails.
 - Lead no longer blocks landing just because a lane describes a check it changed or says it skipped.
-- The layout follows the window's width on iPad and desktop alike. Below 900 points the thread and its panes are cards, as on a phone. From 900 to 1199 the sidebar collapses to its icons and panes stack in one column beside the thread. From 1200 the whole desktop shows, and new windows open that wide.
+- iPad and desktop windows show the full UI from 744 points wide. The sidebar starts collapsed to icons from 744 to 1199. Narrower windows use phone cards. New desktop windows open 1280 points wide.
 - On a phone, Settings → Remote & Access no longer runs off the screen sideways: a long address is cut short and long errors wrap.
 - The iOS app runs on iPad, in any orientation and in Split View, Slide Over and Stage Manager.
 - Agents are told which panes are open only with messages you send from a window, and no longer with each message about the Lead board, which is always open.

@@ -284,8 +284,8 @@ check it's gone.
 | `machines` | test daemons (`daemonMachine(daemon, id)`) or fakes (below) |
 | `layout` | the user's layout (`app.layout`) |
 | `select` | `{ machine?, thread }`: the thread shown to start with |
-| `narrow` | a phone or an iPad in portrait (below 900px): the narrow layout, no title bar |
-| `tight` | a window 900–1199px wide: the sidebar collapsed to its column, panes stacked |
+| `narrow` | a window below 744px: the narrow layout, no title bar |
+| `tight` | a window 744–1199px wide: desktop with the sidebar collapsed to icons |
 | `window: true` | the whole window as the app draws it (the sidebar, the thread, ⌘K, Settings), with the app's own settings |
 | `desktop` | stand-ins for the desktop's own methods by name (`app.saveFile`): what each returns or throws is the call's |
 

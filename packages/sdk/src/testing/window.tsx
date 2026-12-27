@@ -294,7 +294,7 @@ export type MountOptions = {
   layout?: Layout
   /** Phone-narrow: the narrow layout, the sidebar a drawer. */
   narrow?: boolean
-  /** Too tight for the whole desktop (900–1199px wide): the sidebar collapsed to its column, panes stacked. */
+  /** Desktop with the sidebar collapsed to icons (744–1199px wide). */
   tight?: boolean
   /** The thread shown, to start with. */
   select?: { machine?: string; thread: string }
@@ -516,7 +516,7 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
   const narrow = Boolean(options.narrow)
   const tight = Boolean(options.tight)
   window.matchMedia = ((query: string) => ({
-    matches: (narrow && /max-width/.test(query)) || (tight && query.includes('(min-width: 900px)')), media: query, onchange: null,
+    matches: (narrow && /max-width/.test(query)) || (tight && query.includes('(min-width: 744px)')), media: query, onchange: null,
     addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
   })) as unknown as typeof window.matchMedia
   localStorage.clear()

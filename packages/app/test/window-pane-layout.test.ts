@@ -45,8 +45,8 @@ function layoutMachine(features: string[] = [...FEATURES]) {
 }
 
 async function mountWith(machine: ReturnType<typeof fakeMachine>, tight = false) {
-  vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(tight ? 1100 : 2000)
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) { return this.matches('.panes') ? 1600 : 0 })
+  vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(tight ? 744 : 2000)
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) { return this.matches('.panes') ? (tight ? 692 : 1600) : 0 })
   ui = await mountUi({ window: true, machines: [machine], select: { thread: 'first' }, tight })
   await ui.until(() => Boolean($('.panes')), 'first thread panes rendered')
   return ui
@@ -96,19 +96,21 @@ it("toggles the default when the daemon doesn't offer pane-layout", async () => 
   await ui!.until(() => $('.thread__title')?.textContent === 'second' && !$('.panes--stack'), 'second thread follows the default')
 })
 
-it('stacks a scrolled thread\'s panes in a window too tight for the whole desktop, with no switch to change it', async () => {
+it('keeps the scrolling layout and its controls when only the sidebar collapses', async () => {
   const machine = layoutMachine()
   await mountWith(machine)
   await ui!.dispatch('pane.layout', { layout: 'scroll' })
-  await ui!.until(() => !$('.panes--stack'), 'scrolled, wide')
-  expect($('.strip__layout')).not.toBeNull()
   await ui!.unmount()
 
-  await mountWith(machine, true)
-  await ui!.until(() => Boolean($('.panes--stack')), 'stacked, tight')
-  expect($('.strip__layout')).toBeNull()
-  expect(ui!.registry.router.offered('pane.layout')).toBe(false)
-  expect(ui!.registry.router.offered('pane.keepThread')).toBe(false)
+  const view = await mountWith(machine, true)
+  expect($('.app.is-collapsed .app__titlebar')).not.toBeNull()
+  expect($('.panes--keep')).not.toBeNull()
+  expect($('.strip__layout')).not.toBeNull()
+  expect(view.registry.router.offered('pane.keepThread')).toBe(true)
+  await view.dispatch('pane.keepThread', { keep: false })
+  await view.until(() => Boolean($('.strip__tab:not([data-pane])[data-movable]')), 'movable Thread')
+  await view.dispatch('pane.layout', { layout: 'stack' })
+  await view.until(() => Boolean($('.panes--stack')), 'stacked, tight')
 })
 
 it('holds to move Thread, keeps tabs and columns together and restores its place after pinning and stacking', async () => {

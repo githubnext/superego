@@ -302,9 +302,9 @@ export function BoardPane(_: PaneProps) {
 
 ### On a phone or a narrow window
 
-The layout follows the window's width alone. From 900px to 1199px the sidebar collapses to its column of icons
-(opened there, it stays open while the window is that narrow) and a thread's panes stack in one column beside it,
-whatever its layout. Below 900px (a phone, an iPad in portrait) there's no title bar: the sidebar is a drawer, the same as wide but a touch bigger, out from ☰ or a
+The layout follows the window's width alone. From 744px to 1199px the sidebar collapses to its column of icons
+(opened there, it stays open while the window is that wide). Panes scroll or stack as on a wider desktop.
+Below 744px (a phone or a narrow split) there's no title bar: the sidebar is a drawer, the same as wide but a touch bigger, out from ☰ or a
 swipe from the left edge, Commands (⌘) at its Settings row's end; a thread's line swipes to pin, archive or its sheet.
 All threads is a full-height sheet. The thread's title opens its **sheet**: `header` views, where it runs, archiving, the pane
 menu and `beside` views. `narrow` moves a view elsewhere on a phone.

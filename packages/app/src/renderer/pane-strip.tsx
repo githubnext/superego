@@ -54,10 +54,8 @@ export type RowScroll = { row: RefObject<HTMLDivElement | null>; scrolled: numbe
  * the title bar, where the window has a place for it. A pane's tab drags along it to move the pane (`onMove`, its place
  * among the panes; none where the machine can't).
  */
-export function PaneStrip({ tabs, current, stacked, kept, narrow, tight, thumb, scroll, onShow, onMaximize, onClose, onMove }: {
+export function PaneStrip({ tabs, current, stacked, kept, narrow, thumb, scroll, onShow, onMaximize, onClose, onMove }: {
   tabs: StripTab[]; current: string | undefined; stacked: boolean; kept: boolean; narrow: boolean; onShow(pane: Pane | undefined): void; onClose(pane: Pane): void
-  /** Too tight for the whole desktop (media.ts's TIGHT): the panes are stacked whatever the layout, with no switch. */
-  tight: boolean
   onMaximize: ((column: string) => void) | undefined
   /** Narrow, the segmented control's thumb, which the row places as it scrolls. */
   thumb: RefObject<HTMLSpanElement | null>
@@ -112,13 +110,11 @@ export function PaneStrip({ tabs, current, stacked, kept, narrow, tight, thumb, 
               </IconButton>
             </OverflowBox>
           )}
-          {!tight && (
-            <OverflowBox id="strip:layout" priority={PRIORITY.layout} className="strip__layout-item"
-              row={<OverflowRow icon={stacked ? ColumnsPlusRightIcon : CardsIcon}>{stacked ? 'Scroll panes' : 'Stack panes'}</OverflowRow>}
-              select={() => layout(stacked ? 'scroll' : 'stack')}>
-              <SegmentedControl label="Pane layout" keys={layoutKeys} className="strip__layout" options={LAYOUTS} value={stacked ? 'stack' : 'scroll'} onChange={layout} />
-            </OverflowBox>
-          )}
+          <OverflowBox id="strip:layout" priority={PRIORITY.layout} className="strip__layout-item"
+            row={<OverflowRow icon={stacked ? ColumnsPlusRightIcon : CardsIcon}>{stacked ? 'Scroll panes' : 'Stack panes'}</OverflowRow>}
+            select={() => layout(stacked ? 'scroll' : 'stack')}>
+            <SegmentedControl label="Pane layout" keys={layoutKeys} className="strip__layout" options={LAYOUTS} value={stacked ? 'stack' : 'scroll'} onChange={layout} />
+          </OverflowBox>
         </>
       )}
     </div>

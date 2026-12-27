@@ -99,8 +99,8 @@
 #   its search (empty, with matches, with none), a thread, the keyboard up, the thread's menu, New thread, a pane, Settings;
 #   the thread as a home-screen web app and in the iPhone app (host-standalone, host-wrapper), its bar padded once in each.
 # - `ipad-look`: the web build on an iPad (a finger, its safe areas, 2×) at each iPad size, portrait and landscape, and
-#   Split View's ⅔ and ½, then the desktop window at 1280, 1100 and 850: media.ts's three bands (cards, the sidebar's
-#   column with stacked panes, the whole desktop); a tight window's sidebar opened and the cards' drawer; dark (ipad-look.mjs).
+#   Split View's ⅔ and ½, then the desktop window at 1280, 1100 and 743: media.ts's three bands (cards, the sidebar's
+#   column, the whole desktop); stacked panes, the mini’s sidebar opened and the cards' drawer; dark (ipad-look.mjs).
 # - `header`: threads in three projects, one building a page with the page in a Browser pane beside it (the README's
 #   header and the site's link preview: ../site/shots.sh).
 # - `hotkeys`: the header's scene with the command key held: every control's shortcut at its corner, none overlapping;

@@ -16,7 +16,7 @@ export default async function web(t, s) {
   if (!new RegExp(`^http://127\\.0\\.0\\.1:${port}/#pair=`).test(url)) t.fail(`pairing link ${url}`)
   const main = t.win()
   const desktop = t.on(() => main.webContents, 'desktop')
-  // As wide as the whole desktop (Electron's 800 would be cards: media.ts).
+  // As wide as the whole desktop (Electron's 800 would collapse the sidebar: media.ts).
   const browser = new BrowserWindow({ show: false, width: 1280, height: 760, webPreferences: { sandbox: true, contextIsolation: true } })
   const b = t.on(() => browser.webContents, 'browser')
   await browser.loadURL(url)
