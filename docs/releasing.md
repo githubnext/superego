@@ -17,7 +17,7 @@ and the Mac signs them (on workbox, which has the key) and publishes them. An ag
 ```sh
 pnpm release 0.3.0                  # main, built, notarized, tagged v0.3.0 and published; then its Linux packages
 pnpm release 0.3.0 --no-wait-linux  # the same, leaving the Linux packages' run to publish later (--linux-run)
-pnpm release 0.3.0 --no-publish     # the same up to the notarized zip; nothing is tagged or leaves this Mac
+pnpm release 0.3.0 --no-publish     # the same up to the notarized zip; no full suites, tag or publication
 pnpm release 0.3.0 --linux-only --arch arm64   # only the Linux packages, built again (arch: both, the default, x64 or arm64)
 pnpm release 0.3.0 --linux-only --linux-run <id>   # only the Linux packages, from a run there already
 pnpm bundle                         # this checkout as it is, notarized into app/dist (the version in app/package.json)
@@ -397,10 +397,16 @@ local `main` as it is when it starts, so merge first.
    ahead of `main`, `gh` signed in, a Developer ID and notary credentials.
 2. Builds in a worktree of its own: `main`'s commit, detached, in a temporary folder, with a fresh `pnpm install`. The
    main checkout, which every merge fast-forwards, is never touched, and what's built is exactly that commit. It runs
-   `pnpm typecheck` there and stops if that fails: a commit that doesn't type-check isn't released.
+   `pnpm typecheck` there. Before packaging for publication, it runs **`pnpm test --force` there and
+   `pnpm smoke:remote <commit> --force` on workbox concurrently**. Neither can reuse a previous pass. Both must
+   succeed and the worktree must still be clean at that commit. The log shows the SHA and stage times.
+   Smoke sends the commit to a temporary ref on workbox over ssh, even with `--no-wait-linux`.
+   `--no-publish` stops at the package without running either suite, including on the Linux Actions runners.
+   A separate Linux publishing command (`--linux-only`, `--linux-run` or a direct Linux upload) checks the tag's
+   commit once per invocation, not per artifact.
 3. `pnpm bundle`'s steps there, with the version given: it goes into the app (`CFBundleShortVersionString`) and the
    zip's name, not into `app/package.json`. Nothing is committed for a release; the tag says which commit it was.
-   If anything fails, nothing has left this Mac, and the worktree is kept to look at.
+   If anything fails, nothing is published and the worktree is kept to look at.
 4. An annotated tag `v<version>` on that commit, then pushes it and that commit to `main` on GitHub.
 5. `gh release create v<version> --latest` with the zip and `update.json`, titled `Superego <version>`.
    The generated Downloads section links the Apple Silicon ZIP directly and the tagged install guide for Linux
@@ -438,8 +444,7 @@ app), the bundled extensions (by name), the CLI and skill, the extension API (it
 anything outside the repo that has to follow: the user's own profiles and extensions (`~/.superego/profiles`), and
 machines that must update (`superego machines update`).
 
-Before releasing, run the checks as before any push: `pnpm test` and the full smoke, `pnpm smoke:remote` (the release
-commit, on workbox: [scripts/smoke-remote.ts](../scripts/smoke-remote.ts); `pnpm smoke` runs it here, for long). Smoke includes
+No separate full run is needed before the command. [Remote smoke](../scripts/smoke-remote.ts) includes
 [app/test/oauth.sh](../app/test/oauth.sh): the providers' OAuth flows load in the build (pi loads them by a path the
 bundle can't follow). It takes a packaged app too: `app/test/oauth.sh app/dist/mac-arm64/Superego.app`.
 

@@ -6,8 +6,8 @@
 // main checkout, which other work fast-forwards all the time, is never touched. The version isn't committed: it goes
 // into the package and onto the tag.
 //
-// On a Mac that can sign and notarize (see notary.ts), it releases the local main as it is now. Nothing leaves this
-// Mac until the app is notarized; then main and an annotated tag v<version> on the commit built are pushed, and a
+// On a Mac that can sign and notarize (see notary.ts), it releases the local main as it is now. Nothing is published
+// until the checks pass and the app is notarized; then main and an annotated tag v<version> on the commit built are pushed, and a
 // GitHub release (gh) gets the zip and download links before the version's section of CHANGELOG.md (Unreleased's notes, moved
 // under the version and tightened first: the release stops early without it). Beside the zip goes update.json, the
 // feed the released app updates from (the app config's `updateFeed` is the newest release's): it names this version
@@ -50,6 +50,7 @@ import { linuxArtifactName, linuxUpdateFeed, linuxUpdateFeedName, macArtifactNam
 import { driveLinuxRun, type LinuxArch, watchNpmRun, linuxSigningKey, linuxUploads, processGh, publicKeyInSource, readGhText, releaseArgs, releaseNotes, releaseRepo, releaseUrls, remoteSignArgs } from '@superegotools/app/release'
 import { parseSecretKey, signFile, verifyFile } from '@superegotools/app/update-signature'
 import app from '../superego.config.ts'
+import { assertCandidate, checkRelease, stage } from './release-checks.ts'
 import { developerId, notaryAuth } from './notary.ts'
 
 const here = new URL('..', import.meta.url).pathname
@@ -194,41 +195,43 @@ async function linuxPackages(start: { published: string } | 'dispatch' | { run: 
 }
 
 if (linux === 'only') {
+  if (!publish) fail('--linux-only and --linux-run publish packages: incompatible with --no-publish.')
   // Only the Linux packages, for a release there already: built again by GitHub Actions for `--arch` (or taken from
   // the run `--linux-run` names), then signed and uploaded from here.
   checkOrigin()
   run('git', ['fetch', '--quiet', 'origin', '--tags'])
   if (!succeeds('gh', ['release', 'view', tag, '--repo', repo])) fail(`There's no GitHub release for ${tag}: release it first (pnpm release ${version}).`)
   checkSignHost()
-  await linuxPackages(linuxRun ? { run: linuxRun } : 'dispatch', read('git', ['rev-parse', `${tag}^{commit}`]))
+  const commit = read('git', ['rev-parse', `refs/tags/${tag}^{commit}`])
+  if (linuxRun) {
+    const run = JSON.parse(readGhText(gh, ['run', 'view', linuxRun, '--repo', repo, '--json', 'workflowName,event,displayTitle,headSha']))
+    // A dispatch's head is the workflow, not what it packages: its title records the version input.
+    const matches = run.event === 'release' ? run.displayTitle === `Release Linux ${tag}` && run.headSha === commit
+      : run.event === 'workflow_dispatch' && ['both', 'x64', 'arm64'].some(a => run.displayTitle === `Release Linux ${version} (${a})`)
+    if (run.workflowName !== 'Release Linux' || !matches) fail(`Run ${linuxRun} isn't a Release Linux build for ${tag}.`)
+  }
+  const tree = await candidate(commit)
+  run('git', ['worktree', 'remove', '--force', tree])
+  await linuxPackages(linuxRun ? { run: linuxRun } : 'dispatch', commit)
   process.exit(0)
 }
 
-/**
- * `commit` built in a worktree of its own and packaged by scripts/package.ts with `packageArgs`: the worktree, and the
- * files `made` finds in its app's dist/ (throwing for one missing). If it fails, nothing has been published, and the
- * worktree is kept to look at.
- */
-function build(commit: string, packageArgs: string[], made: (dist: string) => string[], env: NodeJS.ProcessEnv = process.env): { tree: string; files: string[] } {
+/** One install for the checks and the package. Keep a failed worktree for inspection. */
+async function candidate(commit: string) {
   const tree = mkdtempSync(join(tmpdir(), `superego-release-${tag}-`))
   run('git', ['worktree', 'add', '--detach', tree, commit])
+  console.log(`Release candidate ${commit} (remove with: git worktree remove --force ${tree})`)
+  await checkRelease(tree, commit, publish)
+  return tree
+}
+
+async function build(commit: string, packageArgs: string[], made: (dist: string) => string[], env: NodeJS.ProcessEnv = process.env) {
+  const tree = await candidate(commit)
   const appDir = join(tree, 'app')
-  try {
-    run('pnpm', ['install', '--frozen-lockfile'], tree)
-    // The commit released type-checks, as built here (electron-vite's build doesn't check types).
-    try {
-      run('pnpm', ['typecheck'], tree)
-    } catch {
-      throw new Error(`pnpm typecheck fails on ${commit.slice(0, 8)}: fix it on main, then release again.`)
-    }
-    run('pnpm', ['exec', 'electron-vite', 'build'], appDir)
-    execFileSync('node', ['scripts/package.ts', '--version', version, ...packageArgs], { cwd: appDir, stdio: 'inherit', env })
-    return { tree, files: made(join(appDir, 'dist')) }
-  } catch (error) {
-    console.error(`\nThe release stopped before anything left this machine: ${(error as Error).message}\nIts worktree is kept to look at: ${tree}`)
-    console.error(`(remove it with: git worktree remove --force ${tree})`)
-    throw error
-  }
+  await stage('electron-vite build', () => run('pnpm', ['exec', 'electron-vite', 'build'], appDir))
+  await stage('package', () => execFileSync('node', ['scripts/package.ts', '--version', version, ...packageArgs], { cwd: appDir, stdio: 'inherit', env }))
+  if (publish) assertCandidate(tree, commit)
+  return { tree, files: made(join(appDir, 'dist')) }
 }
 
 if (process.platform === 'linux') {
@@ -240,7 +243,8 @@ if (process.platform === 'linux') {
     checkOrigin()
     if (!succeeds('gh', ['release', 'view', tag, '--repo', repo])) fail(`There's no GitHub release for ${tag}: release it on a Mac first (pnpm release ${version}).`)
   }
-  const commit = read('git', ['rev-parse', `${tagged ? tag : 'main'}^{commit}`])
+  const ref = tagged ? `refs/tags/${tag}` : 'refs/heads/main'
+  const commit = read('git', ['rev-parse', `${ref}^{commit}`])
   // The key the AppImage is signed with: the one the commit's app checks its updates against. Without it nothing's
   // uploaded; a build to try out goes unsigned.
   let signingKey: string | undefined
@@ -253,9 +257,9 @@ if (process.platform === 'linux') {
     if (publish || signingKeyFile !== undefined) fail((error as Error).message)
     console.warn(`Not signing the AppImage: ${(error as Error).message}`)
   }
-  console.log(`Building ${tag} for Linux (${process.arch}): ${tagged ? tag : 'main'} at ${read('git', ['log', '-1', '--format=%h %s', commit])}`)
+  console.log(`Building ${tag} for Linux (${process.arch}): ${ref} at ${read('git', ['log', '-1', '--format=%h %s', commit])}`)
   // The feed's folder: where update.json is, beside which goes this architecture's latest-linux*.yml.
-  const { tree, files: packages } = build(commit, ['--update-feed', urls.feedFolder], (dist) => {
+  const { tree, files: packages } = await build(commit, ['--update-feed', urls.feedFolder], (dist) => {
     const files = ['AppImage', 'tar.gz'].map((ext) => join(dist, linuxArtifactName(app, version, process.arch, ext)))
     for (const file of files) if (!existsSync(file)) throw new Error(`No ${basename(file)} in ${dist}`)
     const appImage = files[0]!
@@ -289,21 +293,21 @@ if (process.platform === 'linux') {
 // Everything that could stop it, before the minutes of installing, building and notarizing.
 run('git', ['fetch', '--quiet', '--force', 'origin', 'main', '--tags'])
 if (succeeds('git', ['rev-parse', '--verify', '--quiet', `refs/tags/${tag}`])) fail(`${tag} is already tagged.`)
-if (!succeeds('git', ['merge-base', '--is-ancestor', 'origin/main', 'main'])) fail('origin/main has commits main doesn\'t: bring them into main first.')
+const commit = read('git', ['rev-parse', 'refs/heads/main^{commit}'])
+if (!succeeds('git', ['merge-base', '--is-ancestor', 'origin/main', commit])) fail('origin/main has commits main doesn\'t: bring them into main first.')
 checkOrigin()
 if (publish && linux === 'wait') checkSignHost()
 // The release's notes: the version's section of main's CHANGELOG.md, written as Unreleased and moved under its version.
-const changelog = read('git', ['show', 'main:CHANGELOG.md'])
+const changelog = read('git', ['show', `${commit}:CHANGELOG.md`])
 const section = changelog.split(/^## /m).find((part) => part.split('\n')[0]!.trim() === version)
 const notes = section?.slice(section.indexOf('\n') + 1).trim()
 if (!notes) fail(`CHANGELOG.md on main has no "## ${version}" section: move Unreleased's notes under it (and tighten them) first.`)
 const identity = developerId()
 notaryAuth()
 
-const commit = read('git', ['rev-parse', 'main'])
 console.log(`Releasing ${tag}: main at ${read('git', ['log', '-1', '--format=%h %s', commit])}`)
 // The environment carries what notary.ts read from this checkout's .env, which the worktree doesn't have.
-const { tree, files: [zip = ''] } = build(commit, ['--notarize', '--update-feed', urls.macFeed], (dist) => {
+const { tree, files: [zip = ''] } = await build(commit, ['--notarize', '--update-feed', urls.macFeed], (dist) => {
   const file = join(dist, macArtifactName(app, version, 'arm64'))
   if (!existsSync(file)) throw new Error(`No ${file}`)
   return [file]

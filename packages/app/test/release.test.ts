@@ -1,12 +1,64 @@
 // What `pnpm release` publishes where: one repository for every URL, and the Linux feed only after its packages.
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { driveLinuxRun, findRun, watchNpmRun, type Gh, linuxSigningKey, processGh, readGhJson, readGhText, linuxUploads, missingLinuxAssets, publicKeyInSource, releaseArgs, releaseNotes, releaseRepo, releaseUrls, remoteSignArgs, type WorkflowRun } from '../src/release.ts'
+import { checkRelease } from '../../../app/scripts/release-checks.ts'
 import { macArtifactName } from '../src/package.ts'
 import { generateUpdateKey, parseSecretKey, verifyFile } from '../src/update-signature.ts'
+
+describe('release checks', () => {
+  const tree = mkdtempSync(join(tmpdir(), 'release-checks-'))
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: tree, encoding: 'utf8' }).trim()
+  let commit: string
+  beforeAll(() => {
+    git('init', '-q')
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '--no-gpg-sign', '--allow-empty', '-qm', 'candidate')
+    commit = git('rev-parse', 'HEAD')
+  })
+  afterAll(() => rmSync(tree, { recursive: true, force: true }))
+
+  it('starts both full checks together in the installed candidate and waits for both', async () => {
+    const calls: string[][] = []
+    let finished = 0
+    await checkRelease(tree, commit, true, async (cwd, ...args) => {
+      expect(cwd).toBe(tree)
+      calls.push(args)
+      if (calls.length <= 2) return
+      await Promise.resolve()
+      expect(calls).toHaveLength(4)
+      finished++
+    })
+    expect(finished).toBe(2)
+    expect(calls).toEqual([['install', '--frozen-lockfile'], ['typecheck'], ['test', '--force'], ['smoke:remote', commit, '--force']])
+  })
+
+  it.each(['test', 'smoke:remote'])('blocks publication if %s fails', async failed => {
+    await expect(checkRelease(tree, commit, true, async (_, command) => {
+      if (command === failed) throw new Error(`${command} failed`)
+    })).rejects.toThrow(`${failed} failed`)
+  })
+
+  it('refuses a different commit or a tree dirtied by the tests', async () => {
+    await expect(checkRelease(tree, 'wrong', true, async () => {})).rejects.toThrow('Expected clean wrong')
+    const extra = join(tree, 'unexpected')
+    try {
+      await expect(checkRelease(tree, commit, true, async (_, command) => {
+        if (command === 'test') writeFileSync(extra, '')
+      })).rejects.toThrow('unexpected')
+    } finally {
+      rmSync(extra, { force: true })
+    }
+  })
+
+  it('keeps --no-publish builds local, including each Linux runner', async () => {
+    const calls: string[] = []
+    await checkRelease(tree, commit, false, async (_, command) => { calls.push(command) })
+    expect(calls).toEqual(['install', 'typecheck'])
+  })
+})
 
 describe('releaseRepo', () => {
   it("is the repository of the app config's updateFeed", () => {
