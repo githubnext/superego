@@ -161,7 +161,9 @@ it("is the user's alone to start, answer, read and forget: refused an agent, an 
   // Nothing came of any of it. The user's, from their own terminal too.
   expect((await h.jobs(window))[`local/${id}`]).toMatchObject({ state: 'failed', token })
   await window.call('action.run', { id: 'job.answer', params: { job: id, token, choice: 'cancel' }, exposure: 'cli' })
-  await until(() => h.discarded.length === 1)
+  // Once nothing of it is left (its machine deleted, and off the list), forgetting it lets it go altogether.
+  await until(() => h.api.machines.list().every((m) => m.owner !== 'vms'), 'its machine to be off the list')
+  expect(h.discarded).toEqual([id])
   await window.call('thread.forget', { thread: id })
   expect((await window.call<{ value: unknown }>('value.watch', { key: HELD })).value ?? {}).toEqual({})
   await expect(window.call('thread.forget', { thread: id })).rejects.toMatchObject({ kind: 'not_found' })

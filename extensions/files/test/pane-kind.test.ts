@@ -24,7 +24,9 @@ it("tells the agent what a folder pane does, and says when no window draws one",
     await daemon.restart({
       model: [callTool('pane_read', { pane: pane.id }), callTool('pane_act', { pane: pane.id, act: 'reveal', args: { path: 'src/a.ts' } }), callTool('pane_act', { pane: pane.id, act: 'reveal', args: { line: 3 } }), say('No window.')],
     })
-    await daemon.send(thread, 'show me src/a.ts in the tree')
+    // From a window showing it: what has the agent told of the panes.
+    await daemon.call('thread.send', { thread: thread.id, text: 'show me src/a.ts in the tree', view: { visible: [pane.id] } })
+    await daemon.idle(thread)
     expect((await daemon.toolCalls(thread)).map((c) => [c.name, c.result?.isError, c.result?.text])).toEqual([
       ['pane_read', true, expect.stringContaining(`No window draws pane ${pane.id} now`)],
       ['pane_act', true, expect.stringContaining(`No window draws pane ${pane.id} now (none open on this thread, or none new enough): nothing was done.`)],
