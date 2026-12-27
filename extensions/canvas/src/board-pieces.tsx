@@ -595,11 +595,16 @@ function Aspect({ size }: { size: Viewport }) {
   return <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden className="sc-aspect"><rect x={(14 - w) / 2} y={(14 - h) / 2} width={w} height={h} rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>
 }
 
+export function frameNavigation(frames: Frame[], at: Frame, onGo: (id: string) => void) {
+  const i = frames.findIndex((f) => f.id === at.id)
+  const go = (d: number) => onGo(frames[(i + d + frames.length) % frames.length]!.id)
+  return { i, go }
+}
+
 export function Focus({ frames, at, srcOf, onGo, onClose, onUse, canPrompt }: {
   frames: Frame[]; at: Frame; srcOf(f: Frame): string | undefined; onGo(id: string): void; onClose(): void; onUse(id: string): void; canPrompt: boolean
 }) {
-  const i = frames.findIndex((f) => f.id === at.id)
-  const go = (d: number) => { const f = frames[(i + d + frames.length) % frames.length]; if (f) onGo(f.id) }
+  const { i, go } = frameNavigation(frames, at, onGo)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => { ref.current?.focus() }, [])
   const src = srcOf(at)

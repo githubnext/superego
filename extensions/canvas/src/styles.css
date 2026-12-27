@@ -291,15 +291,40 @@
   .sc-focus__about { flex-wrap: wrap; }
 }
 
+.sc__grip { display: none; }
+.sc__step { position: absolute; top: 110px; left: 50%; transform: translateX(-50%); display: flex; align-items: center;
+  max-width: calc(100% - 24px); border-radius: 24px; background: var(--sc-paper); box-shadow: 0 0 0 1px var(--sc-line); }
+.sc__step button { flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; color: inherit; background: none; font-size: 24px; cursor: pointer; }
+.sc__step button:hover { background: color-mix(in oklab, var(--sc-ink) 7%, transparent); }
+.sc__step b { width: 180px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+@container sc (min-width: 600px) {
+  .sc__step { top: 56px; left: auto; right: 12px; transform: none; }
+  .sc__zoom:has(.sc__review) { top: 52px; bottom: auto; }
+}
+@media (any-pointer: coarse) {
+  .sc__tools, .sc__zoom { padding: 4px; gap: 0; border-radius: 28px; background: color-mix(in oklab, var(--sc-paper) 95%, transparent);
+    backdrop-filter: blur(14px); box-shadow: 0 0 0 1px var(--sc-line), 0 6px 16px -8px rgb(0 0 0 / .2); }
+  .sc__zoom { left: 12px; right: auto; top: 52px; bottom: auto; height: auto; }
+  .sc__zoom button { font-size: 15px; }
+  .sc__tools { left: 50%; top: auto; bottom: calc(var(--sc-foot, 0px) + 24px + env(safe-area-inset-bottom)); transform: translateX(-50%); flex-direction: row; }
+  .sc__tools[data-edge="top"] { top: 112px; bottom: auto; }
+  @container sc (max-width: 599px) { .sc__step + .sc__tools[data-edge="top"] { top: 166px; } }
+  .sc__tools:is([data-edge="left"], [data-edge="right"]) { left: 12px; top: clamp(248px, 50%, calc(100% - var(--sc-foot, 0px) - 156px)); bottom: auto; transform: translateY(-50%); flex-direction: column; }
+  .sc__tools[data-edge="right"] { left: auto; right: 12px; }
+  .sc__tools button, .sc__zoom button, .sc__grip { display: grid; place-items: center; min-width: 44px; height: 44px; border-radius: 24px; }
+  .sc__tools svg { width: 22px; height: 22px; stroke-width: 1; }
+  .sc__tools .sc__key { display: none; }
+  .sc__grip { cursor: grab; touch-action: none; }
+  .sc__grip::before { content: ''; width: 5px; height: 24px; background: color-mix(in oklab, var(--sc-ink) 22%, transparent); border-radius: 8px; }
+  .sc__tools:is([data-edge="left"], [data-edge="right"]) .sc__grip { transform: rotate(90deg); }
+}
+
 /* A finger: everything it presses a finger wide (44, as iOS asks), fields at 16px (smaller, iOS zooms into them as they
    take the focus), and no keys to press. */
 @media (pointer: coarse) {
   .sc-sel__handle { right: -8px; bottom: -8px; width: 16px; height: 16px; border-radius: 4px; }
   .sc-sel__handle::before { inset: -14px; }
   .sc-pin__dot::before { inset: -10px; }
-  .sc__tools button { width: 44px; height: 44px; }
-  .sc__zoom { height: 44px; }
-  .sc__zoom button { height: 40px; min-width: 40px; font-size: 15px; }
   .sc-btn { height: 36px; padding: 0 14px; font-size: 14px; }
   .sc-x { min-width: 36px; min-height: 36px; font-size: 20px; }
   .sc-chip { height: 36px; }

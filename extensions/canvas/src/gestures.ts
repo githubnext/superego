@@ -189,6 +189,8 @@ export function useBoardGestures(ctx: BoardGesturesContext) {
   const [gesture, setGestureState] = useState<Gesture>(IDLE)
   const live = useRef<Gesture>(IDLE)
   const setGesture = (next: Gesture) => { live.current = next; setGestureState(next) }
+  // A Pencil owns the stroke, even if a palm landed first. Picking a tool again lets a finger draw again.
+  const pencil = useRef(false)
   const pointers = useRef(new Map<number, Point>())
   /** The last pointer's kind (a finger's double tap is the board's own), and the last tap of a finger on an item. */
   const lastPointer = useRef('mouse')
@@ -200,7 +202,7 @@ export function useBoardGestures(ctx: BoardGesturesContext) {
   function abandon() {
     const g = live.current
     if (g.kind === 'marquee') ctx.setSelected(g.base)
-    if (g.kind === 'move' && !g.moved) ctx.setSelected(g.before)
+    if (g.kind === 'move') ctx.setSelected(g.before)
     setGesture(IDLE)
   }
 
@@ -208,12 +210,18 @@ export function useBoardGestures(ctx: BoardGesturesContext) {
     const target = e.target as HTMLElement
     if (!ctx.ours(e) || target.closest('[data-sc-stop]')) return
     e.preventDefault()
-    ctx.box.current?.focus({ preventScroll: true })
-    ctx.setOpenPin(undefined)
     // A right-click (a Mac's ⌃-click) is the item's menu's alone: no marquee, no move, no pan.
     if (e.button !== 0 && e.button !== 1) return
     if (MAC && e.button === 0 && e.ctrlKey && e.pointerType === 'mouse') return
     const touch = e.pointerType === 'touch'
+    const pen = e.pointerType === 'pen'
+    if (pointers.current.size && lastPointer.current === 'pen') return
+    if (pen) {
+      pencil.current = true
+      if (pointers.current.size) { pointers.current.clear(); abandon() }
+    }
+    ctx.box.current?.focus({ preventScroll: true })
+    ctx.setOpenPin(undefined)
     lastPointer.current = e.pointerType
     try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* a synthetic pointer, or one already gone: its events come to the board anyway */ }
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
@@ -221,9 +229,9 @@ export function useBoardGestures(ctx: BoardGesturesContext) {
     if (pointers.current.size >= 2) { abandon(); setGesture({ kind: 'pinch', ...pointerPair(pointers.current, boxRect()) }); return }
     const [wx, wy] = ctx.toWorld(e.clientX, e.clientY)
     const pan = (tap?: boolean): Gesture => ({ kind: 'pan', id: e.pointerId, sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: false, tap })
-    if (e.button === 1 || ctx.panning) { setGesture(pan()); return }
+    if (e.button === 1 || ctx.panning || (touch && pencil.current)) { setGesture(pan()); return }
     const handle = target.closest<HTMLElement>('[data-sc-resize]')?.dataset.scResize
-    if (handle) {
+    if (handle && !pen) {
       const item = ctx.a.byKey.get(handle)
       if (item) setGesture({ kind: 'resize', key: handle, sx: e.clientX, cx: e.clientX, start: item.rect, w: item.rect.w, guides: [] })
       return
@@ -236,12 +244,12 @@ export function useBoardGestures(ctx: BoardGesturesContext) {
       if (!f) { if (touch) setGesture(pan()); else ctx.setToast('Pins go on a frame or a note, or beside a frame.'); return }
       const [fx, fy] = fracOf(f.rect, wx, wy)
       // A finger's pin waits for it to lift: it may be the start of a pan, or of a pinch.
-      if (touch) setGesture({ kind: 'pin', id: e.pointerId, sx: e.clientX, sy: e.clientY, on: f.id, x: fx, y: fy })
+      if (touch || pen) setGesture({ kind: 'pin', id: e.pointerId, sx: e.clientX, sy: e.clientY, on: f.id, x: fx, y: fy })
       else ctx.setPinDraft({ on: f.id, x: fx, y: fy })
       return
     }
     if (ctx.tool === 'ellipse') { setGesture({ kind: 'ellipse', x0: wx, y0: wy, x1: wx, y1: wy }); return }
-    if (ctx.tool === 'pen') { setGesture({ kind: 'pen', points: [[wx, wy]] }); return }
+    if (ctx.tool === 'pen' || pen) { setGesture({ kind: 'pen', points: [[wx, wy]] }); return }
     // Select.
     const markId = target.closest<HTMLElement>('[data-sc-mark]')?.dataset.scMark
     if (markId) { ctx.setMarkSel(markId); ctx.setSelected(new Set()); return }
@@ -396,5 +404,5 @@ export function useBoardGestures(ctx: BoardGesturesContext) {
     return true
   }
 
-  return { gesture, lastPointer, reset: () => setGesture(IDLE), onPointerDown, onPointerMove, onPointerUp, onPointerLost, onFreeKey }
+  return { gesture, lastPointer, allowFinger: () => { pencil.current = false }, reset: () => setGesture(IDLE), onPointerDown, onPointerMove, onPointerUp, onPointerLost, onFreeKey }
 }

@@ -10,10 +10,10 @@ import {
 } from './shared.ts'
 import { edgesOf, type Edge, type Kept } from './edges.ts'
 import {
-  arrange, BOARD_SCALE, boundsOf, frameHeight, isCapturing, isRunning, keyOf, placeByHand, placeItems, placedAt, type Arranged, type Head, type Heights, type Item, type PromptChange, type Rect,
+  arrange, BOARD_SCALE, boundsOf, frameHeight, frameTitle, isCapturing, isRunning, keyOf, placeByHand, placeItems, placedAt, type Arranged, type Head, type Heights, type Item, type PromptChange, type Rect,
 } from './model.ts'
 import {
-  besidePin, boardScaled, Focus, FrameView, InkMark, NoteReader, NoteView, Pin, PinField, PromptBar, PromptView,
+  besidePin, boardScaled, Focus, frameNavigation, FrameView, InkMark, NoteReader, NoteView, Pin, PinField, PromptBar, PromptView,
   type ChoiceComponent, type ChoiceProps, type GenerateMode, type ModelChoiceComponent, type ModelChoiceProps, type PromptOptions, type SendComponent,
 } from './board-pieces.tsx'
 import {
@@ -262,16 +262,23 @@ export function Board(props: BoardProps) {
   const a = useMemo(() => arrange(canvas, heights), [canvas, heights])
 
   const box = useRef<HTMLDivElement>(null)
+  const [edge, setEdge] = useState<DockEdge>('bottom')
+  const [review, setReview] = useState<{ id: string; overview: View }>()
   const [size, setSize] = useState({ w: 0, h: 0 })
   useLayoutEffect(() => {
     const el = box.current
     if (!el) return
-    const read = () => setSize({ w: el.clientWidth, h: el.clientHeight })
+    const prompt = el.querySelector<HTMLElement>('.sc-gen')
+    const read = () => {
+      el.style.setProperty('--sc-foot', `${prompt?.offsetHeight ?? 0}px`)
+      setSize({ w: el.clientWidth, h: el.clientHeight })
+    }
     read()
     const o = new ResizeObserver(read)
+    if (prompt) o.observe(prompt)
     o.observe(el)
     return () => o.disconnect()
-  }, [])
+  }, [Boolean(props.onAsk || props.onPrompt)])
 
   // The note read in full: in a drawer at the board's right, or over all of it when the board is too narrow for both.
   const [reading, setReading] = useState<string | undefined>()
@@ -285,25 +292,26 @@ export function Board(props: BoardProps) {
   // Kept once it's been moved (by the user, or fitted): the view it starts at is no one's choice.
   const onView = props.onView
   const start = useRef(view)
+  const overview = review?.overview ?? view
   useEffect(() => {
-    if (view === start.current) return
-    const t = setTimeout(() => onView?.(view), 250)
+    if (overview === start.current) return
+    const t = setTimeout(() => onView?.(overview), 250)
     return () => clearTimeout(t)
-  }, [view, onView])
+  }, [overview, onView])
 
-  // A box with no room past the padding (not laid out yet, or squeezed to nothing) has nothing to fit things into.
-  /**
-   * The part of the board nothing's over, to fit things into. On a phone's board, right of the tools, under the top bar
-   * and the zoom, over the prompt bar (as tall as it's drawn, its field a finger's size); else padded all round, with
-   * room at the foot for the prompt bar.
-   */
+  // Fit between the navigation and the prompt, leaving room on whichever edge holds the touch tools.
   const clear = useCallback((): Rect => {
-    if (size.w >= NARROW) return { x: FIT_PAD, y: FIT_PAD, w: size.w - FIT_PAD * 2, h: size.h - FIT_PAD * 2 - FIT_FOOT }
-    const foot = box.current?.querySelector<HTMLElement>('.sc-gen')?.offsetHeight ?? 0
-    const [left, top, right, bottom] = [76, 112, 16, foot + 24]
-    return { x: left, y: top, w: size.w - left - right, h: size.h - top - bottom }
-  }, [size])
-  const roomy = (() => { const c = clear(); return c.w > 40 && c.h > 40 })()
+    const board = box.current
+    const touch = window.matchMedia?.('(any-pointer: coarse)').matches
+    if (!touch && !review && size.w >= NARROW) return { x: FIT_PAD, y: FIT_PAD, w: size.w - FIT_PAD * 2, h: size.h - FIT_PAD * 2 - FIT_FOOT }
+    const foot = board?.querySelector<HTMLElement>('.sc-gen')?.offsetHeight ?? 0
+    const x = !touch || edge === 'left' ? 76 : 16
+    const y = (touch || review ? 136 : 112) + (review && size.w < NARROW ? 54 : 0) + (touch && edge === 'top' ? 64 : 0)
+    const right = touch && edge === 'right' ? 76 : 16
+    const bottom = foot + (touch && edge === 'bottom' ? 88 : 24)
+    return { x, y, w: size.w - x - right, h: size.h - y - bottom }
+  }, [size, edge, review])
+  const roomy = useMemo(() => { const c = clear(); return c.w > 40 && c.h > 40 }, [clear])
   const fitTo = useCallback((r: Rect, most = 1) => {
     const c = clear()
     if (!r.w || c.w <= 40 || c.h <= 40) return
@@ -350,7 +358,7 @@ export function Board(props: BoardProps) {
     }
     const fresh = keys.filter((k) => !seen.current!.has(k))
     for (const k of fresh) seen.current.add(k)
-    if (!fresh.length) return
+    if (!fresh.length || review) return
     const r = boundsOf(fresh.map((k) => a.byKey.get(k)!.rect))
     const [x, y] = [r.x * view.z + view.x, r.y * view.z + view.y]
     const inView = x > 60 && y > 50 && x + r.w * view.z < size.w - 20 && y + r.h * view.z < size.h - 150
@@ -359,7 +367,7 @@ export function Board(props: BoardProps) {
     else setView((v) => ({ ...v, x: size.w / 2 - (r.x + r.w / 2) * v.z, y: (size.h - 120) / 2 - (r.y + r.h / 2) * v.z }))
   }, [a, size, roomy])
 
-  const [tool, setTool] = useState<Tool>('select')
+  const [tool, chooseTool] = useState<Tool>('select')
   const [ownSnap, setOwnSnap] = useState(true)
   const [ownGrid, setOwnGrid] = useState(true)
   const snap = props.snap ?? ownSnap
@@ -436,12 +444,18 @@ export function Board(props: BoardProps) {
   const ours = (e: React.SyntheticEvent) => Boolean(box.current?.contains(e.target as Node))
 
   const {
-    gesture, lastPointer, reset: resetGesture,
+    gesture, lastPointer, allowFinger, reset: resetGesture,
     onPointerDown: down, onPointerMove: move, onPointerUp: up, onPointerLost: lost, onFreeKey: freeKey,
   } = useBoardGestures({
     box, canvas, a, heights, view, size, tool, panning, snap, selected, ours, toWorld,
     setView, setSelected, setMarkSel, setPinDraft, setOpenPin, setFocus, setToast, openNote, place, onMark: props.onMark,
   })
+
+  function setTool(next: Tool) {
+    // Re-tap the active tool to draw by finger again after using the Pencil.
+    if (next === tool || next === 'select') allowFinger()
+    chooseTool(next)
+  }
 
   /** Whether a drag carries files (not words or a link from the page), for a board that takes them. */
   const carriesFiles = (e: React.DragEvent) => Boolean(props.onAddImages) && Array.from(e.dataTransfer?.types ?? []).includes('Files')
@@ -489,6 +503,22 @@ export function Board(props: BoardProps) {
   }
 
   const frames = useMemo(() => a.items.filter((i): i is Extract<Item, { kind: 'frame' }> => i.kind === 'frame'), [a])
+  const ordered = useMemo(() => frames.map((f) => f.frame), [frames])
+  const reviewing = review && frames.length > 1 ? frames.find((f) => f.id === review.id) : undefined
+  function stopReview() {
+    if (review) setView(review.overview)
+    setReview(undefined)
+  }
+  function showFrame(id: string) {
+    setOpenPin(undefined)
+    setReview({ id, overview })
+  }
+  const step = reviewing && frameNavigation(ordered, reviewing.frame, showFrame)
+  // Only fit on a step, not as the user pans or annotates the frame.
+  useLayoutEffect(() => {
+    if (reviewing) fitTo(reviewing.rect, 2)
+    else if (review) stopReview()
+  }, [reviewing?.id])
   const selectedFrames = useMemo(() => frames.filter((f) => selected.has(f.key)), [frames, selected])
   const selectedFrameObjects = useMemo(() => selectedFrames.map((f) => f.frame), [selectedFrames])
   // "Generate more…" with no mode the user picked on this canvas: images where the selection is images, or, with none
@@ -521,6 +551,7 @@ export function Board(props: BoardProps) {
     }
     if (e.key === 'Escape') {
       if (reading) { setReading(undefined); return }
+      if (review) { stopReview(); return }
       setTool('select'); setSelected(new Set()); setMarkSel(undefined); setPinDraft(undefined)
       return
     }
@@ -775,7 +806,16 @@ export function Board(props: BoardProps) {
         {props.extra}
       </div>
 
-      <div className="sc__tools" role="toolbar" aria-label="Tools" data-sc-stop>
+      {step && reviewing && (
+        <div className="sc__step" data-sc-stop>
+          <button type="button" aria-label="Previous frame" onClick={() => step.go(-1)}>‹</button>
+          <b aria-live="polite">{step.i + 1} of {frames.length} · {frameTitle(reviewing.frame)}</b>
+          <button type="button" aria-label="Next frame" onClick={() => step.go(1)}>›</button>
+        </div>
+      )}
+
+      <div className="sc__tools" data-edge={edge} role="toolbar" aria-label="Tools" data-sc-stop>
+        <DockGrip edge={edge} onDock={setEdge} />
         {TOOLS.map((t) => (
           <button key={t.id} type="button" className={tool === t.id ? 'is-on' : ''} aria-pressed={tool === t.id}
             title={`${t.label} (${t.key})`} aria-label={t.label} aria-keyshortcuts={t.key} onClick={() => setTool(t.id)}>{t.icon}<kbd className="sc__key" aria-hidden>{t.key}</kbd></button>
@@ -783,6 +823,8 @@ export function Board(props: BoardProps) {
       </div>
 
       <div className="sc__zoom" data-sc-stop>
+        {frames.length > 1 && <button type="button" className={`sc__review sc__toggle${review ? ' is-on' : ''}`} aria-pressed={Boolean(review)} aria-label="Review stepper" title="Review stepper"
+          onClick={() => review ? stopReview() : showFrame((selectedFrames[0] ?? frames[0]!).id)}>{svg(<path d="M3 5 1 8l2 3m10-6 2 3-2 3M5 3h6v10H5z" />)}</button>}
         <button type="button" aria-label="Zoom out" onClick={() => zoomBy(1 / 1.25)}>−</button>
         <button type="button" className="sc__pct" title={`Fit (${keyLabel('shift+1')})`} onClick={fit}>{Math.round(view.z * 100)}%</button>
         <button type="button" aria-label="Zoom in" onClick={() => zoomBy(1.25)}>+</button>
@@ -812,7 +854,7 @@ export function Board(props: BoardProps) {
       )}
 
       {focusFrame && (
-        <Focus frames={frames.map((f) => f.frame)} at={focusFrame.frame} srcOf={srcOf} onGo={setFocus} onClose={() => { setFocus(undefined); box.current?.focus() }}
+        <Focus frames={ordered} at={focusFrame.frame} srcOf={srcOf} onGo={setFocus} onClose={() => { setFocus(undefined); box.current?.focus() }}
           onUse={(id) => { setSelected(new Set([keyOf.frame(id)])); setFocus(undefined); setTimeout(() => document.querySelector<HTMLTextAreaElement>('.sc-prompt textarea')?.focus()) }}
           canPrompt={Boolean(props.onPrompt || props.onAsk)} />
       )}
@@ -920,6 +962,33 @@ const Dots = memo(function Dots({ x, y, z }: { x: number; y: number; z: number }
 })
 
 // ── Icons ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+type DockEdge = 'left' | 'right' | 'top' | 'bottom'
+
+function DockGrip({ edge, onDock }: { edge: DockEdge; onDock(edge: DockEdge): void }) {
+  const drag = useRef<{ id: number; start: DockEdge } | undefined>(undefined)
+  const cancel = (e: React.PointerEvent) => {
+    if (drag.current?.id !== e.pointerId) return
+    onDock(drag.current.start)
+    drag.current = undefined
+  }
+  return <span className="sc__grip" title="Move tools"
+    onPointerDown={(e) => {
+      if (drag.current || e.button !== 0) return
+      e.currentTarget.setPointerCapture(e.pointerId)
+      drag.current = { id: e.pointerId, start: edge }
+    }}
+    onPointerMove={(e) => {
+      if (drag.current?.id !== e.pointerId) return
+      const r = e.currentTarget.closest('.sc')!.getBoundingClientRect()
+      const x = e.clientX - r.left, y = e.clientY - r.top
+      onDock(Math.min(x, r.width - x) < Math.min(y, r.height - y)
+        ? x < r.width / 2 ? 'left' : 'right'
+        : y < r.height / 2 ? 'top' : 'bottom')
+    }}
+    onPointerUp={(e) => { if (drag.current?.id === e.pointerId) drag.current = undefined }}
+    onPointerCancel={cancel} onLostPointerCapture={cancel} />
+}
 
 const svg = (d: ReactNode) => <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">{d}</svg>
 const TOOLS: { id: Tool; label: string; key: string; icon: ReactNode }[] = [

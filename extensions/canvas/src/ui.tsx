@@ -58,7 +58,7 @@ function CanvasPane({ machine, thread }: PaneProps) {
   // One on an older shape keeps its canvas in it: drawn here in today's, what's moved would be laid out apart from it.
   if (!has(machine, SHAPED)) return <PaneMessage>{machine.label}'s Canvas is older than this window's: update or restart Superego there to open it.</PaneMessage>
   if (!canvas) return <PaneMessage>Loading…</PaneMessage>
-  return <CanvasView machine={machine} thread={thread} canvas={canvas} />
+  return <CanvasView key={`${machine.id}:${thread.id}`} machine={machine} thread={thread} canvas={canvas} />
 }
 
 /**
