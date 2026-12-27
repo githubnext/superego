@@ -50,3 +50,21 @@ it('offers the commands and the skills a `/` names in one menu, a skill taken to
   await ui.until(() => box().value === '/clear ', 'the command put in')
   expect((await daemon.call<ThreadInfo[]>('thread.list', {})).map((t) => t.id)).toEqual([thread.id])
 })
+
+it('populates project-local skills (including disable-model-invocation: true) in / and $ composer pickers', async () => {
+  const repo = join(dir, 'repo')
+  await mkdir(join(repo, '.git'), { recursive: true })
+  await mkdir(join(repo, '.agents', 'skills', 'release-check'), { recursive: true })
+  await writeFile(
+    join(repo, '.agents', 'skills', 'release-check', 'SKILL.md'),
+    '---\nname: release-check\ndescription: Run release checks.\ndisable-model-invocation: true\n---\n\nCheck release.\n',
+  )
+  const thread = await daemon.thread(undefined, { cwd: repo, title: 'Repo' })
+  ui = await mountUi({ window: true, extensions: [skillsUi], machines: [daemon], select: { thread: thread.id } })
+  await ui.until(() => $('.thread__title')?.textContent === 'Repo', 'the repo thread shown')
+
+  await ui.type('.composer textarea', '/rel')
+  await ui.until(() => offered().includes('/skill:release-check'), 'project manual skill in / picker')
+  await ui.type('.composer textarea', '$rel')
+  await ui.until(() => offered().includes('$release-check'), 'project manual skill in $ picker')
+})

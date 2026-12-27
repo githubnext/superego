@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Skills:** Discovered project-local `.agents/skills/` (including `disable-model-invocation: true` skills) for composer `/` and `$` autocomplete and prompt expansion.
 - Antigravity shows a Superego tool it ran without reporting it right away, not only once the turn ends.
 - Lead's board no longer closes itself just after a Lead starts its first lane.
 - In iPad portrait, scrolling panes and Thread start nearly full width and scroll together unless you pin Thread.

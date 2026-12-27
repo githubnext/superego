@@ -1,9 +1,18 @@
-// Skills from ~/.agents/skills, the folder agents share, and the app's own: each a folder with a SKILL.md (its name and
-// description in front matter, its instructions below). The agent sees the skills' names and descriptions and reads one when it fits;
-// a message that names one with `$name` or `/skill:name` brings that skill's instructions along with it.
-import { readdir, readFile } from 'node:fs/promises'
-import { basename, dirname, join } from 'node:path'
+// Skills from trusted project `.agents/skills` folders (nearest first up to the repo root), `~/.agents/skills`, and
+// the app's own: each a folder with a SKILL.md (its name and description in front matter, its instructions below). The
+// agent sees the skills' names and descriptions and reads one when it fits; a message that names one with `$name` or
+// `/skill:name` brings that skill's instructions along with it.
+import { realpathSync } from 'node:fs'
+import { readdir, readFile, stat } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { basename, dirname, join, resolve } from 'node:path'
+import { projectFolders, trusted } from '@superegotools/daemon'
 import { quote } from './shared.ts'
+
+/** Cap on a project-local `SKILL.md` file (matches `agents-md.ts`). */
+const MAX_SKILL_BYTES = 256 * 1024
+/** Cap on entries scanned in a single project-local `.agents/skills` directory. */
+const MAX_ENTRIES = 500
 
 export type Skill = {
   name: string
@@ -12,6 +21,31 @@ export type Skill = {
   path: string
   /** Only when asked for by name: left out of what the agent is offered (`disable-model-invocation: true`). */
   manual: boolean
+}
+
+function resolveFolder(cwd: string | undefined): string | undefined {
+  const trimmed = cwd?.trim()
+  return trimmed ? resolve(trimmed.replace(/^~(?=\/|$)/, homedir())) : undefined
+}
+
+function realPathOf(path: string): string | undefined {
+  try { return realpathSync(path) } catch { return undefined }
+}
+
+/** Trusted project `.agents/skills` directories from `cwd` up to the repository root, nearest first, excluding `globalDir`. */
+function projectSkillDirs(cwd: string | undefined, globalDir: string): string[] {
+  const folder = resolveFolder(cwd)
+  if (!folder) return []
+  const globalReal = realPathOf(globalDir)
+  const out: string[] = []
+  for (const dir of projectFolders(folder)) {
+    const agentsDir = join(dir, '.agents')
+    const skillsDir = join(agentsDir, 'skills')
+    if (!trusted(agentsDir) || !trusted(skillsDir)) continue
+    if (globalReal && realPathOf(skillsDir) === globalReal) continue
+    out.push(skillsDir)
+  }
+  return out
 }
 
 /** The front matter's plain keys: `key: value`, quoted or not, and `>`/`|` blocks of indented lines. */
@@ -36,13 +70,30 @@ export function frontMatter(source: string): { data: Record<string, string>; bod
 }
 
 /**
- * The skills in `dir` (`<dir>/<folder>/SKILL.md`), then those in `own` (each a skill's folder), by name; the first of a
- * name wins. A folder without a SKILL.md isn't one.
+ * The skills in trusted project `.agents/skills` folders (nearest first up to the repo root when `cwd` is given),
+ * then `dir` (`<dir>/<folder>/SKILL.md`), then those in `own` (each a skill's folder), by name; the first of a name
+ * wins. A folder without a SKILL.md isn't one.
  */
-export async function listSkills(dir: string, own: string[] = []): Promise<Skill[]> {
-  const folders = await readdir(dir).catch(() => [] as string[])
-  const skills = await Promise.all([...folders.filter((name) => !name.startsWith('.')).map((name) => join(dir, name)), ...own].map(async (folder): Promise<Skill | undefined> => {
+export async function listSkills(dir: string, own: string[] = [], cwd?: string): Promise<Skill[]> {
+  const roots: { dir: string; checkTrust: boolean }[] = [
+    ...projectSkillDirs(cwd, dir).map((skillsDir) => ({ dir: skillsDir, checkTrust: true })),
+    { dir, checkTrust: false },
+  ]
+  const candidates: { folder: string; checkTrust: boolean }[] = []
+  for (const root of roots) {
+    const names = (await readdir(root.dir).catch(() => [] as string[])).filter((name) => !name.startsWith('.'))
+    const bounded = root.checkTrust ? names.sort().slice(0, MAX_ENTRIES) : names
+    for (const name of bounded) candidates.push({ folder: join(root.dir, name), checkTrust: root.checkTrust })
+  }
+  for (const folder of own) candidates.push({ folder, checkTrust: false })
+
+  const skills = await Promise.all(candidates.map(async ({ folder, checkTrust }): Promise<Skill | undefined> => {
     const path = join(folder, 'SKILL.md')
+    if (checkTrust) {
+      if (!trusted(folder) || !trusted(path)) return undefined
+      const info = await stat(path).catch(() => undefined)
+      if (!info?.isFile() || info.size > MAX_SKILL_BYTES) return undefined
+    }
     const source = await readFile(path, 'utf8').catch(() => undefined)
     if (source === undefined) return undefined
     const { data } = frontMatter(source)
