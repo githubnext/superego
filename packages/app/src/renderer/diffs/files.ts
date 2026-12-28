@@ -11,6 +11,9 @@
 /** How a file changed. */
 export type FileChange = 'added' | 'removed' | 'modified' | 'renamed' | 'copied' | 'changed'
 
+/** How a file changed, in a letter. */
+export const CHANGE_LETTER: Record<FileChange, string> = { added: 'A', removed: 'D', renamed: 'R', copied: 'C', modified: 'M', changed: 'M' }
+
 /**
  * A changed file as listed, before its patch is fetched: its path (and `previous`, before a rename, when the list knows
  * it), how it changed, the lines it adds and removes, and whether the repository marks it generated

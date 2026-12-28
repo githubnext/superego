@@ -1,10 +1,10 @@
 /* The kit's diffs (list.tsx): every file and its diff in one scroll, @pierre/diffs' own in its shadow DOM. Loaded with
    the list. Its line height is the list's LINE, a row's height its ROW. Added and removed lines take the window's colours for them (a theme's inserted and deleted). */
+.diffs-shell { position: relative; flex: 1; min-height: 0; display: flex; --diffs-modified: light-dark(#c98a00, #ffcc00); --diffs-renamed: light-dark(#7a4cc2, #b89cf6); }
 .diffs {
-  flex: 1; min-height: 0; overflow: auto;
+  flex: 1; min-width: 0; min-height: 0; overflow: auto;
   --diffs-font-family: var(--superego-mono); --diffs-header-font-family: var(--superego-font); --diffs-font-size: 12px; --diffs-line-height: 18px; --diffs-tab-size: 4;
   --diffs-addition-color-override: var(--superego-diff-added-text); --diffs-deletion-color-override: var(--superego-diff-removed-text);
-  --diffs-modified: light-dark(#c98a00, #ffcc00); --diffs-renamed: light-dark(#7a4cc2, #b89cf6);
 }
 /* Its colours on the pane's own ground. Each file's diff is text to read and copy (superego-selectable's rule, as the
    list's rows are not). */
@@ -16,10 +16,10 @@
 .diffs-file__caret { flex: none; color: var(--superego-faint); transition: rotate .12s; }
 .diffs-file:not([data-open]) .diffs-file__caret { rotate: -90deg; }
 .diffs-file__change { flex: none; width: 14px; height: 14px; border-radius: 3px; display: grid; place-items: center; font: 600 9.5px var(--superego-mono); color: var(--superego-bg); background: var(--superego-faint); }
-.diffs-file.is-added .diffs-file__change { background: var(--superego-diff-added); }
-.diffs-file.is-removed .diffs-file__change { background: var(--superego-diff-removed); }
-.diffs-file.is-modified .diffs-file__change, .diffs-file.is-changed .diffs-file__change { background: var(--diffs-modified); }
-.diffs-file.is-renamed .diffs-file__change, .diffs-file.is-copied .diffs-file__change { background: var(--diffs-renamed); }
+.diffs-file__change.is-added { background: var(--superego-diff-added); }
+.diffs-file__change.is-removed { background: var(--superego-diff-removed); }
+.diffs-file__change.is-modified, .diffs-file__change.is-changed { background: var(--diffs-modified); }
+.diffs-file__change.is-renamed, .diffs-file__change.is-copied { background: var(--diffs-renamed); }
 .diffs-file__path { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; font-family: var(--superego-mono); font-size: 11.5px; }
 .diffs-file__dir { color: var(--superego-muted); }
 /* What's to be had of its diff, and its path, both cut short as the row narrows. */
@@ -30,3 +30,20 @@
 .diffs-file__show:hover { text-decoration: none !important; background: var(--superego-selected) !important; }
 .diffs-file__problem { color: var(--superego-status-error-text); }
 .diffs-file__stat { flex: none; font-family: var(--superego-mono); font-size: 11px; font-variant-numeric: tabular-nums; }
+
+/* Its files by folder (folder-view.tsx): beside the diffs, or over them to pick one. A row's height is set by the view,
+   which places the rows on screen by it. */
+.diffs-folders { flex: none; width: 240px; display: flex; flex-direction: column; border-right: 1px solid var(--superego-line); background: var(--superego-sidebar-bg); }
+.diffs-folders__away { position: absolute; inset: 0; z-index: 2; }
+.diffs-folders.is-picker { position: absolute; z-index: 3; inset: 6px 6px auto; width: auto; max-height: min(420px, calc(100% - 12px)); border: 0; border-radius: var(--superego-radius-lg); background: var(--superego-raised); box-shadow: var(--superego-glass-edge), var(--superego-shadow-float); overflow: hidden; }
+.diffs-folders__list { min-height: 0; overflow: auto; overscroll-behavior: contain; margin: 5px; outline: none; -webkit-user-select: none; user-select: none; }
+.diffs-folders__row { box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding-right: 8px; border-radius: var(--superego-radius-sm); font: var(--superego-text-sm) var(--superego-font); color: var(--superego-text); white-space: nowrap; cursor: default; }
+.diffs-folders__row[aria-expanded] { color: var(--superego-muted); }
+.diffs-folders__row:hover { background: var(--superego-hover); }
+.diffs-folders__row[aria-selected="true"] { background: var(--superego-selected); }
+/* Where the arrows are, once it's worked from the keyboard. */
+.diffs-folders__list:is(:focus-visible, [data-keyed]:focus) .is-here { background: color-mix(in srgb, var(--superego-accent) 16%, transparent); }
+.diffs-folders__caret { flex: none; color: var(--superego-faint); transition: rotate .12s; }
+.diffs-folders__row[aria-expanded="false"] .diffs-folders__caret { rotate: -90deg; }
+.diffs-folders__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.diffs-folders__count { flex: none; color: var(--superego-faint); font-size: var(--superego-text-xs); font-variant-numeric: tabular-nums; }

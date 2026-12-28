@@ -36,7 +36,7 @@ async function changesPane(mode: string | undefined, intents: (params: { group?:
   return pane
 }
 /** The files listed by file (the pane's own list), and those drawn by intent. */
-const listed = () => document.querySelectorAll('.git-changes > .diffs .diffs-file').length
+const listed = () => document.querySelectorAll('.git-changes > .diffs-shell .diffs-file').length
 /** The files drawn by intent under `where`, each with its count of the hunks shown. */
 const drawn = (where: string) => [...document.querySelectorAll(`${where} .diffs-file`)]
   .map((r) => `${r.querySelector('.diffs-file__path')!.getAttribute('title')} ${r.querySelector('.diffs-file__stat')!.textContent}`)

@@ -1,6 +1,6 @@
 #!/bin/bash
 # The window's layout in the states the design covers, screenshotted:
-# `test/look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|big-images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|titlebar-drag|pins|folds|states|cards|dialogs|machines|lead|lead-looks|lead-close|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|antigravity-agent|setup|extensions|phone-look|header|hotkeys|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|cloud|cloud-real|join|canvas|canvas-lines|canvas-big|work-folds|storage|settings-choices|unsaved|mentions|fast-mode|tuning|lead-settings|tiles|snooze|bundle|quiet-failed|unread-pill|skeleton|thread-sheet|folders|pane-target|pane-reveal|pane-kit|pane-resume|decisions|ipad-look]` (look, unless given), each a script of
+# `test/look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|big-images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|titlebar-drag|pins|folds|states|cards|dialogs|machines|lead|lead-looks|lead-close|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|antigravity-agent|setup|extensions|phone-look|header|hotkeys|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|cloud|cloud-real|join|canvas|canvas-lines|canvas-big|work-folds|storage|settings-choices|unsaved|mentions|fast-mode|tuning|lead-settings|tiles|snooze|bundle|quiet-failed|unread-pill|skeleton|thread-sheet|folders|pane-target|pane-reveal|pane-kit|pane-resume|decisions|ipad-look|diff-folders]` (look, unless given), each a script of
 # that name here:
 # - `pane-target`: lines selected in an editor and in Changes as the composer's chip ("why this?"), its card, the
 #   message sent with it (the chip under it, what the agent was given printed), a selection whose pane closed (Changes'
@@ -14,6 +14,8 @@
 # - `pane-resume`: an editor and Changes beside a thread left at line 120 and a hunk on the desktop, reloaded there,
 #   then a phone opening the thread at the same line and hunk (a swipe apart) while the desktop stays put, and back at the
 #   same text after the file changed, said so; light and dark (the desktop's).
+# - `diff-folders`: Changes and a pull request's Files by folder: over the diffs in a narrow pane, beside them in a wide
+#   one, checked as they're scrolled, picked from and resized; 10,000 files, their numbers in folders-numbers.json; light and dark.
 # - `folders`: ⌘N's Folder listing the folders in the folder typed, and Browse… on a second machine, in the list;
 # - `look`: the sidebar shown, dragged and hidden, the thread alone and with panes, details, a phone; ⌘N's dialog, Settings' Appearance, Workspace, Notifications, a machine's Models & Providers, a search and Shortcuts (a clash too);
 # - `tooltips`: the window's chrome in light and dark, a title bar button's tooltip with its keycaps, the next along the
@@ -217,7 +219,7 @@ if [ "$(uname)" = Linux ] && [ -z "$DISPLAY" ] && [ -z "$WAYLAND_DISPLAY" ] && [
   exec env SUPEREGO_XVFB=1 SUPEREGO_XVFB_SHOW=1 xvfb-run -a bash "$0" "$@"
 fi
 node scripts/build.ts
-OUT="$(cd "$(dirname "${1:?usage: look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|big-images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|titlebar-drag|pins|folds|states|cards|dialogs|machines|lead|lead-looks|lead-close|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|antigravity-agent|setup|extensions|phone-look|header|hotkeys|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|join|canvas|canvas-lines|canvas-big|work-folds|storage|settings-choices|unsaved|mentions|fast-mode|tuning|lead-settings|tiles|snooze|bundle|quiet-failed|unread-pill|skeleton|thread-sheet|folders|pane-target|pane-reveal|pane-kit|pane-resume|decisions|ipad-look]}")" && pwd)/$(basename "$1")"
+OUT="$(cd "$(dirname "${1:?usage: look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|big-images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|titlebar-drag|pins|folds|states|cards|dialogs|machines|lead|lead-looks|lead-close|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|antigravity-agent|setup|extensions|phone-look|header|hotkeys|files|github|schedules|processes|home|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|join|canvas|canvas-lines|canvas-big|work-folds|storage|settings-choices|unsaved|mentions|fast-mode|tuning|lead-settings|tiles|snooze|bundle|quiet-failed|unread-pill|skeleton|thread-sheet|folders|pane-target|pane-reveal|pane-kit|pane-resume|decisions|ipad-look|diff-folders]}")" && pwd)/$(basename "$1")"
 mkdir -p "$OUT"
 unset ANTHROPIC_API_KEY ANTHROPIC_OAUTH_TOKEN OPENAI_API_KEY GEMINI_API_KEY OPENROUTER_API_KEY REPLICATE_API_TOKEN
 export SUPEREGO_HOME="$(mktemp -d)" SUPEREGO_HEADLESS=1 SUPEREGO_SHOWCASE_OUT="$OUT" SUPEREGO_REPLAY_SPEED=0 TZ=Europe/Copenhagen
@@ -308,8 +310,8 @@ if [ "$2" = processes ]; then
   mkdir -p "$SUPEREGO_HOME/zdot"
   [ -x /bin/zsh ] && export SHELL=/bin/zsh ZDOTDIR="$SUPEREGO_HOME/zdot"
 fi
-# `panes`: a repository with a huge diff, for Changes.
-if [ "$2" = panes ]; then
+# `panes` and `diff-folders`: a repository with a huge diff, for Changes.
+if [ "$2" = panes ] || [ "$2" = diff-folders ]; then
   node test/showcase/changes-setup.mjs "$SUPEREGO_HOME/huge" "$SUPEREGO_HOME/long"
 fi
 # `browser-drive`: its scene's turns.
@@ -324,8 +326,8 @@ if [ "$2" = header ] || [ "$2" = hotkeys ]; then
 fi
 # `github`: a stand-in gh, first on PATH (run-app.sh keeps the login shell's PATH out; we leave system dirs alone in
 # case /usr/bin/gh is installed), its world, and the scene's turns.
-# `mat`, `paneheader-fit` and `thread-sheet` take the stand-in gh alone, for its pull requests, and keep the showcase's turns.
-if [ "$2" = github ] || [ "$2" = mat ] || [ "$2" = paneheader-fit ] || [ "$2" = thread-sheet ]; then
+# `mat`, `paneheader-fit`, `thread-sheet` and `diff-folders` take the stand-in gh alone, for its pull requests, and keep the showcase's turns.
+if [ "$2" = github ] || [ "$2" = mat ] || [ "$2" = paneheader-fit ] || [ "$2" = thread-sheet ] || [ "$2" = diff-folders ]; then
   node test/showcase/github-setup.mjs "$SUPEREGO_HOME" "$SUPEREGO_HOME/github-turns.jsonl"
   [ "$2" = github ] && export SUPEREGO_MODEL="replay:$SUPEREGO_HOME/github-turns.jsonl"
   export PATH="$SUPEREGO_HOME/gh/bin:$(printf %s "$PATH" | tr ':' '\n' | while read -r d; do

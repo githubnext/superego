@@ -5,14 +5,14 @@
 // the kit's `DiffFilesView` (loaded with @pierre/diffs only once shown): the files are listed whole, the tests, lockfiles
 // and generated files after the rest, each file's patch fetched only as it's scrolled to; those, and large diffs, folded
 // until asked for. Files git doesn't track yet are rows among them, marked, read (and counted) only as they're scrolled
-// to. Each file opens beside from its row.
+// to. Each file opens beside from its row. Its header's Folders lists them by folder, to go to one.
 // Its header's @ (and `@changes:` in the composer) puts the changes in a message, by their base: `@changes:staged`.
 // With the `diff.intents` setting on, its header toggles By file ↔ By intent (kept in its params): the changes' whole
 // diff grouped by the thread's model, drawn as the setting says (cards, or an outline beside it), once the user says to
 // group them.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  call, coreFirst, defineAction, defineUiExtension, DiffFiles, DiffFilesView, DiffSizeStat, diffSize, DiffWrapToggle, describeSize, foldedApart, fileKind, has, IntentDiff, IntentToggle, PaneAction, PaneHeader, PaneItem, PaneMessage, PaneNote, preloadMethod, useDispatch, useMethod, usePaneMention, useRegistry,
+  call, coreFirst, defineAction, defineUiExtension, DiffFiles, DiffFilesView, DiffFoldersToggle, DiffSizeStat, diffSize, DiffWrapToggle, describeSize, foldedApart, fileKind, has, IntentDiff, IntentToggle, PaneAction, PaneHeader, PaneItem, PaneMessage, PaneNote, preloadMethod, useDiffFolders, useDispatch, useMethod, usePaneMention, useRegistry,
   useIntents, useIntentsMode, useTabNote, type DiffView, type MachineEntry, type PaneProps, type PaneSuggestion, type ThreadInfo,
 } from '@superegotools/app/ui'
 import { ArrowClockwiseIcon, CaretDownIcon, FileTextIcon, GitBranchIcon, GitDiffIcon, Menu } from '@superegotools/ui'
@@ -96,6 +96,7 @@ function ChangesPane({ machine, thread, pane }: PaneProps) {
   const offered = mode !== 'off' && has(machine, 'ext:git@^2.1')
   const view: DiffView = offered && params.view === 'intents' ? 'intents' : 'files'
   const intents = useIntents(machine.id, INTENTS, { thread: thread.id, ...(base ? { base } : {}) }, { enabled: view === 'intents' && Boolean(changes?.repo), refresh: [refresh, thread.model] })
+  const folders = useDiffFolders()
   // What the patches are asked of: the list last given, its base and the commit it's against.
   const of = useRef<{ base: Base; ref: string } | undefined>(undefined)
   const shown = changes?.repo ? changes.base : undefined
@@ -159,7 +160,7 @@ function ChangesPane({ machine, thread, pane }: PaneProps) {
   const show = (next: DiffView) => update({ view: next }, 'change how the changes show')
   const byIntent = view === 'intents' && mode !== 'off' && changes.files.length > 0
   const list = rows.length
-    ? <DiffFilesView<Row> key={changes.base} files={files} extra={extra} footer={footer} scrollKey={changes.base} />
+    ? <DiffFilesView<Row> key={changes.base} files={files} extra={extra} footer={footer} scrollKey={changes.base} folders={byIntent ? undefined : folders} />
     : footer ?? <PaneMessage>No changes.</PaneMessage>
   return (
     <div className="git-changes">
@@ -170,6 +171,7 @@ function ChangesPane({ machine, thread, pane }: PaneProps) {
           {(changes.files.length > 0 || !untracked.length) && count(changes.files.length, 'file')}{sized && <> · <DiffSizeStat size={size} /></>}
           {untracked.length > 0 && `${changes.files.length ? ' · ' : ''}${untracked.length.toLocaleString()} untracked`}
         </PaneNote>
+        {rows.length > 0 && !byIntent && <DiffFoldersToggle folders={folders} />}
         <PaneAction label="Refresh" icon={ArrowClockwiseIcon} shrink onClick={refetch} />
         {rows.length > 0 && <DiffWrapToggle onError={setFailed} />}
       </PaneHeader>

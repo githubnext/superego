@@ -1,12 +1,14 @@
 // The kit's diffs, as a pane shows them: `DiffFilesView` draws a `DiffFiles` (files.ts) with the list (list.tsx), which
 // is loaded with @pierre/diffs only as one is first shown, so it costs nothing at startup or to whoever never looks.
-// `Diff` draws a unified diff's text the same way. `DiffWrapToggle` is the checkbox a pane puts in its bar over them.
-import { lazy, Suspense, useEffect, useMemo, type ReactNode } from 'react'
+// `Diff` draws a unified diff's text the same way. `DiffWrapToggle` is the checkbox a pane puts in its bar over
+// them, `DiffFoldersToggle` (with `useDiffFolders`) the button for its files by folder.
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { DIFF_WRAP } from '../../shared/app-settings.ts'
 import { useAppSetting } from '../client.ts'
-import { Menu } from '@superegotools/ui'
+import { useLocalState } from '../local-state.ts'
+import { Menu, TreeStructureIcon } from '@superegotools/ui'
 import { PaneMessage } from '../panes.tsx'
-import { PaneItem } from '../pane-header.tsx'
+import { PaneAction, PaneItem } from '../pane-header.tsx'
 import type { DiffFile } from '@superegotools/protocol'
 import { coreFirst, DiffFiles, foldedApart, splitDiff, type DiffEntry, type DiffPatch } from './files.ts'
 
@@ -33,6 +35,8 @@ export type DiffFilesViewProps<F extends DiffEntry, A = undefined> = {
   footer?: ReactNode
   /** Sub-key for scroll position persistence (e.g. the diff base or tab). */
   scrollKey?: string
+  /** Its files by folder, as the pane's `DiffFoldersToggle` has them (`useDiffFolders`). */
+  folders?: DiffFolders | undefined
   className?: string
 }
 
@@ -80,6 +84,36 @@ export function DiffWrapToggle({ onError }: { onError(message: string | undefine
       </label>
     </PaneItem>
   )
+}
+
+/** From this wide, a pane has room for its files by folder beside the diffs. */
+const BESIDE = 720
+
+/**
+ * A pane's files by folder: beside its diffs (`beside`), or over them, to pick one from (`picker`). The list says how
+ * wide it is (`fit`).
+ */
+export type DiffFolders = { shown: 'beside' | 'picker' | undefined; toggle(): void; close(): void; fit(width: number): void }
+
+/**
+ * Whether a pane shows its files by folder. Beside the diffs, as the user last chose in a pane that wide, off until
+ * they do; in a narrower one, a picker, closed until asked for each time.
+ */
+export function useDiffFolders(): DiffFolders {
+  const [beside, setBeside] = useLocalState('diffs.folders', false, { shared: true })
+  const [picking, setPicking] = useState(false)
+  const [wide, setWide] = useState(false)
+  const close = useCallback(() => setPicking(false), [])
+  const fit = useCallback((width: number) => { setWide(width >= BESIDE); if (width >= BESIDE) close() }, [close])
+  return {
+    shown: wide ? beside ? 'beside' : undefined : picking ? 'picker' : undefined,
+    toggle: wide ? () => setBeside(!beside) : () => setPicking(!picking), close, fit,
+  }
+}
+
+/** "Folders": the button for the bar over a pane's diffs, on while its files by folder show. */
+export function DiffFoldersToggle({ folders }: { folders: DiffFolders }) {
+  return <PaneAction label="Folders" icon={TreeStructureIcon} iconOnly priority={55} className="diffs-folders-toggle" pressed={folders.shown !== undefined} onClick={folders.toggle} />
 }
 
 // A diff's files as both halves read them (the daemon groups their hunks by intent): the protocol's.

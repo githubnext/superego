@@ -6,10 +6,10 @@
 // listed are counted apart. Unresolved review comments sit at their lines. What fails says so where it belongs: the
 // list's, above it; a file's, on its row, with Retry. With the `diff.intents` setting on, its bar toggles By file ↔ By
 // intent: the pull request's whole diff, grouped by a model and drawn as the setting says (cards, or an
-// outline beside it), once the user says to group it.
+// outline beside it), once the user says to group it; and Folders lists them by folder, to go to one.
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { call, DiffSizeStat, diffSize, has, Markdown, PaneMessage, secondary, type DiffSize, type MachineEntry, type ThreadInfo } from '@superegotools/app/ui'
-import { DiffFiles, DiffFilesView, DiffWrapToggle, IntentDiff, IntentToggle, useIntents, useIntentsMode, type DiffAnnotation, type DiffPatch, type DiffView } from '@superegotools/app/ui'
+import { DiffFiles, DiffFilesView, DiffFoldersToggle, DiffWrapToggle, IntentDiff, IntentToggle, useDiffFolders, useIntents, useIntentsMode, type DiffAnnotation, type DiffFolders, type DiffPatch, type DiffView } from '@superegotools/app/ui'
 import { CommentGlyph } from './glyphs.tsx'
 import { FILES, FILES_CAP, FILES_PAGE, INTENTS, PATCH_CHUNK, PATCHES, type ChangedFile, type FilesPage, type PatchesAnswer, type PrDetail, type ReviewComment } from './shared.ts'
 
@@ -127,13 +127,16 @@ export function FilesTab({ machine: entry, thread, pr }: { machine: MachineEntry
   const [wrapFailed, setWrapFailed] = useState<string>()
   const newer = source.moved || (pr.head && source.head && pr.head !== source.head)
   void version
+  const folders = useDiffFolders()
+  const byIntent = view === 'intents' && mode !== 'off' && source.diffs.files.length > 0
   const list = source.head !== undefined && (source.diffs.files.length
-    ? <Diffs source={source} pr={pr} />
+    ? <Diffs source={source} pr={pr} folders={byIntent ? undefined : folders} />
     : <PaneMessage>No files changed.</PaneMessage>)
   return (
     <div className="github-files" data-more={source.more || source.listing === 'loading' ? '' : undefined}>
       <div className="github-files__bar superego-selectable">
         {offered && <IntentToggle value={view} onChange={setChosen} />}
+        {source.diffs.files.length > 0 && !byIntent && <DiffFoldersToggle folders={folders} />}
         <span>{source.head === undefined ? (source.listError ? '' : 'Loading files…') : `${source.total.toLocaleString()} file${source.total === 1 ? '' : 's'}`}</span>
         {source.head !== undefined && <span className="github-files__stat"><DiffSizeStat size={prSize({ files: source.diffs.files, total: source.total, additions: source.additions, deletions: source.deletions })} {...(source.diffs.files.length < source.total ? { note: 'of the files listed so far' } : {})} /></span>}
         {source.listing === 'loading' && source.diffs.files.length > 0 && <span>Listing more…</span>}
@@ -147,7 +150,7 @@ export function FilesTab({ machine: entry, thread, pr }: { machine: MachineEntry
           Listing its files failed: {source.listError} <button type="button" className="github-files__retry" onClick={() => void source.loadMore(true)}>Retry</button>
         </div>
       )}
-      {view === 'intents' && mode !== 'off' && source.diffs.files.length > 0
+      {byIntent
         ? <IntentDiff machine={machine} direction={mode} data={intents.data} error={intents.error} loading={intents.loading} grouping={intents.grouping} moved={intents.moved} model={thread.model} onGroup={intents.group}>{list}</IntentDiff>
         : list}
     </div>
@@ -155,7 +158,7 @@ export function FilesTab({ machine: entry, thread, pr }: { machine: MachineEntry
 }
 
 /** Its files and their diffs, drawn by the kit: GitHub's link where it doesn't show a diff, comments at their lines. */
-function Diffs({ source, pr }: { source: FilesSource; pr: PrDetail }) {
+function Diffs({ source, pr, folders }: { source: FilesSource; pr: PrDetail; folders: DiffFolders | undefined }) {
   const comments = useMemo(() => {
     const by = new Map<string, ReviewComment[]>()
     for (const c of pr.comments) (by.get(c.path) ?? by.set(c.path, []).get(c.path)!).push(c)
@@ -177,7 +180,7 @@ function Diffs({ source, pr }: { source: FilesSource; pr: PrDetail }) {
     .filter((c) => !c.outdated && c.line)
     .map((c): DiffAnnotation<ReviewComment> => ({ side: c.side === 'LEFT' ? 'old' : 'new', line: c.line!, data: c })), [comments])
   const renderAnnotation = useCallback((comment: ReviewComment) => <Comment comment={comment} />, [])
-  return <DiffFilesView<ChangedFile, ReviewComment> files={source.diffs} more={source.more} onMore={onMore} note={note} extra={extra} annotations={annotations} renderAnnotation={renderAnnotation} />
+  return <DiffFilesView<ChangedFile, ReviewComment> files={source.diffs} more={source.more} onMore={onMore} note={note} extra={extra} annotations={annotations} renderAnnotation={renderAnnotation} folders={folders} />
 }
 
 /** An unresolved review comment, at its line: who, what, and its thread on GitHub. */

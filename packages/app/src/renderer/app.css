@@ -1902,6 +1902,8 @@ a.pane-header__url:hover { color: var(--superego-link); }
 /* "Wrap lines" (diffs/view.tsx): a quiet checkbox at the end of the bar over a pane's diffs. */
 .diffs-wrap { flex: none; display: inline-flex; align-items: center; gap: 5px; color: var(--superego-muted); font-size: var(--superego-text-xs); white-space: nowrap; cursor: default; }
 .diffs-wrap input { margin: 0; accent-color: var(--superego-accent); }
+/* "Folders" (diffs/view.tsx), on. */
+.diffs-folders-toggle[aria-pressed="true"] { background: var(--superego-selected); color: var(--superego-link, var(--superego-accent)); }
 /* A PaneAction with its icon: beside its label, or in its place (shrunk, or always). */
 .pane-action.has-icon { display: inline-flex; align-items: center; gap: 5px; }
 .pane-action.is-icon { padding: 0 5px; }

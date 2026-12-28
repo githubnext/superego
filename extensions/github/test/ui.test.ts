@@ -1,7 +1,7 @@
 // github, UI half, in a window: the row's mark (none for a closed pull request), the title bar's chip with its road and
 // menu, thread details, and the pull request's pane leading with what to fix, from a machine's answer.
 // @vitest-environment happy-dom
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
 import type { IntentsAnswer } from '@superegotools/protocol'
 import github from '../src/ui.tsx'
@@ -198,6 +198,37 @@ it("wraps a pull request's long lines from Wrap lines over its files, a comment 
   const at = rows.findIndex((r) => r.hasAttribute('data-line-annotation'))
   expect(at).toBeGreaterThan(0)
   expect(rows[at - 1]!.textContent).toBe(long)
+})
+
+it("lists a pull request's files by folder from Folders, those of its next page once it's asked for", async () => {
+  const head = 'a1f3c9e0000000000000000000000000000000ff'
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(900)
+  // The diffs' end far off: the next page isn't fetched for being near.
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(100_000)
+  const changed = (path: string): ChangedFile => ({ path, additions: 1, deletions: 1, change: 'modified', url: `${URL}/files#diff-1` })
+  const pages = [[changed('src/b.ts'), changed('docs/x.md')], [changed('app/a.ts')]]
+  const machine = fakeMachine({ threads: [thread(pr())], extensions: ['github'], methods: {
+    [PR]: () => ({ pr: { ...pr(), head, checkList: [], reviews: [], comments: [] }, threads: [] }),
+    [FILES]: (params): FilesPage => { const page = (params as { page: number }).page; return { head, total: 3, additions: 3, deletions: 3, page, files: pages[page]!, more: page === 0 } },
+    [PATCHES]: (): PatchesAnswer => ({ files: pages.flat().map(({ path }) => ({ path, patch: '@@ -1 +1 @@\n-a\n+b' })) }),
+  } })
+  try {
+    ui = await mountUi({ extensions: [github], machines: [machine] })
+    const pane = await ui.render({ pane: { kind: PANE, params: { url: URL } }, thread: 't1' })
+    await pane.click('Files')
+    await ui.until(() => document.querySelectorAll('.github-files .diffs-file').length === 2, 'the first page', 10_000)
+    expect(pane.find('.diffs-folders')).toBeNull()
+    await pane.click('Folders')
+    const names = () => [...document.querySelectorAll('.diffs-folders__name')].map((n) => n.textContent)
+    await ui.until(() => names().length === 5, 'its files by folder')
+    expect(names()).toEqual(['docs', 'x.md', 'src', 'b.ts', 'List more files'])
+    ;[...document.querySelectorAll<HTMLElement>('.diffs-folders__row')].at(-1)!.click()
+    await ui.until(() => names().length === 6, 'the next page among them')
+    expect(names()).toEqual(['app', 'a.ts', 'docs', 'x.md', 'src', 'b.ts'])
+    expect([...document.querySelectorAll('.diffs-file__path')].map((p) => p.getAttribute('title'))).toEqual(['src/b.ts', 'docs/x.md', 'app/a.ts'])
+  } finally {
+    vi.restoreAllMocks()
+  }
 })
 
 it("offers a pull request's files by intent with the setting on: what it does first, its files listed while it groups, then an outline", async () => {

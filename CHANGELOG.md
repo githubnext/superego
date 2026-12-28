@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Changes and a pull request's Files can list their files by folder: Folders, in the bar. In a wide pane it stays beside the diffs, as you last left it; in a narrower one it opens over them and closes once you pick a file.
 - Antigravity threads can use their MCP servers: those their profile names in `mcpServers` or, without a profile, those switched on for such threads. Antigravity asks before using their tools as its mode says. The model button names any it didn't connect to, and a call cut off by a daemon restart says it may have run.
 - A Claude Agent call still waiting for your approval when the daemon restarts says it wasn't started, not that it may have run.
 - A Lead profile of your own that extends Superego's runs on Claude Agent and Antigravity too, as Lead does. Any profile can list the agents it runs on (`agent: ['superego', 'claude-agent']`), and with a profile picked, the model menu offers only their models.

@@ -137,6 +137,67 @@ it("from a machine whose git can't read untracked files, names them under the di
   expect($('.git-failed')!.textContent).toBe("Couldn't open notes.md: The thread is archived.")
 })
 
+it('lists the files by folder from Folders: over the diffs in a narrow pane, beside them in a wide one, kept only there', { timeout: 60_000 }, async () => {
+  // happy-dom lays nothing out: how big the pane is is said here.
+  let width = 524
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width)
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600)
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, width, 600))
+  const paths = ['src/b/two.ts', 'src/a/one.ts', 'README.md', 'src/a/one.test.ts']
+  const changes = { repo: true, base: 'uncommitted', ref: 'abc', files: paths.map((path) => ({ path, change: 'modified', additions: 1, deletions: 1 })), additions: 4, deletions: 4, untracked: ['src/a/new.ts'], bases: [{ base: 'uncommitted' }] }
+  const machine = fakeMachine({ extensions: [{ name: 'git', version: '2.6.0' }], methods: {
+    [DIFF]: () => changes,
+    [PATCHES]: (params: { files: { path: string }[] }) => ({ patches: params.files.map(({ path }) => ({ patch: `@@ -1 +1 @@\n-${path}\n+${path}!`, ...(path.includes('new') ? { additions: 6 } : {}) })) }),
+  } as never })
+  ui = await mountUi({ extensions: [gitUi], machines: [machine] })
+  let pane = await ui.render({ pane: { kind: 'diff', id: 'changes' } })
+  await ui.until(() => $$('.diffs-file').length === 5, 'the files listed', 20_000)
+  const toggle = () => $('.diffs-folders-toggle')!
+  const listed = () => $$('.diffs-file__path').map((r) => r.getAttribute('title'))
+  const names = () => $$('.diffs-folders__name').map((r) => r.textContent)
+  const order = listed()
+  const view = $('.diffs')
+  // Closed until asked for, however many files.
+  expect($('.diffs-folders')).toBeNull()
+  expect(toggle().getAttribute('aria-pressed')).toBe('false')
+
+  toggle().focus()
+  toggle().click()
+  await ui.until(() => Boolean($('.diffs-folders.is-picker')), 'the picker')
+  expect(names()).toEqual(['src', 'a', 'new.ts', 'one.test.ts', 'one.ts', 'b', 'two.ts', 'README.md'])
+  await ui.key('escape')
+  await ui.until(() => !$('.diffs-folders'), 'closed by Escape')
+  expect(document.activeElement).toBe(toggle())
+  // A test picked: shown, its folded diff too, the picker closed; the diffs in their order, the same view of them.
+  toggle().click()
+  await ui.until(() => Boolean($('.diffs-folders')), 'the picker again')
+  expect(row('src/a/one.test.ts')!.hasAttribute('data-open')).toBe(false)
+  $$('.diffs-folders__row').find((r) => r.textContent!.includes('one.test.ts'))!.click()
+  await ui.until(() => !$('.diffs-folders') && row('src/a/one.test.ts')!.hasAttribute('data-open'), 'the test shown')
+  expect(document.activeElement).toBe($('.diffs'))
+  expect(listed()).toEqual(order)
+  expect($('.diffs')).toBe(view)
+
+  // Wide: closed still (the picker is nothing kept), then kept from pane to pane.
+  await pane.unmount()
+  width = 900
+  pane = await ui.render({ pane: { kind: 'diff', id: 'wide' } })
+  await ui.until(() => $$('.diffs-file').length === 5, 'the files listed in a wide pane', 20_000)
+  expect($('.diffs-folders')).toBeNull()
+  toggle().click()
+  await ui.until(() => Boolean($('.diffs-folders:not(.is-picker)')), 'beside the diffs')
+  $$('.diffs-folders__row').find((r) => r.textContent!.includes('README.md'))!.click()
+  await ui.until(() => $('.diffs-folders__row[aria-selected="true"]')?.textContent?.includes('README.md') ?? false, 'the file gone to marked')
+  await pane.unmount()
+  pane = await ui.render({ pane: { kind: 'diff', id: 'other' } })
+  await ui.until(() => Boolean($('.diffs-folders:not(.is-picker)')), 'kept', 20_000)
+  await pane.unmount()
+  width = 524
+  await ui.render({ pane: { kind: 'diff', id: 'narrow' } })
+  await ui.until(() => $$('.diffs-file').length === 5, 'the files listed in a narrow pane', 20_000)
+  expect($('.diffs-folders')).toBeNull()
+})
+
 it('wraps long lines from Wrap lines in its header, remembered as the app\'s setting', { timeout: 60_000 }, async () => {
   const long = `${'word '.repeat(80)}end`
   const changes = { repo: true, base: 'uncommitted', ref: 'abc', files: [{ path: 'long.txt', change: 'modified', additions: 1, deletions: 1 }], additions: 1, deletions: 1, untracked: [], bases: [{ base: 'uncommitted' }] }
