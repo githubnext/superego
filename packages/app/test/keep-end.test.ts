@@ -18,6 +18,7 @@ function scroller() {
   const el = {
     scrollHeight: 600,
     clientHeight: 600,
+    style: { overflowAnchor: '' },
     get scrollTop() { return top = Math.min(top, el.scrollHeight - el.clientHeight) },
     set scrollTop(to: number) { top = Math.max(0, Math.min(to, el.scrollHeight - el.clientHeight)) },
   }
@@ -144,6 +145,38 @@ it('follows again only once scrolled back to its end, which may have moved on si
   expect(keep.pinned).toBe(true)
   keep.resized()
   expect(fromEnd(el)).toBe(0)
+})
+
+it("leaves its place to the browser's anchoring only while it isn't followed", () => {
+  const { el, keep, grow, scroll } = landed()
+  const anchored = () => el.style.overflowAnchor === 'auto'
+  expect(anchored()).toBe(false)
+  scroll(-60)
+  expect(anchored()).toBe(true)
+  scroll(60)
+  expect(anchored()).toBe(false)
+  keep.release()
+  expect(anchored()).toBe(true)
+  keep.rejoin()
+  expect(anchored()).toBe(false)
+  scroll(-60)
+  keep.toEnd()
+  expect(anchored()).toBe(false)
+  grow(3_020)
+  expect(anchored()).toBe(false)
+})
+
+it('scrolled up a little, moved down by the browser with what grew above: not back at its end', () => {
+  for (const heard of ['scrolled', 'resized'] as const) {
+    const { el, keep, scroll } = landed()
+    scroll(-60)
+    el.scrollHeight += 300
+    el.scrollTop += 300
+    keep[heard]()
+    keep.scrolled()
+    expect(keep.pinned).toBe(false)
+    expect(fromEnd(el)).toBe(60)
+  }
 })
 
 it("shrinking isn't scrolling up, nor back to its end", () => {

@@ -9,6 +9,9 @@
 // there, the user scrolled up, however little and by whatever means (wheel, touch, keys, the scrollbar), and it's
 // followed no more until it's scrolled back down to its end, or taken there (Jump to bottom, a message sent). A
 // browser's own smooth scroll can't be told from the user's, and swallows a small scroll up made while it runs.
+//
+// Scrolled up, the browser keeps what's being read where it is (its scroll anchoring) as things above it change size, a
+// picture loading, say. Followed, that's off: it would fight the moves to the end.
 
 /** How close to its end is at it (px): heights are rounded, places in them aren't. */
 const AT_END = 1
@@ -21,7 +24,7 @@ const GLIDE_EASE_MS = 80
 export const LAND_MS = 500
 export const LAND_MAX_MS = 2_000
 
-export type Scroller = Pick<HTMLElement, 'scrollTop' | 'scrollHeight' | 'clientHeight'>
+export type Scroller = Pick<HTMLElement, 'scrollTop' | 'scrollHeight' | 'clientHeight'> & { style: Pick<CSSStyleDeclaration, 'overflowAnchor'> }
 
 export type EndKeeper = {
   /** Following its end: not scrolled up since it was last there. */
@@ -44,7 +47,10 @@ export type EndKeeper = {
 }
 
 export function endKeeper(el: Scroller, { motion }: { motion(): boolean }): EndKeeper {
-  let pinned = true
+  let pinned!: boolean
+  /** Whether it's followed, and so who keeps its place: this, or the browser. */
+  const pin = (to: boolean) => { pinned = to; el.style.overflowAnchor = to ? 'none' : 'auto' }
+  pin(true)
   let landed = false
   let drawn = false
   let settle: ReturnType<typeof setTimeout> | undefined
@@ -70,7 +76,7 @@ export function endKeeper(el: Scroller, { motion }: { motion(): boolean }): EndK
     }
     gliding = requestAnimationFrame(step)
   }
-  const release = () => { pinned = false; halt() }
+  const release = () => { pin(false); halt() }
   /**
    * Where it is now, laid out as it is now: a scroll or a resize, whichever is heard first. Its end moving up takes it
    * along (its viewport growing, by as much, though more has come in under it by then), and pulled past it (touch) it
@@ -106,21 +112,22 @@ export function endKeeper(el: Scroller, { motion }: { motion(): boolean }): EndK
       else { halt(); put(end) }
     },
     scrolled() {
-      // Scrolled down to its end as it was last drawn: more may be in under it since.
+      // Scrolled down to its end, or to where that was last drawn: more may be in under it since. Past there but short of
+      // its end, the browser moved it, with what grew above it.
       const from = last, drawn = end
       look()
-      if (last > from && last >= Math.min(drawn, end) - AT_END) pinned = true
+      if (last > from && (end - last <= AT_END || Math.abs(last - drawn) <= AT_END)) pin(true)
     },
     toEnd() {
       look()
-      pinned = true
+      pin(true)
       if (motion()) glide()
       else put(end)
     },
     release,
     rejoin() {
       look()
-      if (end - last <= AT_END) pinned = true
+      if (end - last <= AT_END) pin(true)
     },
     stop() { clearTimeout(settle); clearTimeout(latest); halt() },
   }

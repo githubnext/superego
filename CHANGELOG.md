@@ -25,6 +25,7 @@
 - The Terminal pane opens fish right away, instead of after 10 seconds with a warning about Primary Device Attributes. A terminal open in two windows no longer types a program’s answer twice.
 - A pane that a machine and this window run different versions of no longer disappears: it says both versions and which side to update. The Terminal pane needs the new version on both sides. Updating a machine restarts its daemon, which ends the shells in its terminals.
 - Scroll up even a little while an agent streams and the thread stays where you put it. Scroll back to the bottom, or send a message, to follow again.
+- Scrolled up in a thread, what you're reading stays put as pictures load above it. On iPhone and iPad this needs iOS 27.
 - Antigravity shows a Superego tool it ran without reporting it right away, not only once the turn ends.
 - Lead's board no longer closes itself just after a Lead starts its first lane.
 - In iPad portrait, scrolling panes and Thread start nearly full width and scroll together unless you pin Thread.

@@ -1,11 +1,11 @@
 // The window as a session: reloaded as it was left, nothing of the page before left listening; a thread finishing while
 // the window is away notifies and counts on the app icon; ⌘. to it; a second window (⌘⇧N); archived and Superego's threads;
 // the focus drawn in every column, a terminal, attachments, a long thread paged in, and suggestions.
-import { BrowserWindow, app } from 'electron'
+import { BrowserWindow, app, nativeImage } from 'electron'
 import { createServer } from 'node:http'
-import { mkdirSync, readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { MOD } from '../harness.mjs'
-import { asProject, clickInto, home, openRow, pageAt, row, sidebarCollapsed, sidebarOpen } from './common.mjs'
+import { asProject, clickInto, home, openRow, pageAt, picture, row, sidebarCollapsed, sidebarOpen } from './common.mjs'
 
 export default async function session(t, s) {
   // The window as it was left, after a reload: the same thread selected, its unsent draft still there.
@@ -403,6 +403,32 @@ export default async function session(t, s) {
   await openRow(t, 'elsewhere')
   await t.until(`document.querySelector('.thread__title')?.textContent === 'elsewhere'`, 'away to another thread')
   await landing('the long thread switched back to')
+
+  // Scrolled up, what's being read moves only as far as it was scrolled: a picture above, read as it comes near and
+  // taller than the room kept for it, doesn't push it down.
+  writeFileSync(`${elsewhere}/tall.png`, picture(nativeImage, 600, 900, 40))
+  const pictured = (await t.call('thread.start', { cwd: elsewhere, title: 'pictured' })).id
+  for (const text of ['![tall](tall.png)', Array.from({ length: 26 }, (_, i) => `below ${i}`).join('\n\n')]) {
+    await t.call('thread.send', { thread: pictured, text })
+    await t.until(`window.superego.call('local', 'thread.list', {}).then((l) => l.find((t) => t.id === '${pictured}').status.state === 'done')`, 'a turn of the pictured thread')
+  }
+  await openRow(t, 'pictured')
+  const frame = `[...${scroller}.querySelectorAll('.image-frame')].at(-1)`
+  const reading = `[...${scroller}.querySelectorAll('p')].findLast((p) => p.textContent === 'below 25')`
+  const places = () => t.run(`(() => { const top = ${scroller}.getBoundingClientRect().top, f = ${frame}.getBoundingClientRect(); return { above: top - f.bottom, height: f.height, reading: ${reading}.getBoundingClientRect().top } })()`)
+  await t.until(`Boolean(${frame} && ${reading}) && (() => { const el = ${scroller}; return el.scrollHeight - el.scrollTop - el.clientHeight <= 1 })()`, 'the pictured thread, at its end')
+  await t.settled()
+  const opened = await places()
+  await t.check(`${frame}.matches('.is-loading:not(.is-asked)')`, 'the picture above read before it was near')
+  // To 400px short of it: near enough to be read (within a screenful), still out of sight. One turn of the wheel goes no
+  // further than a screenful.
+  const by = Math.round(opened.above - 400)
+  await wheelTo(-by)
+  await t.until(`${frame}.matches('.is-ready')`, 'the picture above, read as it came near')
+  await t.settled()
+  const read = await places()
+  if (read.height - opened.height < 100) t.fail(`the picture took no more room once read: ${opened.height} to ${read.height}`)
+  if (Math.abs(read.reading - opened.reading - by) > 2) t.fail(`scrolled up ${by}px with a picture read above, what's being read moved ${read.reading - opened.reading}px`)
 
   // Suggestions: numbered over the composer once the agent has answered (the echo model echoes them back from the
   // message). ⌃n (Alt+n off macOS) sends the one with that number, from the thread as from the prompt; a number past them does nothing.
