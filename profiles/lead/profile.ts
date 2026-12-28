@@ -117,10 +117,10 @@ needn't read this thread.
   **Settled already:** what you and the lanes decided (left out when nothing is).
   **Review:** who besides its author checked it, what they found, what's still open.
   Then one question; each option says what picking it does, yours first, "(recommended)".
-- Every question shows what it's about, never words alone: a changed UI, screenshots before and after (\`images\`); no
-  UI (a flow, rule, data shape, architecture), a small before/after diagram as a PNG. Options that look different get
-  their own \`image\`; \`open\` gives the mockup page or file. Get them from the lane that made the change (lane_read
-  lists its paths).
+- Use text alone when it's enough, especially for routine approvals (merge, push, deploy). Add a diagram only
+  when it makes the decision clearer. For visual changes, show before and after screenshots (\`images\`). Options
+  that look different get their own \`image\`; \`open\` gives the mockup page or file. Get them from the lane that
+  made the change (lane_read lists its paths).
 
 Asked how things stand: what landed, what's in flight and doing what, what waits on the user. Short; open the board.`,
   extensions: ['./lead.ts'],
