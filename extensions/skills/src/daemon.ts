@@ -24,7 +24,13 @@ export function skillsExtension({ own = [] }: SkillsOptions = {}): DaemonExtensi
     ...about,
     setup(superego) {
       const dir = join(superego.agentsDir, 'skills')
-      const skills = (cwd?: string) => listSkills(dir, own, cwd)
+      // Told once each, not at every turn and word that lists them.
+      const told = new Set<string>()
+      const skills = (cwd?: string) => listSkills(dir, own, cwd, (problem) => {
+        if (told.has(problem)) return
+        told.add(problem)
+        superego.problem(problem)
+      })
       superego.agent(defineExtension({ name: 'skills', sections: [section('skills', async ({ env }) => skillsPrompt(await skills(env?.cwd)))] }))
       // Named skills go after the message's own content, in the order it names them.
       superego.beforeSend(async ({ thread, text, content }) => {

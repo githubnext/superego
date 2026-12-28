@@ -8,7 +8,7 @@ import { about, LIST, type SkillInfo } from './shared.ts'
 
 /**
  * The skills for work in the composer's folder, read as a word is begun (its trigger alone) and filtered as it grows,
- * as the daemon reads every SKILL.md to list them.
+ * as the daemon looks at every SKILL.md to list them.
  */
 let listed: { key: string; skills: Promise<SkillInfo[]> } | undefined
 const skillsFor = ({ machine, cwd }: ComposerWhere, { start, query }: { start: number; query: string }) => {

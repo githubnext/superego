@@ -2,7 +2,7 @@
 // folder with a SKILL.md (its name and description in front matter, its instructions below). The agent sees the skills'
 // names and descriptions and reads one when it fits; a message that names one with `$name` or `/skill:name` brings that
 // skill's instructions along with it.
-import { readdir, readFile } from 'node:fs/promises'
+import { open, readdir, readFile, stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { projectFolders, trusted } from '@superegotools/daemon'
 import { quote } from './shared.ts'
@@ -37,37 +37,65 @@ export function frontMatter(source: string): { data: Record<string, string>; bod
   return { data, body: source.slice(match[0].length) }
 }
 
-/** The folders in a skills folder, each a skill's if it has a SKILL.md; none when it isn't there. */
-const foldersIn = async (dir: string) =>
-  (await readdir(dir).catch(() => [] as string[])).filter((name) => !name.startsWith('.')).map((name) => join(dir, name))
+/** Told of a skill or a folder of them that's there and can't be read. */
+type Problem = (problem: string) => void
+/** What to catch reading `path` with: nothing there is no skill, anything else is told. */
+const unread = (path: string, problem: Problem) => (error: NodeJS.ErrnoException) => {
+  if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') problem(`Skills: ${path} can't be read: ${error.message}`)
+}
 
-/**
- * The project's own, for work in `cwd`: in `.agents/skills` from there up to its top, nearest first, and only what no
- * one but the user could have put there, as its `AGENTS.md` files are (the daemon's project-files.ts).
- */
-async function projectSkills(cwd: string): Promise<string[]> {
-  const dirs = projectFolders(cwd).map((dir) => join(dir, '.agents')).filter((agents) => trusted(agents) && trusted(join(agents, 'skills')))
-  const folders = (await Promise.all(dirs.map((agents) => foldersIn(join(agents, 'skills'))))).flat()
-  return folders.filter((folder) => trusted(folder) && trusted(join(folder, 'SKILL.md')))
+/** The folders in a skills folder, each a skill's if it has a SKILL.md. */
+const foldersIn = async (dir: string, problem: Problem) =>
+  (await readdir(dir).catch(unread(dir, problem)) ?? []).filter((name) => !name.startsWith('.')).map((name) => join(dir, name))
+
+/** The most a skill's front matter may take: what an `AGENTS.md` may. */
+const FRONT_MATTER_MOST = 256 * 1024
+const CHUNK = 8 * 1024
+
+/** The start of a SKILL.md, to the end of its front matter: a list needs no more of it, however long the rest. */
+async function headOf(path: string): Promise<string> {
+  const file = await open(path)
+  try {
+    let head = Buffer.alloc(0)
+    while (head.length < FRONT_MATTER_MOST) {
+      const { bytesRead, buffer } = await file.read(Buffer.alloc(CHUNK), 0, CHUNK)
+      head = Buffer.concat([head, buffer.subarray(0, bytesRead)])
+      const text = head.toString()
+      if (!bytesRead || !/^---\r?\n/.test(text) || /\n---[ \t]*\r?\n/.test(text)) return text
+    }
+    throw new Error(`its front matter doesn't end within ${FRONT_MATTER_MOST / 1024} KB`)
+  } finally {
+    await file.close()
+  }
 }
 
 /**
- * The skills for work in `cwd`: its project's (none without it), then those in `dir` (`<dir>/<folder>/SKILL.md`), then
- * those in `own` (each a skill's folder), by name; the first of a name wins. A folder without a SKILL.md isn't one.
+ * The skills for work in `cwd`: its project's (none without it), in `.agents/skills` from there up to its top, nearest
+ * first; then those in `dir` (`<dir>/<folder>/SKILL.md`); then those in `own` (each a skill's folder). By name, the first
+ * of a name wins. A folder without a SKILL.md isn't one. The project's are only what no one but the user could have put
+ * there, as its `AGENTS.md` files are (the daemon's project-files.ts). Read one at a time, however many there are.
  */
-export async function listSkills(dir: string, own: string[] = [], cwd?: string): Promise<Skill[]> {
-  const folders = [...cwd ? await projectSkills(cwd) : [], ...await foldersIn(dir), ...own]
-  const skills = await Promise.all(folders.map(async (folder): Promise<Skill | undefined> => {
-    const path = join(folder, 'SKILL.md')
-    const source = await readFile(path, 'utf8').catch(() => undefined)
-    if (source === undefined) return undefined
-    const { data } = frontMatter(source)
-    const name = (data.name || basename(folder)).trim()
-    if (!/^[\w][\w.-]*$/.test(name)) return undefined
-    return { name, description: data.description ?? '', path, manual: data['disable-model-invocation'] === 'true' }
-  }))
+export async function listSkills(dir: string, own: string[] = [], cwd?: string, problem: Problem = console.error): Promise<Skill[]> {
+  const folders: { folder: string; project?: true }[] = []
+  for (const root of cwd ? projectFolders(cwd) : []) {
+    const agents = join(root, '.agents')
+    const found = await foldersIn(join(agents, 'skills'), problem)
+    if (found.length && trusted(agents) && trusted(join(agents, 'skills'))) folders.push(...found.map((folder) => ({ folder, project: true as const })))
+  }
+  for (const folder of [...await foldersIn(dir, problem), ...own]) folders.push({ folder })
   const byName = new Map<string, Skill>()
-  for (const skill of skills) if (skill && !byName.has(skill.name)) byName.set(skill.name, skill)
+  for (const { folder, project } of folders) {
+    const path = join(folder, 'SKILL.md')
+    // A regular file alone: opening a pipe waits for someone to write it.
+    const info = await stat(path).catch(unread(path, problem))
+    if (!info?.isFile() || (project && !(trusted(folder) && trusted(path)))) continue
+    const head = await headOf(path).catch(unread(path, problem))
+    if (head === undefined) continue
+    const { data } = frontMatter(head)
+    const name = (data.name || basename(folder)).trim()
+    if (!/^[\w][\w.-]*$/.test(name) || byName.has(name)) continue
+    byName.set(name, { name, description: data.description ?? '', path, manual: data['disable-model-invocation'] === 'true' })
+  }
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name))
 }
 
