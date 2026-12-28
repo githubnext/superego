@@ -53,7 +53,7 @@ describe('until it is grouped', () => {
   type Shown = { data?: IntentsAnswer; error?: Error; loading?: boolean; grouping?: boolean; moved?: boolean; model?: string; direction?: 'cards' | 'outline' }
   const shown = async ({ data, error, loading = false, grouping = false, moved, model, direction = 'cards' }: Shown) => {
     const onGroup = vi.fn()
-    await draw(h(IntentDiff, { direction, data, error, loading, grouping, moved, model, onGroup, children: raw }))
+    await draw(h(IntentDiff, { machine: 'local', direction, data, error, loading, grouping, moved, model, onGroup, children: raw }))
     return onGroup
   }
   const line = () => container!.querySelector('.intents-line')?.textContent
@@ -62,12 +62,17 @@ describe('until it is grouped', () => {
   it('says what grouping does before spending anything, the model asked only on Group by intent', async () => {
     const onGroup = await shown({ data: { state: 'ungrouped', diff }, model: 'claude-opus-4-5' })
     expect(intro()!.textContent).toBe("Read these changes by intent"
-      + "The thread's model reads the diff and sorts its hunks into a few groups by what each part is for, in an order to review them. Every line stays as it is."
+      + "A model reads the diff and sorts its hunks into a few groups by what each part is for, in an order to review them. Every line stays as it is."
       + 'Group by intentRuns claude-opus-4-5 once on this diff.')
     expect(container!.querySelector('.raw')).toBeNull()
     expect(onGroup).not.toHaveBeenCalled()
     await click(container!.querySelector('.intents-intro__go'))
     expect(onGroup).toHaveBeenCalledOnce()
+  })
+
+  it("names the model the daemon says it'd ask, over the thread's", async () => {
+    await shown({ data: { state: 'ungrouped', diff, model: 'openai/gpt-5.4-mini' }, model: 'Gemini 4 Neon' })
+    expect(container!.querySelector('.intents-intro__model')!.textContent).toBe('Runs openai/gpt-5.4-mini once on this diff.')
   })
 
   it('says when the changes moved on since they were grouped, to group again', async () => {

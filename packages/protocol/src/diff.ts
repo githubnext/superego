@@ -59,8 +59,9 @@ export const hunksOfDiff = (files: readonly DiffFile[]): DiffHunk[] => files.fla
 /**
  * What a diff's grouping by intent answers (git's `git.intents`, github's `github.intents`): the diff it grouped, and its
  * hunks' groups (`model`: which wrote them; `cached`: kept from before). `ungrouped`: nothing kept for this diff, and
- * the model is asked only when the user says so (`group: true`), its tokens theirs to spend.
+ * the model is asked only when the user says so (`group: true`), its tokens theirs to spend: `model`, which it would be,
+ * or `unavailable`, why there's none (neither, from a daemon before API 5.101).
  */
 export type IntentsAnswer =
   | { state: 'grouped'; diff: string; intents: Intent[]; model: string; cached: boolean }
-  | { state: 'ungrouped'; diff: string }
+  | { state: 'ungrouped'; diff: string; model?: string; unavailable?: string }

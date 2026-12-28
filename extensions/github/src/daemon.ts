@@ -15,7 +15,7 @@ import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
 import { arr, union, bool, int, lit, obj, opt, str } from '@earendil-works/pi-schema'
-import { defineAction, defineDaemonExtension, intentGrouper, intentModel } from '@superegotools/daemon'
+import { defineAction, defineDaemonExtension, intentGrouper } from '@superegotools/daemon'
 import { RpcError, type IntentsAnswer, type NoticeAction, type ThreadInfo } from '@superegotools/protocol'
 import { ACTIVITY, ACTIVITY_NOTICE, BROWSE, choices, FOLLOW, INSPECT, LOG, type Detail } from './activity.ts'
 import * as activity from './activity-gh.ts'
@@ -1003,7 +1003,7 @@ export function githubExtension(options: GithubOptions = {}) {
       }, { params: obj({ url: str(), head: str(), chunk: int({ minimum: 0 }), asked: opt(bool()) }) })
 
       // A pull request's diff by intent: fetched whole (once at a time), grouped by the thread's model, kept by the diff.
-      const intents = intentGrouper({ complete: (request) => superego.complete(request), dir: superego.dir })
+      const intents = intentGrouper({ complete: (request) => superego.complete(request), completeModel: (request) => superego.completeModel(request), dir: superego.dir })
       superego.method(INTENTS, async ({ url, thread: id, group }): Promise<IntentsAnswer> => {
         const ref = parsePr(url)
         if (!ref) throw new RpcError('invalid', `Not a pull request's URL: ${url}`)
@@ -1013,7 +1013,7 @@ export function githubExtension(options: GithubOptions = {}) {
           return counted(ref.host, fetchDiff(gh, ref, signal))
         })
         return intents.group({
-          diff, model: intentModel(thread), ...(id ? { thread: id } : {}),
+          diff, ...(thread ? { thread } : {}),
           group: group === true, signal,
         })
       }, { params: obj({ url: str(), thread: opt(str()), group: opt(bool()) }) })

@@ -5,7 +5,7 @@
 // large diffs until asked for. Its +N −N is the core files' (`DiffSizeStat`): the tests, lockfiles and generated files
 // listed are counted apart. Unresolved review comments sit at their lines. What fails says so where it belongs: the
 // list's, above it; a file's, on its row, with Retry. With the `diff.intents` setting on, its bar toggles By file ↔ By
-// intent: the pull request's whole diff, grouped by the thread's model and drawn as the setting says (cards, or an
+// intent: the pull request's whole diff, grouped by a model and drawn as the setting says (cards, or an
 // outline beside it), once the user says to group it.
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { call, DiffSizeStat, diffSize, has, Markdown, PaneMessage, secondary, type DiffSize, type MachineEntry, type ThreadInfo } from '@superegotools/app/ui'
@@ -115,7 +115,7 @@ export function FilesTab({ machine: entry, thread, pr }: { machine: MachineEntry
   const offered = mode !== 'off' && has(entry, 'ext:github@^1.3')
   const [chosen, setChosen] = useState<DiffView>('files')
   const view: DiffView = offered ? chosen : 'files'
-  const intents = useIntents(machine, INTENTS, { url: pr.url, thread: thread.id }, { enabled: view === 'intents', refresh: pr.head })
+  const intents = useIntents(machine, INTENTS, { url: pr.url, thread: thread.id }, { enabled: view === 'intents', refresh: [pr.head, thread.model] })
   useEffect(() => {
     source.resume()
     if (source.head === undefined) void source.loadMore()
@@ -148,7 +148,7 @@ export function FilesTab({ machine: entry, thread, pr }: { machine: MachineEntry
         </div>
       )}
       {view === 'intents' && mode !== 'off' && source.diffs.files.length > 0
-        ? <IntentDiff direction={mode} data={intents.data} error={intents.error} loading={intents.loading} grouping={intents.grouping} moved={intents.moved} model={thread.model} onGroup={intents.group}>{list}</IntentDiff>
+        ? <IntentDiff machine={machine} direction={mode} data={intents.data} error={intents.error} loading={intents.loading} grouping={intents.grouping} moved={intents.moved} model={thread.model} onGroup={intents.group}>{list}</IntentDiff>
         : list}
     </div>
   )

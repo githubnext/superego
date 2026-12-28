@@ -11,7 +11,7 @@ export type {
   ThreadDraft, OutgoingMessage, MessageBlock, SendTransform, MentionResolve, MentionTarget, ThreadNotice, WakeBudget, Woken, StatusContribution, ArchiveNote, ArchiveNotes, AuthFlow, AuthFlowEvent, RunRecord, ToolCallRecord, ThreadActivity, SettingsSection, ExtensionProvider, ProviderSignIn, MachineDraft, MachinePatch,
   GitFetched, GitMirror, GitPlaces,
   Brought, JobChoice, JobHandle, JobQuestion, MachineArchive, MachineClaim, MachineKind, MachineOwner, MachineQuestion, MachineStands, OwnerCall, PlaceDescription, PlaceOffer, PlaceOutline, PlaceQuery, PlaceSpec, PlaceStart, Slept, Stopped, ThreadCopy, ThreadEnded,
-  Completion, CompletionRequest, CompletionTier,
+  Completion, CompletionModelRequest, CompletionRequest, CompletionTier,
 } from './extension.ts'
 export type { DaemonContext } from './host.ts'
 export type { BadJsonFile, JsonFile, JsonFileOptions } from './json-file.ts'

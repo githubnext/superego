@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { hunksOfDiff, parseDiff, RpcError } from '@superegotools/protocol'
-import { checkIntents, HUNK_LINES, IntentCache, intentGrouper, intentModel, intentRequest, PROMPT_CHARS } from '../src/intents.ts'
-import type { Completion, CompletionRequest } from '../src/complete.ts'
+import { checkIntents, HUNK_LINES, IntentCache, intentGrouper, intentRequest, PROMPT_CHARS } from '../src/intents.ts'
+import type { Completion, CompletionModelRequest, CompletionRequest } from '../src/complete.ts'
 
 /** A file's diff of `hunks` hunks, each `lines` added lines long. */
 const fileDiff = (path: string, hunks: number, lines = 2) => [
@@ -150,40 +150,39 @@ describe('grouping a diff', () => {
   beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'intents-')) })
   afterEach(async () => { await rm(dir, { recursive: true, force: true }) })
   const model = (text: string) => vi.fn(async (_request: CompletionRequest): Promise<Completion> => ({ text, model: 'anthropic/claude-haiku', truncated: false }))
+  /** A grouper whose pick is `picked()`, asking `complete`. */
+  const grouping = (complete: (request: CompletionRequest) => Promise<Completion>, picked = async (_request: CompletionModelRequest) => 'anthropic/claude-haiku') => intentGrouper({ complete, completeModel: picked, dir })
   const groups = JSON.stringify([{ title: 'Parse hunks', why: 'Named.', hunks: ['f0h0', 'f0h1', 'f2h0'] }, { title: 'Draw them', why: 'Shown.', hunks: ['f1h0'] }])
 
   it("asks the thread's own model once, then answers from what it kept", async () => {
     const complete = model(groups)
-    const grouper = intentGrouper({ complete, dir })
-    const first = await grouper.group({ diff, model: 'm', thread: 't1', group: true })
+    const grouper = grouping(complete)
+    const first = await grouper.group({ diff, thread: { id: 't1' }, group: true })
     expect(first).toMatchObject({ state: 'grouped', diff, model: 'anthropic/claude-haiku', cached: false })
     expect(first.state === 'grouped' && first.intents.map((g) => g.title)).toEqual(['Parse hunks', 'Draw them'])
     expect(complete).toHaveBeenCalledTimes(1)
     expect(complete.mock.calls[0]![0]).toMatchObject({ thread: 't1', tier: 'thread' })
-    expect(await grouper.group({ diff, model: 'm', thread: 't1' })).toMatchObject({ state: 'grouped', cached: true })
-    // Another model is another grouping.
-    await grouper.group({ diff, model: 'other', thread: 't1', group: true })
-    expect(complete).toHaveBeenCalledTimes(2)
+    expect(await grouper.group({ diff, thread: { id: 't1' } })).toMatchObject({ state: 'grouped', cached: true })
     // And kept across restarts, on disk.
     const again = model('[]')
-    expect(await intentGrouper({ complete: again, dir }).group({ diff, model: 'm' })).toMatchObject({ state: 'grouped', cached: true })
+    expect(await grouping(again).group({ diff })).toMatchObject({ state: 'grouped', cached: true })
     expect(again).not.toHaveBeenCalled()
   })
 
   it("never asks the model unless the user says to group; what's kept answers either way", async () => {
     const complete = model(groups)
-    const grouper = intentGrouper({ complete, dir })
-    expect(await grouper.group({ diff, model: 'm' })).toEqual({ state: 'ungrouped', diff })
+    const grouper = grouping(complete)
+    expect(await grouper.group({ diff })).toEqual({ state: 'ungrouped', diff, model: 'anthropic/claude-haiku' })
     expect(complete).not.toHaveBeenCalled()
-    expect(await grouper.group({ diff, model: 'm', group: true })).toMatchObject({ state: 'grouped', cached: false })
-    expect(await grouper.group({ diff, model: 'm' })).toMatchObject({ state: 'grouped', cached: true })
+    expect(await grouper.group({ diff, group: true })).toMatchObject({ state: 'grouped', cached: false })
+    expect(await grouper.group({ diff })).toMatchObject({ state: 'grouped', cached: true })
     expect(complete).toHaveBeenCalledTimes(1)
   })
 
   it('asks once for a diff asked for twice meanwhile', async () => {
     const complete = model(groups)
-    const grouper = intentGrouper({ complete, dir })
-    const [a, b, c] = await Promise.all([grouper.group({ diff, model: 'm', group: true }), grouper.group({ diff, model: 'm', group: true }), grouper.group({ diff, model: 'm' })])
+    const grouper = grouping(complete)
+    const [a, b, c] = await Promise.all([grouper.group({ diff, group: true }), grouper.group({ diff, group: true }), grouper.group({ diff })])
     expect(a).toEqual(b)
     // Looked at meanwhile without asking, it's the grouping under way.
     expect(c).toEqual(a)
@@ -192,7 +191,7 @@ describe('grouping a diff', () => {
 
   it('answers a look meanwhile with the grouping under way, though its read of what was kept comes back first', async () => {
     const complete = model(groups)
-    const grouper = intentGrouper({ complete, dir })
+    const grouper = grouping(complete)
     // The first read slow (a busy disk), the rest at once: the look's read is back before the grouping's.
     const read = grouper.cache.get.bind(grouper.cache)
     let first = true
@@ -200,7 +199,7 @@ describe('grouping a diff', () => {
       if (first) { first = false; await new Promise((done) => setTimeout(done, 50)) }
       return read(key)
     })
-    const [a, c] = await Promise.all([grouper.group({ diff, model: 'm', group: true }), grouper.group({ diff, model: 'm' })])
+    const [a, c] = await Promise.all([grouper.group({ diff, group: true }), grouper.group({ diff })])
     expect(a).toMatchObject({ state: 'grouped', cached: false })
     expect(c).toEqual(a)
     expect(complete).toHaveBeenCalledTimes(1)
@@ -208,14 +207,41 @@ describe('grouping a diff', () => {
 
   it('asks nothing of an empty diff, and says why a cut-off answer failed', async () => {
     const complete = model(groups)
-    expect(await intentGrouper({ complete, dir }).group({ diff: '', model: 'm', group: true })).toEqual({ state: 'grouped', diff: '', intents: [], model: '', cached: false })
+    expect(await grouping(complete).group({ diff: '', group: true })).toEqual({ state: 'grouped', diff: '', intents: [], model: '', cached: false })
     expect(complete).not.toHaveBeenCalled()
     const cut = vi.fn(async (): Promise<Completion> => ({ text: '[{"title":"Pa', model: 'x/y', truncated: true }))
-    await expect(intentGrouper({ complete: cut, dir }).group({ diff, model: 'm', group: true })).rejects.toThrow('x/y ran out of room grouping 4 hunks')
+    await expect(grouping(cut).group({ diff, group: true })).rejects.toThrow('x/y ran out of room grouping 4 hunks')
   })
 
-  it("keys by the thread's model, else the machine's default", () => {
-    expect(intentModel({ provider: 'anthropic', model: 'claude-opus' })).toBe('anthropic/claude-opus')
-    expect(intentModel(undefined)).toBe('default')
+  it("asks for another kind of agent's thread on the Quick model, picked and asked alike", async () => {
+    const complete = model(groups)
+    const picked = vi.fn(async (_request: CompletionModelRequest) => 'anthropic/claude-haiku')
+    const thread = { id: 't1', agent: { kind: 'claude-agent', title: 'Claude Agent' } }
+    await grouping(complete, picked).group({ diff, thread, group: true })
+    expect(picked.mock.calls).toEqual([[{ thread: 't1', tier: 'quick' }]])
+    expect(complete.mock.calls[0]![0]).toMatchObject({ thread: 't1', tier: 'quick', maxTokens: 4000, timeout: 180_000 })
+  })
+
+  it('keeps a grouping by the model that wrote it, though the choice changes as it is asked', async () => {
+    let now = 'openai/gpt-5.4-mini'
+    const complete = model(groups)
+    const grouper = grouping(complete, async () => now)
+    expect(await grouper.group({ diff })).toEqual({ state: 'ungrouped', diff, model: 'openai/gpt-5.4-mini' })
+    expect(await grouper.group({ diff, group: true })).toMatchObject({ state: 'grouped', model: 'anthropic/claude-haiku' })
+    expect(await grouper.group({ diff })).toMatchObject({ state: 'ungrouped' })
+    now = 'anthropic/claude-haiku'
+    expect(await grouper.group({ diff })).toMatchObject({ state: 'grouped', cached: true })
+    expect(complete).toHaveBeenCalledTimes(1)
+  })
+
+  it('says why no model can group before it is asked to, and fails so once it is; any other failure is one either way', async () => {
+    const complete = model(groups)
+    const none = grouping(complete, async () => { throw new RpcError('no_model', 'Claude Agent threads need a Quick model for this') })
+    expect(await none.group({ diff })).toEqual({ state: 'ungrouped', diff, unavailable: 'Claude Agent threads need a Quick model for this' })
+    await expect(none.group({ diff, group: true })).rejects.toMatchObject({ kind: 'no_model' })
+    // Nothing to group needs no model.
+    expect(await none.group({ diff: '' })).toMatchObject({ state: 'grouped', intents: [] })
+    await expect(grouping(complete, async () => { throw new RpcError('not_found', 'No thread t1') }).group({ diff })).rejects.toMatchObject({ kind: 'not_found' })
+    expect(complete).not.toHaveBeenCalled()
   })
 })

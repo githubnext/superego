@@ -1,15 +1,15 @@
-// A diff's hunks grouped by intent, for a pane that shows changes (git's Changes, github's pull request): the quick
-// model (`superego.complete`, tier `quick`) is shown the diff's hunks by id, bounded (each hunk cut to `HUNK_LINES`
-// lines, the whole to `PROMPT_CHARS`; what's past that listed by file, with its ids and counts), and answers JSON
-// groups of ids. Its answer is held strictly to the diff: every hunk exactly once, an id it doesn't know or names twice
+// A diff's hunks grouped by intent, for a pane that shows changes (git's Changes, github's pull request): the thread's
+// model (`superego.complete`; the Quick model, for a thread of another kind of agent) is shown the diff's hunks by id,
+// bounded (each hunk cut to `HUNK_LINES` lines, the whole to `PROMPT_CHARS`; what's past that listed by file, with its
+// ids and counts), and answers JSON groups of ids. Its answer is held strictly to the diff: every hunk exactly once, an id it doesn't know or names twice
 // dropped, any it leaves out put in "Other changes". It only arranges the diff's own hunks, never writes a line of them.
-// Groupings are kept by the diff, the prompt's version and the model choice: in memory, and as files in the extension's
-// folder (`<dir>/intents/<hash>.json`, the newest `FILES` of them).
+// Groupings are kept by the diff, the prompt's version and the model that wrote them: in memory, and as files in the
+// extension's folder (`<dir>/intents/<hash>.json`, the newest `FILES` of them).
 import { createHash } from 'node:crypto'
 import { mkdir, readdir, readFile, rename, stat, unlink, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { hunksOfDiff, OTHER_CHANGES, parseDiff, RpcError, type DiffHunk, type Intent, type IntentsAnswer } from '@superegotools/protocol'
-import type { Completion, CompletionRequest } from './complete.ts'
+import { hunksOfDiff, OTHER_CHANGES, parseDiff, RpcError, type DiffHunk, type Intent, type IntentsAnswer, type ThreadInfo } from '@superegotools/protocol'
+import type { Completion, CompletionModelRequest, CompletionRequest } from './complete.ts'
 
 /** The prompt's version: changing the prompt or how its answer is read changes it, so nothing kept from before is used. */
 export const INTENTS_PROMPT_VERSION = 'intents-1'
@@ -144,7 +144,7 @@ export class IntentCache {
     this.files = files
   }
 
-  /** The key of `diff` grouped by `model` (the thread's, `provider/model`), with this prompt. */
+  /** The key of `diff` grouped by `model` (`provider/model`), with this prompt. */
   static key(model: string, diff: string) {
     return createHash('sha256').update(INTENTS_PROMPT_VERSION).update('\0').update(model).update('\0').update(diff).digest('hex')
   }
@@ -198,12 +198,11 @@ export class IntentCache {
   }
 }
 
-/** What a grouping is asked: the diff, the model it's kept by, the thread it's for, and whether to ask the model now. */
+/** What a grouping is asked: the diff, the thread it's for, and whether to ask the model now. */
 export type IntentAsk = {
   diff: string
-  /** The model it's grouped by, for the key: the thread's (`provider/model`), else `default` (`intentModel`). */
-  model: string
-  thread?: string
+  /** The thread it's beside, whose model groups it. None: this machine's default. */
+  thread?: Pick<ThreadInfo, 'id' | 'agent'>
   /** The user said to (Group by intent): the model is asked when nothing is kept. Else nothing kept is `ungrouped`. */
   group?: boolean
   signal?: AbortSignal
@@ -211,41 +210,51 @@ export type IntentAsk = {
 
 /**
  * Groups diffs by intent for one extension: kept in `dir/intents`, asked of the model through `complete`
- * (`superego.complete`) only when the user says to. One grouping of a diff at a time: asked again meanwhile, it's the
+ * (`superego.complete`) only when the user says to. What's shown before, what's kept and what's asked go by one pick
+ * (`completeModel`, `superego.completeModel`). One grouping of a diff at a time: asked again meanwhile, it's the
  * same answer.
  */
-export function intentGrouper({ complete, dir }: { complete(request: CompletionRequest): Promise<Completion>; dir: string }) {
+export function intentGrouper({ complete, completeModel, dir }: {
+  complete(request: CompletionRequest): Promise<Completion>; completeModel(request: CompletionModelRequest): Promise<string>; dir: string
+}) {
   const cache = new IntentCache(join(dir, 'intents'))
   const going = new Map<string, Promise<IntentsAnswer>>()
   return {
     cache,
-    async group({ diff, model, thread, group, signal }: IntentAsk): Promise<IntentsAnswer> {
+    async group({ diff, thread, group, signal }: IntentAsk): Promise<IntentsAnswer> {
+      const { system, prompt, hunks } = intentRequest(diff)
+      if (!hunks.length) return { state: 'grouped', diff, intents: [], model: '', cached: false }
+      // Another kind of agent's thread has no model to ask here: the Quick model the user set does it, or none.
+      const by: CompletionModelRequest = { ...thread ? { thread: thread.id } : {}, tier: thread?.agent ? 'quick' : 'thread' }
+      let model: string
+      try { model = await completeModel(by) } catch (error) {
+        if (group || !(error instanceof RpcError) || error.kind !== 'no_model') throw error
+        return { state: 'ungrouped', diff, unavailable: error.message }
+      }
       const key = IntentCache.key(model, diff)
-      // A grouping under way is the answer, asked to group or not. Looked at before anything is awaited: a grouping
+      // A grouping under way is the answer, asked to group or not. Looked at before what's kept is read: a grouping
       // asked for first is under way (in `going`) from the moment it's asked, its own cache read included, so one asked
       // after it never answers `ungrouped` because its read came back first.
       const already = going.get(key)
       if (already) return already
-      const keptOrEmpty = async (): Promise<IntentsAnswer | undefined> => {
-        const kept = await cache.get(key)
-        if (kept) return { state: 'grouped', diff, intents: kept.intents, model: kept.model, cached: true }
-        if (!intentRequest(diff).hunks.length) return { state: 'grouped', diff, intents: [], model: '', cached: false }
-        return undefined
+      const kept = async (): Promise<IntentsAnswer | undefined> => {
+        const found = await cache.get(key)
+        return found && { state: 'grouped', diff, intents: found.intents, model: found.model, cached: true }
       }
-      if (!group) return keptOrEmpty().then((answer) => answer ?? going.get(key) ?? { state: 'ungrouped', diff })
+      if (!group) return kept().then((answer) => answer ?? going.get(key) ?? { state: 'ungrouped', diff, model })
       const work = (async (): Promise<IntentsAnswer> => {
-        const known = await keptOrEmpty()
+        const known = await kept()
         if (known) return known
-        const { system, prompt, hunks } = intentRequest(diff)
-        const reply = await complete({ ...thread ? { thread } : {}, tier: 'thread', system, prompt, maxTokens: 4000, ...signal ? { signal } : {} })
+        const reply = await complete({ ...by, system, prompt, maxTokens: 4000, timeout: 180_000, ...signal ? { signal } : {} })
         let checked: CheckedIntents
         try { checked = checkIntents(reply.text, hunks) } catch (error) {
           if (reply.truncated) throw new RpcError('model_failed', `${reply.model} ran out of room grouping ${hunks.length} hunks`)
           throw error
         }
         if (checked.unknown.length || checked.duplicate.length) console.warn(`intents: ${reply.model} named hunks it wasn't shown (${checked.unknown.join(', ') || 'none'}) or twice (${checked.duplicate.join(', ') || 'none'}): dropped`)
-        // Kept for next time; a grouping that can't be written is still this answer, the failure logged.
-        await cache.set(key, { intents: checked.intents, model: reply.model, at: Date.now() }).catch((error: unknown) => console.error('intents: keeping a grouping:', error))
+        // Kept for next time, by the model that wrote it (the choice may have changed since); a grouping that can't be
+        // written is still this answer, the failure logged.
+        await cache.set(IntentCache.key(reply.model, diff), { intents: checked.intents, model: reply.model, at: Date.now() }).catch((error: unknown) => console.error('intents: keeping a grouping:', error))
         return { state: 'grouped', diff, intents: checked.intents, model: reply.model, cached: false }
       })().finally(() => going.delete(key))
       going.set(key, work)
@@ -253,7 +262,3 @@ export function intentGrouper({ complete, dir }: { complete(request: CompletionR
     },
   }
 }
-
-/** The model a grouping is kept by: the thread's (which `tier: 'thread'` runs on), else `default` (this machine's). */
-export const intentModel = (thread?: { provider?: string; model?: string }) =>
-  thread?.model ? `${thread.provider ?? ''}/${thread.model}` : 'default'

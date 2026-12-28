@@ -18,7 +18,7 @@ import type { ProfileHost } from './profile-host.ts'
 import { currentRef, findProfile, whoseProfile, type ProfileRef } from './profiles.ts'
 import { lastRun, newsWalk, noteRecap, recapOf, startsRun } from './recap.ts'
 import { failureKind } from './request-budget.ts'
-import { pickModel, runCompletion, type Completion, type CompletionRequest } from './complete.ts'
+import { pickModel, runCompletion, type Completion, type CompletionModelRequest, type CompletionRequest } from './complete.ts'
 import { isBundledLeadRole, LEAD_COMPATIBLE_KINDS, resolveThreadModelChange } from './runtime-resolution.ts'
 import { replayAnswers } from './replay.ts'
 import { archivedOf, archiveInfoOf, catalogEntryOf, createThreadArchive, archiveStale, isArchived, upgradeArchive } from './thread-archive.ts'
@@ -851,28 +851,44 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     complete, input, reserved, making, requests,
   })
 
-  /**
-   * Ask a model once, outside any turn (`superego.complete`; complete.ts): on the model `request.tier` picks, from the
-   * thread's own (or this machine's default, for none). `signal`: its owner's, an extension's torn down cancelling it.
-   * `scripted`: a replayed model may answer; else it's refused (`scripted`), as a side call would take the next answer
-   * its script has for the thread's turns, unless its script has a side turn for it (replay.ts).
-   */
-  async function complete(request: CompletionRequest, { signal, scripted = false }: { signal?: AbortSignal; scripted?: boolean } = {}): Promise<Completion> {
-    const tier = request.tier ?? 'quick'
+  /** The model `request.tier` picks, from the thread's own (or this machine's default, for none): `no_model`, why there's none. */
+  async function modelFor({ thread, tier = 'quick', fallback = true }: CompletionModelRequest) {
     // Never silently fall back to an unrelated pi-ai provider when the thread runs on an external agent kind, or when
     // the machine's default is an external agent kind and no thread is named.
-    const base = request.thread
-      ? await extensions.modelOf(request.thread, (await get(request.thread)).meta)
-      : agent.kindModel() ? undefined : agent.resolve().model
+    const meta = thread ? (await get(thread)).meta : undefined
+    const base = meta ? await extensions.modelOf(thread!, meta) : agent.kindModel() ? undefined : agent.resolve().model
     const quick = tier === 'quick' ? agent.quick() : undefined
-    const picked = pickModel({ tier, ...(quick ? { quick } : {}), ...(base ? { base } : {}), offered: agent.offered, fallback: request.fallback !== false })
-    if (!picked && base && request.fallback === false) throw new RpcError('no_model', 'No Quick or light model is available', { hint: 'Pick a Quick model in Settings → Models & Providers → Model.' })
-    if (!picked) throw new RpcError('no_model', 'No model is available', { hint: 'Sign in to a provider in Settings.' })
-    if (quick && picked.by !== 'quick') console.warn(`The Quick model ${quick.provider}/${quick.modelId} isn't offered here (signed out?): using ${picked.ref.provider}/${picked.ref.modelId}`)
-    if (picked.ref.provider === 'replay' && !scripted && !replayAnswers(agent.models.getProvider('replay'), request.prompt)) {
+    const picked = pickModel({ tier, ...(quick ? { quick } : {}), ...(base ? { base } : {}), offered: agent.offered, fallback })
+    if (picked) {
+      if (quick && picked.by !== 'quick') console.warn(`The Quick model ${quick.provider}/${quick.modelId} isn't offered here (signed out?): using ${picked.ref.provider}/${picked.ref.modelId}`)
+      return picked.ref
+    }
+    const hint = 'Pick a Quick model in Settings → Models & Providers → Model.'
+    if (tier === 'quick' && meta?.agent) {
+      throw new RpcError('no_model', quick ? `The Quick model ${quick.provider}/${quick.modelId} isn't available here` : `${extensions.kindTitle(meta.agent)} threads need a Quick model for this`, { hint })
+    }
+    if (base) throw new RpcError('no_model', 'No Quick or light model is available', { hint })
+    throw new RpcError('no_model', 'No model is available', { hint: 'Sign in to a provider in Settings.' })
+  }
+
+  /** The model `complete` would ask for `request`, as `provider/model`, asking it nothing (`superego.completeModel`). */
+  async function completeModel(request: CompletionModelRequest) {
+    const { provider, modelId } = await modelFor(request)
+    return `${provider}/${modelId}`
+  }
+
+  /**
+   * Ask a model once, outside any turn (`superego.complete`; complete.ts): on the model `modelFor` picks.
+   * `signal`: its owner's, an extension's torn down cancelling it. `scripted`: a replayed model may answer; else it's
+   * refused (`scripted`), as a side call would take the next answer its script has for the thread's turns, unless its
+   * script has a side turn for it (replay.ts).
+   */
+  async function complete(request: CompletionRequest, { signal, scripted = false }: { signal?: AbortSignal; scripted?: boolean } = {}): Promise<Completion> {
+    const ref = await modelFor(request)
+    if (ref.provider === 'replay' && !scripted && !replayAnswers(agent.models.getProvider('replay'), request.prompt)) {
       throw new RpcError('scripted', 'A replayed model answers only what its script has: it takes no side calls')
     }
-    return runCompletion(agent.models, picked.ref, { ...request, tier }, signal, scripted ? 'turn' : 'side')
+    return runCompletion(agent.models, ref, request, signal, scripted ? 'turn' : 'side')
   }
 
   /** The runner of a thread's kind of agent (`ThreadMeta.agent`): none for Superego's own; refused when its kind isn't here. */
@@ -1269,7 +1285,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       inFolder: (cwd: string) => gate.archivingInFolder(cwd, (id) => mounted.get(id)?.meta.cwd),
     },
     snooze: snoozes.snooze, unsnooze: snoozes.unsnooze, lookedAt: snoozes.lookedAt, stopSnoozes: snoozes.stopAll,
-    list, archived, get, infoOf, projectOf, metaOf, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, setModel, tellPaneClosed, submit, compact, retry, handoff, handoffDraft, fork, complete, stop, withdraw, steer, quiesce, startThread, startOnce, resolveStart, archive, replace, unarchive, openPane, placePane, history, lastAnswer: answerOf, read, activity,
+    list, archived, get, infoOf, projectOf, metaOf, updateMeta, editState, heedStatus, rebound, letGoOf, note, setProfile, setModel, tellPaneClosed, submit, compact, retry, handoff, handoffDraft, fork, complete, completeModel, stop, withdraw, steer, quiesce, startThread, startOnce, resolveStart, archive, replace, unarchive, openPane, placePane, history, lastAnswer: answerOf, read, activity,
     watchTranscript, watchList, imageBlock, apiFor, retrySignIn, rejectedNow, learnConversations, threadOf,
   }
 }

@@ -39,6 +39,9 @@ export type CompletionRequest = {
   timeout?: number
 }
 
+/** What decides which model a completion runs on (`superego.completeModel`). */
+export type CompletionModelRequest = Pick<CompletionRequest, 'thread' | 'tier' | 'fallback'>
+
 /** What a completion answered: its text (trimmed), the model that wrote it (`provider/model`), and whether it ran out of tokens. */
 export type Completion = { text: string; model: string; truncated: boolean }
 

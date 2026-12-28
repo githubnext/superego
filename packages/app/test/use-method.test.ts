@@ -139,6 +139,20 @@ it('mounts onto a preload: its call, not another, and its answer', async () => {
   expect(calls).toHaveLength(1)
 })
 
+it('takes up a preload as it switches to it, though what it refreshes for changed with it', async () => {
+  vi.useFakeTimers()
+  const calls = bridge()
+  mounted = root()
+  await mounted.render({ id: 'a', refresh: 1 })
+  await act(async () => { calls[0]!.resolve('A') })
+  const preloaded = preloadMethod('m', 'notes.read', { id: 'b' })
+  await mounted.render({ id: 'b', refresh: 2 })
+  await act(async () => { calls[1]!.resolve('early'); await preloaded })
+  expect(seen).toMatchObject({ data: 'early', loading: false })
+  await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
+  expect(calls).toHaveLength(2)
+})
+
 it('calls for refresh at most once a throttle, and after the last change', async () => {
   vi.useFakeTimers()
   const calls = bridge()

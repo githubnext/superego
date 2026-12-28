@@ -506,6 +506,23 @@ describe('daemon role/runtime resolution', () => {
     await expect(h.api.complete({ thread: leadThread.id, tier: 'thread', system: 's', prompt: 'p' })).rejects.toMatchObject({ kind: 'no_model' })
     await expect(h.api.complete({ tier: 'quick', system: 's', prompt: 'p' })).rejects.toMatchObject({ kind: 'no_model' })
 
+    // Asked which model, without asking it: the same answer, saying what's missing.
+    await expect(h.api.completeModel({ thread: leadThread.id, tier: 'quick' })).rejects.toMatchObject({ kind: 'no_model', message: 'Claude Agent threads need a Quick model for this' })
+    // The Quick model the user sets does the quick work, and is what's said; the thread's own work stays the thread's.
+    const native = await h.api.threads.start({ hidden: true })
+    const quick = await h.api.completeModel({ thread: native.id, tier: 'thread' })
+    expect(quick).toMatch(/^faux\//)
+    await h.peer.call('settings.set', { key: 'agent.quick', value: quick })
+    expect(await h.api.completeModel({ thread: leadThread.id, tier: 'quick' })).toBe(quick)
+    expect(await h.api.complete({ thread: leadThread.id, tier: 'quick', system: 's', prompt: 'Group me' })).toMatchObject({ text: 'echo: Group me', model: quick })
+    await expect(h.api.complete({ thread: leadThread.id, tier: 'thread', system: 's', prompt: 'p' })).rejects.toMatchObject({ kind: 'no_model' })
+    // One that isn't offered is said, never stood in for.
+    await h.peer.call('providers.save', { name: 'Fast Lab', baseUrl: 'http://127.0.0.1:9/v1', models: ['fast-1'] })
+    await h.peer.call('settings.set', { key: 'agent.quick', value: 'fast-lab/fast-1' })
+    await h.peer.call('providers.remove', { provider: 'fast-lab' })
+    await expect(h.api.completeModel({ thread: leadThread.id, tier: 'quick' })).rejects.toMatchObject({ kind: 'no_model', message: "The Quick model fast-lab/fast-1 isn't available here" })
+    await h.peer.call('settings.set', { key: 'agent.quick', value: null })
+
     // When Claude Agent signs out, starting bundled Lead (default or explicit) fails with model_unavailable — never falls back to `faux`.
     claudeState = 'out'
     await expect(h.peer.call('thread.start', { profile: 'lead', prompt: 'Should fail' })).rejects.toMatchObject({ kind: 'model_unavailable' })

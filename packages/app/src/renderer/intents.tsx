@@ -15,11 +15,12 @@ import { useCallback, useMemo, useRef, useState, type CSSProperties, type ReactN
 import { hunksOf, OTHER_CHANGES, parseDiff, type DiffHunk, type Intent, type IntentsAnswer } from '@superegotools/protocol'
 import { Button, type SegmentedOption } from '@superegotools/ui'
 import type { MachineId } from '../shared/bridge.ts'
-import { useAppSetting, useMethod } from './client.ts'
+import { call, useAppSetting, useMethod, useSettings } from './client.ts'
 import { DiffStat } from './diff.tsx'
 import { DiffFiles, splitDiff, type DiffEntry, type DiffPatch } from './diffs/files.ts'
 import { DiffFilesView, type DiffAnnotation } from './diffs/view.tsx'
 import { PaneTabs } from './pane-header.tsx'
+import { useShell } from './state.tsx'
 
 /** The app setting: whether panes offer changes by intent, and drawn how. */
 export const INTENTS_SETTING = 'diff.intents'
@@ -47,20 +48,54 @@ export function useIntentsMode(): IntentsMode {
 export const IntentToggle = ({ value, onChange }: { value: DiffView; onChange(view: DiffView): void }) =>
   <PaneTabs label="Show changes" className="intent-toggle" options={VIEWS} value={value} onChange={onChange} priority={50} />
 
+/** A press of Group by intent, for the question it was pressed on: under way until it ends, then what came of it, `at` that state of things. */
+type Pressed = { of: string; at?: string; data?: IntentsAnswer; error?: Error }
+
 /**
- * A grouping by intent, asked of `method` on a machine with `params` (as `useMethod`, again as `refresh` changes): a
- * grouping kept for the diff, or `ungrouped`. `group()`: the user said to, the model is asked (`group: true`), until
- * `refresh` changes. `moved`: ungrouped now, though a grouping showed before (the changes moved on).
+ * A grouping by intent, looked for with `method` on a machine with `params` (as `useMethod`, again as `refresh`, what the
+ * diff and the thread's model are of, or the machine's model settings change): one kept for the diff, or `ungrouped`.
+ * Looking never spends anything. `group()`: the user said to, so the model is asked (`group: true`), once for each press;
+ * `grouping` until it ends, whatever changes meanwhile. What came of it shows until something changes. `moved`: ungrouped
+ * now, though a grouping showed before of another diff (the changes moved on).
  */
 export function useIntents(machineId: MachineId, method: string, params: object, { enabled = true, refresh }: { enabled?: boolean; refresh?: unknown } = {}) {
-  const now = JSON.stringify(refresh ?? null)
-  const [groupAt, setGroupAt] = useState<string>()
-  const grouping = groupAt === now
-  const state = useMethod<IntentsAnswer>(machineId, method, { ...params, ...(grouping ? { group: true } : {}) }, { enabled, refresh })
-  const shown = useRef(false)
-  if (state.data?.state === 'grouped' && state.data.intents.length) shown.current = true
-  const moved = shown.current && state.data?.state === 'ungrouped'
-  return { ...state, grouping, moved, group: () => { if (grouping) state.refetch(); else setGroupAt(now) } }
+  const now = JSON.stringify([refresh ?? null, ...useModelSettings(machineId, enabled)])
+  const look = useMethod<IntentsAnswer>(machineId, method, params, { enabled, refresh: now })
+  const of = JSON.stringify([machineId, method, params])
+  const [last, setLast] = useState<Pressed>()
+  const pressed = last?.of === of ? last : undefined
+  const grouping = pressed !== undefined && pressed.at === undefined
+  const ended = pressed?.at === now ? pressed : undefined
+  const latest = useRef(now)
+  latest.current = now
+  const group = () => {
+    if (grouping) return
+    const press: Pressed = { of }
+    const end = (came: Pressed) => setLast((was) => was === press ? came : was)
+    setLast(press)
+    call<IntentsAnswer>(machineId, method, { ...params, group: true }).then((data) => {
+      // Of how things were when it was pressed: moved on since, what's kept is looked for again.
+      end({ of, at: now, data })
+      if (latest.current !== now) look.refetch()
+    }, (error: unknown) => {
+      console.error(`${method}: grouping failed:`, error)
+      end({ of, at: latest.current, error: error instanceof Error ? error : new Error(String(error)) })
+    })
+  }
+  const data = ended?.data ?? look.data
+  const shown = useRef<string>(undefined)
+  if (data?.state === 'grouped' && data.intents.length) shown.current = data.diff
+  const moved = shown.current !== undefined && data?.state === 'ungrouped' && data.diff !== shown.current
+  return { data, error: grouping ? undefined : ended ? ended.error : look.error, loading: grouping || look.loading, grouping, moved, group }
+}
+
+/** What a machine's model settings come to: the default model, and the Quick model as its menu names it (signed out, it says so). */
+function useModelSettings(machineId: MachineId, enabled: boolean) {
+  const settings = useSettings(machineId, enabled)
+  const quick = settings?.values['agent.quick'] ?? null
+  const menu = settings?.sections.flatMap((section) => section.settings).find((setting) => setting.key === 'agent.quick')
+  const label = menu?.type === 'choice' ? menu.options.find((option) => option.value === quick)?.label : undefined
+  return [settings?.values['agent.model'] ?? null, quick, label ?? null]
 }
 
 /** Colours for groups, in order; "Other changes" and those past them in the last. */
@@ -128,11 +163,12 @@ function HunkDiff({ files, marks }: { files: HunkFile[]; marks?: ReadonlyMap<str
 // ── Drawn ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 /**
  * Changes by intent, as the pane's setting draws them (`direction`), from `useIntents`' state. Ungrouped: what
- * grouping does, and Group by intent (`onGroup`), naming `model` (the thread's). While it's grouped (`grouping`), or
+ * grouping does, and Group by intent (`onGroup`), naming the model it'd ask (`model`, the thread's, where `machine`'s
+ * daemon doesn't say), or why there's none, with the way to its Settings. While it's grouped (`grouping`), or
  * failed to, the pane's own diff as it draws it (`children`), under a line saying so (Retry: `onGroup`).
  */
-export function IntentDiff({ direction, data, error, loading, grouping, moved, model, onGroup, children }: {
-  direction: Exclude<IntentsMode, 'off'>; data: IntentsAnswer | undefined; error: Error | undefined; loading: boolean; grouping: boolean; moved?: boolean
+export function IntentDiff({ machine, direction, data, error, loading, grouping, moved, model, onGroup, children }: {
+  machine: MachineId; direction: Exclude<IntentsMode, 'off'>; data: IntentsAnswer | undefined; error: Error | undefined; loading: boolean; grouping: boolean; moved?: boolean
   model?: string | undefined; onGroup(): void; children: ReactNode
 }) {
   const working = loading && grouping
@@ -146,24 +182,41 @@ export function IntentDiff({ direction, data, error, loading, grouping, moved, m
     )
   }
   if (working) return <><IntentsLine>Grouping by intent…</IntentsLine>{children}</>
-  if (data?.state === 'ungrouped') return <IntentsIntro moved={moved} model={model} onGroup={onGroup} />
+  if (data?.state === 'ungrouped') return <IntentsIntro machine={machine} moved={moved} model={data.model ?? model} unavailable={data.unavailable} onGroup={onGroup} />
   // Nothing to group (no hunks); or looking for a grouping kept, a moment.
   return data ? <>{children}</> : null
 }
 
-/** Before the model is asked: what grouping does, and the button that asks it. */
-function IntentsIntro({ moved, model, onGroup }: { moved?: boolean | undefined; model?: string | undefined; onGroup(): void }) {
+/** Before the model is asked: what grouping does, and the button that asks it; with no model to ask, why, and the way to set one. */
+function IntentsIntro({ machine, moved, model, unavailable, onGroup }: {
+  machine: MachineId; moved?: boolean | undefined; model?: string | undefined; unavailable?: string | undefined; onGroup(): void
+}) {
   return (
     <div className="intents-intro">
       <p className="intents-intro__title">{moved ? 'The changes moved on since they were grouped' : 'Read these changes by intent'}</p>
       <p className="intents-intro__text">
-        The thread's model reads the diff and sorts its hunks into a few groups by what each part is for, in an order to
-        review them. Every line stays as it is.
+        A model reads the diff and sorts its hunks into a few groups by what each part is for, in an order to review
+        them. Every line stays as it is.
       </p>
-      <Button variant="primary" className="intents-intro__go" onClick={onGroup}>{moved ? 'Group again' : 'Group by intent'}</Button>
-      {model && <p className="intents-intro__model">Runs {model} once on this diff.</p>}
+      {unavailable ? (
+        <>
+          <p className="intents-intro__problem superego-selectable" role="status">{unavailable}.</p>
+          <OpenSettings machine={machine} />
+        </>
+      ) : (
+        <>
+          <Button variant="primary" className="intents-intro__go" onClick={onGroup}>{moved ? 'Group again' : 'Group by intent'}</Button>
+          {model && <p className="intents-intro__model">Runs {model} once on this diff.</p>}
+        </>
+      )}
     </div>
   )
+}
+
+/** To the machine's Models & Providers, where the Quick model is set. */
+function OpenSettings({ machine }: { machine: MachineId }) {
+  const { openSettings } = useShell()
+  return <Button variant="primary" className="intents-intro__go" onClick={() => openSettings(machine)}>Open Settings</Button>
 }
 
 /** The quiet line over a diff: what its grouping is doing; a problem's text selectable. */

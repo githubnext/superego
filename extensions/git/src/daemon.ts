@@ -4,7 +4,7 @@
 // group it by intent (`git.intents`, By intent in the pane, when the user asks). And what `@changes:<base>` names, for
 // the agent (which changes, and how to read them).
 import { arr, bool, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
-import { defineDaemonExtension, intentGrouper, intentModel } from '@superegotools/daemon'
+import { defineDaemonExtension, intentGrouper } from '@superegotools/daemon'
 import { RpcError, type IntentsAnswer } from '@superegotools/protocol'
 import { gitIn, type Git } from './run.ts'
 import {
@@ -233,14 +233,15 @@ export default defineDaemonExtension({
       const found = await offeredIn(gitIn((await superego.threads.get(thread)).cwd))
       return found?.offered.map(({ ref: _ref, ...choice }) => choice) ?? []
     }, { params: obj({ thread: str() }) })
-    // Grouped by the thread's model, only when the user says to (`group`); else a grouping kept for the diff, or none.
+    // Grouped by the thread's model (the Quick model, for another kind of agent's thread), only when the user says to
+    // (`group`); else a grouping kept for the diff, or none.
     // The whole diff is read for it (the list above never reads it), one at a time for a folder and base.
-    const intents = intentGrouper({ complete: (request) => superego.complete(request), dir: superego.dir })
+    const intents = intentGrouper({ complete: (request) => superego.complete(request), completeModel: (request) => superego.completeModel(request), dir: superego.dir })
     const reading = oneAtATime<string>()
     superego.method(INTENTS, async ({ thread: id, base, group }): Promise<IntentsAnswer> => {
       const thread = await superego.threads.get(id)
       const diff = await reading(`${thread.cwd}\0${base ?? ''}`, () => wholeDiffIn(thread.cwd, base))
-      return intents.group({ diff, model: intentModel(thread), thread: id, group: group === true, signal: superego.signal })
+      return intents.group({ diff, thread, group: group === true, signal: superego.signal })
     }, { params: obj({ thread: str(), base: opt(oneOf(BASES)), group: opt(bool()) }) })
     superego.mention(MENTION, ({ id, thread }) => changesMention(thread.cwd, id), { noun: 'diff' })
   },

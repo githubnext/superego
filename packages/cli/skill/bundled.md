@@ -159,8 +159,9 @@ Bundled extensions, and installed ones ([profiles.md](profiles.md#installed-exte
 - **Changes by intent**, for a pane that shows changes: where the `diff.intents` app setting offers it, `IntentToggle`
   (By file / By intent), `useIntentsMode()`, `useIntents(machine.id, method, params, { enabled, refresh })` and
   `IntentDiff` from `superego/unstable`, over a daemon method answering `IntentsAnswer` (`@superegotools/protocol`) that
-  groups the whole diff with `intentGrouper` from `@superegotools/daemon`: on the thread's own model, and only when the user
-  says to (`group: true`). `extensions/git` (`git.intents`) and `extensions/github` (`github.intents`) do it.
+  groups the whole diff with `intentGrouper` from `@superegotools/daemon`: on the thread's own model (the Quick model, for
+  another kind of agent's thread), and only when the user says to (`group: true`). `extensions/git` (`git.intents`) and
+  `extensions/github` (`github.intents`) do it.
 - **Sign-in requests** (bundled only): `superego.providerSignIn(provider)`, a provider's API with the user's sign-in,
   the token kept by the daemon ([keys](keys.md)).
 - Whether a machine has it, and at which version: `has(machine, 'ext:orders@^1.2')`

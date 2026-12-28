@@ -1931,6 +1931,7 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .intents-intro__title { margin: 0; font-weight: 600; color: var(--superego-text); }
 .intents-intro__text { margin: 0; font-size: var(--superego-text-sm); color: var(--superego-muted); }
 .intents-intro__go { margin-top: 6px; }
+.intents-intro__problem { margin: 6px 0 0; font-size: var(--superego-text-sm); color: var(--superego-status-error-text); }
 .intents-intro__model { margin: 0; font-size: var(--superego-text-xs); color: var(--superego-faint); }
 /* Grouped: filling the pane under its bar, as its files would. */
 .intent-diff { flex: 1; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; }

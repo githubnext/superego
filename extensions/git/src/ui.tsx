@@ -91,7 +91,7 @@ function ChangesPane({ machine, thread, pane }: PaneProps) {
   const mode = useIntentsMode()
   const offered = mode !== 'off' && has(machine, 'ext:git@^2.1')
   const view: DiffView = offered && params.view === 'intents' ? 'intents' : 'files'
-  const intents = useIntents(machine.id, INTENTS, { thread: thread.id, ...(base ? { base } : {}) }, { enabled: view === 'intents' && Boolean(changes?.repo), refresh })
+  const intents = useIntents(machine.id, INTENTS, { thread: thread.id, ...(base ? { base } : {}) }, { enabled: view === 'intents' && Boolean(changes?.repo), refresh: [refresh, thread.model] })
   // What the patches are asked of: the list last given, its base and the commit it's against.
   const of = useRef<{ base: Base; ref: string } | undefined>(undefined)
   const shown = changes?.repo ? changes.base : undefined
@@ -157,7 +157,7 @@ function ChangesPane({ machine, thread, pane }: PaneProps) {
       </PaneHeader>
       {failed && <div className="git-failed superego-selectable" role="alert">{failed}</div>}
       {view === 'intents' && mode !== 'off' && changes.files.length > 0
-        ? <IntentDiff direction={mode} data={intents.data} error={intents.error} loading={intents.loading} grouping={intents.grouping} moved={intents.moved} model={thread.model} onGroup={intents.group}>{list}</IntentDiff>
+        ? <IntentDiff machine={machine.id} direction={mode} data={intents.data} error={intents.error} loading={intents.loading} grouping={intents.grouping} moved={intents.moved} model={thread.model} onGroup={intents.group}>{list}</IntentDiff>
         : list}
     </div>
   )

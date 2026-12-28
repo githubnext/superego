@@ -9,7 +9,7 @@ import type { Tracked } from './activity-watch.ts'
 export const PANE = 'pull-request'
 
 export const about = {
-  name: 'github', version: '1.6.0', api: '^5.74', title: 'GitHub', group: 'beside',
+  name: 'github', version: '1.6.1', api: '^5.101', title: 'GitHub', group: 'beside',
   description: "Follow pull requests, issues, runs and deployments on a thread. Uses this machine's gh.",
   panes: { [ACTIVITY]: 'GitHub issues, workflow runs, deployments and pull request delivery. Params: { url?, job? }', [PANE]: 'a GitHub pull request: state, description, checks, reviews, conversation, unresolved review comments, and changed files with diffs. Params: { url }' },
 } satisfies ExtensionAbout
@@ -28,8 +28,9 @@ export const PR = 'github.pr'
 export const FILES = 'github.files'
 export const PATCHES = 'github.patches'
 /**
- * A read: a pull request's whole diff, grouped by intent by the thread's model (`IntentsAnswer`), for the Files' By intent.
- * On the model of the thread it's beside, only when the user says to (`group: true`); else it's `ungrouped`.
+ * A read: a pull request's whole diff, grouped by intent (`IntentsAnswer`), for the Files' By intent. On the model of
+ * the thread it's beside (the Quick model, for another kind of agent's), only when the user says to (`group: true`);
+ * else it's `ungrouped`.
  */
 export const INTENTS = 'github.intents'
 /** A read: the open pull requests of the repository a folder is in, as `@pr:` offers them (`OpenPrs`). */

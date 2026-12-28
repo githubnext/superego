@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { IntentCache, intentModel } from '@superegotools/daemon'
+import { IntentCache } from '@superegotools/daemon'
 import type { IntentsAnswer } from '@superegotools/protocol'
 import { testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
 import { githubExtension } from '../src/daemon.ts'
@@ -162,7 +162,7 @@ it("groups a pull request's whole diff by intent: fetched as git writes it, a gr
   // Where the daemon keeps github's groupings: its own folder's intents.
   const folder = join(daemon.dataDir, 'extensions', 'github', 'intents')
   await mkdir(folder, { recursive: true })
-  await writeFile(join(folder, `${IntentCache.key(intentModel(thread), diff)}.json`), JSON.stringify({ intents, model: 'anthropic/claude-haiku', at: 1 }))
+  await writeFile(join(folder, `${IntentCache.key(`${thread.provider}/${thread.model}`, diff)}.json`), JSON.stringify({ intents, model: 'anthropic/claude-haiku', at: 1 }))
   expect(await daemon.call<IntentsAnswer>(INTENTS, { url: URL, thread: thread.id })).toEqual({ state: 'grouped', diff, intents, model: 'anthropic/claude-haiku', cached: true })
   expect((await gh.calls()).filter((c) => c.args.includes('Accept: application/vnd.github.diff'))).toHaveLength(1)
   // Pushed to: another diff, nothing kept, and no model asked until the user says to group (the test's scripted model

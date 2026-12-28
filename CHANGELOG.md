@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Changes by intent works beside Claude Agent and Antigravity threads with a Quick model set, names the model it will run, and says so up front when there isn't one.
+- Extensions can ask which model `complete` would use with `completeModel` (API 5.101).
 - OpenCode Go works as the Quick model and in model tests, and models that always think have room left to answer.
 - When prompt suggestions can't be made, the thread says why above the composer.
 - When a process runs several servers (Laravel beside Vite), pick which one Open in Browser opens in the Processes pane. Agents can set it as they start one, with `url`.

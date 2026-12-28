@@ -7,7 +7,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { ActionInfo, Pane, ThreadInfo } from '@superegotools/protocol'
-import { defineDaemonExtension, IntentCache, intentModel } from '@superegotools/daemon'
+import { defineDaemonExtension, IntentCache } from '@superegotools/daemon'
 import type { IntentsAnswer } from '@superegotools/protocol'
 import { callTool, say, testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
 import git from '../src/daemon.ts'
@@ -83,12 +83,12 @@ describe("a thread's changes, by git, from the base asked for", () => {
     const intents = [{ title: 'Edit the notes', why: 'They said too little.', hunks: ['f0h0'] }, { title: 'Other changes', why: '', hunks: ['f1h0', 'f2h0'] }]
     const dir = join(daemon.dataDir, 'extensions', 'git', 'intents')
     await mkdir(dir, { recursive: true })
-    await writeFile(join(dir, `${IntentCache.key(intentModel(thread), branch)}.json`), JSON.stringify({ intents, model: 'anthropic/claude-haiku', at: 1 }))
+    await writeFile(join(dir, `${IntentCache.key(`${thread.provider}/${thread.model}`, branch)}.json`), JSON.stringify({ intents, model: 'anthropic/claude-haiku', at: 1 }))
     expect(await daemon.call<IntentsAnswer>(INTENTS, { thread: thread.id })).toEqual({ state: 'grouped', diff: branch, intents, model: 'anthropic/claude-haiku', cached: true })
     // Another base is another diff: nothing kept, and no model asked until the user says to group (the test's scripted
     // model then refusing a side call).
     const staged = whole('--cached', at('HEAD'))
-    expect(await daemon.call<IntentsAnswer>(INTENTS, { thread: thread.id, base: 'staged' })).toEqual({ state: 'ungrouped', diff: staged })
+    expect(await daemon.call<IntentsAnswer>(INTENTS, { thread: thread.id, base: 'staged' })).toEqual({ state: 'ungrouped', diff: staged, model: `${thread.provider}/${thread.model}` })
     await expect(daemon.call(INTENTS, { thread: thread.id, base: 'staged', group: true })).rejects.toMatchObject({ kind: 'scripted' })
   })
 
