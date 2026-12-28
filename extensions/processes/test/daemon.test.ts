@@ -1,5 +1,6 @@
 // processes against a real daemon: the agent's tools, a report back when a build ends, archiving stopping a thread's
 // processes, and processes outliving a daemon restart (still running, ended while it was away, or lost).
+import { execFileSync } from 'node:child_process'
 import { readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -114,9 +115,13 @@ describe.skipIf(process.platform === 'win32')('processes', () => {
     // A server's death wakes the thread (a task's any end does); a stop wakes nobody.
     expect([ready.notify, script.notify]).toEqual([undefined, undefined])
     // Printing where it serves makes one a server, unless it was said to be a task.
-    const serves = await start({ name: 'serves', command: 'echo "Local: http://localhost:5173/"; sleep 30' })
+    // It prints only once let through the pipe: a start may otherwise resolve with what it printed taken in already.
+    const gate = join(thread.cwd, 'gate')
+    execFileSync('mkfifo', [gate])
+    const serves = await start({ name: 'serves', command: `read _ < '${gate}'; echo "Local: http://localhost:5173/"; sleep 30` })
     const told = await start({ name: 'told', command: 'echo "Local: http://localhost:5174/"; sleep 30', kind: 'task' })
     expect(serves.kind).toBe('task')
+    await writeFile(gate, '\n')
     const byName = async () => Object.fromEntries((await list(daemon, thread.id)).map((p) => [p.name, p]))
     await daemon.until(async () => Boolean((await byName()).serves?.url && (await byName()).told?.url), 'their pages')
     expect((await byName()).serves!.kind).toBe('server')
