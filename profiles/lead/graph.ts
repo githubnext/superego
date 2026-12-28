@@ -14,7 +14,7 @@ import { reviewNameOf, UNBOUND } from './review.ts'
 /** Columns in the gutter, main's included, unless more lanes are live (they never fold). */
 export const TRACKS = 5
 /** What may fold into "+N more": a side lane that isn't live (queued, scheduled, at rest), nothing open on it. */
-const foldable = (n: Node) => n.mark === 'queued' || n.mark === 'scheduled' || n.mark === 'ready'
+const foldable = (n: Node) => !n.taken && (n.mark === 'queued' || n.mark === 'scheduled' || n.mark === 'ready')
 
 /** How a live lane stands, as the window sees it; `away`: on a machine that can't be reached now, so it can't be told. */
 export type LiveState = 'working' | 'asks' | 'stalled' | 'failed' | 'ready' | 'away'
@@ -22,7 +22,7 @@ export type LiveState = 'working' | 'asks' | 'stalled' | 'failed' | 'ready' | 'a
  * A lane at work (a child of the lead, not archived): `work`, whether its worktree has work of its own (null: no
  * worktree, or unknown); `merged`, whether that's in (null: no branch, or unknown).
  */
-export type LiveLane = { id: string; title: string; state: LiveState; work?: boolean | null; merged?: boolean | null }
+export type LiveLane = { id: string; title: string; state: LiveState; work?: boolean | null; merged?: boolean | null; taken?: boolean }
 
 /**
  * What a lane is. Past: landed (its work is in: merged, or the plan says so), done (it finished with nothing of its own
@@ -67,6 +67,7 @@ export type Node = {
   report?: Report
   /** The review it lands through (a pull request or Change): its line on the row; landed once that's merged. */
   review?: LaneReview
+  taken?: true
 }
 
 export type Row =
@@ -203,8 +204,8 @@ export function storedPlan(stored: unknown): { plan?: Plan; problem?: string } {
 }
 
 const keyOf = (ref: string) => `lane:${ref}`
-/** A past row kept in view (never folded into its wave, nor hidden): a question on it, or newer work its review left out. */
-const standsOut = (n: Node) => Boolean(n.question || n.review?.newer)
+/** A past row kept in view (never folded into its wave, nor hidden): a question on it, newer work its review left out, or taken over by the user. */
+const standsOut = (n: Node) => Boolean(n.question || n.review?.newer || n.taken)
 const PAST = new Set<NodeState>(['landed', 'done', 'dropped', 'archived'])
 const SIDE = new Set<NodeState>(['working', 'asks', 'stalled', 'failed', 'ready', 'away', 'queued', 'scheduled'])
 /** Which side lanes keep a track of their own when there are too many: what needs the user first, by its mark. */
@@ -308,6 +309,7 @@ export function nodesOf(input: GraphInput): Node[] {
       ...(known.schedulesOff ? { schedulesOff: true } : {}),
       ...(report ? { report } : {}),
       ...(review ? { review } : {}),
+      ...(child?.taken ? { taken: true as const } : {}),
     }
     nodes.push(node)
     waits.set(node, wave === undefined ? [] : lane.after)
@@ -455,7 +457,7 @@ export function finishedOf(plan: Plan, nodes: Node[], at: number): Finished {
  */
 export function planDone(plan: Plan | undefined, nodes: Node[]): boolean {
   const planned = nodes.filter((n) => n.wave !== undefined)
-  return Boolean(plan && planned.length) && nodes.every((n) => (n.state === 'landed' || n.state === 'done') && !n.question)
+  return Boolean(plan && planned.length) && nodes.every((n) => (n.state === 'landed' || n.state === 'done') && !n.question && !n.taken)
 }
 
 /**

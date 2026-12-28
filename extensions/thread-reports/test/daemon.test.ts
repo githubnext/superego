@@ -5,7 +5,7 @@ import { defineDaemonExtension, type DaemonApi } from '@superegotools/daemon'
 import { callTool, say, testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
 import threadTools from '@superegotools/thread-tools/daemon'
 import { reportExcerpt as excerpt } from '@superegotools/daemon'
-import threadReports, { reporter, threadReports as withBatching, type ReportsHost } from '../src/daemon.ts'
+import threadReports, { CLAIM, GIVE_BACK, reporter, threadReports as withBatching, type ReportsHost } from '../src/daemon.ts'
 
 const thread = (id: string, title: string, extra: Partial<ThreadInfo> = {}): ThreadInfo =>
   ({ id, title, cwd: '/p', createdAt: 0, activeAt: 1, project: { root: '/p', name: 'p' }, status: { state: 'done' }, ...extra })
@@ -455,3 +455,58 @@ it('a refused parent send neither reclaims a child nor marks a later run as a re
     expect(await d.call('thread-reports.claim', { threads: [lane.id, 'missing'] })).toEqual({ taken: [lane.id], owned: [] })
   } finally { await d.close() }
 })
+
+it('gives a user-taken local or remote child back to its parent only for lead, without promoting unconfirmed children', async () => {
+  vi.useRealTimers()
+  let threads!: DaemonApi['threads'], leadDispatch!: DaemonApi['dispatch'], otherDispatch!: DaemonApi['dispatch'], otherCall!: DaemonApi['call']
+  const base = withBatching({ quietMs: 50, maxMs: 150 })
+  const reports = { ...base, setup(s: DaemonApi) {
+    return base.setup!({ ...s, threads: { ...s.threads, get: (id) => id === 'boom' ? Promise.reject(new Error('store down')) : s.threads.get(id) } })
+  } }
+  const leadStub = defineDaemonExtension({ name: 'lead', version: '1.0.0', setup(s) { threads = s.threads; leadDispatch = s.dispatch } })
+  const meddler = defineDaemonExtension({ name: 'meddler', version: '1.0.0', setup(s) { otherDispatch = s.dispatch; otherCall = s.call } })
+  const d = await testDaemon({ extensions: [reports, leadStub, meddler], model: 'echo' })
+  try {
+    const parent = await d.thread(undefined, { title: 'Lead' })
+    const local = await threads.start({ title: 'Local lane', parent: parent.id, prompt: 'Start local' })
+    await d.idle(local.id)
+    await d.send(local.id, 'User message')
+    expect(await d.call(CLAIM, { threads: [local.id] })).toEqual({ taken: [local.id], owned: [] })
+    expect(await quiet(d, local.id)).toBeUndefined()
+
+    await expect(d.call(GIVE_BACK, { thread: local.id })).rejects.toMatchObject({ kind: 'forbidden' })
+    await expect(otherDispatch(GIVE_BACK, { thread: local.id })).rejects.toMatchObject({ kind: 'forbidden' })
+    await expect(otherCall(GIVE_BACK, { thread: local.id })).rejects.toThrow(`No method ${GIVE_BACK}`)
+    await expect(d.call('relay.as', { caller: { from: parent.id }, method: GIVE_BACK, params: { thread: local.id } })).rejects.toMatchObject({ kind: 'forbidden' })
+    await expect(d.call('relay.as', { caller: { from: parent.id, extension: 'lead' }, method: GIVE_BACK, params: { thread: local.id } })).rejects.toMatchObject({ kind: 'forbidden' })
+
+    expect(await leadDispatch(GIVE_BACK, { thread: local.id })).toEqual({ given: true, owned: true })
+    expect(await leadDispatch(GIVE_BACK, { thread: local.id })).toEqual({ given: false, owned: true })
+    expect(await d.call(CLAIM, { threads: [local.id] })).toEqual({ taken: [], owned: [local.id] })
+    expect(await quiet(d, local.id)).toBe(true)
+    await threads.send(local.id, 'Carry on', { from: parent.id })
+    await d.until(async () => (await d.transcript(parent.id)).includes('Carry on'), 'report after give back')
+    await d.send(local.id, 'User again')
+    expect(await d.call(CLAIM, { threads: [local.id] })).toEqual({ taken: [local.id], owned: [] })
+
+    const remote = await d.call<ThreadInfo>('thread.start', { prompt: 'Start remote', title: 'Remote lane', parentAt: { machine: 'mac', thread: '9' } })
+    await d.idle(remote.id)
+    await d.send(remote.id, 'Remote user message')
+    expect(await leadDispatch(GIVE_BACK, { thread: remote.id })).toEqual({ given: true, owned: true })
+    expect(await leadDispatch(GIVE_BACK, { thread: remote.id })).toEqual({ given: false, owned: true })
+    expect(await quiet(d, remote.id)).toBe(true)
+    await threads.send(remote.id, 'Remote carry on')
+    await d.idle(remote.id)
+    expect(await d.transcript(remote.id)).toContain('Remote carry on')
+
+    const unconfirmed = await d.call<ThreadInfo>('thread.start', { title: 'Unconfirmed', parent: parent.id })
+    expect(await leadDispatch(GIVE_BACK, { thread: unconfirmed.id })).toEqual({ given: false, owned: false })
+    expect(await d.call(CLAIM, { threads: [unconfirmed.id] })).toEqual({ taken: [], owned: [] })
+    await d.dispatch('thread.archive', { thread: local.id })
+    const excluded = await d.call<ThreadInfo>('thread.start', { title: 'No reports', parent: parent.id, without: ['thread-reports'] })
+    for (const id of ['missing', parent.id, local.id, excluded.id]) {
+      expect(await leadDispatch(GIVE_BACK, { thread: id })).toEqual({ given: false, owned: false })
+    }
+    await expect(leadDispatch(GIVE_BACK, { thread: 'boom' })).rejects.toThrow('store down')
+  } finally { await d.close() }
+}, 40_000)

@@ -79,6 +79,10 @@ export function createRemoteLanes<S extends RemoteState>({
   claimLanes, proofFor, delivery,
   withRemote, withoutRemote,
 }: RemoteLanesDeps<S>) {
+  let giveBackSeq = 0
+  const givenBack = new Map<string, number>()
+  const markGivenBack = (leadId: string, key: string) => { givenBack.set(`${leadId}:${key}`, ++giveBackSeq) }
+  const givenBackAfter = (leadId: string, key: string, since: number) => (givenBack.get(`${leadId}:${key}`) ?? 0) > since
   /** The "Lanes may run on" setting. */
   const allowedOn = () => superego.settings.get<string | null>(SETTINGS.machines)
 
@@ -427,6 +431,7 @@ export function createRemoteLanes<S extends RemoteState>({
         else await state.update(leadId, (s) => back(s ?? {} as S))
       }
       await remirror(leadThread, link as MachineEntry & { machine: { id: string } }, lanes.map(([, r]) => r.project))
+      const claimEpoch = giveBackSeq
       const ownership = await claimLanes(link, lanes.map(([, r]) => r.thread))
       if (!ownership) {
         for (const [key] of lanes) problems[key] = 'Waiting to confirm lane ownership.'
@@ -449,9 +454,9 @@ export function createRemoteLanes<S extends RemoteState>({
           }
           // The user's now (they wrote to it there): not reported, said once.
           if (r.taken || ownership.taken.has(r.thread)) {
-            if (!r.taken) {
+            if (!r.taken && !givenBackAfter(leadId, key, claimEpoch)) {
               await post(leadId, `${name} is the user's now (they wrote to it on ${label}): it isn't reported to you any more.`,
-                { wake: false, quiet: true, mark: (s) => withRemote(s, key, (x) => ({ ...x, taken: true })) })
+                { wake: false, quiet: true, mark: (s) => givenBackAfter(leadId, key, claimEpoch) ? s : withRemote(s, key, (x) => ({ ...x, taken: true })) })
             }
             continue
           }
@@ -554,6 +559,6 @@ export function createRemoteLanes<S extends RemoteState>({
 
   return {
     allowedOn, sendToRemote, mirror, prepareRemote, laneMachineFor, offerLanesMachine,
-    remoteBusy, remoteThreads, remoteLanes, tickRemote, follow,
+    remoteBusy, remoteThreads, remoteLanes, tickRemote, follow, markGivenBack,
   }
 }

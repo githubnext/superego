@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Give a lane you took over back to its lead from the Lead board, so the lead resumes following and reporting it.
 - On the desktop, a link that opens a new window in a Browser pane opens in a new Browser pane beside it, not in your browser. Extensions choose what their pages' new windows do (`WebView`'s `onOpenWindow`, API 5.102).
 - Lead uses text alone for board questions when a diagram wouldn’t help.
 - In threads on Superego’s own agent, a question it asked you, and the answer you gave, are kept if Superego restarts or crashes: it isn’t asked again. In Claude Agent and Antigravity threads a restart still ends the turn that asked. Extensions’ tools can wait this way too (`superego.parked`, API 5.102).

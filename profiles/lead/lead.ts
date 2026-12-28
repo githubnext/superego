@@ -479,6 +479,8 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           : [])
         return reports.length ? { remoteReports: reports } : {}
       }
+      const remoteTakenOf = (s: State | undefined) =>
+        Object.entries(s?.remote ?? {}).filter(([, r]) => r.taken && !r.archived).map(([key]) => key)
       /** What the board shows straight from a lead's state: the queue, held notes, reports, plan, its questions, when its lanes there were reported. */
       const kept = (s: State | undefined, asked: Board['asks']) => ({
         queued: queuedOf(s),
@@ -513,9 +515,10 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           const next = await state.get(leadId)
           const asked = await asks.of(leadId)
           board.update(leadId, (b) => {
-            const { plan: _, paused: _p, asleep: _a, last: _l, ...rest } = b ?? EMPTY_BOARD
+            const { plan: _, paused: _p, asleep: _a, last: _l, taken: prevTaken, ...rest } = b ?? EMPTY_BOARD
             const merged = known && Object.fromEntries(Object.entries(known).map(([ref, k]) => [ref, { ...rest.known[ref], ...k }]))
-            return { ...rest, ...(merged ? { known: { ...rest.known, ...merged } } : {}), ...kept(next, asked) }
+            const taken = [...(prevTaken ?? []).filter((k) => !isRemoteKey(k)), ...remoteTakenOf(next)]
+            return { ...rest, ...(merged ? { known: { ...rest.known, ...merged } } : {}), ...(taken.length ? { taken } : {}), ...kept(next, asked) }
           })
           return next
         })
@@ -916,7 +919,9 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
             })
           }
           const known = await knownOf(leadThread, now?.plan, all, merged, problems)
-          board.set(leadThread.id, { activity, stalled, changes, problems, known, push, ...(Object.keys(failed).length ? { failed } : {}), ...(own?.intent ? { own } : {}), ...kept(now, asked) })
+          const localClaim = lanes.length ? await claimLanes(undefined, lanes.map((l) => l.id)) : null
+          const taken = [...(localClaim?.taken ?? []), ...remoteTakenOf(now)]
+          board.set(leadThread.id, { activity, stalled, changes, problems, known, push, ...(taken.length ? { taken } : {}), ...(Object.keys(failed).length ? { failed } : {}), ...(own?.intent ? { own } : {}), ...kept(now, asked) })
         })
         await settle(leadThread.id)
       }
@@ -1069,9 +1074,19 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
 
       registerQueries<State>({ superego, state, live, laneNow, ownLead, answerOf, triedTree, remotes })
 
+      const clearTaken = (leadId: string, key: string) => withBoard(leadId, async () => {
+        board.update(leadId, (b) => {
+          if (!b.taken?.includes(key)) return b
+          const next = b.taken.filter((k) => k !== key)
+          const { taken: _, ...rest } = b
+          return next.length ? { ...rest, taken: next } : rest
+        })
+      })
+
       registerActions<State>({
         superego, state, keep, clear, post, relay, asks, poke, ownLead, live, linkOf, laneNow, laneName,
-        quietStall, claimLanes, answerOf, withSlots, delivery, land, landing,
+        quietStall, claimLanes, answerOf, withSlots, delivery, land, landing, remoteCall, withRemote, clearTaken,
+        markGivenBack: remotes.markGivenBack,
       })
 
       // The push grant: the user's, from the board, never an agent's (a thread's shell, an extension) nor a project's

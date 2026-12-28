@@ -323,6 +323,27 @@ function LaneFlagView({ flag }: { flag: LaneFlag }) {
   )
 }
 
+function TakenBar({ onGiveBack }: { onGiveBack(): Promise<unknown> }) {
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<string>()
+  const run = (e: MouseEvent) => {
+    e.stopPropagation()
+    if (busy) return
+    setBusy(true); setProblem(undefined)
+    onGiveBack().catch((error: Error) => { console.error('lead: giving lane back failed:', error); setProblem(error.message) })
+      .finally(() => setBusy(false))
+  }
+  return <>
+    <div className="lead-board__taken" onClick={(e) => e.stopPropagation()}>
+      <span>You took over this lane</span>
+      <button type="button" className="lead-board__inlinebtn lead-board__giveback is-primary" disabled={busy} onClick={run}>
+        {busy ? 'Giving back…' : 'Give back to lead'}
+      </button>
+    </div>
+    {problem && <div className="lead-board__failed superego-selectable">{problem}</div>}
+  </>
+}
+
 function HeldBadge({ note, onDrop }: { note: HeldNote; onDrop(): void }) {
   return (
     <span className="lead-board__held" title={note.text}>
@@ -417,7 +438,7 @@ type NodeView = {
   question(item: Item, asking: Asking, aside?: ReactNode): ReactNode
   setCursor(key: string): void; toggle(item: Item): void; open(key: string, beside?: boolean): void
   dropNote(lane: string): void; quietStall(key: string, minutes?: number): void; stopLane(child: Child | undefined): void
-  archive(child: Child | undefined): void; dismiss(item: Item): void; land(item: Item): void
+  archive(child: Child | undefined): void; dismiss(item: Item): void; land(item: Item): void; giveBack(key: string): Promise<unknown>
   /** Open a pane beside the lead's thread: a lane's review, in its forge's pane. */
   openPane(kind: string, params: Record<string, string | number>): void
 }
@@ -448,7 +469,7 @@ function ReviewLine({ review, openPane }: { review: LaneReview; openPane: NodeVi
 export function nodeRows({
   machine, labels, now, board: mine, lanes, nodes, held, recovery, flags: flagsByLane,
   cursor: at, opened, pending, failed, landing, col, nowBusy, beforeMerge,
-  childFor, askingOf, folds, question, setCursor, toggle, open, dropNote, quietStall, stopLane, archive, dismiss, land, openPane,
+  childFor, askingOf, folds, question, setCursor, toggle, open, dropNote, quietStall, stopLane, archive, dismiss, land, giveBack, openPane,
 }: NodeView) {
   /** A lane's flags on its row: none for a node that isn't a lane's. */
   const laneFlags = (node: Node) => {
@@ -668,12 +689,16 @@ export function nodeRows({
     const note = child && !recovery.has(child.key) ? held[child.key] : undefined
     const changes = (child ? changesOf(child) : undefined) ?? node.report?.changes
     const problem = mine?.problems[node.ref] ?? (child?.remote ? lanes[child.key]?.remote?.problem : undefined)
+    const taken = Boolean(child && !child.remote?.archived && mine?.taken?.includes(child.key))
     const past = node.state === 'landed' || node.state === 'done' || node.state === 'dropped' || node.state === 'archived'
     const quiet = node.state === 'planned' || node.state === 'queued' || node.state === 'scheduled' || (past && node.state !== 'landed')
     const ctx: NodeContext = {
       item, row, node, child, note, changes,
       cls: nodeRowClass(node.state, Boolean(asking), past, quiet),
-      extra: problem && <div className="lead-board__failed superego-selectable">{problem}</div>,
+      extra: (taken || problem) && <>
+        {taken && child && <TakenBar onGiveBack={() => { setCursor(item.key); return giveBack(child.key) }} />}
+        {problem && <div className="lead-board__failed superego-selectable">{problem}</div>}
+      </>,
       review: node.review && <ReviewLine review={node.review} openPane={openPane} />,
     }
     if (asking) return renderAskingNode(ctx, asking)

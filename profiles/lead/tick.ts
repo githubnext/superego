@@ -149,13 +149,20 @@ export function createLaneTick<S extends TickState>({
    */
   async function recordReports(leadThread: ThreadInfo, lanes: ThreadInfo[], at: number, isPaused: boolean, problems: Record<string, string>) {
     const liveIds = new Set(lanes.map((l) => l.id))
-    for (const lane of lanes) {
+    const reported = (await state.get(leadThread.id))?.reported
+    const candidates = lanes.flatMap((lane) => {
       const outcome = outcomeOf(lane, at)
-      if (!outcome || ((await state.get(leadThread.id))?.reported?.[lane.id] ?? -1) >= lane.activeAt) continue
+      return outcome && (reported?.[lane.id] ?? -1) < lane.activeAt ? [{ lane, outcome }] : []
+    })
+    if (!candidates.length) return
+    const preClaim = await claimLanes(undefined, candidates.map(({ lane }) => lane.id))
+    for (const { lane, outcome } of candidates) {
+      if (preClaim?.taken.has(lane.id)) continue
       const report = await reportOf(lane, outcome, at)
       if (!report) continue
-      if (!(await claimLanes(undefined, [lane.id]))?.owned?.has(lane.id)) {
-        problems[lane.id] = 'Lane ownership unconfirmed.'
+      const claim = await claimLanes(undefined, [lane.id])
+      if (!claim?.owned?.has(lane.id)) {
+        if (!claim?.taken.has(lane.id)) problems[lane.id] = 'Lane ownership unconfirmed.'
         continue
       }
       const holdReport = isPaused && Boolean(externalAgent(leadThread)) && !quotaOf(lane)

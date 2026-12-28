@@ -8,7 +8,7 @@ import {
 import type { BoardAsks } from './board-asks.ts'
 import { LANDING, type LaneLanding, type LeadPaused, type Plan, type Report } from './shared.ts'
 import type { lander, landingOf } from './land.ts'
-import { linkTo, named, remoteKey, type Remote } from './remote.ts'
+import { linkTo, machineError, named, remoteKey, resting, restingWords, type Remote } from './remote.ts'
 import { quotaOf } from './slots.ts'
 import { retire, type EnqueueResult, type Launching, type Queued } from './delivery.ts'
 import type { LaneNow } from './lane-tools.ts'
@@ -54,17 +54,34 @@ export type ActionsDeps<S extends ActionsState> = {
   }
   land: ReturnType<typeof lander>
   landing: ReturnType<typeof landingOf>
+  remoteCall<T>(link: string, method: string, params: unknown): Promise<T>
+  withRemote(s: S, key: string, change: (r: Remote) => Remote): S
+  clearTaken(leadId: string, key: string): Promise<void>
+  markGivenBack(leadId: string, key: string): void
 }
 
 export function registerActions<S extends ActionsState>({
   superego, state, keep, clear, post, relay, asks, poke, ownLead, live, linkOf, laneNow, laneName,
-  quietStall, claimLanes, answerOf, withSlots, delivery, land, landing,
+  quietStall, claimLanes, answerOf, withSlots, delivery, land, landing, remoteCall, withRemote, clearTaken, markGivenBack,
 }: ActionsDeps<S>) {
   // The board's buttons and keys: the user's, from a window, refused to a thread (`from`) and to an extension (`by`:
   // here, or another machine's through its link).
   const byUser = (context: { from?: string; by?: string }, what: string) => {
     if (context.from) throw new RpcError('forbidden', `A thread can't ${what}`)
     if (context.by) throw new RpcError('forbidden', `An extension (${context.by}) can't ${what}`)
+  }
+
+  const relayOrSurface = async (leadId: string, words: string, fallback: (error: unknown) => string) => {
+    try {
+      await relay(leadId, words)
+    } catch (error) {
+      const text = fallback(error)
+      console.error(`lead: ${text}`, error)
+      await superego.threads.notice(leadId, { text, failed: true, agent: false }).catch((failure: unknown) => {
+        console.error('lead: showing the relay failure failed:', failure)
+        superego.problem(`${text} Couldn't show this in the thread: ${message(failure)}`)
+      })
+    }
   }
 
   /**
@@ -296,17 +313,61 @@ export function registerActions<S extends ActionsState>({
       void poke()
       const where = flag === 'proof' ? `On the board, the user sent ${name} back instead of landing it` : `On the board, the user wrote to ${name} about its ${flag === 'stalled' ? 'stall' : 'failure'}`
       // The lane has accepted the reply. A failure to notify the lead must not offer a retry of it.
-      try {
-        await relay(id, `${where} (${how}):\n→ ${body}`)
-      } catch (error) {
-        const text = `Reply for ${name} saved. Couldn't notify the lead: ${message(error)}. Don't send the reply again.`
-        console.error(`lead: ${text}`, error)
-        await superego.threads.notice(id, { text, failed: true, agent: false }).catch((failure: unknown) => {
-          console.error('lead: showing the relay failure failed:', failure)
-          superego.problem(`${text} Couldn't show this in the thread: ${message(failure)}`)
-        })
-      }
+      await relayOrSurface(id, `${where} (${how}):\n→ ${body}`,
+        (error) => `Reply for ${name} saved. Couldn't notify the lead: ${message(error)}. Don't send the reply again.`)
       return null
+    },
+  }))
+
+  superego.action(defineAction({
+    id: 'lead.giveBack', title: 'Give a lane back to its lead', expose: ['ui'],
+    params: obj({ id: str(), lane: str(), there: opt(str()) }),
+    async run({ id, lane, there }, context) {
+      byUser(context, 'give a lane back to the lead')
+      await ownLead(id)
+      const kindOf = (error: unknown) => (error as { kind?: unknown } | null)?.kind
+      const missing = (kind: unknown) => kind === 'unknown_action' || kind === 'unknown_method' || kind === 'not_found'
+      const key = there ? remoteKey(there, lane) : lane
+      const remote = there ? (await state.get(id))?.remote?.[key] : undefined
+      const thread = there ? undefined : await live(lane, true)
+      const link = there ? linkOf(there) : undefined
+      const label = link?.label ?? there
+      if (there ? !remote : thread?.parent !== id) {
+        throw new RpcError('not_found', `Thread ${lane}${there ? ` on ${label}` : ''} isn't one of this lead's lanes`)
+      }
+      const name = there ? named(remote!, label!) : linkTo(thread!)
+      const title = there ? name : thread!.title
+      if (there ? remote!.archived : thread!.archived) {
+        throw new RpcError('invalid', `${title} is archived${there ? ` on ${label}` : ''}: unarchive it before giving it back to the lead`)
+      }
+      if (there) {
+        if (link && resting(link)) throw new RpcError('unavailable', restingWords(link))
+        if (link?.state !== 'connected') throw new RpcError('unavailable', `${label} is unreachable now (${link?.state ?? 'no longer reached'}): ${name} can't be given back until it's back`)
+      }
+      const res = await (there
+        ? remoteCall<{ given?: boolean; owned?: boolean }>(link!.id, 'thread-reports.giveBack', { thread: lane }).catch((error: unknown) => {
+          const kind = kindOf(error)
+          if (missing(kind) || kind === 'consent') throw new RpcError('unsupported', `Update Superego on ${label} to give a lane back to the lead`)
+          if (kind === 'disconnected' || kind === 'asleep') throw new RpcError('unavailable', `${label} couldn't be reached: ${message(machineError(error, label!))}`)
+          throw new RpcError('internal', `Couldn't give ${name} back on ${label}: ${message(machineError(error, label!))}`)
+        })
+        : superego.dispatch('thread-reports.giveBack', { thread: lane }).catch((error: unknown) => {
+          if (missing(kindOf(error))) throw new RpcError('unavailable', "Thread reports isn't running, so this lane can't be given back to the lead")
+          throw error
+        }) as Promise<{ given?: boolean; owned?: boolean } | undefined>)
+      if (!res?.given && (!res?.owned || !remote?.taken)) {
+        throw new RpcError('invalid', `${title} ${res?.owned ? 'already belongs to' : "can't be given back to"} the lead`)
+      }
+      if (there) {
+        markGivenBack(id, key)
+        await keep(id, (s) => withRemote(s, key, ({ taken: _, ...r }) => r))
+      } else {
+        await clearTaken(id, lane)
+      }
+      void poke()
+      await relayOrSurface(id, `On the board, the user gave ${name} back to you: it's yours again.`,
+        (error) => `Gave ${name} back to the lead, but couldn't notify the lead: ${message(error)}.`)
+      return { given: true }
     },
   }))
 
