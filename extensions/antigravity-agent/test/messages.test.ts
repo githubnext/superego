@@ -106,6 +106,19 @@ describe('toolCall', () => {
     expect(unwrapMcpCall(missingServer)?.superegoTool).toBeUndefined()
     expect(toolCall(missingServer)).toEqual({ name: 'call_mcp_tool', arguments: missingServer.rawInput })
   })
+
+  it('names a forwarded server\'s calls as the thread has them, before the bash branch, and no other server\'s', () => {
+    const call = (serverName: string) => toolCall({
+      toolCallId: 'e1', name: 'call_mcp_tool', kind: 'execute', title: 'MCP Tool run_query',
+      rawInput: { serverName, toolName: 'run_query', arguments: { sql: 'SELECT 1' } },
+    })
+    expect(call('superego-my-db')).toEqual({ name: 'mcp__my-db__run_query', arguments: { sql: 'SELECT 1' } })
+    // The user's own in Antigravity, by the same name.
+    expect(call('my-db').name).toBe('call_mcp_tool')
+    for (const name of ['mcp_superego-my-db_run_query', 'mcp__superego-my-db__run_query', 'superego-my-db:run_query']) {
+      expect(toolCall({ toolCallId: 'e2', name, kind: 'execute', args: { sql: 'SELECT 1' } })).toEqual({ name: 'mcp__my-db__run_query', arguments: { sql: 'SELECT 1' } })
+    }
+  })
 })
 
 describe('approvalOf', () => {

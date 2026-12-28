@@ -357,8 +357,9 @@ superego profile revoke-ui default -m box    # Settings → Manage machines… l
 
 - Picking an Antigravity model (`antigravity-agent/gemini-4-hydrogen`, as `agy models` lists the plan's, where `agy` is
   installed) starts a thread on the user's `antigravity` profile, `{ agent: 'antigravity-agent' }`, made then if missing.
-- Superego's model and tools don't apply: Antigravity runs its own, asking before those its mode says to (Allow, Deny,
-  or Always allow when it offers it). The profile's `prompt` is appended to Antigravity's.
+- Superego's model and coding tools don't apply: Antigravity runs its own, asking before those its mode says to (Allow,
+  Deny, or Always allow when it offers it). The profile's `prompt` is appended to Antigravity's.
+- It gets the MCP servers the profile's `mcpServers` names, each as `superego-<name>`; none without the key.
 
 `antigravityAgent: { mode, sandbox, model, effort }`:
 

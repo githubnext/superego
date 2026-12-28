@@ -15,6 +15,7 @@
     "@earendil-works/pi-durable": "1.11.0",
     "@superegotools/app": "workspace:*",
     "@superegotools/daemon": "workspace:*",
+    "@superegotools/mcp-servers": "workspace:*",
     "@superegotools/protocol": "workspace:*",
     "@superegotools/ui": "workspace:*"
   },

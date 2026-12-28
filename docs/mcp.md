@@ -37,6 +37,9 @@ A server that's off, waiting for Allow, or not on this machine is left out. The 
 many servers it has, and opens a list of each one's state and why any were left out. A server that needs signing in
 puts a notice over the message box. Edits apply from the next turn.
 
+[Antigravity](claude-agent.md#antigravity) threads get their servers by the same rules, and Antigravity asks before their
+tools as its mode says. Claude Agent threads don't get them: Claude Code uses its own.
+
 Each call is a row in the transcript (*Called Linear · create_issue*), with its arguments and result.
 
 ## In a profile

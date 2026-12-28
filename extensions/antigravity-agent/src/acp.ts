@@ -9,7 +9,7 @@
 // starts another, resuming the session. A daemon restart loses it the same way.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import type { ThreadMcpTransport } from './mcp.ts'
-import type { QuotaRejection } from './shared.ts'
+import { MCP_SERVER_NAME, type QuotaRejection } from './shared.ts'
 
 /** JSON-RPC's and ACP's error codes this client tells apart. */
 export const AUTH_REQUIRED = -32000
@@ -408,24 +408,24 @@ export class AgyProcess {
   readonly ready: Promise<InitializeResponse>
   /** The sessions it has loaded, by id. */
   readonly sessions = new Map<string, LoadedSession>()
-  /** Optional per-thread MCP transport owned by this process and revoked when it closes. */
-  readonly mcp?: ThreadMcpTransport
+  /** The MCP servers its sessions get, a transport each, owned by this process and revoked when it closes. */
+  readonly mcps: readonly ThreadMcpTransport[]
   #state: AgyProcessState = { kind: 'claimed', recycle: false }
   #onClosed: (process: AgyProcess) => void
   #free: Promise<void> = Promise.resolve()
   #freed: () => void = () => {}
 
-  constructor({ thread, key, executable, args, cwd, env, version, mcp, onClosed }: {
+  constructor({ thread, key, executable, args, cwd, env, version, mcps = [], onClosed }: {
     thread: string; key: string; executable: string; args: string[]; cwd?: string; env?: Record<string, string>
     /** Superego's version, as it introduces itself. */
     version: string
-    /** Optional per-thread MCP transport to revoke when this process closes. */
-    mcp?: ThreadMcpTransport
+    /** The MCP servers its sessions get, to revoke when this process closes. */
+    mcps?: readonly ThreadMcpTransport[]
     onClosed(process: AgyProcess): void
   }) {
     this.thread = thread
     this.key = key
-    this.mcp = mcp
+    this.mcps = mcps
     this.#onClosed = onClosed
     this.client = new AcpClient({
       executable, args, ...(cwd ? { cwd } : {}), ...(env ? { env } : {}),
@@ -457,6 +457,8 @@ export class AgyProcess {
   get closed() { return this.#state.kind === 'closed' || this.client.closed }
   get done() { return this.client.done }
   get stderr() { return this.client.stderr }
+  /** The transport of Superego's own tools, when it has them. */
+  get mcp() { return this.mcps.find((mcp) => mcp.name === MCP_SERVER_NAME) }
 
   /** Claim an idle process for a new turn (clears idle timer and marks it active until `detach`). */
   claim() {
@@ -500,7 +502,7 @@ export class AgyProcess {
     if (this.#state.kind === 'idle' && this.#state.timer) clearTimeout(this.#state.timer)
     this.#state = { kind: 'closed' }
     this.#freed()
-    void this.mcp?.close()
+    for (const mcp of this.mcps) void mcp.close()
     this.client.close()
     this.#onClosed(this)
   }
@@ -529,7 +531,7 @@ export class AgyProcesses {
       byThread = new Set()
       this.#closingByThread.set(process.thread, byThread)
     }
-    const cleanup = Promise.all([process.done, process.mcp?.close()]).then(() => {}, () => {}).finally(() => {
+    const cleanup = Promise.all([process.done, ...process.mcps.map((mcp) => mcp.close())]).then(() => {}, () => {}).finally(() => {
       this.#closing.delete(cleanup)
       byThread.delete(cleanup)
       if (byThread.size === 0 && this.#closingByThread.get(process.thread) === byThread) {

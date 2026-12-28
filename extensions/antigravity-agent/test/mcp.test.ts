@@ -378,7 +378,7 @@ describe('ThreadMcpTransport', () => {
     // First process + session/new
     const mcp1 = await startTransport('t-e2e')
     const { process: p1 } = await processes.take('t-e2e', 'k1', (onClosed) => new AgyProcess({
-      thread: 't-e2e', key: 'k1', executable: fake!.path, args: [], version: '0.2.0', mcp: mcp1, onClosed,
+      thread: 't-e2e', key: 'k1', executable: fake!.path, args: [], version: '0.2.0', mcps: [mcp1], onClosed,
     }))
     await p1.ready
     let b = mcp1.bindTurn(providerFor('turn1'))
@@ -425,7 +425,7 @@ describe('ThreadMcpTransport', () => {
     // Process 2 + session/resume with a fresh transport
     const mcp2 = await startTransport('t-e2e')
     const { process: p2 } = await processes.take('t-e2e', 'k1', (onClosed) => new AgyProcess({
-      thread: 't-e2e', key: 'k1', executable: fake!.path, args: [], version: '0.2.0', mcp: mcp2, onClosed,
+      thread: 't-e2e', key: 'k1', executable: fake!.path, args: [], version: '0.2.0', mcps: [mcp2], onClosed,
     }))
     await p2.ready
     b = mcp2.bindTurn(providerFor('resumed'))

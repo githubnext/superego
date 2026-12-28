@@ -83,11 +83,13 @@ Client Protocol (`agy acp`). Superego never reads its credentials.
 - **Start one** by picking an Antigravity model in New thread (your plan's, as `agy models` lists them). It runs on your
   `antigravity` profile, `{ agent: 'antigravity-agent' }`, made then; or start a thread with any profile that says
   `agent: 'antigravity-agent'`. A thread stays an Antigravity thread for life.
-- **What it gets**: Antigravity's own model and tools; the profile's `prompt`, appended to Antigravity's. Not
-  Superego's tools or other extensions'.
-- **Permissions**: what it asks before doing blocks the thread, with Allow, Deny and, where offered, Always. Its
-  settings: Mode (Auto by default; Ask, Accept edits, Plan first) for threads whose profile doesn't pick one, and
-  Threads at once (default 3).
+- **What it gets**: Antigravity's own model and tools; Superego's thread, pane, question, UI, image, task, process and
+  browser tools, over MCP; the profile's `prompt`, appended to Antigravity's; and the thread's
+  [MCP servers](mcp.md#which-threads-use-it), by the same rules as any thread's. Antigravity knows each as
+  `superego-<name>`, apart from any of its own.
+- **Permissions**: what it asks before doing (an MCP server's tools included) blocks the thread, with Allow, Deny and,
+  where offered, Always. Its settings: Mode (Auto by default; Ask, Accept edits, Plan first) for threads whose profile
+  doesn't pick one, and Threads at once (default 3).
 
 In a profile, `antigravityAgent: { mode, sandbox, model, effort }`; `sandbox: true` runs `agy acp --sandbox`, its
 terminal restricted. See [Profiles](../packages/cli/skill/profiles.md#antigravity-agent). The daemon runs `SUPEREGO_AGY`,

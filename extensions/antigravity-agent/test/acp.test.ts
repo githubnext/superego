@@ -153,7 +153,7 @@ describe('AgyProcesses', () => {
     const pendingClose = processes.take('t-close', 'k', async (onClosed) => {
       mcpForClose = await ThreadMcpTransport.start({ thread: 't-close', version: '0' })
       await threadGate
-      spawnedForClose = new AgyProcess({ thread: 't-close', key: 'k', executable: fake.path, args: [], version: '0', mcp: mcpForClose, onClosed })
+      spawnedForClose = new AgyProcess({ thread: 't-close', key: 'k', executable: fake.path, args: [], version: '0', mcps: [mcpForClose], onClosed })
       return spawnedForClose
     })
     await new Promise((r) => setTimeout(r, 20))
@@ -177,7 +177,7 @@ describe('AgyProcesses', () => {
     const pendingAll = processes.take('t-all', 'k', async (onClosed) => {
       mcpDuringShutdown = await ThreadMcpTransport.start({ thread: 't-all', version: '0' })
       await allGate
-      spawnedDuringShutdown = new AgyProcess({ thread: 't-all', key: 'k', executable: fake.path, args: [], version: '0', mcp: mcpDuringShutdown, onClosed })
+      spawnedDuringShutdown = new AgyProcess({ thread: 't-all', key: 'k', executable: fake.path, args: [], version: '0', mcps: [mcpDuringShutdown], onClosed })
       return spawnedDuringShutdown
     })
     await new Promise((r) => setTimeout(r, 20))
@@ -216,7 +216,7 @@ describe('AgyProcesses', () => {
       makeCalls++
       const mcp = await ThreadMcpTransport.start({ thread: 't-conc', version: '0' })
       if (gate) await gate
-      const process = new AgyProcess({ thread: 't-conc', key, executable: fake.path, args: [], version: '0', mcp, onClosed })
+      const process = new AgyProcess({ thread: 't-conc', key, executable: fake.path, args: [], version: '0', mcps: [mcp], onClosed })
       created.push({ process, mcp })
       return process
     }

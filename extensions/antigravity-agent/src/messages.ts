@@ -7,7 +7,7 @@ import type { AssistantMessage, ToolCall, ToolResultMessage } from '@earendil-wo
 import type { ToolRun } from '@superegotools/daemon/agent-tools'
 import type { PromptUsage, ToolCallContent, ToolCallInfo } from './acp.ts'
 import { MCP_SERVER_NAME } from './mcp.ts'
-import { normalizeSuperegoToolName } from './tools.ts'
+import { normalizeForwardedToolName, normalizeSuperegoToolName } from './tools.ts'
 
 /** The provider and API an Antigravity thread's messages name. */
 export const PROVIDER = 'antigravity-agent'
@@ -89,12 +89,14 @@ export function toolCall(call: ToolCallInfo): Pick<ToolCall, 'name' | 'arguments
   const wrapped = unwrapMcpCall(call)
   if (wrapped) {
     if (wrapped.superegoTool) return { name: wrapped.superegoTool, arguments: (wrapped.args ?? {}) as Args }
+    const forwarded = normalizeForwardedToolName(`${wrapped.server}:${wrapped.tool ?? ''}`)
+    if (forwarded) return { name: forwarded, arguments: (wrapped.args ?? {}) as Args }
     return { name: 'call_mcp_tool', arguments: wrapped.rawInput as Args }
   }
   const input = inputOf(call)
   const name = call.name ?? call.title ?? 'tool'
-  const superego = normalizeSuperegoToolName(name)
-  if (superego) return { name: superego, arguments: input as Args }
+  const known = normalizeSuperegoToolName(name) ?? normalizeForwardedToolName(name)
+  if (known) return { name: known, arguments: input as Args }
   const kind = call.kind
   if (kind === 'execute' || name === 'run_command') {
     const command = text(input.CommandLine) ?? text(input.command) ?? text(input.Command) ?? call.title

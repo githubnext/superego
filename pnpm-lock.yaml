@@ -372,6 +372,9 @@ importers:
       '@superegotools/daemon':
         specifier: workspace:*
         version: link:../../packages/daemon
+      '@superegotools/mcp-servers':
+        specifier: workspace:*
+        version: link:../mcp-servers
       '@superegotools/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
