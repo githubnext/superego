@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Completion labels like `/skill:pr` no longer get cut off with an ellipsis when their description is long.
 - Changes and a pull request's Files can list their files by folder: Folders, in the bar. In a wide pane it stays beside the diffs, as you last left it; in a narrower one it opens over them and closes once you pick a file.
 - Changes no longer jumps back to where you left it if you've gone somewhere else while that file's diff was still loading.
 - Antigravity threads can use their MCP servers: those their profile names in `mcpServers` or, without a profile, those switched on for such threads. Antigravity asks before using their tools as its mode says. The model button names any it didn't connect to, and a call cut off by a daemon restart says it may have run.

@@ -56,6 +56,31 @@ export default async function layout(t) {
     return hidden && gone
   })()`, 'an empty view takes room, or a column beside of only those shows')
 
+  await t.check(`(() => {
+    const menu = document.createElement('div')
+    menu.className = 'completions'
+    menu.style.cssText = 'position:fixed;left:0;top:0;right:auto;bottom:auto;width:480px;display:block'
+    const row = (label, detail, end) => {
+      const item = document.createElement('div')
+      item.className = 'completions__item'
+      const l = document.createElement('span'); l.className = 'completions__label'; l.textContent = label; item.append(l)
+      if (detail) { const d = document.createElement('span'); d.className = 'completions__detail'; d.textContent = detail; item.append(d) }
+      if (end) { const e = document.createElement('span'); e.className = 'completions__end'; e.textContent = end; item.append(e) }
+      menu.append(item)
+      return { item, l, d: item.querySelector('.completions__detail'), e: item.querySelector('.completions__end') }
+    }
+    const textWidth = (el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect().width }
+    const skill = row('/skill:pr', 'Create or update pull requests and push their branches. Use when the user asks to open a PR, update a PR, or push a branch for a PR.')
+    const long = row('A very long thread title '.repeat(12), 'Superego · workbox', '3m')
+    document.body.append(menu)
+    const skillWhole = skill.l.scrollWidth <= skill.l.clientWidth && textWidth(skill.l) <= skill.l.getBoundingClientRect().width
+    const detailClips = skill.d.scrollWidth > skill.d.clientWidth && skill.d.getBoundingClientRect().right <= skill.item.getBoundingClientRect().right + 0.5
+    const longClips = long.l.scrollWidth > long.l.clientWidth
+    const endWhole = long.e.scrollWidth <= long.e.clientWidth && long.e.getBoundingClientRect().right <= long.item.getBoundingClientRect().right + 0.5
+    menu.remove()
+    return skillWhole && detailClips && longClips && endWhole
+  })()`, 'completions label clips before its detail, or a long label overflows its end')
+
   // The layout as text: layout.json has the window's layout, and the views at its head; Edit layout… opens it beside the
   // thread.
   const layoutNow = `window.superego.call('app', 'settings.watch', {}).then((r) => JSON.stringify(r.value.values['app.layout'] ?? {}))`
