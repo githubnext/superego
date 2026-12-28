@@ -1912,6 +1912,12 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .web-view { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; outline: none; }
 .web-view__still { position: absolute; top: 0; left: 0; max-width: none; pointer-events: none; user-select: none; }
 .web-view__error { overflow-wrap: anywhere; }
+/* The window's own copy of the controls over a driven page (shared/driving-controls.ts), under the view, where the main
+   process draws them over it (CONTROLS_MARGIN from its foot). */
+.web-view__controls {
+  --driving-accent: var(--superego-accent); --driving-text: var(--superego-accent-text);
+  position: absolute; left: 50%; bottom: calc(14px * var(--driving-scale, 1)); transform: translateX(-50%) scale(var(--driving-scale, 1)); transform-origin: 50% 100%;
+}
 /* The pane's page is another window's: over the still of it, where it is and how to bring it. */
 .web-view__elsewhere {
   position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--superego-space-3);

@@ -33,6 +33,8 @@ import type { AppWindow } from './app-windows.ts'
 import { attachContextMenu } from './context-menu.ts'
 import { SCHEME as ARTIFACT_SCHEME, serveArtifacts } from './artifacts.ts'
 import { frameAddress, type PageHandle, type Pages } from './pages.ts'
+import { controlsLook, serveDrivingControls, type DrivingControls } from './driving-controls.ts'
+import type { DrivingControlsLook } from '../shared/driving-controls.ts'
 import { asked, checkAsks, originOf, type SitePermissionsHandle } from './site-permissions.ts'
 import type { OpenRefusal, OutsideAppsHandle } from './outside-apps.ts'
 import type { MachineLink } from '@superegotools/client'
@@ -133,6 +135,9 @@ type Held = AskingView & OpeningView & {
   closing?: ReturnType<typeof setTimeout>
   /** Who's using it, as last told: told again to a window it goes to. */
   driving?: Extract<WebViewEvent, { type: 'driving' }>
+  /** How its window has the controls over it while the agent drives it (`WebViewRect.controls`), and they, while it does (`failed`: they can't be drawn). */
+  look?: DrivingControlsLook | undefined
+  controls?: DrivingControls | 'failed' | undefined
   /** How far the load under way has come (`WebViewState.progress`). */
   progress?: number
   /** The device emulation it's under (a page at a set size, `WebViewRect.layout`); none when it isn't. */
@@ -241,6 +246,7 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
   const stubs = new Map<string, Stub>()
   /** The hidden window holding views driven where no user window has them. */
   const attic = createAttic()
+  const drivingControls = serveDrivingControls()
   /** The files the views saved: the only ones a window may show in the Finder this way. */
   const saved = new Set<string>()
 
@@ -251,7 +257,31 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
   const tell = (view: Held, event: WebViewEvent) => {
     if (event.type === 'driving') view.driving = event
     if (view.host.kind === 'window') tellAt(view.host.window, view.host.id, event)
-    if (view.key && (event.type === 'state' || event.type === 'driving')) for (const stub of stubs.values()) if (stub.key === view.key) tellAt(stub.window, stub.id, event)
+    if (view.key && (event.type === 'state' || event.type === 'driving' || event.type === 'access')) for (const stub of stubs.values()) if (stub.key === view.key) tellAt(stub.window, stub.id, event)
+    if (event.type === 'driving') control(view)
+  }
+  /** The controls over `entry` as it is now: there while the agent drives it where a pane places it, seen while it is. */
+  function control(entry: Held) {
+    const window = hostWindow(entry)
+    if (!window || window.browser.isDestroyed() || !isPlaced(entry) || !entry.look || entry.driving?.driving?.by !== 'agent') {
+      if (entry.controls !== 'failed') entry.controls?.close()
+      entry.controls = undefined
+      return
+    }
+    if (entry.controls === 'failed') return
+    entry.controls ??= drivingControls({
+      press: (pressed) => pressed === 'take' ? entry.page?.take() : tell(entry, { type: 'stopAgent' }),
+      // Pressed, they take the keyboard natively: back where it was, once they've taken it (asked for meanwhile, it's lost).
+      refocus: () => setImmediate(() => {
+        const to = entry.inPage ? entry.view.webContents : hostWindow(entry)?.contents
+        if (to && !to.isDestroyed()) to.focus()
+      }),
+      failed() {
+        entry.controls = 'failed'
+        tell(entry, { type: 'controlsFailed' })
+      },
+    })
+    entry.controls.place({ content: window.browser.contentView, page: entry.view.getBounds(), zoom: window.contents.getZoomFactor(), look: entry.look, shown: isShown(entry) })
   }
   // A guest can remain the window's first responder while another window is frontmost.
   // Report ownership separately from 'focus', which also moves the app's pane selection.
@@ -279,6 +309,13 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
       ...(view.dialogs.first() ? { dialog: view.dialogs.first()!.dialog } : {}),
     }
   }
+
+  /** How `view` is now, for a window that comes to have it or a handle on it: where it is, who uses it, whether the agent may. */
+  const nowOf = (view: Held): WebViewEvent[] => [
+    { type: 'state', state: stateOf(view) },
+    ...(view.driving ? [view.driving] : []),
+    ...(view.page ? [{ type: 'access' as const, access: view.page.access() }] : []),
+  ]
 
   // A page's dialog (preload/page.ts): the page waits on the answer, drawn by its pane. Not a pane's page's: no.
   ipcMain.on(PAGE_DIALOG, (event: IpcMainEvent, asked: { type?: unknown; message?: unknown; value?: unknown } | undefined) => {
@@ -485,6 +522,7 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
           if (!on && entry.host.kind !== 'window') entry.closing = setTimeout(() => destroy(entry), UNSEEN_KEPT_MS)
         },
         artifact: (at) => at.toLowerCase().startsWith(`${ARTIFACT_SCHEME}:`), tell: (event) => tell(entry, event),
+        access: (access) => tell(entry, { type: 'access', access }),
         dialog: () => entry.dialogs.first(),
         answerDialog: (dialog, answer) => entry.dialogs.answer(dialog, answer),
       })
@@ -678,6 +716,7 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
     }
     attic.remove(entry.view)
     entry.host = { kind: 'detached' }
+    control(entry)
     held.delete(contents.id)
     if (entry.key && byPane.get(entry.key) === entry) byPane.delete(entry.key)
     for (const [at, stub] of stubs) {
@@ -713,12 +752,12 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
     }
     attic.remove(entry.view)
     entry.host = { kind: 'window', window, id, placement: 'unplaced' }
+    control(entry)
     window.browser.contentView.addChildView(entry.view)
     window.views.set(id, { close: () => letGoOf(window, id) })
     draw(entry)
     tell(entry, { type: 'elsewhere', elsewhere: false })
-    tell(entry, { type: 'state', state: stateOf(entry) })
-    if (entry.driving) tell(entry, entry.driving)
+    for (const event of nowOf(entry)) tellAt(window, id, event)
     entry.page?.placedChanged()
   }
 
@@ -741,6 +780,7 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
       if (!window.browser.isDestroyed()) window.browser.contentView.removeChildView(entry.view)
       entry.restoreFocus = undefined
       entry.host = { kind: 'detached' }
+      control(entry)
       entry.page.placedChanged()
       draw(entry)
       return
@@ -877,7 +917,7 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
       stubs.set(stubKey(window, id), { window, id, key: existing.key! })
       window.views.set(id, { close: () => letGoOf(window, id) })
       tellAt(window, id, { type: 'elsewhere', elsewhere: true })
-      tellAt(window, id, { type: 'state', state: stateOf(existing) })
+      for (const event of nowOf(existing)) tellAt(window, id, event)
       return
     }
     // A pane's page held by this window already (a second drawing of it here): a page of its own, not the pane's.
@@ -892,6 +932,7 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
     if (entry.host.kind !== 'window') return
     const { window } = entry.host
     entry.releaseOnShiftEscape = rect?.releaseOnShiftEscape === true
+    entry.look = controlsLook(rect?.controls)
     const native = entry.view
     const wasPlaced = entry.host.placement !== 'unplaced'
     if (!rect) {
@@ -913,6 +954,7 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
       entry.host.placement = shown ? 'shown' : 'hidden'
       entry.size = { width, height }
     }
+    control(entry)
     keyboard(entry)
     const nowPlaced = entry.host.placement !== 'unplaced'
     if (wasPlaced === nowPlaced) return
@@ -941,7 +983,15 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
       // The user's Show here: the page comes here, from the window that drew it.
       give(entry, stub.window, stub.id)
       if (stub.rect) placeAt(entry, stub.rect, Boolean(stub.shown))
-    } else if (op === 'close') stub.window.views.get(id)?.close()
+    } else if (op === 'drive' && entry) drive(entry, args[0])
+    else if (op === 'close') stub.window.views.get(id)?.close()
+  }
+
+  /** The user's Take over and Hand back, from any window with their pane: the page is one, whichever window shows it. */
+  function drive(entry: Held, op: unknown) {
+    if (op === 'take') entry.page?.take()
+    else if (op === 'handBack') entry.page?.handBack()
+    else console.error(`Web view drive: no ${String(op)}`)
   }
 
   function handleViewOp(view: Held, window: AppWindow, id: string, op: string, args: unknown[]) {
@@ -981,11 +1031,7 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
         view.dialogs.answer(Number(args[0]), { accept: answer?.accept === true, ...(typeof answer?.value === 'string' ? { value: answer.value } : {}) })
         break
       }
-      // The user's Take over and Hand back, in the pane's driving bar.
-      case 'drive':
-        if (args[0] === 'take') view.page?.take()
-        else if (args[0] === 'handBack') view.page?.handBack()
-        break
+      case 'drive': drive(view, args[0]); break
       case 'close': window.views.get(id)?.close(); break
       default: console.error(`Web view: no ${op}`)
     }

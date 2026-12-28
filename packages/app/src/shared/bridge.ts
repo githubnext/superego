@@ -1,10 +1,11 @@
 // The contract between the main process and the renderer, exposed as `window.superego` by the preload.
 import type { ConnectionState, MachineConfig, MachineEntry as Base, MachineId } from '@superegotools/client/shared'
 import type { AllowedUi } from '@superegotools/client'
-import type { ActionInfo, ActionLogEntry, DeclaredSection, Methods, VersionDrift } from '@superegotools/protocol'
+import type { ActionInfo, ActionLogEntry, DeclaredSection, Methods, PageSite, VersionDrift } from '@superegotools/protocol'
 import type { OwnerState } from './owner.ts'
 import type { ServiceState } from './service.ts'
 import type { DesktopRuntime, UpdateState } from './updates.ts'
+import type { DrivingControlsLook } from './driving-controls.ts'
 
 export type { ConnectionState, MachineConfig, MachineId }
 
@@ -116,9 +117,10 @@ export type WebViewPartition = 'browser' | 'artifact'
  * that size whatever the window's zoom (what its media queries see), and drawn to fill the box (smaller, when the box is
  * shrunk by a CSS transform). With a `radius`, its corners are rounded by that much, all four (the box's own corners: a
  * view can't be cut by the page, so it's rounded itself). The host's release shortcut travels with its placement,
- * so a kept page takes the policy of the window showing it, including when handed over from another window.
+ * so a kept page takes the policy of the window showing it, including when handed over from another window. So do the
+ * controls over it while the agent drives it (`controls`: how they look there; none, the host draws its own).
  */
-export type WebViewRect = { x: number; y: number; width: number; height: number; radius?: number; releaseOnShiftEscape?: boolean; layout?: { width: number; height: number } }
+export type WebViewRect = { x: number; y: number; width: number; height: number; radius?: number; releaseOnShiftEscape?: boolean; layout?: { width: number; height: number }; controls?: DrivingControlsLook }
 
 /** Where a web view's page is, as its window's main process tells it. */
 export type WebViewState = {
@@ -203,6 +205,12 @@ export type WebViewEvent =
   | { type: 'settled' }
   /** Who is using it now, as the agent drives it (`Driving`); null as nobody is. */
   | { type: 'driving'; driving: Driving | null }
+  /** The site it's on now, and whether the agent may use it there, as either changes. */
+  | { type: 'access'; access: PageSite }
+  /** The user pressed Stop over the page (`WebViewRect.controls`): the agent's run is the host's to stop. */
+  | { type: 'stopAgent' }
+  /** The controls over the page can't be drawn: the window shows its own, over a still of it. */
+  | { type: 'controlsFailed' }
   /** The agent is to act in it, and it isn't in the user's sight: its pane, brought forward and scrolled into view. */
   | { type: 'reveal' }
   /**

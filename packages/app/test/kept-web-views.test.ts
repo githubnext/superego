@@ -64,6 +64,16 @@ describe('holdWebView', () => {
     expect(events).toEqual([at('http://a/next')])
   })
 
+  it('tells again who uses it and whether the agent may', async () => {
+    const { holdWebView } = await load()
+    holdWebView(pane('p'), { src: 'http://a/', partition: 'browser' }, () => {}).release()
+    const told: WebViewEvent[] = [{ type: 'driving', driving: { by: 'agent' } }, { type: 'access', access: { site: 'a', allowed: true } }]
+    for (const event of told) opened[0]!.tell(event)
+    const events: WebViewEvent[] = []
+    holdWebView(pane('p'), { src: 'http://a/', partition: 'browser' }, (event) => events.push(event))
+    expect(events).toEqual(told)
+  })
+
   it('tells of the last window a page opened while no pane drew it, once', async () => {
     const { holdWebView } = await load()
     const told: string[] = []

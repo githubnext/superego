@@ -47,6 +47,7 @@ import { insertInComposer } from './composer-items.ts'
 import { noteEngaged } from './pane-target.ts'
 import { beforeThread, columnOrder, moveColumn, reconcilePrefix } from './pane-order.ts'
 import { noteLocalFocus, useLocalFocus } from './pane-focus.ts'
+import { useMinimizedPanes } from './minimized-panes.ts'
 import { besideWaking, isWaking, useWaking, withWaking, type WakingPane } from './waking-panes.ts'
 import { BRING_FORWARD, focusRegion, passFocusOn } from './focus.ts'
 import { bringColumnIntoView } from './column-view.ts'
@@ -180,7 +181,9 @@ export function ThreadPanes({ machine, thread, main }: { machine: PaneProps['mac
   // In the thread's order; while a move from the strip is on its way to the thread, in the order asked for.
   // Those on their way (their machine waking for them) at the end, where they'll be.
   const waking = useWaking(machine.id, thread.id)
-  const served = besideWaking(shownPanes(registry, { machine: machine.id, thread }), waking)
+  // None minimized here (minimized-panes.ts): they're still the thread's, with no column.
+  const minimized = useMinimizedPanes(machine.id, thread.id)
+  const served = besideWaking(shownPanes(registry, { machine: machine.id, thread }).filter((pane) => !minimized.includes(pane.id)), waking)
   const [asked, setAsked] = useState<{ thread: string; order: string[] }>()
   const panes = arranged(served, asked?.thread === threadKey ? asked.order : undefined)
   const servedOrder = served.map((pane) => pane.id).join()

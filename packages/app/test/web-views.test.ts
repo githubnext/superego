@@ -14,6 +14,7 @@ const openExternal = vi.hoisted(() => vi.fn(async (_url: string) => {}))
 
 class FakeWebContents extends EventEmitter {
   readonly id = nextContentsId++
+  readonly mainFrame = {}
   destroyed = false
   loading = false
   url = 'about:blank'
@@ -60,6 +61,12 @@ class FakeWebContentsView {
   getBounds() { return this.bounds }
   setBorderRadius() {}
 }
+/** A window's native views, bottom to top: one added again is moved to the top, as Electron does. */
+const contentView = () => {
+  const children: unknown[] = []
+  const removeChildView = (view: unknown) => { const at = children.indexOf(view); if (at >= 0) children.splice(at, 1) }
+  return { children, removeChildView, addChildView(view: unknown) { removeChildView(view); children.push(view) } }
+}
 
 vi.mock('electron', () => ({
   protocol: {},
@@ -92,6 +99,7 @@ vi.mock('../src/main/context-menu.ts', () => ({ attachContextMenu: () => {} }))
 vi.mock('../src/main/artifacts.ts', () => ({ SCHEME: 'superego-artifact', serveArtifacts: () => {} }))
 
 const { app } = await import('electron')
+const { DRIVING_CONTROLS } = await import('../src/shared/driving-controls.ts')
 const { browserKey, mayNavigate, opensInPane, savePath, serveWebViews } = await import('../src/main/web-views.ts')
 const { createOutsideApps } = await import('../src/main/outside-apps.ts')
 type OpeningView = import('../src/main/web-views.ts').OpeningView
@@ -483,7 +491,7 @@ describe('a page opening a new window', () => {
       linkOf: () => undefined,
       sites: { drop: () => {} } as never,
       apps: { request: (_view: unknown, to: string) => { asked.push(to) }, drop: () => {} } as never,
-      pages: { add: () => ({ placedChanged: () => {}, close: () => {}, inUse: () => false, mayOpen }), capturer: () => {}, opener: () => {} } as never,
+      pages: { add: () => ({ placedChanged: () => {}, close: () => {}, inUse: () => false, mayOpen, access: () => ({ allowed: true }) }), capturer: () => {}, opener: () => {} } as never,
       back: () => undefined,
     })
     const open = (partition: 'browser' | 'artifact', url: string) => {
@@ -613,5 +621,125 @@ describe('a page opening a link in an app', () => {
     expect(lastState('v')?.state.open?.url).toBe(VERIFY)
     page.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url: 'https://acme.okta.com/next', initiator: {} })
     expect(lastState('v')?.state.open).toBeUndefined()
+  })
+})
+
+describe('a page the agent drives', () => {
+  const pane = { machine: 'local', thread: 't', pane: 'p' }
+  const look = { accent: 'rgb(2, 87, 207)', text: 'rgb(255, 255, 255)', narrow: false, tight: false }
+  const rect = { x: 100, y: 50, width: 600, height: 400, controls: look }
+  function setup() {
+    ipcOn.clear()
+    createdViews.length = 0
+    app.removeAllListeners()
+    const windows = [0, 1].map(() => ({ browser: { isFocused: () => true, isDestroyed: () => false, contentView: contentView() }, contents: new FakeWebContents(), views: new Map<string, { close(): void }>(), takeKey: () => false }))
+    let hosted: import('../src/main/pages.ts').HostedPage | undefined
+    const did: string[] = []
+    serveWebViews({
+      windowOf: (c) => windows.find((w) => w.contents === (c as unknown)) as never,
+      linkOf: () => undefined,
+      sites: { drop: () => {} } as never,
+      apps: { drop: () => {} } as never,
+      pages: {
+        add: (page: typeof hosted) => { hosted = page; return { placedChanged: () => {}, close: () => {}, inUse: () => false, input: () => {}, take: () => did.push('take'), handBack: () => did.push('handBack'), access: () => ({ site: 'example.com', allowed: true }) } },
+        capturer: () => {}, opener: () => {},
+      } as never,
+      back: () => undefined,
+    })
+    const open = (w: number, id: string) => ipcOn.get(CHANNEL.viewOpen)!({ sender: windows[w]!.contents }, id, 'https://example.com/', 'browser', pane, 'local')
+    const op = (w: number, id: string, name: string, ...args: unknown[]) => ipcOn.get(CHANNEL.view)!({ sender: windows[w]!.contents }, id, name, ...args)
+    const events = (w: number, id: string) => windows[w]!.contents.sent.map((m) => m.payload as { id: string; event: WebViewEvent }).filter((p) => p.id === id).map((p) => p.event)
+    const drive = (by: 'agent' | 'user' | null) => hosted!.tell({ type: 'driving', driving: by && { by } })
+    /** The controls' view, and what its preload says. */
+    const controls = () => createdViews.filter((v) => v.webContents.url.startsWith('data:') && !v.webContents.destroyed)
+    const say = (view: FakeWebContentsView, ...args: unknown[]) => ipcOn.get(DRIVING_CONTROLS)!({ sender: view.webContents, senderFrame: view.webContents.mainFrame }, ...args)
+    const ready = () => { const [view] = controls(); say(view!, 'ready'); say(view!, 'size', 263.6, 38); return view! }
+    return { windows, open, op, events, drive, controls, say, ready, did, access: (allowed: boolean) => hosted!.access!({ site: 'example.com', allowed }) }
+  }
+
+  it('has its controls above it, no larger than they are, only while it is shown and asks for them', () => {
+    const { windows, open, op, drive, controls, ready } = setup()
+    open(0, 'v')
+    op(0, 'v', 'place', { ...rect, controls: undefined }, true)
+    drive('agent')
+    expect(controls()).toEqual([])
+    op(0, 'v', 'place', rect, true)
+    const view = ready()
+    expect(view.visible).toBe(true)
+    expect(view.bounds).toEqual({ x: 268, y: 398, width: 264, height: 38 })
+    expect(windows[0]!.browser.contentView.children).toEqual([createdViews[0], view])
+    // A menu over the page.
+    op(0, 'v', 'place', rect, false)
+    expect(view.visible).toBe(false)
+    op(0, 'v', 'place', rect, true)
+    expect(view.visible).toBe(true)
+    // The user has it, or it's drawn nowhere (its pane minimized).
+    drive('user')
+    expect(controls()).toEqual([])
+    drive('agent')
+    ready()
+    op(0, 'v', 'place', null, false)
+    expect(controls()).toEqual([])
+    expect(windows[0]!.browser.contentView.children).toEqual([createdViews[0]])
+  })
+
+  it('takes a press only from its controls, shown, and only as Take over or Stop', async () => {
+    const { windows, open, op, events, drive, say, ready, did } = setup()
+    open(0, 'v')
+    op(0, 'v', 'place', rect, true)
+    drive('agent')
+    const view = ready()
+    const page = createdViews[0]!
+    say(page, 'take')
+    ipcOn.get(DRIVING_CONTROLS)!({ sender: view.webContents, senderFrame: {} }, 'take')
+    say(view, 'handBack')
+    op(0, 'v', 'place', rect, false)
+    say(view, 'take')
+    expect(did).toEqual([])
+    op(0, 'v', 'place', rect, true)
+    say(view, 'take')
+    say(view, 'stop')
+    expect(did).toEqual(['take'])
+    expect(events(0, 'v').filter((e) => e.type === 'stopAgent')).toHaveLength(1)
+    // It never keeps the keyboard.
+    view.webContents.focus()
+    await vi.waitFor(() => expect(focusedContents).toBe(windows[0]!.contents))
+  })
+
+  it('goes to the window that has the page, with who uses it and whether the agent may; another can still take it', () => {
+    const { windows, open, op, events, drive, controls, ready, did, access } = setup()
+    open(0, 'v')
+    op(0, 'v', 'place', rect, true)
+    drive('agent')
+    ready()
+    open(1, 'w')
+    op(1, 'w', 'place', rect, true)
+    expect(events(1, 'w')).toEqual(expect.arrayContaining([{ type: 'driving', driving: { by: 'agent' } }, { type: 'access', access: { site: 'example.com', allowed: true } }]))
+    access(false)
+    for (const [w, id] of [[0, 'v'], [1, 'w']] as const) expect(events(w, id).at(-1)).toEqual({ type: 'access', access: { site: 'example.com', allowed: false } })
+    op(1, 'w', 'drive', 'take')
+    op(1, 'w', 'drive', 'handBack')
+    expect(did).toEqual(['take', 'handBack'])
+    op(1, 'w', 'claim')
+    expect(controls()).toHaveLength(1)
+    const view = ready()
+    expect(windows[0]!.browser.contentView.children).toEqual([])
+    expect(windows[1]!.browser.contentView.children).toEqual([createdViews[0], view])
+    op(1, 'w', 'close')
+    op(0, 'v', 'close')
+    expect(controls()).toEqual([])
+  })
+
+  it('says its controls failed, once, for the window to show its own', () => {
+    const { open, op, events, drive, controls, ready } = setup()
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    open(0, 'v')
+    op(0, 'v', 'place', rect, true)
+    drive('agent')
+    ready().webContents.emit('render-process-gone', {}, { reason: 'crashed' })
+    op(0, 'v', 'place', rect, false)
+    expect(controls()).toEqual([])
+    expect(events(0, 'v').filter((e) => e.type === 'controlsFailed')).toHaveLength(1)
+    logged.mockRestore()
   })
 })

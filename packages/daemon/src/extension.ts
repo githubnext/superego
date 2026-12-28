@@ -1073,7 +1073,11 @@ export type DaemonApi = {
      * `site_not_allowed` with `{ site }`); `no_page` when no app is open, `failed` when the page didn't load.
      */
     capture(thread: string, request: { url: string } & Partial<Omit<PageCaptureRequest, 'url'>>): Promise<PageCapture>
-    /** End the user's take-over of `thread`'s pages (or `pane`'s): they said to go on. */
+    /**
+     * End the user's take-over of `thread`'s pages (or `pane`'s): they handed it back, or said to go on. Resolves once every
+     * app showing pages says the user has none of them there. Rejects (`no_page` with no app open, else the app's own
+     * failure) when that isn't known: they may still have it, so don't go on as if they hadn't.
+     */
     handBack(thread: string, pane?: string): Promise<void>
     /** (API ^5.25) Whether the agent may use a page at `url` in `thread`, and the site to ask the user about if not. */
     site(thread: string, url: string): Promise<PageSite>

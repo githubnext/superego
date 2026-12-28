@@ -22,6 +22,9 @@
 // page, as a click into the page does. The window's shortcuts (⌃Tab, ⌘W) still work from inside it, and take it out.
 import { createContext, useContext, useEffect, useImperativeHandle, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent, type Ref } from 'react'
 import { Button } from '@superegotools/ui'
+import { CONTROLS_CSS, CONTROLS_HTML, CONTROLS_ROOM, controlAt, sizeControls, type DrivingControl, type DrivingControlsLook } from '../shared/driving-controls.ts'
+import { watchTheme } from './appearance.ts'
+import { matchesMedia, NARROW } from './media.ts'
 import type { BridgeWebView, OpenAnswer, PageDialogAnswer, WebViewEvent, WebViewPartition, WebViewRect, WebViewState } from '../shared/bridge.ts'
 import { BRING_FORWARD } from './focus.ts'
 import { bringColumnIntoView } from './column-view.ts'
@@ -90,6 +93,12 @@ export type WebViewProps = {
    * whatever the window's zoom; a CSS transform on the box (scaled to fit) draws it smaller, as it does the box.
    */
   sized?: boolean
+  /**
+   * (API ^5.104) While the agent drives the page, Take over and Stop float at its foot, on the desktop: over the page
+   * itself (the app's own, nothing in the page), and over the still in its place. Take over is the app's to do;
+   * `onStop`, stopping the agent, the pane's. Unset, or framed, the pane says who's driving itself.
+   */
+  drivingControls?: { onStop(): void } | undefined
   /** Shift+Escape returns the keyboard to the box waiting for Return. */
   releaseOnShiftEscape?: boolean
   ref?: Ref<WebViewHandle>
@@ -232,7 +241,7 @@ function FramedWebView({ src, partition, title, sandbox, revision, onEvent, onWa
 
 export type Still = { url: string; width: number }
 
-function NativeWebView({ src, partition, revision, onEvent, onOpenWindow, onWaiting, releaseOnShiftEscape, sized = false, ref }: WebViewProps) {
+function NativeWebView({ src, partition, revision, onEvent, onOpenWindow, onWaiting, releaseOnShiftEscape, sized = false, drivingControls, ref }: WebViewProps) {
   const host = useRef<HTMLDivElement>(null)
   const held = useRef<HeldWebView>(undefined)
   const view = () => held.current?.view
@@ -241,6 +250,16 @@ function NativeWebView({ src, partition, revision, onEvent, onOpenWindow, onWait
   const [error, setError] = useState<WebViewState['error']>()
   // The pane's page is another window's now: a still of it here, and Show here.
   const [elsewhere, setElsewhere] = useState(false)
+  // The agent has it: its controls, here under the page, and over it as the main process draws them.
+  const [driven, setDriven] = useState(false)
+  const controls = useRef<HTMLDivElement>(null)
+  const controlFocused = useRef<DrivingControl>(undefined)
+  const stopAgent = useRef(drivingControls?.onStop)
+  stopAgent.current = drivingControls?.onStop
+  const press = (control: DrivingControl | undefined) => {
+    if (control === 'take') view()?.drive('take')
+    if (control === 'stop') stopAgent.current?.()
+  }
   const listener = useRef(onEvent)
   listener.current = onEvent
   const opener = useRef(onOpenWindow)
@@ -278,6 +297,13 @@ function NativeWebView({ src, partition, revision, onEvent, onOpenWindow, onWait
         requestAnimationFrame(() => column ? bringColumnIntoView(column) : el.scrollIntoView({ inline: 'nearest', block: 'nearest' }))
       }
       if (event.type === 'elsewhere') setElsewhere(event.elsewhere)
+      if (event.type === 'stopAgent') stopAgent.current?.()
+      if (event.type === 'controlsFailed') placer.current?.keepStill(true)
+      if (event.type === 'driving') {
+        const agent = event.driving?.by === 'agent'
+        setDriven(agent)
+        if (!agent) placer.current?.keepStill(false)
+      }
       if (event.type === 'state') {
         failed = Boolean(event.state.error)
         setError(event.state.error)
@@ -304,7 +330,7 @@ function NativeWebView({ src, partition, revision, onEvent, onOpenWindow, onWait
     // The window's page has the keyboard again (a click on it, a shortcut from the page): the page hasn't.
     const regained = (event: Event) => { if (event.target === window) setInPage(false) }
     window.addEventListener('focus', regained, true)
-    const placing = placeView(el, holding.view, setStill, () => sizedRef.current, decodeStill, releaseOnShiftEscape)
+    const placing = placeView(el, holding.view, setStill, () => sizedRef.current, decodeStill, releaseOnShiftEscape, (rect) => controls.current ? lookOf(controls.current, el, rect, controlFocused.current) : undefined)
     placing.block(failed)
     placer.current = placing
     return () => {
@@ -339,6 +365,10 @@ function NativeWebView({ src, partition, revision, onEvent, onOpenWindow, onWait
     setInPage(true)
     view()?.focus(true)
   }
+  const setControlFocus = (control: DrivingControl | undefined) => {
+    controlFocused.current = control
+    placer.current?.refresh()
+  }
   const enterRef = useRef(enter)
   enterRef.current = enter
   const blur = (event: ReactFocusEvent) => {
@@ -351,6 +381,22 @@ function NativeWebView({ src, partition, revision, onEvent, onOpenWindow, onWait
     <div ref={host} className="web-view" tabIndex={-1} data-focus onFocus={() => setHasFocus(true)} onBlur={blur} onKeyDown={onReturn(enter)}>
       {still && !error && <img className="web-view__still" src={still.url} style={{ width: still.width }} alt="" draggable={false} />}
       {error && <div className="pane-empty web-view__error">{error.url ? <code>{error.url}</code> : null} didn't load: {error.description}</div>}
+      {driven && drivingControls && !elsewhere && (
+        <>
+          <style href="driving-controls" precedence="default">{CONTROLS_CSS}</style>
+          <div ref={controls} className="driving-controls web-view__controls" role="group" aria-label="Agent’s use of the page"
+            dangerouslySetInnerHTML={{ __html: CONTROLS_HTML }}
+            onClick={(event) => {
+              const control = controlAt(event.target)
+              // The page is the pane's again: so is the keyboard.
+              if (control === 'take') host.current?.focus({ preventScroll: true })
+              press(control)
+            }}
+            // Not the box's own focus, which waits for Return.
+            onFocus={(event) => { event.stopPropagation(); setControlFocus(event.target.matches(':focus-visible') ? controlAt(event.target) : undefined) }}
+            onBlur={(event) => { event.stopPropagation(); setControlFocus(undefined) }} />
+        </>
+      )}
       {elsewhere && !error && (
         <div className="web-view__elsewhere" role="group" aria-label="Shown in another window">
           <p>Shown in another window</p>
@@ -361,9 +407,24 @@ function NativeWebView({ src, partition, revision, onEvent, onOpenWindow, onWait
   )
 }
 
+/** How the main process draws `el` (the controls) over the page at `rect` in `host`, `el` itself sized for it. */
+function lookOf(el: HTMLElement, host: HTMLElement, rect: WebViewRect, focus: DrivingControl | undefined): DrivingControlsLook {
+  const size = { narrow: matchesMedia(NARROW), tight: rect.width < CONTROLS_ROOM }
+  sizeControls(el, size)
+  // Not scaled with a page drawn smaller to fit.
+  const scale = String(host.offsetWidth ? host.offsetWidth / rect.width : 1)
+  if (el.style.getPropertyValue('--driving-scale') !== scale) el.style.setProperty('--driving-scale', scale)
+  const style = getComputedStyle(el)
+  return { accent: style.backgroundColor, text: style.color, ...size, ...(focus ? { focus } : {}) }
+}
+
 export type Placer = {
   stop(): void
   block(blocked: boolean): void
+  /** Show a still of it for now, wherever it is: the window's own controls are over that. */
+  keepStill(on: boolean): void
+  /** Look again where it is and how its controls look. */
+  refresh(): void
   /** The page has come to rest after changing: a still of it, to have on hand. */
   settled(): void
 }
@@ -393,10 +454,11 @@ const PLACED_MS = 500
  * (`setStill`) in its place. Checked each frame while anything moves (a resize, a scroll, the window's page changing,
  * an animation), until it's been still a while. A still is kept under it while it's shown, so it can go at once.
  */
-export function placeView(host: HTMLElement, view: BridgeWebView, setStill: (still: Still | undefined) => void, sized: () => boolean, decode = decodeStill, releaseOnShiftEscape = false): Placer {
+export function placeView(host: HTMLElement, view: BridgeWebView, setStill: (still: Still | undefined) => void, sized: () => boolean, decode = decodeStill, releaseOnShiftEscape = false, controls?: (rect: WebViewRect) => DrivingControlsLook | undefined): Placer {
   let mode: Mode = 'none'
   let placed = ''
   let blocked = false
+  let keptStill = false
   let frame = 0
   let quiet = 0
   let stopped = false
@@ -456,8 +518,9 @@ export function placeView(host: HTMLElement, view: BridgeWebView, setStill: (sti
 
   function check(): boolean {
     const at = blocked ? null : placeOf(host, sized())
-    const rect = at?.rect ?? null
-    const next: Mode = !at ? 'none' : at.whole && !covered(host, at.rect) && !document.documentElement.classList.contains('is-resizing-columns') ? 'live' : 'still'
+    const look = at && controls?.(at.rect)
+    const rect = at ? { ...at.rect, ...(look ? { controls: look } : {}) } : null
+    const next: Mode = !at ? 'none' : at.whole && !keptStill && !covered(host, at.rect) && !document.documentElement.classList.contains('is-resizing-columns') ? 'live' : 'still'
     const key = `${JSON.stringify(rect)} ${devicePixelRatio}`
     if (key === placed && next === mode) return false
     const was = mode
@@ -514,6 +577,7 @@ export function placeView(host: HTMLElement, view: BridgeWebView, setStill: (sti
   // Column/sidebar drags toggle `is-resizing-columns` on `<html>`: switch between live and still right away.
   const rootClasses = new MutationObserver(() => check())
   rootClasses.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+  const unwatchTheme = watchTheme(wake)
   const events = ['scroll', 'resize', 'transitionrun', 'animationstart', 'visibilitychange'] as const
   for (const name of events) window.addEventListener(name, wake, true)
   // A still is the page as it was: kept up to date while it's shown.
@@ -529,6 +593,7 @@ export function placeView(host: HTMLElement, view: BridgeWebView, setStill: (sti
       resize.disconnect()
       mutations.disconnect()
       rootClasses.disconnect()
+      unwatchTheme()
       for (const name of events) window.removeEventListener(name, wake, true)
       swapStill(undefined)
     },
@@ -537,6 +602,11 @@ export function placeView(host: HTMLElement, view: BridgeWebView, setStill: (sti
       blocked = next
       wake()
     },
+    keepStill(on) {
+      keptStill = on
+      wake()
+    },
+    refresh: wake,
     settled() { if (mode === 'live') void take() },
   }
 }

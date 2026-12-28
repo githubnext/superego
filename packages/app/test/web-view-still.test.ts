@@ -59,6 +59,19 @@ function cover() {
 }
 
 describe('a web view covered by the window', () => {
+  it('gives way to its still for as long as the window shows its own controls over it', async () => {
+    open()
+    await vi.waitFor(() => expect(last()?.[1]).toBe(true))
+    placer!.settled()
+    await vi.waitFor(() => expect(snapshots).toHaveLength(1))
+    snapshots[0]!.resolve(new Uint8Array([1]))
+    await vi.waitFor(() => expect(shown).toHaveLength(1))
+    placer!.keepStill(true)
+    await vi.waitFor(() => expect(last()?.[1]).toBe(false))
+    placer!.keepStill(false)
+    await vi.waitFor(() => expect(last()?.[1]).toBe(true))
+  })
+
   it('goes at once, a still of a moment ago in its place, and takes a fresh one', async () => {
     open()
     await vi.waitFor(() => expect(last()).toEqual([expect.objectContaining({ x: 100, y: 50 }), true]))

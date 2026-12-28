@@ -35,6 +35,7 @@ import { GONE_FROM_CONTEXT, withGone } from './gone.ts'
 import { leaveUnsaved, unsavedInPane } from './unsaved-files.tsx'
 import { toggleHotkeyHints } from './hotkey-hints.tsx'
 import { hasPaneAct, runPaneAct } from './pane-acts.tsx'
+import { isMinimized, setMinimized } from './minimized-panes.ts'
 import { localFocus, noteLocalFocus } from './pane-focus.ts'
 
 /** What a window action gets besides its parameters. */
@@ -196,7 +197,13 @@ export function createWindowRouter({ paneKey }: { paneKey?: (kind: string) => st
     const ran = router.track(id, filled, `${source} → ${target}`, run, { secret: secretOf(target, id, filled) })
     if (put) void ran.then(() => {}, () => forgetAsked(put))
     // A pane opened from this window was asked for here: the focus goes into it. (The agent's open beside, unfocused.)
-    if (focus) void ran.then((pane) => { const opened = (pane as { id?: string } | null)?.id; if (opened) focus(opened) }, () => {})
+    if (focus) void ran.then((pane) => {
+      const opened = (pane as { id?: string } | null)?.id
+      if (!opened) return
+      // Open already, and minimized here: back in the row.
+      if (typeof filled.thread === 'string') setMinimized({ machine: target, thread: filled.thread, pane: opened }, false)
+      focus(opened)
+    }, () => {})
     // A stop from this window gives the messages you'd queued back to the thread's composer here, to write again: this
     // window's, as it pressed Stop (one window, so they come back once). An older daemon answers null: they're gone.
     if (id === 'thread.stop' && typeof filled.thread === 'string') {
@@ -657,16 +664,20 @@ async function runPaneActHere(c: WindowContext, act: string, args: Record<string
 /** The selected thread and its panes' ids, for maximizing a column: none without panes, or in a window as narrow as a phone's. */
 function maximizable(c: WindowContext) {
   const thread = c.selection && c.threadOf(c.selection)
-  if (!c.selection || !thread?.panes?.length || matchesMedia(NARROW)) return undefined
-  return { key: `${c.selection.machine}/${c.selection.thread}`, thread, panes: thread.panes.map((p) => p.id) }
+  if (!c.selection || !thread || matchesMedia(NARROW)) return undefined
+  const panes = columnsOf(c.selection.machine, thread)
+  return panes.length ? { key: `${c.selection.machine}/${c.selection.thread}`, thread, panes } : undefined
 }
+
+/** A thread's panes with a column in this window, by id: not those minimized. */
+const columnsOf = (machine: string, thread: ThreadInfo) => (thread.panes ?? []).map((p) => p.id).filter((pane) => !isMinimized({ machine, thread: thread.id, pane }))
 
 const keepsThread = (c: WindowContext) => c.appSetting<boolean | null>(PANE_KEEP_THREAD) ?? !matchesMedia(TABLET_PORTRAIT)
 
 function paneRow(c: WindowContext, thread: ThreadInfo) {
   const key = `${c.selection!.machine}/${thread.id}`
   const free = matchesMedia(NARROW) || (paneLayoutOf(c) === 'scroll' && !keepsThread(c))
-  const columns = columnOrder((thread.panes ?? []).map((p) => p.id), free ? beforeThread.get()[key] : undefined)
+  const columns = columnOrder(columnsOf(c.selection!.machine, thread), free ? beforeThread.get()[key] : undefined)
   const id = focusedColumn(c, thread) ?? THREAD_COLUMN
   return { key, free, columns, id, index: columns.indexOf(id) }
 }

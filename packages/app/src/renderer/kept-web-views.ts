@@ -2,13 +2,17 @@
 // them. A pane's page outlives its being drawn: leaving its thread (or Settings, or anything else that takes the pane
 // off the window for a while) hides it, with its page, its scroll, its script's state and its connections as they were;
 // drawn again, it's shown as it was. Only the KEPT_WEB_VIEWS most recently shown are kept; the rest are closed, and
-// open again on the address they were last at. A view goes as its pane closes or its thread is archived (`prune`).
+// open again on the address they were last at. One whose pane is minimized (minimized-panes.ts) is kept beyond those.
+// A view goes as its pane closes or its thread is archived (`prune`).
 //
 // The page itself is the app's, one for each pane (main/web-views.ts): in one window at a time, or in none while the
 // agent uses it where nobody sees it. This window's view of a pane another window has shows a still of it and Show
 // here (`elsewhere`), and takes the page once that window stops drawing it; the agent's page in no window comes to the
 // first window to show its pane.
-import type { BridgeWebView, WebViewEvent, WebViewPane, WebViewPartition } from '../shared/bridge.ts'
+import { useSyncExternalStore } from 'react'
+import type { PageSite } from '@superegotools/protocol'
+import type { BridgeWebView, Driving, WebViewEvent, WebViewPane, WebViewPartition, WebViewState } from '../shared/bridge.ts'
+import { isMinimized } from './minimized-panes.ts'
 
 /** How many views a window keeps, the ones shown now among them. */
 export const KEPT_WEB_VIEWS = 8
@@ -40,11 +44,15 @@ type Kept = PaneRef & {
   state?: Extract<WebViewEvent, { type: 'state' }>
   /** Who's using it as the agent drives it, told again likewise. */
   driving?: Extract<WebViewEvent, { type: 'driving' }>
+  /** Whether the agent may use it where it is, told again likewise. */
+  access?: Extract<WebViewEvent, { type: 'access' }>
   /** Whether another window has the page now, told again likewise. */
   elsewhere?: Extract<WebViewEvent, { type: 'elsewhere' }>
   /** The last window it opened while no pane drew it, for the next that does. */
   openWindow?: Extract<WebViewEvent, { type: 'openWindow' }> | undefined
   listener?: ((event: WebViewEvent) => void) | undefined
+  /** What `useKeptPage` tells of it: made anew as it changes. */
+  page: KeptPage
   /** Drawn by a pane now. */
   shown: boolean
   /** When it was last shown, in the order shown. */
@@ -60,7 +68,35 @@ export function overCap(views: readonly { key: string; shown: boolean; shownAt: 
 
 const keyOf = ({ machine, thread, pane }: PaneRef) => JSON.stringify([machine, thread, pane])
 
+/** A pane's page as this window keeps it, drawn or not. */
+export type KeptPage = {
+  /** Where it is, and what it asks for (`ask`, `open`, `dialog`); none before it's said. */
+  state?: WebViewState | undefined
+  /** Who's using it as the agent drives it. */
+  driving: Driving | null
+  /** The site it's on, and whether the agent may use it there; none before it's said. */
+  access?: PageSite | undefined
+  /** Whether another window has it now. */
+  elsewhere: boolean
+  /** The user takes it from the agent, or hands it back. */
+  drive(op: 'take' | 'handBack'): void
+}
+
 const kept = new Map<string, Kept>()
+const watchers = new Set<() => void>()
+const changed = () => { for (const watcher of watchers) watcher() }
+const pageOf = ({ view, state, driving, access, elsewhere }: Pick<Kept, 'view' | 'state' | 'driving' | 'access' | 'elsewhere'>): KeptPage =>
+  ({ state: state?.state, driving: driving?.driving ?? null, access: access?.access, elsewhere: elsewhere?.elsewhere ?? false, drive: (op) => view.drive(op) })
+const watch = (watcher: () => void) => { watchers.add(watcher); return () => { watchers.delete(watcher) } }
+
+/**
+ * The page this window keeps for `pane`, as it changes, whether or not its pane is drawn (a card of one minimized); none
+ * while it keeps none (its pane not drawn yet, its page not found yet, a browser's window).
+ */
+export function useKeptPage(pane: PaneRef): KeptPage | undefined {
+  return useSyncExternalStore(watch, () => kept.get(keyOf(pane))?.page)
+}
+
 /** The views closed for room, by key: where each was (`url`), for as long as its pane points where it did (`src`). */
 const closed = new Map<string, PaneRef & { src: string; url: string }>()
 let clock = 0
@@ -91,15 +127,22 @@ export function holdWebView(pane: PaneRef | undefined, ask: WebViewAsk, listener
   if (!entry) {
     const was = closed.get(key)
     closed.delete(key)
-    const made: Kept = { ...pane, key, view: open(was?.src === ask.src ? was.url : ask.src, { machine: pane.machine, thread: pane.thread, pane: pane.pane }), partition: ask.partition, src: ask.src, revision: ask.revision, shown: true, shownAt: 0 }
+    const view = open(was?.src === ask.src ? was.url : ask.src, { machine: pane.machine, thread: pane.thread, pane: pane.pane })
+    const made: Kept = { ...pane, key, view, page: pageOf({ view }), partition: ask.partition, src: ask.src, revision: ask.revision, shown: true, shownAt: 0 }
     made.view.onEvent((event) => {
       if (event.type === 'state') made.state = event
       if (event.type === 'driving') made.driving = event
+      if (event.type === 'access') made.access = event
       if (event.type === 'elsewhere') made.elsewhere = event
       if (event.type === 'openWindow' && !made.listener) made.openWindow = event
+      if (event.type === 'state' || event.type === 'driving' || event.type === 'access' || event.type === 'elsewhere') {
+        made.page = pageOf(made)
+        changed()
+      }
       made.listener?.(event)
     })
     kept.set(key, made)
+    changed()
     entry = made
   }
   const held = entry
@@ -108,6 +151,7 @@ export function holdWebView(pane: PaneRef | undefined, ask: WebViewAsk, listener
   held.listener = listener
   if (held.state) listener(held.state)
   if (held.driving) listener(held.driving)
+  if (held.access) listener(held.access)
   if (held.elsewhere) listener(held.elsewhere)
   if (held.openWindow) listener(held.openWindow)
   held.openWindow = undefined
@@ -135,11 +179,12 @@ export function holdWebView(pane: PaneRef | undefined, ask: WebViewAsk, listener
   }
 }
 
-/** Close the views beyond the cap, keeping where each was. */
+/** Close the views beyond the cap, keeping where each was: none of a pane minimized, which is out of sight for a while on purpose. */
 function trim() {
-  for (const key of overCap([...kept.values()])) {
+  for (const key of overCap([...kept.values()].filter((entry) => !isMinimized(entry)))) {
     const entry = kept.get(key)!
     kept.delete(key)
+    changed()
     entry.view.close()
     const url = entry.state?.state.url
     if (url && !entry.state?.state.error) {
@@ -162,6 +207,7 @@ export function pruneWebViews(open: (pane: PaneRef) => boolean | undefined) {
   for (const [key, entry] of kept) {
     if (entry.shown || open(entry) !== false) continue
     kept.delete(key)
+    changed()
     entry.view.close()
   }
   for (const [key, entry] of closed) if (open(entry) === false) closed.delete(key)
@@ -172,4 +218,5 @@ export function closeWebViews() {
   for (const entry of kept.values()) entry.view.close()
   kept.clear()
   closed.clear()
+  changed()
 }

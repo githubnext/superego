@@ -24,7 +24,8 @@ import { isPinned, PINS, pinsOf, stillListed, type Pin } from './pins.ts'
 import { showSidebar, sidebarShown, sidebarStateOf, type SidebarMode, type SidebarShown } from './sidebar-mode.ts'
 import { TIGHT, useMedia } from './media.ts'
 import { FIRST } from './settings/tabs.ts'
-import { pruneWebViews } from './kept-web-views.ts'
+import { pruneWebViews, type PaneRef } from './kept-web-views.ts'
+import { settleMinimized } from './minimized-panes.ts'
 import { asHeard, heardNow, readHeard, rememberHeard, type Heard } from './heard.ts'
 import { handOver } from './hand-over.ts'
 import { GONE_FROM_PROJECTS, withGone } from './gone.ts'
@@ -490,12 +491,16 @@ export function ShellStateProvider({ children }: { children: ReactNode }) {
   // A pane picked asleep takes its place as its thread has it (waking-panes.ts).
   useEffect(() => settleWaking(threads), [threads])
   // A pane's kept web page (kept-web-views.ts) goes as the pane closes or its thread is archived; on a machine whose
-  // threads aren't known (yet, or while it's away), it stays.
-  useEffect(() => pruneWebViews(({ machine, thread, pane }) => {
-    const found = findThread(sources, machine, thread)
-    if (found) return Boolean(found.panes?.some((p) => p.id === pane))
-    return threads[machine] && hiddenAll[machine] ? false : undefined
-  }), [threads, hiddenAll, snoozedAll, archived])
+  // threads aren't known (yet, or while it's away), it stays. So does its being minimized here.
+  useEffect(() => {
+    const open = ({ machine, thread, pane }: PaneRef) => {
+      const found = findThread(sources, machine, thread)
+      if (found) return Boolean(found.panes?.some((p) => p.id === pane))
+      return threads[machine] && hiddenAll[machine] ? false : undefined
+    }
+    settleMinimized(threads, open)
+    pruneWebViews(open)
+  }, [threads, hiddenAll, snoozedAll, archived])
   // History: every place shown is visited, whoever showed it; back and forward move along it first, so showing what
   // they went to is where history already is. Threads no longer listed (archived, deleted) are stepped over; hidden
   // ones are listed, on every machine.
