@@ -24,7 +24,7 @@ import { NOT_INSTALLED } from './agy.ts'
 import { McpCallTracker } from './call-tracker.ts'
 import { ThreadMcpTransport, type McpToolProvider, type McpTurnBinding } from './mcp.ts'
 import { appendChunk, assistantMessage, contentText, toolCall, toolResultMessage, unwrapMcpCall } from './messages.ts'
-import { MCP_SERVER_NAME, SESSION_RECOVERY_KIND, SIGN_IN, type AntigravityAgentOptions, type Answer, type Approval, type ApprovalMcp, type BridgeHealth, type Kept, type Mode, type QuotaRejection } from './shared.ts'
+import { MCP_SERVER_NAME, SESSION_RECOVERY_KIND, SIGN_IN, type AcpSessionMode, type AntigravityAgentOptions, type Answer, type Approval, type ApprovalMcp, type BridgeHealth, type Kept, type Mode, type QuotaRejection } from './shared.ts'
 import { appendedPrompt as renderAntigravityPrompt, forwardedName, forwardedServers, forwardedToolProvider, NO_SERVERS, normalizeSuperegoToolName, offeredTools, runTool, SECTIONS, serversPrompt, superegoToolProvider, type ToolRun } from './tools.ts'
 
 /**
@@ -129,6 +129,17 @@ function loaded(response: SessionResponse, id = response.sessionId): LoadedSessi
 }
 
 const current = (options: readonly ConfigOption[], id: string) => options.find((o) => o.id === id)?.currentValue
+
+/** The option to auto-select for `bypass-permissions` (`allow_once` only so global `agy` settings are never mutated). */
+export function autoAllowOption(mode: Mode, options: readonly PermissionOption[]): PermissionOption | undefined {
+  if (mode !== 'bypass-permissions') return undefined
+  return options.find((o) => o.kind === 'allow_once')
+}
+
+/** The ACP `mode` config option corresponding to a Superego mode (`bypass-permissions` stays in `default` on warm sessions). */
+export function acpMode(mode: Mode): AcpSessionMode {
+  return mode === 'bypass-permissions' ? 'default' : mode
+}
 
 /** The option the user's answer picks, of those Antigravity offered: undefined when none fits. */
 export function optionFor(options: readonly PermissionOption[], { choice }: Answer): PermissionOption | undefined {
@@ -374,7 +385,7 @@ async function acquireSession(
       }, context)
     }
     // The model first: the levels it takes are its own.
-    for (const [configId, value] of [['model', choices.model], ['thought_level', choices.effort], ['mode', choices.mode]] as const) {
+    for (const [configId, value] of [['model', choices.model], ['thought_level', choices.effort], ['mode', acpMode(choices.mode)]] as const) {
       if (!value || current(open.options, configId) === value) continue
       const offered = open.options.find((o) => o.id === configId)?.options
       if (configId === 'thought_level' && offered && !offered.some((o) => o.value === value)) {
@@ -721,6 +732,8 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     // Still ask permission even if rendering the preview row failed.
     await seen.catch(() => {})
     try {
+      const auto = autoAllowOption(choices.mode, request.options)
+      if (auto) return { outcome: { outcome: 'selected', optionId: auto.optionId } }
       const merged = tracker.infoOf(request.toolCall.toolCallId) ?? request.toolCall
       const approval = approvalOf({ ...request, toolCall: merged }, thread, runtime.now())
       const answer = await askAboutCall(runtime, approval.id, () => host.ask(approval, runtime.signal), context)

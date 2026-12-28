@@ -12,7 +12,7 @@ import type { ThreadInfo } from '@superegotools/protocol'
 import { testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
 import tasks from '@superegotools/tasks/daemon'
 import { antigravityAgent } from '../src/daemon.ts'
-import { ANSWER, BRIDGE_HEALTH, MODES, RECONNECT, WAITING, type Approval, type BridgeHealth } from '../src/shared.ts'
+import { ACP_SESSION_MODES, ANSWER, BRIDGE_HEALTH, RECONNECT, WAITING, type Approval, type BridgeHealth } from '../src/shared.ts'
 import { fakeAgy, type FakeAgy } from './fake.ts'
 
 const FIXTURE = join(import.meta.dirname, '../../mcp-servers/test/fixture.ts')
@@ -103,7 +103,7 @@ describe('which servers', () => {
 })
 
 describe('a call', () => {
-  it.each(MODES)('asks in %s mode, runs only once allowed, and shows as the server\'s own', async (mode) => {
+  it.each(ACP_SESSION_MODES)('asks in %s mode, runs only once allowed, and shows as the server\'s own', async (mode) => {
     await add('fx')
     const t = await thread({ mcpServers: ['fx'], antigravityAgent: { mode } })
     const waiting = await d.watch<Approval[]>(WAITING, { scope: t.id })
@@ -131,6 +131,21 @@ describe('a call', () => {
     ])
     expect(said.filter((m) => m.role === 'toolResult')).toMatchObject([
       { toolCallId: 'denied', isError: true },
+      { toolCallId: 'allowed', toolName: 'mcp__fx__echo', isError: false, content: [{ text: 'yes' }], details: { server: 'fx', tool: 'echo', title: 'Echo' } },
+    ])
+  }, starting(2))
+
+  it('auto-allows with allow_once in bypass-permissions mode without asking and shows as the server\'s own', async () => {
+    await add('fx')
+    const t = await thread({ mcpServers: ['fx'], antigravityAgent: { mode: 'bypass-permissions' } })
+    const waiting = await d.watch<Approval[]>(WAITING, { scope: t.id })
+    await d.call('thread.send', { thread: t.id, text: `McpSteps ${JSON.stringify([step('allowed', 'echo', { text: 'yes' })])}` })
+    await d.idle(t.id)
+    expect(waiting.value).toEqual([])
+    expect(calls()).toEqual(['echo yes'])
+    expect(fake.calls('session/set_config_option').filter((c) => c.configId === 'mode')).toEqual([])
+    const said = await messages(t.id)
+    expect(said.filter((m) => m.role === 'toolResult')).toMatchObject([
       { toolCallId: 'allowed', toolName: 'mcp__fx__echo', isError: false, content: [{ text: 'yes' }], details: { server: 'fx', tool: 'echo', title: 'Echo' } },
     ])
   }, starting(2))

@@ -566,7 +566,30 @@ describe('setup', () => {
 
   it("refuses a profile's antigravityAgent it can't run with", async () => {
     await start({ profile: profileOf({ mode: 'yolo' }) })
-    await expect(d!.reload()).rejects.toThrow(/antigravityAgent.mode is one of default, accept-edits, auto, plan/)
+    await expect(d!.reload()).rejects.toThrow(/antigravityAgent.mode is one of default, accept-edits, auto, plan, bypass-permissions/)
+  })
+
+  it('runs bypass-permissions in-process with allow_once without restarting agy or sending an invalid ACP mode', async () => {
+    await start({ idleMs: 60_000 })
+    const thread = await d!.thread(undefined, { cwd })
+
+    await d!.call('settings.set', { key: SETTINGS.mode, value: 'plan' })
+    expect((await d!.send(thread, 'Count')).status.msg).toBe('Turn 1 of this session')
+    expect(fake.spawns()).toBe(1)
+    expect(fake.log().filter((m) => Array.isArray(m.argv) && m.argv[0] === 'acp').at(-1)?.argv).toEqual(['acp'])
+    expect(fake.calls('session/set_config_option')).toContainEqual({ sessionId: expect.any(String), configId: 'mode', value: 'plan' })
+
+    await d!.call('settings.set', { key: SETTINGS.mode, value: 'bypass-permissions' })
+    expect((await d!.send(thread, 'Run')).status.msg).toBe('Ran it (allow)')
+    expect(fake.spawns()).toBe(1)
+    expect(fake.calls('session/resume')).toHaveLength(0)
+    expect(fake.calls('session/set_config_option').filter((c) => c.configId === 'mode').map((c) => c.value)).toEqual(['plan', 'default'])
+    expect(fake.calls('session/set_config_option').some((c) => c.value === 'bypass-permissions')).toBe(false)
+
+    await d!.call('settings.set', { key: SETTINGS.mode, value: 'auto' })
+    expect((await d!.send(thread, 'Count')).status.msg).toBe('Turn 3 of this session')
+    expect(fake.spawns()).toBe(1)
+    expect(fake.calls('session/set_config_option').filter((c) => c.configId === 'mode').map((c) => c.value)).toEqual(['plan', 'default', 'auto'])
   })
 
   it('runs profile-free Antigravity threads via starting hook without creating or loading an antigravity profile', async () => {

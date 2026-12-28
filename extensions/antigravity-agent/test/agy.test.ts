@@ -89,4 +89,24 @@ describe('checkAgy', () => {
     writeFileSync(fake.path, '#!/bin/bash\n[ "$1" = "--version" ] && echo 1.5.25 && exit 0\nsleep 5\n')
     expect(await checkAgy(fake.path, {}, 300)).toMatchObject({ loggedIn: false, error: 'agy models took over 0.3s' })
   })
+
+  it('aborts and escalates to SIGKILL when a check subprocess ignores SIGTERM', async () => {
+    fake = fakeAgy()
+    writeFileSync(fake.path, '#!/bin/sh\ntrap "" TERM\nsleep 30\n')
+    const ac = new AbortController()
+    const started = Date.now()
+    setTimeout(() => ac.abort(), 50)
+    const result = await checkAgy(fake.path, {}, 10_000, ac.signal, 150)
+    expect(result.loggedIn).toBe(false)
+    expect(Date.now() - started).toBeLessThan(3_000)
+  })
+
+  it('times out and escalates to SIGKILL when a check subprocess ignores SIGTERM', async () => {
+    fake = fakeAgy()
+    writeFileSync(fake.path, '#!/bin/sh\ntrap "" TERM\nsleep 30\n')
+    const started = Date.now()
+    const result = await checkAgy(fake.path, {}, 100, undefined, 150)
+    expect(result).toMatchObject({ loggedIn: false, error: 'agy models took over 0.1s' })
+    expect(Date.now() - started).toBeLessThan(3_000)
+  })
 })

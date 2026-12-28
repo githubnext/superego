@@ -117,12 +117,14 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
       /** Look at `agy` again. One look at a time: asked while one goes on, the next starts after it. */
       const check = (): Promise<AgyCheck> => {
         if (!checking) return lookNow()
-        return again ??= checking.catch(() => undefined).then(() => { again = undefined; return check() })
+        return again ??= checking.catch(() => undefined).then(() => { again = undefined; return superego.signal.aborted ? { installed: false } : check() })
       }
       const lookNow = () => checking = (async (): Promise<AgyCheck> => {
         try {
+          if (superego.signal.aborted) return { installed: false }
           const path = await find()
-          const now: AgyCheck = path ? { installed: true, path, ...await checkAgy(path, env()) } : { installed: false }
+          if (superego.signal.aborted) return { installed: false }
+          const now: AgyCheck = path ? { installed: true, path, ...await checkAgy(path, env(), undefined, superego.signal) } : { installed: false }
           checked = Date.now()
           if (!superego.signal.aborted) {
             agy.set(now as AgyCheck & Json)
@@ -145,8 +147,8 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
       const quota = createQuotaTracker<Kept, QuotaRejection>(superego, kept, 'Antigravity')
       // Looked at as the daemon starts, so the model menus have it, and the threads waiting since before go on if it's
       // signed in now.
-      void authWait.restore().catch((error: unknown) => console.error('Antigravity: finding the threads that waited for agy to be signed in failed:', error))
-        .then(() => check()).catch(looked)
+      const startup = authWait.restore().catch((error: unknown) => console.error('Antigravity: finding the threads that waited for agy to be signed in failed:', error))
+        .then(() => superego.signal.aborted ? undefined : check()).catch(looked)
 
       const processes = new AgyProcesses()
 
@@ -318,7 +320,7 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
         }),
       })
       return async () => {
-        await Promise.all([authWait.close(), quota.drain(), ...pendingWrites, processes.closeAll()])
+        await Promise.all([authWait.close(), quota.drain(), ...pendingWrites, processes.closeAll(), startup, checking?.catch(looked)])
       }
     },
   })

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { AcpError, AUTH_REQUIRED, ENDED } from '../src/acp.ts'
 import { SIGN_IN } from '../src/shared.ts'
-import { classifyAntigravityOutcome } from '../src/turn.ts'
+import { acpMode, autoAllowOption, classifyAntigravityOutcome } from '../src/turn.ts'
 
 describe('classifyAntigravityOutcome', () => {
   it('returns completed when prompt succeeded without errors', () => {
@@ -52,5 +52,33 @@ describe('classifyAntigravityOutcome', () => {
       kind: 'failed',
       reason: 'Antigravity refused to go on',
     })
+  })
+})
+
+describe('acpMode and autoAllowOption', () => {
+  const stdOptions = [
+    { optionId: 'allow', name: 'Allow', kind: 'allow_once' as const },
+    { optionId: 'always', name: 'Always', kind: 'allow_always' as const },
+    { optionId: 'deny', name: 'Deny', kind: 'reject_once' as const },
+  ]
+  const alwaysOnlyOptions = [
+    { optionId: 'always', name: 'Always', kind: 'allow_always' as const },
+    { optionId: 'deny', name: 'Deny', kind: 'reject_once' as const },
+  ]
+
+  it('maps bypass-permissions to ACP default while passing native ACP modes through', () => {
+    expect(acpMode('bypass-permissions')).toBe('default')
+    expect(acpMode('default')).toBe('default')
+    expect(acpMode('accept-edits')).toBe('accept-edits')
+    expect(acpMode('auto')).toBe('auto')
+    expect(acpMode('plan')).toBe('plan')
+  })
+
+  it('auto-selects allow_once only in bypass-permissions and never auto-selects allow_always', () => {
+    expect(autoAllowOption('bypass-permissions', stdOptions)?.optionId).toBe('allow')
+    expect(autoAllowOption('bypass-permissions', alwaysOnlyOptions)).toBeUndefined()
+    for (const mode of ['default', 'accept-edits', 'auto', 'plan'] as const) {
+      expect(autoAllowOption(mode, stdOptions)).toBeUndefined()
+    }
   })
 })
