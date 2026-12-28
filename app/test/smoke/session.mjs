@@ -429,6 +429,23 @@ export default async function session(t, s) {
   const read = await places()
   if (read.height - opened.height < 100) t.fail(`the picture took no more room once read: ${opened.height} to ${read.height}`)
   if (Math.abs(read.reading - opened.reading - by) > 2) t.fail(`scrolled up ${by}px with a picture read above, what's being read moved ${read.reading - opened.reading}px`)
+  // Nor does one growing by just as much as it's scrolled up, mid-scroll: the browser moves it to where its end was, which
+  // isn't back at its end.
+  const up = await t.run(`(async () => {
+    const el = ${scroller}, above = ${frame}, away = () => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight)
+    const frames = async () => { for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame) }
+    el.scrollTop = el.scrollHeight - el.clientHeight - 300
+    await frames()
+    // Between frames, so the scroll is heard before the growth.
+    await new Promise((done) => setTimeout(done))
+    const from = away(), height = el.scrollHeight
+    above.style.minHeight = above.offsetHeight + 300 + 'px'
+    el.scrollTop -= 2
+    el.scrollTop += 2
+    await frames()
+    return { from, away: away(), grown: el.scrollHeight - height }
+  })()`)
+  if (up.from !== 300 || up.grown !== 300 || up.away !== 300) t.fail(`scrolled up 300px, a picture above growing by as much took it from there: ${JSON.stringify(up)}`)
 
   // Suggestions: numbered over the composer once the agent has answered (the echo model echoes them back from the
   // message). ⌃n (Alt+n off macOS) sends the one with that number, from the thread as from the prompt; a number past them does nothing.

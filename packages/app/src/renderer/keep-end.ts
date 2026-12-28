@@ -82,6 +82,10 @@ export function endKeeper(el: Scroller, { motion }: { motion(): boolean }): EndK
    * along (its viewport growing, by as much, though more has come in under it by then), and pulled past it (touch) it
    * springs back; any further up, it was scrolled. Less than AT_END is rounding: not taken for where it was left, or a
    * slow scroll up would never add up.
+   *
+   * Moved down to its end as it is now, it's followed again. Down to where that was isn't enough: the browser moves it
+   * there too, keeping what's read in place as something above grows, and the two are heard alike. So scrolled back
+   * while more comes in under it, it takes scrolling on to the end; one growing every frame, only toEnd catches.
    */
   const look = () => {
     const grown = el.clientHeight - height
@@ -90,6 +94,7 @@ export function endKeeper(el: Scroller, { motion }: { motion(): boolean }): EndK
     const top = el.scrollTop
     const left = Math.min(last, last - grown, end)
     if (top <= left - AT_END) release()
+    else if (top > last && end - top <= AT_END) pin(true)
     last = pinned ? Math.max(top, left) : top
   }
   const landNow = () => { clearTimeout(settle); clearTimeout(latest); landed = true }
@@ -111,13 +116,7 @@ export function endKeeper(el: Scroller, { motion }: { motion(): boolean }): EndK
       if (motion() && (gliding !== undefined || (landed && end - last > GLIDE_FROM))) glide()
       else { halt(); put(end) }
     },
-    scrolled() {
-      // Scrolled down to its end, or to where that was last drawn: more may be in under it since. Past there but short of
-      // its end, the browser moved it, with what grew above it.
-      const from = last, drawn = end
-      look()
-      if (last > from && (end - last <= AT_END || Math.abs(last - drawn) <= AT_END)) pin(true)
-    },
+    scrolled: look,
     toEnd() {
       look()
       pin(true)

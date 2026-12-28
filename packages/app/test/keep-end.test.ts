@@ -131,20 +131,63 @@ it('scrolled up between frames, not said yet: neither the next step nor growth t
   }
 })
 
-it('follows again only once scrolled back to its end, which may have moved on since', () => {
-  const { el, keep, grow, scroll } = landed()
-  scroll(-60)
-  scroll(40)
-  expect(keep.pinned).toBe(false)
-  grow(3_020)
-  expect(fromEnd(el)).toBe(40)
-  // To the end as it was drawn, more already in under it by the time it's heard.
-  el.scrollTop += 40
-  el.scrollHeight = 3_050
-  keep.scrolled()
-  expect(keep.pinned).toBe(true)
-  keep.resized()
-  expect(fromEnd(el)).toBe(0)
+const ORDERS = [['scrolled', 'resized'], ['resized', 'scrolled']] as const
+
+it('follows again only once scrolled back to its end, whichever is heard first', () => {
+  for (const order of ORDERS) {
+    const { el, keep, grow, scroll } = landed()
+    scroll(-60)
+    scroll(40)
+    expect(keep.pinned).toBe(false)
+    grow(3_020)
+    expect(fromEnd(el)).toBe(40)
+    // To its end, moved on by as much as came in under it.
+    el.scrollHeight = 3_050
+    el.scrollTop += 70
+    for (const heard of order) keep[heard]()
+    expect(keep.pinned).toBe(true)
+    grow(3_080)
+    expect(fromEnd(el)).toBe(0)
+  }
+})
+
+// Heard alike, so taken alike: moved down to where its end was, short of where it is.
+it.each([299, 300, 301])('scrolled up 300 px, kept in place by the browser as a picture above grows %i: not back at its end', (px) => {
+  for (const below of [0, 37]) for (const order of ORDERS) {
+    const { el, keep, grow, scroll } = landed()
+    scroll(-300)
+    el.scrollHeight += px + below
+    el.scrollTop += px
+    for (const heard of order) keep[heard]()
+    expect(keep.pinned).toBe(false)
+    expect(fromEnd(el)).toBe(300 + below)
+    const at = el.scrollTop
+    grow(el.scrollHeight + 20)
+    expect(el.scrollTop).toBe(at)
+    // Scrolled on to its end from there: followed.
+    scroll(fromEnd(el))
+    expect(keep.pinned).toBe(true)
+  }
+})
+
+it('scrolled to where its end was, more in under it since: followed once scrolled on to its end', () => {
+  for (const order of ORDERS) {
+    const { el, keep, grow, scroll } = landed()
+    scroll(-300)
+    el.scrollTop += 300
+    el.scrollHeight += 37
+    for (const heard of order) keep[heard]()
+    expect(keep.pinned).toBe(false)
+    expect(fromEnd(el)).toBe(37)
+    // The scroll goes on, more still coming in: short of its end, then there.
+    scroll(20)
+    grow(3_057)
+    expect(keep.pinned).toBe(false)
+    scroll(50)
+    expect(keep.pinned).toBe(true)
+    grow(3_077)
+    expect(fromEnd(el)).toBe(0)
+  }
 })
 
 it("leaves its place to the browser's anchoring only while it isn't followed", () => {
@@ -197,7 +240,7 @@ it("shrinking isn't scrolling up, nor back to its end", () => {
 })
 
 it('its viewport grown, brought up to its new end: still followed, its scroll heard before the resize or after', () => {
-  for (const order of [['scrolled', 'resized'], ['resized', 'scrolled']] as const) {
+  for (const order of ORDERS) {
     const { el, keep, grow } = landed()
     el.clientHeight += 200
     for (const heard of order) {
