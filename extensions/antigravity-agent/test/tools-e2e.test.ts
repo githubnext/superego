@@ -347,6 +347,22 @@ describe('Antigravity Agent shared host tools e2e (fake-agy ACP/stdio)', () => {
     expect(listed.status.msg).not.toContain('process_start')
   })
 
+  it('goes without an extension turned off during one of its calls from the next turn on, a message queued meanwhile', async () => {
+    const { daemon, cwd } = await setup()
+    const thread = await daemon.thread(undefined, { cwd })
+    const uiWaiting = await daemon.watch<UiWaiting[]>(UI_WAITING, { scope: thread.id })
+    await daemon.call('thread.send', { thread: thread.id, text: `McpSteps ${JSON.stringify([{ name: 'ask_user', arguments: { question: 'Go on?' } }])}` })
+    const [asked] = await uiWaiting.until((list) => list.length > 0, 'the question')
+    await daemon.call('settings.set', { key: 'extensions.agent-ui', value: false })
+    await daemon.call('thread.send', { thread: thread.id, text: 'McpList', whenBusy: 'followUp' })
+    await daemon.dispatch(UI_ANSWER, { id: asked!.id, text: 'Yes' })
+    const listed = await daemon.idle(thread)
+    // The call under way is answered all the same.
+    expect((await daemon.toolCalls(thread)).find((c) => c.name === 'ask_user')!.result).toMatchObject({ isError: false, text: expect.stringContaining('Yes') })
+    expect(listed.status.msg).toContain('pane_open')
+    expect(listed.status.msg).not.toContain('ask_user')
+  })
+
   it('cancels an in-flight MCP tool call on notifications/cancelled and aborts cleanly on thread Stop', async () => {
     const { daemon, cwd, report } = await setup()
     const thread = await daemon.thread(undefined, { cwd })

@@ -320,6 +320,32 @@ it('finishes a question though Agent UI was turned off, and a message sent, as i
   ])
 })
 
+it('finishes a question another tool asked, though Agent UI was turned off, and a message sent, as it waited', async () => {
+  const asker = defineDaemonExtension({
+    name: 'asker',
+    setup(superego) {
+      superego.agent(defineExtension({ name: 'asker', tools: [defineTool({
+        name: 'check', description: 'Check', parameters: obj({}),
+        async execute(_args, api, context) {
+          const asked = await api.executeTool('ask_user', { question: 'Which colour?' }, context, { progress: false })
+          const next = await api.executeTool('ask_user', { question: 'And now?' }, context)
+          return { output: [{ type: 'text', text: [asked, next].map((r) => r.isError ? r.diagnostics[0]?.message : (r.details as { answer?: string }).answer).join('; ') }] }
+        },
+      })] }))
+    },
+  })
+  daemon = await testDaemon({ extensions: [agentUi, asker], model: [callTool('check', {}, 'c'), say('Red it is.'), say('Yes.')] })
+  const thread = await daemon.thread()
+  const waiting = await daemon.watch<Waiting[]>(WAITING, { scope: thread.id })
+  await daemon.call('thread.send', { thread: thread.id, text: 'check' })
+  const [asked] = await waiting.until((list) => list.length === 1, 'the question')
+  await turn(false)
+  await daemon.call('thread.send', { thread: thread.id, text: 'and hurry' })
+  await daemon.dispatch(ANSWER, { id: asked!.id, text: 'red' })
+  await daemon.waitFor(thread, (info) => info.status.state === 'done', 'the run to end')
+  expect((await daemon.toolCalls(thread))[0]!.result).toEqual({ isError: false, text: expect.stringMatching(/^red; .*ask_user is no longer available in this thread/) })
+})
+
 it('finishes a question though Agent UI was off for a message as it waited, and is on again', async () => {
   daemon = await testDaemon({ extensions: [agentUi], model: [callTool('ask_user', { question: 'Which colour?' }, 'q'), say('Red it is.'), callTool('ask_user', { question: 'And now?' }, 'again')] })
   const thread = await daemon.thread('ask me')
