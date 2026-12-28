@@ -25,7 +25,7 @@ const machine = (list: ProcessInfo[]) => fakeMachine({
   values: { [LIST]: { t1: list }, [OUTPUT]: { p_build: { end: output.length, start: 0 } } },
   methods: {
     [READ]: ({ id }: { id: string }) => ({ text: id === 'p_build' ? output : '', from: 0, end: id === 'p_build' ? output.length : 0, start: 0, first: 0 }),
-    'processes.seen': () => null, 'pane.open': () => null,
+    'processes.seen': () => null, 'processes.pickUrl': () => null, 'pane.open': () => null,
   },
 })
 
@@ -97,6 +97,26 @@ it('shows where a server serves, opening it in the Browser, and suggests its pag
   expect(fake.calls.find((c) => c.params?.id === 'pane.open')!.params.params).toEqual({ thread: 't1', kind: 'web.page', params: { url: 'http://localhost:5173/' } })
   const [suggest] = ui.registry.paneSuggestions.filter((s) => s.owner.extension === 'processes')
   expect(suggest!.order).toBe(20)
+})
+
+it('offers which of several servers to open, and opens the one that is', async () => {
+  const urls = ['http://localhost:5173/', 'http://127.0.0.1:8000/']
+  const fake = machine([{ ...test, id: 'p_web', command: 'composer dev', urls, url: urls[1]! }])
+  const browser = defineUiExtension({ name: 'web', setup(superego) { superego.pane('web.page', { title: 'Page', component: () => null, urls: true }) } })
+  ui = await mountUi({ extensions: [processes, browser], machines: [fake] })
+  const pane = await ui.render({ pane: { kind: PANE }, thread: 't1' })
+  await ui.until(() => Boolean(pane.find('.processes-url select')), 'the addresses')
+  const select = pane.find('.processes-url select') as HTMLSelectElement
+  expect([...select.options].map((o) => o.value)).toEqual(urls)
+  expect(select.value).toBe(urls[1])
+  const ran = (id: string) => fake.calls.find((c) => c.method === 'action.run' && c.params.id === id)?.params.params
+  await pane.click('Open in Browser')
+  await ui.until(() => Boolean(ran('pane.open')), 'opened')
+  expect(ran('pane.open')).toMatchObject({ params: { url: urls[1] } })
+  select.value = urls[0]!
+  select.dispatchEvent(new Event('change', { bubbles: true }))
+  await ui.until(() => Boolean(ran('processes.pickUrl')), 'picked')
+  expect(ran('processes.pickUrl')).toEqual({ id: 'p_web', url: urls[0] })
 })
 
 it('offers by its kind: a server Stop and Restart, a running task only Stop, a finished task a quiet Run again', async () => {

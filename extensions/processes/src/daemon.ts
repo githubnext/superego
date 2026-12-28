@@ -13,6 +13,7 @@ import { ProcessIndex } from './index.ts'
 import { matcher, READ_AT_MOST, tail } from './log.ts'
 import { reporter, BATCHING, type Batching } from './reports.ts'
 import { checkKept, EMPTY, Runner, type Kept, type ProcessRecord, type ProcessSpec } from './runner.ts'
+import { localUrl, originOf } from './server-url.ts'
 import {
   about, ended, endedHow, LIST, linkTo, live, MENTION, notifyOf, OUTPUT, PANE, READ, REPORT, span, titleOf, TROUBLE,
   lastLine, mayRestartWith, ownRestart, stateWords, type OutputMark, type ReportData, type ToolDetails, type OutputSlice, type Owner, type ProcessInfo,
@@ -30,9 +31,12 @@ export const WAKES = 5
 
 /** What a process shows: its record less what stays on the machine. */
 export function infoOf(record: ProcessRecord): ProcessInfo {
-  const { env: _env, base: _base, start: _start, stop: _stop, pidStart: _pidStart, createdAt: _createdAt, learnt: _learnt, kindGiven: _kindGiven, ...info } = record
-  return info
+  const { env: _env, base: _base, start: _start, stop: _stop, pidStart: _pidStart, createdAt: _createdAt, learnt: _learnt, kindGiven: _kindGiven, pickedOrigin, ...info } = record
+  const url = info.urls?.find((u) => originOf(u) === pickedOrigin) ?? info.urls?.[0]
+  return { ...info, ...(url ? { url } : {}) }
 }
+
+const URL_ABOUT = 'the address Open in Browser opens, on this machine or its network (http://localhost:8000): give it when the command runs several servers, else the first address printed is opened'
 
 /** How a wait went. */
 export type WaitOutcome = { outcome: 'matched' | 'ready' | 'exited' | 'timeout'; process: ProcessInfo; tail: string }
@@ -46,8 +50,9 @@ const specFields = {
   command: str({ minLength: 1, description: 'a shell command line' }),
   cwd: opt(str({ description: 'where it runs: the thread’s (or the folder) unless given' })),
   env: opt(map(str())),
-  kind: opt(oneOf(['server', 'task'] as const, { description: 'server: meant to stay up (a dev server, a watcher); task: runs to completion (a build, a script). Unset: a server given `ready` or `keep`, else a task' })),
+  kind: opt(oneOf(['server', 'task'] as const, { description: 'server: meant to stay up (a dev server, a watcher); task: runs to completion (a build, a script). Unset: a server given `ready`, `keep` or `url`, else a task' })),
   ready: opt(str({ description: 'text (or /regex/) in its output that marks it ready' })),
+  url: opt(str({ description: URL_ABOUT })),
   grace: opt(int({ minimum: 0, description: 'ms between SIGTERM and SIGKILL as it stops (5000)' })),
   notify: opt(oneOf(['exit', 'failure', 'never'] as const)),
   restart: opt(oneOf(['never', 'on-failure'] as const)),
@@ -233,7 +238,7 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
       fromLoaded.catch(() => { /* each action waiting on it fails with it; the failure itself is said by `ready` */ })
 
       // ── Starting, finding, stopping ─────────────────────────────────────────────────────────────────────────────
-      type SpecParams = { owner?: Owner; thread?: string; folder?: string; name?: string; command: string; cwd?: string; env?: Record<string, string>; kind?: ProcessInfo['kind']; ready?: string; grace?: number; notify?: ProcessInfo['notify']; restart?: ProcessInfo['restart']; keep?: boolean; restartAction?: string }
+      type SpecParams = { owner?: Owner; thread?: string; folder?: string; name?: string; command: string; cwd?: string; env?: Record<string, string>; kind?: ProcessInfo['kind']; ready?: string; url?: string; grace?: number; notify?: ProcessInfo['notify']; restart?: ProcessInfo['restart']; keep?: boolean; restartAction?: string }
       const ownerOf = (p: { owner?: Owner; thread?: string; folder?: string }): Owner => {
         if (p.owner) return p.owner
         if (p.folder) return { folder: p.folder }
@@ -247,6 +252,8 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
             ? `restartAction must be an action of ${by.extension}'s own (${by.extension}.<name>), not ${p.restartAction}.`
             : 'restartAction is for an extension restarting its own process: it can\'t be given from the command line or a thread.')
         }
+        const preferredUrl = p.url === undefined ? undefined : localUrl(p.url)
+        if (p.url !== undefined && !preferredUrl) throw new RpcError('invalid', `url must be a web address on this machine or its network, as http://localhost:8000, not ${p.url}.`)
         let base: string
         if ('folder' in owner) { await admission.checkFolder(owner.folder); base = owner.folder }
         else if ('thread' in owner) {
@@ -260,7 +267,7 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
           ...(p.name ? { name: p.name } : {}), ...(p.env ? { env: p.env } : {}), ...(p.kind ? { kind: p.kind } : {}), ...(p.ready ? { ready: p.ready } : {}),
           ...(p.grace !== undefined ? { grace: p.grace } : {}), ...(p.notify ? { notify: p.notify } : {}),
           ...(p.restart ? { restart: p.restart } : {}), ...(p.keep !== undefined ? { keep: p.keep } : {}),
-          ...(p.restartAction ? { restartAction: p.restartAction } : {}),
+          ...(p.restartAction ? { restartAction: p.restartAction } : {}), ...(preferredUrl ? { preferredUrl } : {}),
         }
       }
       /**
@@ -380,6 +387,11 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
         id: 'processes.seen', title: 'Mark a failure seen', description: 'Its thread’s row stops showing it failed.',
         expose: ['ui'], params: obj({ id: str() }),
         run: ({ id }) => { runner.seen(id); return null },
+      }))
+      superego.action(defineAction({
+        id: 'processes.pickUrl', title: 'Pick the address to open', description: 'Open this one of the addresses a process serves at, now and after its restarts.',
+        expose: ['ui', 'cli'], params: obj({ ...targetFields, url: str({ description: 'one of its `urls`' }) }),
+        run: async (params) => { await fromLoaded; return answer(runner.pickUrl(find(params).id, params.url)) },
       }))
       superego.action(defineAction({
         id: 'processes.show', title: 'Show processes', description: 'Open the thread’s processes beside it.',
@@ -512,7 +524,7 @@ export default processesExtension()
 
 type ToolHost = {
   threadOf(conversationId: unknown): string
-  start(thread: string, args: { command: string; name?: string; cwd?: string; kind?: ProcessInfo['kind']; ready?: string; notify?: ProcessInfo['notify']; env?: Record<string, string> }): Promise<ProcessRecord>
+  start(thread: string, args: { command: string; name?: string; cwd?: string; kind?: ProcessInfo['kind']; ready?: string; url?: string; notify?: ProcessInfo['notify']; env?: Record<string, string> }): Promise<ProcessRecord>
   find(thread: string, ref: string): Promise<ProcessRecord>
   list(thread: string, all: boolean): Promise<ProcessRecord[]>
   read(record: ProcessRecord, options: { lines?: number; all?: boolean }): Promise<OutputSlice>
@@ -525,8 +537,9 @@ type ToolHost = {
 /** A process in a few lines, for the agent. */
 export function describe(p: ProcessInfo): string {
   const now = Date.now()
+  const others = p.urls?.filter((u) => u !== p.url)
   const state = p.state === 'running' || p.state === 'starting'
-    ? `${p.state}${p.pid ? `, pid ${p.pid}` : ''}${p.startedAt ? `, up ${span(now - p.startedAt)}` : ''}${p.state === 'starting' && p.ready ? `, waiting for ${JSON.stringify(p.ready)}` : ''}${p.url ? `, at ${p.url}` : ''}`
+    ? `${p.state}${p.pid ? `, pid ${p.pid}` : ''}${p.startedAt ? `, up ${span(now - p.startedAt)}` : ''}${p.state === 'starting' && p.ready ? `, waiting for ${JSON.stringify(p.ready)}` : ''}${p.url ? `, at ${p.url}` : ''}${others?.length ? ` (also ${others.join(', ')})` : ''}`
     : p.state === 'idle' ? 'idle (defined, not started)' : `${p.state}: ${endedHow(p)}${p.endedAt ? ` (${span(now - p.endedAt)} ago)` : ''}`
   const owner = 'folder' in p.owner ? ` [folder ${p.owner.folder}]` : 'machine' in p.owner ? ' [machine]' : ''
   return `${p.id}${p.name ? ` ${p.name}` : ''} (${p.kind}): ${state}${owner}\n  $ ${p.command}${p.error && p.state !== 'lost' ? `\n  error: ${p.error}` : ''}`
@@ -562,8 +575,9 @@ function agentPart(superego: DaemonApi, host: ToolHost) {
           command: str({ minLength: 1, description: 'a shell command line, run in the user’s login shell' }),
           name: opt(str({ description: 'a short name, unique among this thread’s processes (dev, tests)' })),
           cwd: opt(str({ description: 'where it runs: the thread’s folder unless given (relative to it)' })),
-          kind: opt(oneOf(['server', 'task'] as const, { description: '"server": an app, dev server or watcher meant to stay up, shown in the header; "task": a long build or test run that ends, its end its result. Left out: a server given `ready`, else a task' })),
+          kind: opt(oneOf(['server', 'task'] as const, { description: '"server": an app, dev server or watcher meant to stay up, shown in the header; "task": a long build or test run that ends, its end its result. Left out: a server given `ready` or `url`, else a task' })),
           ready: opt(str({ description: 'text, or /regex/, in its output that says it’s ready (a server’s “ready in”)' })),
+          url: opt(str({ description: URL_ABOUT })),
           wait: opt(int({ minimum: 0, maximum: MOST_WAIT, description: 'seconds to wait for it to be ready (or to exit, without `ready`): 0, return at once' })),
           notify: opt(oneOf(['exit', 'failure', 'never'] as const, { description: 'when to wake you as it ends after your turn: any end (a task’s default), only a failure (a server’s), never' })),
           env: opt(map(str())),

@@ -19,7 +19,7 @@ import {
 } from '@superegotools/app/ui'
 import type { PaneActAnswer } from '@superegotools/protocol'
 import {
-  ArrowClockwiseIcon, ArrowDownIcon, Button, CaretRightIcon, CheckIcon, Glyph, GlobeIcon, IconButton, PlayIcon, PulseIcon, StopIcon, TerminalIcon, Tooltip, XIcon,
+  ArrowClockwiseIcon, ArrowDownIcon, Button, CaretRightIcon, CheckIcon, Glyph, GlobeIcon, IconButton, PlayIcon, PulseIcon, Select, StopIcon, TerminalIcon, Tooltip, XIcon,
 } from '@superegotools/ui'
 import './styles.css'
 import { parseLine, type Run, type Style } from './ansi.ts'
@@ -141,7 +141,7 @@ function againOf(p: Pick<ProcessInfo, 'kind' | 'state'>): 'Start' | 'Restart' | 
 }
 
 const DOING: Record<string, string> = {
-  'processes.restart': 'start it', 'processes.stop': 'stop it', 'processes.remove': 'remove it', 'processes.seen': 'mark it seen', 'pane.open': 'show it',
+  'processes.restart': 'start it', 'processes.stop': 'stop it', 'processes.remove': 'remove it', 'processes.seen': 'mark it seen', 'processes.pickUrl': 'pick that address', 'pane.open': 'show it',
 }
 
 /**
@@ -453,7 +453,7 @@ function Row({ machine, thread, p, now, selected, marked, onPick, act }: {
   )
 }
 
-/** The selected process: what it runs where (and the page it serves), its buttons, and its output. */
+/** The selected process: what it runs where (and the page it serves, one picked of several), its buttons, and its output. */
 function Selected({ machine, thread, p, act, output }: { machine: MachineEntry; thread: ThreadInfo; p: ProcessInfo; act: Act; output?: { current: OutputControl | undefined } }) {
   const browser = urlKind(useRegistry(), { machine: machine.id, thread })
   // Seen: its failure no longer marks the thread.
@@ -484,7 +484,9 @@ function Selected({ machine, thread, p, act, output }: { machine: MachineEntry; 
       {p.url && live(p.state) && (
         <div className="processes-url">
           <GlobeIcon size={12} aria-hidden />
-          <span className="processes-url__address superego-selectable" title={p.url}>{shortUrl(p.url)}</span>
+          {p.urls && p.urls.length > 1
+            ? <Select className="processes-url__pick" aria-label="Address" options={p.urls.map((url) => ({ value: url, label: url }))} value={p.url} onChange={(url) => act('processes.pickUrl', { id: p.id, url })} />
+            : <span className="processes-url__address superego-selectable" title={p.url}>{shortUrl(p.url)}</span>}
           {browser && <Button onClick={() => act('pane.open', { thread: thread.id, kind: browser, params: { url: p.url! } })}>Open in Browser</Button>}
         </div>
       )}

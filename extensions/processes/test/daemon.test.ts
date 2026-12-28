@@ -1,6 +1,6 @@
 // processes against a real daemon: the agent's tools, a report back when a build ends, archiving stopping a thread's
 // processes, and processes outliving a daemon restart (still running, ended while it was away, or lost).
-import { readdir, readFile, writeFile } from 'node:fs/promises'
+import { readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { connectSocket, defineAction, defineDaemonExtension } from '@superegotools/daemon'
@@ -133,6 +133,48 @@ describe.skipIf(process.platform === 'win32')('processes', () => {
     await daemon.close()
   })
 
+  it('keeps every server a run prints, opening the first unless one was asked for or picked, across restarts of it and of the daemon', async () => {
+    const daemon = await testDaemon({ extensions: [processes], model: [
+      callTool('process_start', { command: 'echo "Local: http://localhost:5173/"; echo "Serving at http://127.0.0.1:8001"; echo up; sleep 30', name: 'asked', url: 'http://localhost:8000', ready: 'up', wait: 10 }),
+      callTool('process_start', { command: 'true', name: 'elsewhere', url: 'https://example.com' }),
+      say('Up.'),
+    ] })
+    const thread = await daemon.thread('Serve it')
+    // Asked for: opened, printed or not; one elsewhere refused.
+    const [asked, elsewhere] = await daemon.toolCalls(thread)
+    expect(asked!.result!.text).toContain('at http://localhost:8000/ (also http://localhost:5173/, http://127.0.0.1:8001/)')
+    expect(elsewhere!.result).toMatchObject({ isError: true, text: expect.stringContaining('not https://example.com') })
+
+    // Vite first, then Laravel, its address in pieces cut inside its colours.
+    const flag = join(thread.cwd, 'go')
+    const command = `echo "Local: http://localhost:5173/"; until test -e ${flag}; do sleep 0.05; done; printf "running on [http://127.0.0.1:\\033["; sleep 0.3; printf "1m8000\\033[22m]\\n"; sleep 30`
+    const { id } = await daemon.dispatch<ProcessInfo>('processes.start', { thread: thread.id, command, name: 'dev' })
+    const dev = async () => (await list(daemon, thread.id)).find((p) => p.id === id)!
+    const [vite, laravel] = ['http://localhost:5173/', 'http://127.0.0.1:8000/']
+    await daemon.until(async () => (await dev()).url === vite, 'the first')
+    await expect(daemon.dispatch('processes.pickUrl', { id, url: laravel })).rejects.toMatchObject({ kind: 'invalid' })
+    // The second printed while no daemon runs: found as the next takes it back.
+    await daemon.restart({ async whileStopped() { await writeFile(flag, ''); await new Promise((resolve) => setTimeout(resolve, 1000)) } })
+    await daemon.until(async () => (await dev()).urls?.length === 2, 'both')
+    expect(await dev()).toMatchObject({ urls: [vite, laravel], url: vite, kind: 'server' })
+    expect(await daemon.dispatch('processes.pickUrl', { id, url: laravel })).toMatchObject({ url: laravel })
+    // Run again: the one picked, once it's printed again; no address left of the last run meanwhile.
+    await rm(flag)
+    await daemon.dispatch('processes.restart', { id })
+    await daemon.until(async () => (await dev()).url === vite, 'the first again')
+    expect((await dev()).urls).toEqual([vite])
+    await writeFile(flag, '')
+    await daemon.until(async () => (await dev()).url === laravel, 'the one picked again')
+    // Another asked for since: that one.
+    const again = await daemon.dispatch<ProcessInfo>('processes.start', { thread: thread.id, command, name: 'dev', url: 'http://localhost:9000', ifRunning: 'restart' })
+    expect(again).toMatchObject({ id, url: 'http://localhost:9000/' })
+    await daemon.until(async () => (await dev()).urls?.length === 3, 'all three')
+    expect((await dev()).url).toBe('http://localhost:9000/')
+    const stopped = await daemon.dispatch<ProcessInfo>('processes.stop', { id })
+    expect([stopped.url, stopped.urls]).toEqual([undefined, undefined])
+    await daemon.close()
+  })
+
   it('reads its output from a position, past a rotation, with its runs set apart, or a run’s own', async () => {
     const daemon = await testDaemon({ extensions: [processes] })
     const thread = await daemon.thread()
@@ -177,19 +219,21 @@ describe.skipIf(process.platform === 'win32')('processes', () => {
         // The build ends while no daemon runs; the third's pid is taken as gone (as after a reboot): its start time no
         // longer matches.
         await daemon.until(async () => (await readFile(join(daemon.dataDir, 'extensions', 'processes', build.id, 'exit'), 'utf8').catch(() => '')) === '2\n', 'the build ended')
-        const data = JSON.parse(await readFile(file, 'utf8')) as { processes: { id: string; pidStart?: string; pid?: number; kind?: string }[] }
+        const data = JSON.parse(await readFile(file, 'utf8')) as { processes: { id: string; pidStart?: string; pid?: number; kind?: string; url?: string }[] }
         const third = data.processes.find((p) => p.id === gone.id)!
         process.kill(-third.pid!, 'SIGKILL')
         third.pidStart = 'another process'
         // Kept before processes had a kind: given the one it'd be started as now.
         for (const p of data.processes) delete p.kind
+        // And before they had several addresses: its one kept, with nothing printed to find it by.
+        data.processes.find((p) => p.id === server.id)!.url = 'http://localhost:5173/'
         await writeFile(file, JSON.stringify(data))
       },
     })
     const byName = async () => Object.fromEntries((await list(daemon, thread.id)).map((p) => [p.name, p]))
     await daemon.until(async () => (await byName()).build?.state !== 'running', 'adopted')
     // Still running: the same process.
-    expect((await byName()).server).toMatchObject({ state: 'running', pid: server.pid, kind: 'task' })
+    expect((await byName()).server).toMatchObject({ state: 'running', pid: server.pid, kind: 'server', url: 'http://localhost:5173/', urls: ['http://localhost:5173/'] })
     expect((await byName()).gone).toMatchObject({ kind: 'server' })
     // Ended meanwhile: its exit file said how, and the thread hears of it.
     expect((await byName()).build).toMatchObject({ state: 'failed', exitCode: 2, whileAway: true })

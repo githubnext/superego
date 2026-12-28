@@ -13,7 +13,7 @@ export const FOLLOW = obj({ id: opt(str({ minLength: 1 })) })
 export type FollowArgs = Static<typeof FOLLOW>
 
 export const about = {
-  name: 'processes', version: '1.9.0', api: '^5.93', title: 'Processes', group: 'beside',
+  name: 'processes', version: '1.10.0', api: '^5.93', title: 'Processes', group: 'beside',
   description: 'Background jobs beside the thread, run by the machine: dev servers, watchers, a long build or test run not to block on. Their output, a wait that ends the moment one does (not a sleep), and a word when one ends after your turn. Not for ordinary commands.',
   panes: {
     // One pane shows them all: its `id` is which is selected, not what it is (`key` names none), so opening it with
@@ -66,8 +66,8 @@ export type Notify = 'exit' | 'failure' | 'never'
  */
 export type ProcessKind = 'server' | 'task'
 
-/** The kind a process is when it isn't said: a server if it says when it's ready or is kept up across restarts, else a task. */
-export const kindOf = (spec: { ready?: string; keep?: boolean }): ProcessKind => spec.ready || spec.keep ? 'server' : 'task'
+/** The kind a process is when it isn't said: a server if it says when it's ready or where it serves, or is kept up across restarts, else a task. */
+export const kindOf = (spec: { ready?: string; keep?: boolean; preferredUrl?: string }): ProcessKind => spec.ready || spec.keep || spec.preferredUrl ? 'server' : 'task'
 
 /** When a thread is woken by its end, unless it said: a task's any end, a server's only a failure. */
 export const notifyOf = (p: { notify?: Notify; kind: ProcessKind }): Notify => p.notify ?? (p.kind === 'server' ? 'failure' : 'exit')
@@ -82,8 +82,8 @@ export type ProcessInfo = {
   cwd: string
   command: string
   /**
-   * (1.4) A `server` (meant to stay up) or a `task` (runs to completion). Unless said, a server if it has `ready` or
-   * `keep`, or once a run prints where it serves (`url`); else a task.
+   * (1.4) A `server` (meant to stay up) or a `task` (runs to completion). Unless said, a server if it has `ready`,
+   * `keep` or `preferredUrl`, or once a run prints where it serves (`urls`); else a task.
    */
   kind: ProcessKind
   /** Text (or `/regex/`) in its output that marks it ready: till then it's `starting`. */
@@ -103,6 +103,8 @@ export type ProcessInfo = {
    * Only an extension's, for an action of its own: see `ownRestart`.
    */
   restartAction?: string
+  /** (1.10) The address to open, as it was started with (`url`): the first of each run's `urls`, printed or not. */
+  preferredUrl?: string
   /** Who started it. */
   by: { thread?: string; extension?: string; user?: true }
   state: ProcessState
@@ -123,9 +125,11 @@ export type ProcessInfo = {
   /** Its failure was seen (in the pane, or acted on): no longer marked on its thread's row. */
   seen?: boolean
   /**
-   * (1.3) Where its server is, while it runs: the first web address on this machine or its network its run printed
-   * (`http://localhost:5173/`), for a Browser pane.
+   * (1.10) Where its servers are, while it runs: `preferredUrl`, then the web addresses on this machine or its network
+   * its run printed (`http://localhost:5173/`), one per origin.
    */
+  urls?: string[]
+  /** (1.3) The one of `urls` to open in a Browser pane: the one the user picked (`processes.pickUrl`), else the first. */
   url?: string
 }
 

@@ -13,10 +13,10 @@ import { RpcError } from '@superegotools/protocol'
 import { matcher, OutputLog, stripAnsi } from './log.ts'
 import { endedHow, kindOf, live, type Notify, type OutputMark, type Owner, type ProcessInfo, type ProcessKind, type ProcessState } from './shared.ts'
 import { exitFile, startDetached } from './spawn.ts'
-import { serverUrl } from './server-url.ts'
+import { originOf, serverUrls } from './server-url.ts'
 
 /** A process as kept: what's shown, and what isn't (its env, where its log stands, its pid's start time). */
-export type ProcessRecord = ProcessInfo & {
+export type ProcessRecord = Omit<ProcessInfo, 'url'> & {
   env: Record<string, string>
   /** Bytes its log rotated away so far: positions count from the first byte it ever wrote. */
   base: number
@@ -36,6 +36,8 @@ export type ProcessRecord = ProcessInfo & {
   failures?: number[]
   /** Its kind was said, not inferred: a run printing where it serves doesn't make a task a server. */
   kindGiven?: boolean
+  /** The origin of the address the user picked to open: kept across runs, for when one prints it again. */
+  pickedOrigin?: string
 }
 
 /** What a start or a definition says (and `define` keeps for the next start). */
@@ -52,6 +54,7 @@ export type ProcessSpec = {
   restart?: 'never' | 'on-failure'
   keep?: boolean
   restartAction?: string
+  preferredUrl?: string
   by?: ProcessInfo['by']
 }
 
@@ -60,9 +63,11 @@ export type Kept = { processes: ProcessRecord[] }
 export const EMPTY: Kept = { processes: [] }
 export const checkKept = (data: unknown) => Array.isArray((data as Partial<Kept> | null)?.processes) ? undefined : 'it has no list of processes'
 
-/** A record as kept before processes had a kind: given the one it would be started as now. */
-const settled = (record: ProcessRecord): ProcessRecord => {
-  record.kind ??= record.url ? 'server' : kindOf(record)
+/** A record as kept before processes had several addresses, or a kind: given the one it would be started as now. */
+const settled = (record: ProcessRecord & { url?: string }): ProcessRecord => {
+  if (record.url) record.urls = [record.url]
+  delete record.url
+  record.kind ??= record.urls ? 'server' : kindOf(record)
   return record
 }
 
@@ -142,9 +147,10 @@ type Live = {
 function resetForRun(record: ProcessRecord, start: number, boot: string | undefined) {
   record.start = start
   delete record.stop
-  for (const key of ['endedAt', 'exitCode', 'signal', 'stopped', 'error', 'whileAway', 'seen', 'learnt', 'pid', 'pidStart', 'retryAt', 'url'] as const) {
+  for (const key of ['endedAt', 'exitCode', 'signal', 'stopped', 'error', 'whileAway', 'seen', 'learnt', 'pid', 'pidStart', 'retryAt', 'urls'] as const) {
     delete record[key]
   }
+  if (record.preferredUrl) record.urls = [record.preferredUrl]
   record.startedAt = Date.now()
   if (boot) record.boot = boot
   else delete record.boot
@@ -154,7 +160,7 @@ function resetForRun(record: ProcessRecord, start: number, boot: string | undefi
 function clearLiveFields(record: ProcessRecord) {
   delete record.pid
   delete record.pidStart
-  delete record.url
+  delete record.urls
 }
 
 /** A log followed from a position: new output as it comes. */
@@ -358,6 +364,7 @@ export class Runner {
       ...(spec.name ? { name: spec.name } : {}), ...(spec.ready ? { ready: spec.ready } : {}),
       ...(spec.notify ? { notify: spec.notify } : {}), ...(spec.kind ? { kindGiven: true } : {}),
       ...(spec.restartAction ? { restartAction: spec.restartAction } : {}),
+      ...(spec.preferredUrl ? { preferredUrl: spec.preferredUrl } : {}),
     } satisfies Partial<ProcessRecord>
     const record: ProcessRecord = known ?? {
       id: newId(), ...definition, by: spec.by ?? {}, state: 'idle', run: 0, base: 0, start: 0, createdAt: Date.now(),
@@ -377,6 +384,9 @@ export class Runner {
         delete record.notify
         delete record.kindGiven
         delete record.restartAction
+        // Another address asked for since the user picked one: that one.
+        if (record.preferredUrl !== spec.preferredUrl) delete record.pickedOrigin
+        delete record.preferredUrl
         Object.assign(record, definition, spec.by ? { by: spec.by } : {})
       }
       if (policy !== 'define') return this.begin(record)
@@ -445,6 +455,15 @@ export class Runner {
     this.touch(record)
   }
 
+  /** Open this one of its addresses, now and as later runs serve there again. */
+  pickUrl(id: string, url: string) {
+    const record = this.get(id)
+    if (!record.urls?.includes(url)) throw new RpcError('invalid', `${id} doesn't serve at ${url}${record.urls ? `, but at ${record.urls.join(', ')}` : ''}.`)
+    record.pickedOrigin = originOf(url)
+    this.touch(record)
+    return record
+  }
+
   /** The thread learnt how it ended (it read its logs or waited on it after): nothing to report. */
   learnt(id: string) {
     const record = this.records.get(id)
@@ -479,7 +498,7 @@ export class Runner {
       if (start) record.pidStart = start
     }
     record.state = pid === undefined ? 'failed' : record.ready ? 'starting' : 'running'
-    state.runtime = { kind: 'active', group, tail: this.follow(record, record.start) }
+    state.runtime = { kind: 'active', group, tail: this.follow(record) }
     state.finished = group.exited.then(async (exit) => {
       const code = exit.error ? undefined : exit.code
       await this.finish(record, generation, { code, signal: exit.signal, stopped: exit.stopped, ...(exit.error ? { error: exit.error.message } : {}) })
@@ -489,30 +508,29 @@ export class Runner {
     return record
   }
 
-  /** Follow its log from `pos`: ready text, waiters, the live mark. */
-  private follow(record: ProcessRecord, pos: number): Tail {
+  /** Follow its log from where its run began: ready text, where it serves, waiters, the live mark. */
+  private follow(record: ProcessRecord): Tail {
     const state = this.liveOf(record.id)
     if (state.runtime.kind === 'active') state.runtime.tail.stop()
     const test = record.ready ? matcher(record.ready) : undefined
     let window = ''
-    // The line being written, till it ends: an address is looked for in whole lines (one may come in pieces).
+    // The line being written, till it ends: addresses are looked for in whole lines (one, or its colours, may come in pieces).
     let line = ''
-    const tail = new Tail(this.logOf(record), pos, (text, end) => {
+    const tail = new Tail(this.logOf(record), record.start, (text, end) => {
       if (this.closed) return
       this.emit(record.id, { text })
       this.host.output(record, { end, start: record.start })
-      const plain = test || !record.url ? stripAnsi(text) : ''
       if (test && record.state === 'starting') {
-        window = (window + plain).slice(-READY_WINDOW)
+        window = (window + stripAnsi(text)).slice(-READY_WINDOW)
         if (test(window)) { record.state = 'running'; this.touch(record) }
       }
-      // The first local web address a run prints is where its server is (see server-url.ts).
-      if (!record.url && live(record.state)) {
-        const lines = (line + plain).split('\n')
+      // The local web addresses a run prints are where its servers are (see server-url.ts).
+      if (live(record.state)) {
+        const lines = (line + text).split('\n')
         line = (lines.pop() ?? '').slice(-READY_WINDOW)
-        const url = serverUrl(lines.join('\n'))
-        if (url) {
-          record.url = url
+        const urls = serverUrls(stripAnsi(lines.join('\n')), record.urls)
+        if (urls.length > (record.urls?.length ?? 0)) {
+          record.urls = urls
           // It serves a page: a server, unless it was said to be a task.
           if (!record.kindGiven) record.kind = 'server'
           this.touch(record)
@@ -656,9 +674,7 @@ export class Runner {
       && (await this.processes.lookup(record.pid))?.start === record.pidStart
     if (stillRunning) {
       const group = adoptGroup(record.pid!, { grace: record.grace, start: record.pidStart! })
-      // Starting still: its ready text is looked for from its run's start.
-      const from = record.state === 'starting' ? record.start : await this.logOf(record).end()
-      state.runtime = { kind: 'active', group, tail: this.follow(record, from) }
+      state.runtime = { kind: 'active', group, tail: this.follow(record) }
       state.finished = group.exited.then((exit) => this.finish(record, generation, { stopped: exit.stopped, whileAway: false }))
       // Stopping as the daemon went: stopped now.
       if (record.state === 'stopping') void this.queued(record.id, () => this.halt(record)).catch((error) => this.host.error(`couldn't stop ${record.id}`, error))
