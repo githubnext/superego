@@ -6,6 +6,9 @@
 // aborts) until they hand the page back. The daemon keeps one rule itself, as only it knows the thread's folder: files
 // go into a page's file field only from there (`DOM.setFileInputFiles`).
 //
+// Which pages the user has is each app's to say (`held`): as it connects, and from then on. One whose app went isn't
+// known to be free: its take-over is only no longer known (`away`), until the app is back to say.
+//
 // Which app: the user's apps on any computer offer pages (an agent's shell doesn't), and an app on another computer
 // loads this machine's `localhost` through a forward, saying every address back in this machine's terms. The one that
 // shows the pane is used (`find`: in the user's sight, then drawn, then kept); none showing it, the most recently
@@ -13,7 +16,7 @@
 import { randomUUID } from 'node:crypto'
 import { realpath, stat } from 'node:fs/promises'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
-import { PAGE_EVENTS, RpcError, type Json, type Pane, type PageCapture, type PageCaptureRequest, type PageDrive, type PageEvent, type PageFound, type PageFrame, type PageInfo, type PageOpen, type PageSite } from '@superegotools/protocol'
+import { PAGE_EVENTS, RpcError, type ClientInfo, type Json, type Pane, type PageCapture, type PageCaptureRequest, type PageDrive, type PageEvent, type PageFound, type PageFrame, type PageHeld, type PageInfo, type PageOpen, type PageSite } from '@superegotools/protocol'
 import type { Clients } from './clients.ts'
 
 /** How long the app has to answer a command: past it, the call fails (`timeout`), the page possibly wedged. */
@@ -60,9 +63,20 @@ export type PageSession = {
   signal: AbortSignal
 }
 
-type Session = {
+/**
+ * What's heard of the pages the user has (`superego.pages.onTaken`), on computer `host`: one they took over (said again
+ * whenever its app is asked), handed back, or that closed; `away`, its app went, so it isn't known. `known`: an app there
+ * has said every one they have (`pages`).
+ */
+export type PageTaken =
+  | { state: 'taken' | 'handedBack' | 'closed' | 'away'; host: string; thread: string; pane: string }
+  | { state: 'known'; host: string; pages: { thread: string; pane: string }[] }
+
+/** A page the user has, in `client`'s app. */
+type Taken = { client: string; host: string; thread: string; pane: string }
+
+type Session = Taken & {
   id: string
-  client: string
   unseen: boolean
   listeners: Map<string, Set<(params: Json | undefined, frame?: string) => void>>
   abort: AbortController
@@ -73,6 +87,11 @@ export class Pages {
   #folderOf: (thread: string) => Promise<string | undefined>
   #paneOf: (thread: string, pane: string) => Promise<Pane | undefined>
   #sessions = new Map<string, Session>()
+  /** The pages the user has, by the session they're told in. */
+  #taken = new Map<string, Taken>()
+  /** The clients that said every page the user has there, and say so as that changes. */
+  #known = new Set<string>()
+  #listeners = new Set<(told: PageTaken) => void>()
 
   /**
    * `folderOf`: a thread's folder, what files may be put into a page from. `paneOf`: a thread's pane, where an app
@@ -158,18 +177,21 @@ export class Pages {
     let refused: RpcError | undefined
     for (const host of hosts) {
       const id = randomUUID()
-      const session: Session = { id, client: host.info.id, unseen: false, listeners: new Map(), abort: new AbortController() }
+      const session: Session = { id, client: host.info.id, host: host.info.label, thread, pane, unseen: false, listeners: new Map(), abort: new AbortController() }
       this.#sessions.set(id, session)
       const attaching = host.call<PageInfo>('page.drive', { op: 'attach', session: id, thread, pane, open } satisfies PageDrive)
       try {
         const page = await within(attaching)
         session.unseen = page.unseen === true
+        session.host = page.host ?? session.host
         return this.#session(session, host, page, thread)
       } catch (error) {
         this.#sessions.delete(id)
         const rpc = error instanceof RpcError ? error : new RpcError('error', error instanceof Error ? error.message : String(error))
         // Given up on, and attached to after all: let go of, or the app would say the agent has it.
         if (rpc.kind === 'timeout') attaching.then(() => host.call('page.drive', { op: 'detach', session: id } satisfies PageDrive)).catch((late: unknown) => console.error(`${host.info.label}, attaching late:`, late))
+        // The user has it, which wasn't known here: asked, so it's heard as they hand it back.
+        if (rpc.kind === 'taken_over') askHeld(host, { op: 'held' })
         // Another app may have it: only "not here" is worth asking the next.
         if (rpc.kind !== 'no_page') throw rpc
         refused ??= rpc
@@ -191,38 +213,84 @@ export class Pages {
   }
 
   /**
-   * The user's take-over of `thread`'s pages (or `pane`'s) ends: they handed it back, or a message they sent says go on.
-   * Done once every app showing pages here says the user has none of them there; else it throws, as they may still.
+   * The user's take-over of `pane`'s page ends: they handed it back, or a message they sent says go on. Done once the app
+   * where they have it says they no longer do, whatever the others here say (`letGo`): else it throws, as they may still.
+   * False: no app here has it as theirs, so one that isn't connected may.
    */
-  async handBack(thread: string, pane?: string): Promise<void> {
+  async handBack(thread: string, pane: string): Promise<boolean> {
     const hosts = this.#hosts()
     if (!hosts.length) throw new RpcError('no_page', 'No Superego app is open to hand the page back.', { hint: 'Open the app, then try again.' })
-    await Promise.all(hosts.map((host) => within(host.call('page.drive', { op: 'handBack', thread, ...(pane ? { pane } : {}) } satisfies PageDrive))))
+    const holders = new Set([...this.#taken.values()].filter((t) => t.thread === thread && t.pane === pane).map((t) => t.client))
+    return letGo(hosts, holders, this.#known, (host) => within(host.call('page.drive', { op: 'handBack', thread, pane } satisfies PageDrive)))
   }
 
-  /**
-   * A client told what a page did: to its session's listeners; a session's end aborts it. One the user took over is
-   * kept until they hand the page back (or it closes), for its listeners to hear that.
-   */
+  /** Hear of the pages the user has (`PageTaken`): those now, as each app is asked, and as that changes. */
+  onTaken(listener: (told: PageTaken) => void): () => void {
+    this.#listeners.add(listener)
+    for (const host of this.#hosts()) askHeld(host, { op: 'held' })
+    return () => { this.#listeners.delete(listener) }
+  }
+
+  /** A client said what it is: one showing pages is asked which the user has. */
+  appeared(client: string) {
+    const host = this.#hosts().find(({ info }) => info.id === client)
+    if (host) askHeld(host, { op: 'held' })
+  }
+
+  #tell(told: PageTaken) {
+    for (const listener of this.#listeners) {
+      try { listener(told) } catch (error) { console.error('A listener of the pages the user has:', error) }
+    }
+  }
+
+  /** The user has the page `taken` is of; or no more, or not as far as is known. */
+  #took(id: string, taken: Taken) {
+    this.#taken.set(id, taken)
+    this.#tell({ state: 'taken', host: taken.host, thread: taken.thread, pane: taken.pane })
+  }
+  #untook(id: string, { host, thread, pane }: Taken, state: 'handedBack' | 'closed' | 'away') {
+    this.#taken.delete(id)
+    this.#tell({ state, host, thread, pane })
+  }
+
+  /** A client told what a page did: to its session's listeners; a session's end aborts it. Or of a page the user has. */
   event(client: string, event: PageEvent) {
+    const held = event?.params as Partial<PageHeld> | undefined
+    const host = () => held?.host ?? this.#clients.get(client)?.label ?? 'another computer'
+    if (event?.method === PAGE_EVENTS.held) {
+      // A daemon passing pages on says so of one app of several.
+      if (!held?.host) this.#known.add(client)
+      const pages = [...this.#taken.values()].filter((t) => t.client === client && t.host === host()).map(({ thread, pane }) => ({ thread, pane }))
+      return this.#tell({ state: 'known', host: host(), pages })
+    }
     const session = this.#sessions.get(event?.session)
-    if (!session || session.client !== client) return
+    if (!session) {
+      if (event?.method === PAGE_EVENTS.takenOver && held?.thread && held.pane) return this.#took(event.session, { client, host: host(), thread: held.thread, pane: held.pane })
+      const taken = this.#taken.get(event?.session)
+      const ended = ({ [PAGE_EVENTS.handedBack]: 'handedBack', [PAGE_EVENTS.detached]: 'closed', [PAGE_EVENTS.away]: 'away' } as const)[event?.method as string]
+      if (taken?.client === client && ended) this.#untook(event.session, taken, ended)
+      return
+    }
+    if (session.client !== client) return
     // Said before its listeners hear it: they read it.
     if (event.method === PAGE_EVENTS.seen) session.unseen = (event.params as { unseen?: unknown } | undefined)?.unseen === true
     for (const listener of session.listeners.get(event.method) ?? []) {
       try { listener(event.params, event.frame) } catch (error) { console.error(`A listener of ${event.method}:`, error) }
     }
-    if (event.method === PAGE_EVENTS.handedBack) this.#sessions.delete(session.id)
-    else if (event.method === PAGE_EVENTS.takenOver) session.abort.abort(new RpcError('taken_over', 'The user took over the page.', { hint: 'Wait for them (ask_user) before going on.' }))
-    else if (event.method === PAGE_EVENTS.detached) {
+    if (event.method === PAGE_EVENTS.takenOver) {
+      this.#end(session, new RpcError('taken_over', 'The user took over the page.', { hint: 'Wait for them (ask_user) before going on.' }))
+      this.#took(session.id, { client, host: session.host, thread: session.thread, pane: session.pane })
+    } else if (event.method === PAGE_EVENTS.detached) {
       const reason = (event.params as { reason?: string } | undefined)?.reason
       this.#end(session, new RpcError('detached', reason ?? 'The page went away.'))
     }
   }
 
-  /** A client went: its sessions end. */
+  /** A client went: its sessions end, and what the user has there isn't known any more. */
   gone(client: string) {
+    this.#known.delete(client)
     for (const session of this.#sessions.values()) if (session.client === client) this.#end(session, new RpcError('detached', 'The app showing the page closed.'))
+    for (const [id, taken] of this.#taken) if (taken.client === client) this.#untook(id, taken, 'away')
   }
 
   #end(session: Session, reason: RpcError) {
@@ -254,7 +322,7 @@ export class Pages {
       return reason instanceof RpcError ? reason : new RpcError('detached', 'The page was let go of.')
     }
     return {
-      host: host.info.label,
+      host: session.host,
       page,
       get unseen() { return session.unseen },
       signal: session.abort.signal,
@@ -296,6 +364,41 @@ export class Pages {
         })
       },
     }
+  }
+}
+
+/** An app here that shows pages, or a daemon passing them on. */
+type App = { info: Pick<ClientInfo, 'id' | 'label' | 'features'>; call<T>(method: string, params: unknown): Promise<T> }
+
+/**
+ * Ask `app` which pages the user has, if it can say (`page-holds`): told as events (`takenOver`, `held`), so in turn with
+ * what it says of them after.
+ */
+export function askHeld(app: App, drive: { op: 'held'; machine?: string }) {
+  if (!app.info.features?.includes('page-holds')) return
+  app.call('page.drive', drive).catch((error: unknown) => {
+    // Gone meanwhile: asked as it's back.
+    if (!(error instanceof RpcError && error.kind === 'closed')) console.error(`Asking ${app.info.label} which pages the user has:`, error)
+  })
+}
+
+/**
+ * Hand a page back (`ask`, of each app that's asked): where the user has it (`holders`), once each says so. None known to:
+ * by the apps that haven't said what the user has (`known`: those that have don't have this), once one says they had it
+ * there, else once all have answered. False if none did. Another app, asleep or stuck, is never waited on for one that
+ * has it.
+ */
+export async function letGo<A extends App>(apps: A[], holders: ReadonlySet<string>, known: ReadonlySet<string>, ask: (app: A) => Promise<unknown>): Promise<boolean> {
+  const holding = apps.filter(({ info }) => holders.has(info.id))
+  if (holding.length) return (await Promise.all(holding.map(ask))).every((had) => had !== false)
+  const asked = apps.filter(({ info }) => !known.has(info.id)).map(ask)
+  try {
+    await Promise.any(asked.map(async (answer) => { if (await answer !== true) throw new Error('Not there') }))
+    return true
+  } catch {
+    // Any that failed may have it.
+    await Promise.all(asked)
+    return false
   }
 }
 

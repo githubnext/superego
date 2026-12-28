@@ -1,9 +1,10 @@
 // What the Browser extension keeps of each thread across daemon restarts, in the thread's document, and publishes from
 // there (KEPT): the sites the user said "Don't allow" to there (not asked again in that thread), and how each pane's page
 // was left (`PaneHold`): taken over by the user (handed back as they do so, or on their next message), handed back since,
-// or the agent stopped. Read fails closed: a thread's state that can't be read refuses, said so.
-import type { ThreadState } from '@superegotools/daemon'
-import type { PaneHold } from './control.ts'
+// or the agent stopped. Whether they have one now is their app's to say: kept in memory, and published, as it does
+// (TAKEN). Read fails closed: a thread's state that can't be read refuses, said so.
+import type { ScopedValue, ThreadState } from '@superegotools/daemon'
+import type { PaneHold, TakenPages } from './control.ts'
 import { DriveError } from './driver.ts'
 
 /** Per-thread browser state persisted in the thread's document across daemon restarts. */
@@ -16,38 +17,33 @@ export type BrowserState = {
 
 /** A record, or none for any other value kept. */
 const recordOf = (value: BrowserState | undefined): BrowserState => value && typeof value === 'object' && !Array.isArray(value) ? value : {}
-/** Whether the user has the page. */
+/** Whether the user took the page over, and hasn't handed it back that's known of. */
 const taken = (hold: PaneHold | undefined) => hold?.state === 'taken' || hold?.state === 'wanted'
 
 /**
- * The threads' browser state, kept in `store` and in memory; `notice` tells a thread of a write that failed in the
- * background (a take-over's).
+ * The threads' browser state, kept in `store` and in memory; `now`, the pages the user has, as the apps say; `notice`
+ * tells a thread of a write that failed in the background (a take-over's).
  */
-export function browserState(store: ThreadState<BrowserState>, notice: (thread: string, text: string) => void) {
+export function browserState(store: ThreadState<BrowserState>, now: Pick<ScopedValue<TakenPages>, 'get' | 'set' | 'delete'>, notice: (thread: string, text: string) => void) {
   /** Sites the user said no to, by thread: in memory, backed by `store`. */
   const refused = new Map<string, Set<string>>()
-  /** The threads with a take-over that couldn't be saved: their next message hands the page back all the same. */
-  const unsaved = new Set<string>()
   /** Each thread's changes to its holds, one after another as they came: waited on before they're read, and at teardown. */
   const pending = new Map<string, Promise<void>>()
 
-  /** Change `thread`'s holds, after those before it. A write that fails is said in the thread. */
+  /** Change `thread`'s holds, after those before it; saved only as they change. A write that fails is said in the thread. */
   function change(thread: string, edit: (holds: Record<string, PaneHold>) => Record<string, PaneHold>): Promise<void> {
     const work = (pending.get(thread) ?? Promise.resolve()).then(async () => {
-      // Not known until it's read: then as if they have it.
-      let user = true
       try {
+        // Its holds are changed here alone, one at a time.
+        const was = recordOf(await store.get(thread)).holds ?? {}
+        const holds = edit(was)
+        if (JSON.stringify(holds) === JSON.stringify(was)) return
         await store.update(thread, (current) => {
-          const { refused: sites, holds: was = {} } = recordOf(current)
-          const holds = edit(was)
-          user = Object.values(holds).some(taken)
-          if (JSON.stringify(holds) === JSON.stringify(was)) return current
+          const { refused: sites } = recordOf(current)
           const kept = Object.keys(holds).length > 0
           return sites?.length || kept ? { ...(sites?.length ? { refused: sites } : {}), ...(kept ? { holds } : {}) } : undefined
         })
-        if (!user) unsaved.delete(thread)
       } catch (error) {
-        if (user) unsaved.add(thread)
         console.error(`Saving who has the page for thread ${thread}:`, error)
         notice(thread, `Couldn't save who has the page: ${error instanceof Error ? error.message : String(error)}`)
       }
@@ -55,6 +51,14 @@ export function browserState(store: ThreadState<BrowserState>, notice: (thread: 
     pending.set(thread, work)
     void work.then(() => { if (pending.get(thread) === work) pending.delete(thread) })
     return work
+  }
+
+  /** The user has `pane`'s page now, on `host`; or no app says so (none). */
+  function say(thread: string, pane: string, host?: string) {
+    const { [pane]: _was, ...others } = now.get(thread)
+    const next = host === undefined ? others : { ...others, [pane]: host }
+    if (Object.keys(next).length) now.set(thread, next)
+    else now.delete(thread)
   }
 
   /** Read and validate a thread's persisted browser state; fails closed with a surfaced error on corruption or I/O failure. */
@@ -113,11 +117,23 @@ export function browserState(store: ThreadState<BrowserState>, notice: (thread: 
       }
     },
 
-    /** The user took over `pane`'s page, on `host`; `wanted`: the agent asked for it, and was refused, as they have it. */
-    markTaken: (thread: string, pane: string, host: string) => change(thread, (holds) => ({ ...holds, [pane]: { state: 'taken', host } })),
+    /** The user has `pane`'s page, on `host`, as the app there says (again, as it's back). */
+    markTaken(thread: string, pane: string, host: string) {
+      say(thread, pane, host)
+      return change(thread, (holds) => ({ ...holds, [pane]: { state: holds[pane]?.state === 'wanted' ? 'wanted' : 'taken', host } }))
+    },
+    /** The agent asked for `pane`'s page, and was refused, as the user has it. */
     markWanted: (thread: string, pane: string) => change(thread, (holds) => ({ ...holds, [pane]: { ...holds[pane], state: 'wanted' } })),
     /** The user handed `pane`'s page back. */
-    markHandedBack: (thread: string, pane: string) => change(thread, (holds) => ({ ...holds, [pane]: { state: 'handedBack' } })),
+    markHandedBack(thread: string, pane: string) {
+      say(thread, pane)
+      return change(thread, (holds) => ({ ...holds, [pane]: { state: 'handedBack' } }))
+    },
+    /** The app with `pane`'s page went: whether the user has it isn't known, and isn't said. */
+    markAway(thread: string, pane: string) { say(thread, pane) },
+    /** An app on `host` said every page the user has there (`pages`): of `threads`', one it didn't say is theirs no more. */
+    known: (threads: Iterable<string>, host: string, pages: { thread: string; pane: string }[]) => Promise.all([...threads].map((thread) => change(thread, (holds) =>
+      Object.fromEntries(Object.entries(holds).filter(([pane, hold]) => !(taken(hold) && hold.host === host && now.get(thread)[pane] === undefined && !pages.some((p) => p.thread === thread && p.pane === pane))))))),
     /** The agent was stopped, having used `panes`: one the user has stays theirs, the agent no longer waiting for it. */
     markStopped: (thread: string, panes: Iterable<string>) => change(thread, (holds) => {
       const next = { ...holds }
@@ -125,18 +141,25 @@ export function browserState(store: ThreadState<BrowserState>, notice: (thread: 
       return next
     }),
     /** Forget how `pane`'s page was left (the agent has it again, or it's gone), or every page left as one of `states`. */
-    clear: (thread: string, pane: string) => change(thread, ({ [pane]: _gone, ...holds }) => holds),
+    clear(thread: string, pane: string) {
+      say(thread, pane)
+      return change(thread, ({ [pane]: _gone, ...holds }) => holds)
+    },
     clearLeft: (thread: string, ...states: PaneHold['state'][]) => change(thread, (holds) =>
       Object.fromEntries(Object.entries(holds).filter(([, { state }]) => !states.includes(state)))),
 
-    /** Whether the user took over a page of `thread`'s, its writes under way done first. Throws if it can't be read. */
-    async wasTaken(thread: string): Promise<boolean> {
+    /** The panes of `thread` the user has, or had when last heard of, writes under way done first. Throws if it can't be read. */
+    async taken(thread: string): Promise<string[]> {
       await pending.get(thread)
-      return unsaved.has(thread) || Object.values((await read(thread)).holds ?? {}).some(taken)
+      const kept = Object.entries((await read(thread)).holds ?? {}).flatMap(([pane, hold]) => taken(hold) ? [pane] : [])
+      return [...new Set([...Object.keys(now.get(thread)), ...kept])]
     },
 
     /** `thread` archived: what's kept in memory goes; its document keeps its refusals. */
-    forget(thread: string) { refused.delete(thread) },
+    forget(thread: string) {
+      refused.delete(thread)
+      now.delete(thread)
+    },
 
     /** Every write under way, done. */
     async flush() {

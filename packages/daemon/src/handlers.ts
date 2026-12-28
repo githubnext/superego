@@ -156,6 +156,8 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
       // What it offers back: an agent's own command line hosts nothing.
       const offers = !from && Array.isArray(features) ? features.filter((f): f is string => typeof f === 'string') : undefined
       clients.hello(self, client, typeof label === 'string' ? label : undefined, from, offers)
+      pages.appeared(self)
+      carry.appeared(self)
       // What runs this daemon (its paths) is for a client on this computer, to tell whose install it is: not another
       // computer's, nor a browser's.
       const info = clients.get(self)

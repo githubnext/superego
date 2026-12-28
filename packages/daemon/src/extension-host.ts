@@ -1122,6 +1122,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
         capture: (thread, { url, width = 1280, height = 800, ...rest }) => { life.live('a still of a page'); return later.pages().capture(thread, { url, width, height, ...rest }) },
         // Ending the user's take-over is as much the app's rule as driving: bundled extensions only.
         handBack: async (thread, pane) => { refusePages(); return later.pages().handBack(thread, pane) },
+        onTaken(listener) { life.live('the pages the user has'); refusePages(); undo(later.pages().onTaken(listener), 'its watch of the pages the user has') },
         // Which sites the agent may use is the user's to say: asked by a bundled extension, never a profile's.
         site: async (thread, url) => { refusePages(); return later.pages().site(thread, url) },
         allow: async (thread, site) => { refusePages(); return later.pages().allow(thread, site) },

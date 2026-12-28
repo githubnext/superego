@@ -5,7 +5,7 @@ import { createElement } from 'react'
 import { afterEach, expect, it } from 'vitest'
 import { defineUiExtension, type PaneProps } from '@superegotools/app/ui'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
-import { HAND_BACK, KEPT, LIVE, type BrowserControl, type HandedBack, type PageHere } from '../src/control.ts'
+import { HAND_BACK, KEPT, LIVE, TAKEN, type BrowserControl, type HandedBack, type PageHere } from '../src/control.ts'
 import { useBrowserControl } from '../src/use-control.ts'
 
 let ui: TestWindow | undefined
@@ -31,6 +31,8 @@ it("says who has the pane's page, and hands it back on its machine", async () =>
   expect(shown.control).toMatchObject({ by: 'agent', here: false, host: 'mini', site: 'github.com' })
   m.setValue(LIVE, {}, 't1')
   m.setValue(KEPT, { holds: { p1: { state: 'taken', host: 'mini' } } }, 't1')
+  await ui.until(() => shown.control.unknown === true, 'not known')
+  m.setValue(TAKEN, { p1: 'mini' }, 't1')
   await ui.until(() => pane.text() === 'taken', 'taken')
   expect(await shown.handBack()).toEqual({ next: 'question' })
   expect(m.calls.filter((c) => c.method === 'action.run').map((c) => c.params)).toMatchObject([{ id: HAND_BACK, params: { thread: 't1', pane: 'p1' } }])

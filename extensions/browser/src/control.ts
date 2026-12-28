@@ -3,7 +3,8 @@
 //
 // - the app showing the page (`PageHere`: its web view's events): who has it here now, and whether the agent may use the
 //   site it's on. Only the desktop's own page has these; a framed one, or one another computer shows, has none;
-// - the daemon, live (LIVE): the pages its agent holds, the step it's on, and a picture of the page after its last one;
+// - the daemon, live: the pages its agent holds, the step it's on, and a picture of the page after its last one (LIVE);
+//   and those the user has, as the apps connected to it say (TAKEN);
 // - the thread, over restarts (KEPT): the sites refused there, and how each page was left;
 // - what waits on the user: the browser's own asks (ASKS), and the thread's status (any question at all).
 //
@@ -19,19 +20,26 @@ export type LivePage = { host: string; unseen: boolean; step?: Step; preview?: S
 /** A step by its tool alone: never what it typed, ran or went to, nor the page's words. */
 export type Step = { tool: BrowserTool; state: 'working' | 'done' | 'failed' }
 
+/**
+ * The pages the user has now, by pane, in the thread's scope, and on which computer: as its app says, connected. One left
+ * so (`PaneHold`) and not here isn't known: its app went (or the daemon just started), and may still have it.
+ */
+export const TAKEN = 'browser.taken'
+export type TakenPages = Record<string, string>
+
 /** What's kept with the thread, in its scope: null until it's read (then nothing is known of its refusals). */
 export const KEPT = 'browser.kept'
 export type Kept = { refused?: string[]; holds?: Record<string, PaneHold> }
 /**
  * How a pane's page was left: the user took it over, on `host` (`taken`; `wanted`, and the agent has been refused it
- * since); they handed it back (`handedBack`); or the agent was stopped having used it (`stopped`). Gone once the agent
- * has the page again.
+ * since); they handed it back (`handedBack`), until the agent's next run; or the agent was stopped having used it
+ * (`stopped`). Gone once the agent has the page again.
  */
 export type PaneHold = { state: 'taken' | 'wanted' | 'handedBack' | 'stopped'; host?: string }
 
 /**
- * Hand a pane's page back: `{ thread, pane }`, the user's alone. Answered once every app showing pages said they no
- * longer have it (else it fails, saying why), with what telling the agent to go on takes then (`HandedBack`).
+ * Hand a pane's page back: `{ thread, pane }`, the user's alone. Answered once the app where they have it said they no
+ * longer do (else it fails, saying why), with what telling the agent to go on takes then (`HandedBack`).
  */
 export const HAND_BACK = 'browser.handBack'
 export type HandedBack = { next: Next }
@@ -61,6 +69,11 @@ export type BrowserControl = {
   by?: 'agent' | 'user'
   here: boolean
   host?: string
+  /**
+   * The user took it over on `host`, and whether they still have it isn't known: the app there isn't connected. Nobody is
+   * said to have it (no `by`), and handing it back fails until it is.
+   */
+  unknown?: true
   /** The site the page is on (none: this computer or its network), and what the agent may do there, only where it's known. */
   site?: string
   access?: 'allowed' | 'refused'
@@ -71,7 +84,7 @@ export type BrowserControl = {
   next: Next
 }
 
-export function controlOf({ pane, url, page, computer, live, kept, asks, status }: {
+export function controlOf({ pane, url, page, computer, live, taken, kept, asks, status }: {
   pane: string
   /** Where the pane points, for its site until the page has loaded. */
   url?: string | undefined
@@ -80,6 +93,7 @@ export function controlOf({ pane, url, page, computer, live, kept, asks, status 
   /** This computer's name, as the daemon's `host` says it. */
   computer?: string | undefined
   live: LivePages | null | undefined
+  taken: TakenPages | null | undefined
   kept: Kept | null | undefined
   asks: readonly SiteAsk[]
   status: Status
@@ -88,9 +102,11 @@ export function controlOf({ pane, url, page, computer, live, kept, asks, status 
   const hold = kept?.holds?.[pane]
   // Said to be held on this computer, the app here knows better: it may have been restarted since.
   const elsewhere = (at: string | undefined) => !page || at === undefined || at.toLowerCase() !== computer?.toLowerCase()
-  const by = page?.by ?? (held && elsewhere(held.host) ? 'agent' : (hold?.state === 'taken' || hold?.state === 'wanted') && elsewhere(hold.host) ? 'user' : undefined)
+  const theirs = taken?.[pane]
+  const by = page?.by ?? (held && elsewhere(held.host) ? 'agent' : theirs !== undefined && elsewhere(theirs) ? 'user' : undefined)
   const here = Boolean(page?.by)
-  const host = here ? computer : by === 'agent' ? held?.host : by === 'user' ? hold?.host : undefined
+  const unknown = !by && theirs === undefined && (hold?.state === 'taken' || hold?.state === 'wanted') && elsewhere(hold.host)
+  const host = here ? computer : by === 'agent' ? held?.host : by === 'user' ? theirs : unknown ? hold?.host : undefined
 
   const site = page?.access?.site ?? (page?.access?.allowed || !url ? undefined : siteOf(url))
   const refused = site !== undefined && Boolean(kept?.refused?.includes(site))
@@ -109,7 +125,7 @@ export function controlOf({ pane, url, page, computer, live, kept, asks, status 
   // A picture only while the agent has the page, of a site it may still use.
   const drawn = by === 'agent' && !refused && page?.access?.allowed !== false ? held?.preview : undefined
   return {
-    mode, here, next, ...(by ? { by } : {}), ...(host ? { host } : {}), ...(site ? { site } : {}), ...(access ? { access } : {}), ...(ask ? { ask } : {}),
+    mode, here, next, ...(by ? { by } : {}), ...(host ? { host } : {}), ...(unknown ? { unknown } : {}), ...(site ? { site } : {}), ...(access ? { access } : {}), ...(ask ? { ask } : {}),
     ...(by === 'agent' && held?.step ? { step: held.step } : {}), ...(drawn ? { preview: drawn } : {}),
   }
 }

@@ -131,7 +131,8 @@ Bundled extensions, and installed ones ([profiles.md](profiles.md#installed-exte
   says whether one is allowed); files only from the thread's folder, and into a page beyond this computer only once the
   user says yes to them, each time (`upload_not_allowed` with `{ site, files }`, then `pages.allowUpload(thread, site,
   files)`, API ^5.27); and the user's take-over, which aborts `signal`
-  (`reason.kind` `taken_over`) until `pages.handBack(thread)`. A frame of another site runs apart from the page (a
+  (`reason.kind` `taken_over`) until `pages.handBack(thread, pane)`; `pages.onTaken(listener)` (API ^5.104) tells which
+  pages the user has, over restarts, and when that isn't known (their app isn't connected). A frame of another site runs apart from the page (a
   process of its own, its node ids, worlds and coordinates its own): `frames()` lists them (`PageFrame`, `allowed` or
   not), `send(method, params, { frame })` reads and acts in one, `on`'s listener gets the frame an event came from (API
   ^5.38); input, navigation and screenshots go to the page, a point there landing in the frame. `browser` drives it,

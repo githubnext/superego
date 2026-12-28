@@ -72,6 +72,9 @@ export type MachinesOptions = {
   servePages?(machine: string, peer: RpcPeer): void
 }
 
+/** What this app says it does for every machine's daemon, hosting its pages. */
+const PAGE_FEATURES = ['pages', 'page-capture', 'page-holds']
+
 export type Machines = ReturnType<typeof createMachines>
 
 export function createMachines({ app: appConfig, dataDir, headless, appImage, broadcast, onEvent, changed, connection, threads: tracked, rejected, servePages }: MachinesOptions) {
@@ -101,7 +104,7 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
       for (const [id, watches] of connections) if (linkOf(id) !== watches.link) stopWatches(id)
       changed()
     },
-    ...(servePages ? { features: ['pages', 'page-capture'], serve: servePages } : {}),
+    ...(servePages ? { features: PAGE_FEATURES, serve: servePages } : {}),
   })
   /** The machines only this computer's daemon links to, as it says they stand. */
   const owned = new Map<string, RelayedLink>()
@@ -134,7 +137,7 @@ export function createMachines({ app: appConfig, dataDir, headless, appImage, br
     local?.stop()
     const link: Link = new Link({
       id: 'local', label: 'This computer', client: `${appConfig.id}-app`, clientLabel: hostname(), open: () => openLocal(socket, startLocal, dataDir),
-      ...(servePages ? { features: ['pages', 'page-capture', 'page-machines'], serve: (peer: RpcPeer) => servePagesFor(peer, servePages) } : {}),
+      ...(servePages ? { features: [...PAGE_FEATURES, 'page-machines'], serve: (peer: RpcPeer) => servePagesFor(peer, servePages) } : {}),
       onEvent: (method, params) => { if (local === link) heard('local', method, params) },
     })
     local = link

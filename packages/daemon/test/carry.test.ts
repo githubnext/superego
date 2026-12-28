@@ -59,19 +59,45 @@ it('is done with a page the user takes over once they hand it back', async () =>
   expect(carry.event('app', { session: 's1', method: 'Page.loaded' })).toBe(false)
 })
 
-it("hands a machine's page back only as every app here says so", async () => {
-  let failing = false
-  const { asked, clients } = app(() => { if (failing) throw new Error('gone'); return null })
+it("hands a machine's page back as the app with it says so, another asleep; and tells the machine who has its pages", async () => {
+  const asked: string[] = []
+  const app = (id: string, answer: (drive: PageDrive) => unknown) => ({
+    info: { id, label: id, features: ['pages', 'page-machines', 'page-holds'] },
+    call: async (_method: string, drive: PageDrive & { machine?: string }) => { asked.push(`${id} ${drive.op} ${drive.machine}`); return answer(drive) },
+  })
+  const asleep = app('mini', () => new Promise(() => {}))
+  let list = [asleep, app('mac', () => true)]
+  const carry = createCarry({ offering: () => list } as never)
   const { home, there } = link()
-  createCarry(clients).serve('vm', home)
+  carry.serve('vm', home)
+  const heard: unknown[] = []
+  there.on('page.event', (event) => { heard.push(event) })
+  // Asked by the machine, and of an app as it comes.
+  expect(await there.call('page.drive', { op: 'held' })).toBeNull()
+  carry.appeared('mac')
+  expect(asked.splice(0)).toEqual(['mini held vm', 'mac held vm', 'mac held vm'])
+  // Each says whose, and its computer is said on; this daemon's own aren't the machine's.
+  const params = { machine: 'vm', thread: '1', pane: 'p' }
+  expect(carry.event('mac', { session: '', method: PAGE_EVENTS.held, params: { machine: 'local' } })).toBe(false)
+  expect(carry.event('mac', { session: 's1', method: PAGE_EVENTS.takenOver, params })).toBe(true)
+  expect(carry.event('mac', { session: '', method: PAGE_EVENTS.held, params: { machine: 'vm' } })).toBe(true)
+  await settle()
+  expect(heard.splice(0)).toEqual([
+    { session: 's1', method: PAGE_EVENTS.takenOver, params: { ...params, host: 'mac' } }, { session: '', method: PAGE_EVENTS.held, params: { machine: 'vm', host: 'mac' } },
+  ])
   const handBack = { op: 'handBack', thread: '1', pane: 'p' }
-  expect(await there.call('page.drive', handBack)).toBeNull()
-  expect(asked).toEqual(['handBack'])
-  failing = true
-  await expect(there.call('page.drive', handBack)).rejects.toThrow('gone')
-  const none = link()
-  createCarry({ offering: () => [] }).serve('vm', none.home)
-  await expect(none.there.call('page.drive', handBack)).rejects.toMatchObject({ kind: 'no_page' })
+  expect(await there.call('page.drive', handBack)).toBe(true)
+  expect(asked.splice(0)).toEqual(['mac handBack vm'])
+  // Gone with it: not known, rather than over; and none here has it.
+  list = [app('mini', () => false)]
+  carry.gone('mac')
+  await settle()
+  expect(heard).toEqual([{ session: 's1', method: PAGE_EVENTS.away }])
+  expect(await there.call('page.drive', handBack)).toBe(false)
+  list = [app('mini', () => { throw new Error('stuck') })]
+  await expect(there.call('page.drive', handBack)).rejects.toThrow('stuck')
+  list = []
+  await expect(there.call('page.drive', handBack)).rejects.toMatchObject({ kind: 'no_page' })
 })
 
 it('lets go of a page an app attaches to after it was given up on', async () => {

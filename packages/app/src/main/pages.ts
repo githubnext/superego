@@ -37,7 +37,8 @@
 // - Who has it: the agent while its session holds the page; the user from the moment they click or type in it (the
 //   session's own mouse events, at the point it sent them, don't count), use its toolbar or its keys (reload, back),
 //   or press Take over, until they hand it back (or send the thread a message, which the daemon passes on as
-//   `handBack`). Taking over ends the session: the agent hears it at once; its daemon hears them hand it back too.
+//   `handBack`). Taking over ends the session: the agent hears it at once; its daemon hears them hand it back too, on
+//   the connection it last asked which pages they have on (`held`: as it, or the link to it, is back).
 // - What the pane may say of it: whether the agent may use the page as it is now (`access`), told as it goes to another
 //   page, or what the user allowed changes (in the thread, or always: `sitesChanged`).
 //
@@ -51,10 +52,11 @@
 //
 // A page takes one DevTools attachment at a time (a second `attach` throws), so the one attachment is shared: the
 // session's, and a still's (`hold` / `release`, for web-views.ts's screenshot fallback). DevTools itself coexists.
+import { randomUUID } from 'node:crypto'
 import type { WebContents } from 'electron'
 import {
   AGENT_MARKS, attributesOf, grantableSite, clipboardKey, KEY_COMMANDS, localPage, loopbackOf, PAGE_COMMANDS, PAGE_EVENTS, PAGE_SCRIPT_COMMANDS, PAGE_WORLD_PARAMS, RpcError, siteOf,
-  type Json, type PageBlocked, type UploadRefusal, type PageCapture, type PageDialogInfo, type PageDrive, type PageEvent, type PageFound, type PageFrame, type PageInfo, type PageOpen, type PageSite, type RpcPeer,
+  type Json, type PageBlocked, type UploadRefusal, type PageCapture, type PageDialogInfo, type PageDrive, type PageEvent, type PageFound, type PageFrame, type PageHeld, type PageInfo, type PageOpen, type PageSite, type RpcPeer,
 } from '@superegotools/protocol'
 import { artifactUrl, type Driving, type PageDialog, type PageDialogAnswer, type WebViewEvent, type WebViewPane, type WebViewPartition } from '../shared/bridge.ts'
 import {
@@ -213,12 +215,12 @@ type Pressed = { x: number; y: number; points: { x: number; y: number }[]; pendi
 /**
  * Who controls a hosted page now:
  * - `idle`: free (neither agent nor user takeover).
- * - `user`: the user took it over (from `session`, which hears them hand it back); theirs until they do.
+ * - `user`: the user took it over (told in `session`, which hears them hand it back); theirs until they do.
  * - `agent`: an agent session holds it, with its sight/reveal state, in-flight mouse press echo, and DevTools listener.
  */
 type Control =
   | { kind: 'idle' }
-  | { kind: 'user'; session?: Session }
+  | { kind: 'user'; session?: Pick<Session, 'id' | 'notify'> }
   | { kind: 'agent'; session: Session; unseen: boolean; unrevealed: boolean; pressed?: Pressed; offMessage: () => void }
 
 type Params = Record<string, unknown> | undefined
@@ -293,6 +295,8 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
   const threadKey = (machine: string, thread: string) => `${machine}\n${thread}`
   /** Files the user let go into a page beyond this computer (`upload`), by machine and thread: each once, for a while. */
   const uploads = new Map<string, { site: string; files: string; until: number }[]>()
+  /** Where each machine's daemon last asked which pages the user has (`held`): it's told of them there. */
+  const asked = new Map<string, Session['notify']>()
   const fileList = (files: readonly string[]) => [...files].sort().join('\n')
   /**
    * Whether `url` here is this computer itself (its loopback however spelt, its names, its addresses: `Forwards.back`'s
@@ -390,6 +394,23 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
     telling(entry)
   }
 
+  /** The page is going: whoever has it is told, the user's daemon too, so it doesn't go on saying it's theirs. */
+  function over(entry: Entry, reason: string) {
+    const { control } = entry
+    end(entry, PAGE_EVENTS.detached, { reason })
+    if (control.kind === 'user') control.session?.notify({ session: control.session.id, method: PAGE_EVENTS.detached, params: { reason } })
+  }
+
+  /** Tell the page's daemon the user has it, and of their handing it back, where it asked. */
+  function tellHeld(entry: Entry) {
+    const { machine, thread, pane } = entry.pane
+    const notify = asked.get(machine)
+    if (entry.control.kind !== 'user' || !notify) return
+    const id = entry.control.session?.id ?? randomUUID()
+    entry.control.session = { id, notify }
+    notify({ session: id, method: PAGE_EVENTS.takenOver, params: { machine, thread, pane } satisfies PageHeld })
+  }
+
   function take(entry: Entry) {
     if (entry.control.kind === 'user') return
     if (entry.control.kind === 'agent') {
@@ -397,14 +418,17 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
       return
     }
     entry.control = { kind: 'user' }
+    tellHeld(entry)
     telling(entry)
   }
-  function handBack(entry: Entry) {
-    if (entry.control.kind !== 'user') return
+  /** Whether it was the user's. */
+  function handBack(entry: Entry): boolean {
+    if (entry.control.kind !== 'user') return false
     const { session } = entry.control
     entry.control = { kind: 'idle' }
     session?.notify({ session: session.id, method: PAGE_EVENTS.handedBack })
     telling(entry)
+    return true
   }
 
   /** Whether the page at `url` is one the agent may drive: local, the thread's file, a site allowed, or blank. */
@@ -1002,7 +1026,7 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
           return false
         },
         take: () => take(entry),
-        handBack: () => handBack(entry),
+        handBack() { handBack(entry) },
         access: () => accessOf(entry),
         dialogChanged() {
           if (entry.control.kind === 'agent') entry.control.session.notify({ session: entry.control.session.id, method: PAGE_EVENTS.dialog, params: { dialog: dialogInfo(entry) } as Json })
@@ -1015,10 +1039,7 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
         placedChanged: () => sight(entry),
         inUse: () => entry.control.kind === 'agent',
         close() {
-          const { control } = entry
-          end(entry, PAGE_EVENTS.detached, { reason: 'The page closed.' })
-          // The user had it: theirs no more, so its daemon doesn't go on saying so.
-          if (control.kind === 'user') control.session?.notify({ session: control.session.id, method: PAGE_EVENTS.detached, params: { reason: 'The page closed.' } })
+          over(entry, 'The page closed.')
           pages.delete(entry)
         },
       }
@@ -1038,7 +1059,7 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
      * was the app).
      */
     quitting() {
-      for (const entry of pages) end(entry, PAGE_EVENTS.detached, { reason: 'The app quit.' })
+      for (const entry of pages) over(entry, 'The app quit.')
     },
 
     /** The panes whose pages are driven where no window draws them: the menu bar says so, and shows them. */
@@ -1121,6 +1142,7 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
         }
         sessions.clear()
         attaching.clear()
+        if (asked.get(machine) === notify) asked.delete(machine)
         // Unused one-shot upload grants belonged to an in-flight step of that daemon connection: never carried across a restart.
         for (const key of uploads.keys()) if (key.startsWith(`${machine}\n`)) uploads.delete(key)
       })
@@ -1212,7 +1234,13 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
             return null
           }
           case 'handBack': {
-            for (const entry of pages) if (entry.pane.machine === machine && entry.pane.thread === drive.thread && (!drive.pane || entry.pane.pane === drive.pane)) handBack(entry)
+            const mine = [...pages].filter(({ pane }) => pane.machine === machine && pane.thread === drive.thread && (!drive.pane || pane.pane === drive.pane))
+            return mine.map(handBack).some(Boolean)
+          }
+          case 'held': {
+            asked.set(machine, notify)
+            for (const entry of pages) if (entry.pane.machine === machine) tellHeld(entry)
+            notify({ session: '', method: PAGE_EVENTS.held, params: { machine } })
             return null
           }
           case 'site': {

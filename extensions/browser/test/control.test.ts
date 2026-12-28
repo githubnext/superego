@@ -1,6 +1,8 @@
 // Who has a Browser pane's page (control.ts): what's said from what each party knows, and the daemon half's part of it
 // against a real daemon and an app made up here: the agent's step and picture while it has the page, the user's take-over
 // and hand-back in each pane alone, failing out loud, over restarts, and never an answer given for them.
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { defineDaemonExtension } from '@superegotools/daemon'
 import { PAGE_EVENTS, PROTOCOL_VERSION, RpcError, type Pane } from '@superegotools/protocol'
@@ -10,7 +12,7 @@ import agentUi from '../../agent-ui/src/daemon.ts'
 import { ANSWER as REPLY, WAITING, type Waiting } from '../../agent-ui/src/shared.ts'
 import browser from '../src/daemon.ts'
 import { browserState, type BrowserState } from '../src/browser-state.ts'
-import { controlOf, HAND_BACK, KEPT, LIVE, stepLabel, type Kept, type LivePages } from '../src/control.ts'
+import { controlOf, HAND_BACK, KEPT, LIVE, stepLabel, TAKEN, type Kept, type LivePages, type TakenPages } from '../src/control.ts'
 import { ANSWER, ASKS, type SiteAsk } from '../src/shared.ts'
 import { fakeApp, results } from './fake-app.ts'
 
@@ -98,7 +100,7 @@ it("says so when it can't be handed back, and it stays the user's; only they han
   // No app open: not known to be handed back. Open again, it is.
   app.close()
   await expect.poll(() => daemon.dispatch(HAND_BACK, params).catch((error: RpcError) => error.kind)).toBe('no_page')
-  app = await fakeApp(daemon)
+  app = await fakeApp(daemon, { taken: [[pane.id, thread.id]] })
   expect(await daemon.dispatch(HAND_BACK, params)).toEqual({ next: 'message' })
   expect(holds(kept)).toEqual({ [pane.id]: 'handedBack' })
   app.close()
@@ -122,14 +124,13 @@ it('keeps each pane its own: one handed back, the other the user\'s, until a mes
   // Kept over a restart, for the message that hands back the rest.
   app.close()
   await daemon.restart({ model: [callTools(on(a!), on(b!)), say('Read both.')] })
-  app = await fakeApp(daemon)
+  app = await fakeApp(daemon, { taken: [[b!.id, thread.id]] })
   for (const pane of [a!, b!]) app.urls.set(pane.id, 'http://localhost:5173/')
-  app.taken.set(b!.id, thread.id)
   ;({ kept } = await watch(daemon, thread.id))
   await kept.until(() => holds(kept)[b!.id] === 'wanted', 'read again')
   expect(holds(kept)).toEqual({ [a!.id]: 'handedBack', [b!.id]: 'wanted' })
   await daemon.send(thread, 'go on')
-  expect(app.drives.filter((d) => d.op === 'handBack')).toEqual([{ op: 'handBack', thread: thread.id }])
+  expect(app.drives.filter((d) => d.op === 'handBack')).toEqual([{ op: 'handBack', thread: thread.id, pane: b!.id }])
   expect((await results(daemon, thread.id)).slice(-2).map((r) => Boolean(r.isError))).toEqual([false, false])
   await kept.until(() => !Object.keys(holds(kept)).length, 'nothing left')
   app.close()
@@ -201,30 +202,142 @@ it("keeps a take-over that couldn't be saved for the next message, saying so in 
   let kept: BrowserState | undefined = { refused: ['example.com'] }
   let full = true
   const told: string[] = []
+  let saves = 0
+  let now: TakenPages = {}
   const state = browserState({
     get: async () => kept, set: async (_thread, next) => { kept = next },
-    update: async (_thread, edit) => { const next = edit(kept); if (full) throw new Error('disk full'); kept = next },
-  }, (_thread, text) => { told.push(text) })
+    update: async (_thread, edit) => { const next = edit(kept); if (full) throw new Error('disk full'); saves++; kept = next },
+  }, { get: () => now, set: (_thread, next) => { now = next }, delete: () => { now = {} } }, (_thread, text) => { told.push(text) })
   await state.markTaken('t1', 'p1', 'mac')
   expect(told).toEqual(["Couldn't save who has the page: disk full"])
-  expect(await state.wasTaken('t1')).toBe(true)
+  expect(await state.taken('t1')).toEqual(['p1'])
   full = false
   // One after another, as they came.
   void state.markTaken('t1', 'p1', 'mac')
   void state.markWanted('t1', 'p1')
-  expect(await state.wasTaken('t1')).toBe(true)
+  expect(await state.taken('t1')).toEqual(['p1'])
   expect(kept).toEqual({ refused: ['example.com'], holds: { p1: { state: 'wanted', host: 'mac' } } })
   // The agent stopped: theirs still, and no longer asked for.
   await state.markStopped('t1', ['p1', 'p2'])
   expect(kept?.holds).toEqual({ p1: { state: 'taken', host: 'mac' }, p2: { state: 'stopped' } })
-  await state.clearLeft('t1', 'taken', 'stopped')
-  expect(await state.wasTaken('t1')).toBe(false)
+  await state.clearLeft('t1', 'stopped')
+  // Its app went: still kept as theirs. Back, not saying so: theirs no more; another computer's says nothing of it.
+  state.markAway('t1', 'p1')
+  expect(await state.taken('t1')).toEqual(['p1'])
+  await state.known(['t1'], 'mini', [])
+  expect(await state.taken('t1')).toEqual(['p1'])
+  await state.known(['t1'], 'mac', [])
+  expect(await state.taken('t1')).toEqual([])
   expect(kept).toEqual({ refused: ['example.com'] })
+  // Nothing to change: nothing saved.
+  const before = saves
+  await state.clearLeft('t1', 'stopped', 'handedBack')
+  expect(saves).toBe(before)
   logged.mockRestore()
 })
 
+it('goes by the app with the page alone: another asleep holds up neither the hand-back nor the message', async () => {
+  const daemon = await testDaemon({ extensions: [browser], model: [snapshot, say('You have it.'), snapshot, say('Read.')] })
+  const app = await fakeApp(daemon)
+  const { thread, pane, kept } = await open(daemon, app)
+  app.taken.set(pane.id, thread.id)
+  await daemon.send(thread, 'read it')
+  await kept.until(() => holds(kept)[pane.id] === 'wanted', 'asked for')
+  const other = await fakeApp(daemon, { label: 'mini', asleep: true })
+  expect(await daemon.dispatch(HAND_BACK, { thread: thread.id, pane: pane.id })).toEqual({ next: 'message' })
+  app.take(thread.id, pane.id)
+  await kept.until(() => holds(kept)[pane.id] === 'taken', 'taken')
+  await daemon.send(thread, 'go on')
+  expect(app.taken.size).toBe(0)
+  expect((await results(daemon, thread.id)).at(-1)!.isError).toBeFalsy()
+  expect(other.drives.some((d) => d.op === 'handBack')).toBe(false)
+  app.close()
+  other.close()
+  await daemon.close()
+})
+
+it("doesn't say the user has a page as its app goes, nor that it's free, until it's back to say", async () => {
+  const daemon = await testDaemon({ extensions: [browser], model: [snapshot, say('Read.')] })
+  const here = await fakeApp(daemon)
+  let mini = await fakeApp(daemon, { label: 'mini' })
+  const { thread, pane, kept } = await open(daemon, here)
+  const taken = await daemon.watch<TakenPages>(TAKEN, { scope: thread.id })
+  const params = { thread: thread.id, pane: pane.id }
+  mini.close()
+  mini = await fakeApp(daemon, { label: 'mini', taken: [[pane.id, thread.id]] })
+  await taken.until((pages) => pages[pane.id] === 'mini', 'theirs')
+  mini.close()
+  await taken.until((pages) => !pages[pane.id], 'not known')
+  await expect(daemon.dispatch(HAND_BACK, params)).rejects.toMatchObject({ kind: 'no_page', message: expect.stringContaining("isn't connected") })
+  expect(holds(kept)).toEqual({ [pane.id]: 'taken' })
+  // Back with it: theirs, and handed back there in the pane, on this connection.
+  mini = await fakeApp(daemon, { label: 'mini', taken: [[pane.id, thread.id]] })
+  await taken.until((pages) => pages[pane.id] === 'mini', 'theirs again')
+  mini.event(pane.id, PAGE_EVENTS.handedBack)
+  await kept.until(() => holds(kept)[pane.id] === 'handedBack', 'handed back there')
+  // Gone with it once more, and back without: over.
+  mini.event(pane.id, PAGE_EVENTS.takenOver, { machine: 'local', ...params })
+  await taken.until((pages) => pages[pane.id] === 'mini', 'taken once more')
+  mini.close()
+  await taken.until((pages) => !pages[pane.id], 'gone')
+  mini = await fakeApp(daemon, { label: 'mini' })
+  await kept.until(() => !holds(kept)[pane.id], 'theirs no more')
+  mini.close()
+  here.close()
+  await daemon.close()
+})
+
+it("says a step failed as the user refuses it what it needs, while the agent asks them something", async () => {
+  const upload = callTool('browser_upload', { ref: 'e4', paths: ['report.csv'] })
+  const daemon = await testDaemon({ extensions: [browser, agentUi], model: [snapshot, upload, ask(), callTool('browser_snapshot', {}), ask()] })
+  const app = await fakeApp(daemon, { files: true })
+  app.always.add('github.com')
+  const thread = await daemon.thread(undefined, { cwd: daemon.dataDir })
+  await writeFile(join(daemon.dataDir, 'report.csv'), 'a,b\n')
+  const pane = await daemon.call<Pane>('pane.open', { thread: thread.id, kind: 'browser', params: { url: 'https://github.com/' } })
+  app.urls.set(pane.id, 'https://github.com/')
+  const { live, kept, waiting } = await watch(daemon, thread.id)
+  const asks = await daemon.watch<SiteAsk[]>(ASKS, { scope: thread.id })
+  await send(daemon, thread.id, 'attach it')
+  await asks.until((list) => list.length === 1, 'the upload asked')
+  await daemon.dispatch(ANSWER, { id: asks.value[0]!.id, answer: 'deny' })
+  await waiting.until((list) => list.length === 1, 'the question')
+  expect(live.value[pane.id]!.step).toEqual({ tool: 'browser_upload', state: 'failed' })
+  // Refused a site by the page it's on, still held: so too.
+  app.failing.send = new RpcError('site_not_allowed', 'A frame is on example.com.', { data: { site: 'example.com' } })
+  await daemon.dispatch(REPLY, { id: waiting.value[0]!.id, text: 'Read it' })
+  await asks.until((list) => list[0]?.site === 'example.com', 'the site asked')
+  await daemon.dispatch(ANSWER, { id: asks.value[0]!.id, answer: 'deny' })
+  await waiting.until((list) => list.length === 1 && !asks.value.length, 'the next question')
+  expect(live.value[pane.id]!.step).toEqual({ tool: 'browser_snapshot', state: 'failed' })
+  await daemon.call('thread.stop', { thread: thread.id })
+  await kept.until(() => holds(kept)[pane.id] === 'stopped', 'stopped')
+  app.close()
+  await daemon.close()
+})
+
+it('says a page was handed back past the end of the run it was in, until the next', async () => {
+  const daemon = await testDaemon({ extensions: [browser, agentUi], model: [snapshot, ask(), say('Fine, later.'), say('Going on.')] })
+  const app = await fakeApp(daemon)
+  const { thread, pane, kept, waiting } = await open(daemon, app)
+  await send(daemon, thread.id, 'read it')
+  await waiting.until((list) => list.length === 1, 'the question')
+  app.take(thread.id, pane.id)
+  await kept.until(() => holds(kept)[pane.id] === 'taken', 'taken')
+  await daemon.dispatch(HAND_BACK, { thread: thread.id, pane: pane.id })
+  await daemon.dispatch(REPLY, { id: waiting.value[0]!.id, text: 'Not now' })
+  await daemon.idle(thread.id)
+  // Its hooks told, in turn.
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(holds(kept)).toEqual({ [pane.id]: 'handedBack' })
+  await daemon.send(thread, 'go on')
+  await kept.until(() => !holds(kept)[pane.id], 'gone on')
+  app.close()
+  await daemon.close()
+})
+
 it('says who has the page from what is known alone', () => {
-  const idle = { pane: 'p1', computer: 'Mac', live: {}, kept: {}, asks: [], status: { state: 'idle' as const } }
+  const idle = { pane: 'p1', computer: 'Mac', live: {}, taken: {}, kept: {}, asks: [], status: { state: 'idle' as const } }
   const blocked = { state: 'blocked' as const, kind: 'question' as const }
   const github = { site: 'github.com', allowed: true }
   const preview = { path: '/a.jpg', mimeType: 'image/jpeg' }
@@ -240,9 +353,12 @@ it('says who has the page from what is known alone', () => {
   expect(of({ page: user, live, kept: hold('taken', 'mac') })).toEqual({ mode: 'taken', by: 'user', here: true, host: 'Mac', next: 'message' })
   expect(of({ page: user, kept: hold('wanted') }).mode).toBe('blocked')
   // On another computer: said to be, and not here. On this one, the app here knows better than what was kept.
-  expect(of({ page: nobody, kept: hold('taken', 'mini') })).toMatchObject({ mode: 'taken', by: 'user', here: false, host: 'mini' })
-  expect(of({ page: nobody, kept: hold('taken', 'mac') }).mode).toBe('idle')
-  expect(of({ kept: hold('taken', 'mac') })).toMatchObject({ mode: 'taken', here: false, host: 'mac' })
+  expect(of({ page: nobody, taken: { p1: 'mini' }, kept: hold('taken', 'mini') })).toMatchObject({ mode: 'taken', by: 'user', here: false, host: 'mini' })
+  expect(of({ page: nobody, taken: { p1: 'mac' }, kept: hold('taken', 'mac') })).toEqual({ mode: 'idle', here: false, next: 'message' })
+  expect(of({ taken: { p1: 'mac' }, kept: hold('taken', 'mac') })).toMatchObject({ mode: 'taken', here: false, host: 'mac' })
+  // Its app gone: not said to be theirs, nor to be free.
+  expect(of({ page: nobody, kept: hold('wanted', 'mini') })).toEqual({ mode: 'idle', here: false, host: 'mini', unknown: true, next: 'message' })
+  expect(of({ page: nobody, kept: hold('taken', 'mac') })).not.toHaveProperty('unknown')
   expect(of({ page: nobody, live: { p1: { ...live.p1!, host: 'mini' } } })).toMatchObject({ mode: 'driving', here: false, host: 'mini' })
   expect(of({ page: nobody, live }).mode).toBe('idle')
   // Left: handed back until the agent goes on, or stopped.

@@ -385,7 +385,8 @@ import type { ExtensionAbout } from './app.ts'
  * 5.103: `Decision.clearedFrom`, the boards a standing decision was cleared from.
  * 5.104: panes minimized in one window, still open: `minimizePane`, `expandPane`, `useMinimizedPanes`, and `useKeptPage`,
  * a pane's web page as the window keeps it, drawn or not. A `WebView`'s `drivingControls`: Take over and Stop over the
- * page while the agent drives it. Its `access` event: whether the agent may use the site it's on.
+ * page while the agent drives it. Its `access` event: whether the agent may use the site it's on. The daemon half's
+ * `pages.onTaken` (bundled extensions'): the pages the user has, over an app's or a daemon's restart; `pages.handBack` is of one pane.
  * Minor: something added (an extension that uses it asks for `^5.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.

@@ -4,17 +4,19 @@ import type { testDaemon } from '@superegotools/sdk/testing'
 
 export type Result = { role?: string; isError?: boolean }
 
-/** An app on this computer that shows pages (`page.drive`): one page per pane, at `pages[pane]`, of the sites allowed. */
-export async function fakeApp(daemon: Awaited<ReturnType<typeof testDaemon>>, options: { from?: string; files?: boolean; hang?: string; stills?: boolean } = {}) {
+/**
+ * An app that shows pages (`page.drive`): one page per pane, at `pages[pane]`, of the sites allowed. On this computer, or
+ * `label`; connecting with the user having `taken`'s panes (their threads); `asleep`, it never answers.
+ */
+export async function fakeApp(daemon: Awaited<ReturnType<typeof testDaemon>>, options: { from?: string; files?: boolean; hang?: string; stills?: boolean; label?: string; taken?: [pane: string, thread: string][]; asleep?: boolean } = {}) {
   const { peer, close } = await daemon.connect()
-  await peer.call('hello', { client: 'superego-app', version: PROTOCOL_VERSION, features: ['pages'], ...(options.from ? { from: options.from } : {}) })
   const allowed = new Map<string, Set<string>>()
   const always = new Set<string>()
   /** The panes whose page the user has, and their threads; the sessions they took them from, and those holding one now. */
-  const taken = new Map<string, string>()
+  const taken = new Map<string, string>(options.taken)
   const sessions = new Map<string, string>()
-  /** How a hand-back fails, when it does. */
-  const failing: { handBack?: RpcError } = {}
+  /** How a hand-back, or any command to the page, fails, when it does. */
+  const failing: { handBack?: RpcError; send?: RpcError } = {}
   const event = (pane: string, method: string, params?: Json) => { if (sessions.has(pane)) peer.notify('page.event', { session: sessions.get(pane)!, method, ...(params ? { params } : {}) }) }
   const drives: PageDrive[] = []
   const urls = new Map<string, string>()
@@ -24,19 +26,31 @@ export async function fakeApp(daemon: Awaited<ReturnType<typeof testDaemon>>, op
   const may = (thread: string, url: string) => { const site = siteOf(url); return !site || always.has(site) || Boolean(allowed.get(thread)?.has(site)) }
   peer.handle('page.drive', async (drive: PageDrive) => {
     drives.push(drive)
+    if (options.asleep) return new Promise(() => {})
     switch (drive.op) {
+      case 'find': return { page: urls.has(drive.pane) ? 'shown' : 'none' }
+      case 'held':
+        for (const [pane, thread] of taken) {
+          if (!sessions.has(pane)) sessions.set(pane, `taken ${pane}`)
+          event(pane, PAGE_EVENTS.takenOver, { machine: 'local', thread, pane })
+        }
+        peer.notify('page.event', { session: '', method: PAGE_EVENTS.held, params: { machine: 'local' } })
+        return null
       case 'site': { const site = siteOf(drive.url); return { ...(site ? { site } : {}), allowed: may(drive.thread, drive.url) } }
       case 'allow':
         allowed.set(drive.thread, new Set([...allowed.get(drive.thread) ?? [], drive.site]))
         return null
-      case 'handBack':
+      case 'handBack': {
         if (failing.handBack) throw failing.handBack
+        let had = false
         for (const [pane, thread] of taken) {
           if (thread !== drive.thread || (drive.pane && drive.pane !== pane)) continue
           taken.delete(pane)
+          had = true
           event(pane, PAGE_EVENTS.handedBack)
         }
-        return null
+        return had
+      }
       case 'attach': {
         if (taken.has(drive.pane)) throw new RpcError('taken_over', 'The user took over the page.')
         const url = urls.get(drive.pane) ?? ''
@@ -47,6 +61,7 @@ export async function fakeApp(daemon: Awaited<ReturnType<typeof testDaemon>>, op
       case 'upload': uploads.push(`${drive.site}\n${drive.files.join('\n')}`); return null
       case 'frames': return []
       case 'send': {
+        if (failing.send) throw failing.send
         if (drive.method === options.hang) return new Promise(() => {})
         if (options.files && drive.method === 'DOM.describeNode') return { node: { nodeName: 'INPUT', attributes: ['type', 'file'] } }
         if (drive.method === 'DOM.setFileInputFiles') {
@@ -72,8 +87,9 @@ export async function fakeApp(daemon: Awaited<ReturnType<typeof testDaemon>>, op
       default: return null
     }
   })
+  await peer.call('hello', { client: 'superego-app', version: PROTOCOL_VERSION, features: ['pages', 'page-holds'], ...(options.label ? { label: options.label } : {}), ...(options.from ? { from: options.from } : {}) })
   /** The user takes `pane`'s page over: its session hears it. */
-  const take = (thread: string, pane: string) => { taken.set(pane, thread); event(pane, PAGE_EVENTS.takenOver) }
+  const take = (thread: string, pane: string) => { taken.set(pane, thread); event(pane, PAGE_EVENTS.takenOver, { machine: 'local', thread, pane }) }
   return { peer, close, drives, urls, allowed, always, taken, uploaded, take, event, failing }
 }
 

@@ -1160,6 +1160,39 @@ describe('a still of a page', () => {
 })
 
 describe('daemon disconnect and reconnect', () => {
+  it('tells its daemon which pages the user has as it asks, and of their hand-back on that connection, whatever they took it over on', async () => {
+    const app = setup()
+    await app.attach('s1')
+    app.handle.take()
+    app.close()
+    const heard: PageEvent[] = []
+    let drive!: (drive: PageDrive) => Promise<unknown>
+    let close!: () => void
+    app.pages.serve('local', {
+      notify: (_method: string, event: PageEvent) => { heard.push(event) }, handle: (_method: string, fn: typeof drive) => { drive = fn }, onClose: (fn: () => void) => { close = fn },
+    } as unknown as RpcPeer)
+    const theirs = { session: 's1', method: PAGE_EVENTS.takenOver, params: { machine: 'local', thread: 't1', pane: 'p1' } }
+    const all = { session: '', method: PAGE_EVENTS.held, params: { machine: 'local' } }
+    await drive({ op: 'held' })
+    expect(heard.splice(0)).toEqual([theirs, all])
+    app.heard.length = 0
+    app.handle.handBack()
+    expect(heard.splice(0)).toEqual([{ session: 's1', method: PAGE_EVENTS.handedBack }])
+    expect(app.heard).toEqual([])
+    await drive({ op: 'held' })
+    expect(heard.splice(0)).toEqual([all])
+    // Taken from nobody (the agent let go just then): said too. The app says whether they had it, handing it back.
+    app.handle.take()
+    expect(heard.at(-1)).toMatchObject({ method: PAGE_EVENTS.takenOver, params: theirs.params })
+    expect(await drive({ op: 'handBack', thread: 't1', pane: 'p1' })).toBe(true)
+    expect(await drive({ op: 'handBack', thread: 't1', pane: 'p1' })).toBe(false)
+    // The app quits with it.
+    app.handle.take()
+    app.pages.quitting()
+    expect(heard.at(-1)).toMatchObject({ method: PAGE_EVENTS.detached, params: { reason: 'The app quit.' } })
+    close()
+  })
+
   it('clears pending one-shot upload grants on disconnect while keeping user takeover until handBack', async () => {
     const app = setup(fakePage('https://github.com/x/issues/new'), { always: ['local github.com'] })
     app.page.handlers['DOM.describeNode'] = () => ({ node: { nodeName: 'INPUT', attributes: ['type', 'file'] } })

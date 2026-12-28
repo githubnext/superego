@@ -389,9 +389,8 @@ it('preserves takeover across daemon restart: agent messages do not hand back, u
   // Daemon restarts while the app still has the page taken over by the user.
   app.close()
   await daemon.restart({ model: [snapshot, say('Still taken.'), snapshot, say('Back in control.')] })
-  app = await fakeApp(daemon)
+  app = await fakeApp(daemon, { taken: [[pane.id, thread.id]] })
   app.urls.set(pane.id, 'http://localhost:5173/')
-  app.taken.set(pane.id, thread.id)
 
   // An agent-origin message (from another thread's shell) must NOT hand the page back.
   const agentClient = await daemon.connect()
@@ -405,7 +404,7 @@ it('preserves takeover across daemon restart: agent messages do not hand back, u
 
   // A user message after restart hands the page back and lets the agent drive it again.
   await daemon.send(thread, 'go ahead now')
-  expect(app.drives.filter((d) => d.op === 'handBack')).toContainEqual({ op: 'handBack', thread: thread.id })
+  expect(app.drives.filter((d) => d.op === 'handBack')).toEqual([{ op: 'handBack', thread: thread.id, pane: pane.id }])
   expect((await results(daemon, thread.id)).at(-1)!.isError).toBeFalsy()
   expect((await results(daemon, thread.id)).at(-1)!.content?.[0]?.text).toContain('heading "Issues"')
   app.close()

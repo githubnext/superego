@@ -22,17 +22,19 @@ import type { Json } from './settings.ts'
 /**
  * What a client offers to do for its daemon, said in its hello. `pages`: host pages for `page.drive`; `page-capture`:
  * its `capture` too. `page-machines`: it takes a `page.drive` that says whose machine's page it is (`machine`), passed
- * on by the daemon it's connected to for a machine only that daemon links to. `home`: it's the daemon whose machine this
+ * on by the daemon it's connected to for a machine only that daemon links to. `page-holds`: asked (`held`), it says which
+ * pages the user has, and from then on as they take one. `home`: it's the daemon whose machine this
  * is, and takes what a process here asks it (`home.ask`: away.ts's MachineQuestion).
  */
-export const CLIENT_FEATURES = ['pages', 'page-capture', 'page-machines', 'home'] as const
+export const CLIENT_FEATURES = ['pages', 'page-capture', 'page-machines', 'page-holds', 'home'] as const
 export type ClientFeature = (typeof CLIENT_FEATURES)[number]
 
 /**
  * A page as attaching to it finds it. `unseen`: no window shows it (none is open, or none draws its pane), so the agent
- * uses it out of the user's sight; it changes as a window comes to show it, or stops (`PAGE_EVENTS.seen`).
+ * uses it out of the user's sight; it changes as a window comes to show it, or stops (`PAGE_EVENTS.seen`). `host`: the
+ * computer whose app has it, said by a daemon passing the page on (`page-machines`).
  */
-export type PageInfo = { url: string; title: string; unseen?: boolean }
+export type PageInfo = { url: string; title: string; unseen?: boolean; host?: string }
 
 /**
  * Where a pane points its page, as the thread's machine has it (`attach`'s `open`): an app without the pane's page
@@ -54,7 +56,9 @@ export type PageFound = { page: 'shown' | 'drawn' | 'kept' | 'none' }
  * daemon's name for one attachment: `attach` starts it (the page found by its thread and pane, on the machine of the
  * daemon asking), `send` passes a DevTools command to it, `detach` ends it. `handBack`: the user's take-over ends (they
  * handed it back, or a message they sent to the thread says go on), for the thread's pane or all of its panes: answered,
- * the user has none of those here.
+ * the user has none of those here, `true` if they had until then. `held` (`page-holds`): say which of the machine's pages
+ * the user has, each as a `PAGE_EVENTS.takenOver` with `PageHeld`, then `PAGE_EVENTS.held`; whoever asked last hears of
+ * them from then on, whichever connection they were taken over on.
  *
  * A frame of another site runs in a process of its own (site isolation), with its own DevTools target: `frames` lists
  * those of the page (`PageFrame`), and `send`'s `frame` sends a command to one (its node ids, execution contexts and
@@ -77,6 +81,7 @@ export type PageDrive =
   | { op: 'frames'; session: string }
   | { op: 'detach'; session: string }
   | { op: 'handBack'; thread: string; pane?: string }
+  | { op: 'held' }
   | { op: 'site'; thread: string; url: string }
   | { op: 'allow'; thread: string; site: string }
   | { op: 'answer'; session: string; dialog?: number; accept: boolean; value?: string }
@@ -129,7 +134,10 @@ export type PageEvent = { session: string; method: string; params?: Json; frame?
  * took it from, over already); `detached`: the session is
  * over (the pane closed, the page went somewhere else entirely, the app's window closed), `{ reason }`; `blocked`: the
  * page tried to go somewhere the agent may not take it, and didn't (`PageBlocked`); `seen` (`{ unseen }`): a window
- * came to show the page, or none does any more (`PageInfo.unseen`).
+ * came to show the page, or none does any more (`PageInfo.unseen`). Of the pages the user has: `takenOver` with
+ * `PageHeld` (in a session unknown until then), one said as asked (`held`), or taken with no session on it; `held`
+ * (`{ machine, host? }`, of no session), every one was said; `away`, from a daemon passing a page on: the app with it
+ * isn't connected, so whether they still have it isn't known.
  */
 /**
  * What a session draws in the page for the user (its pointer, an outline), as elements of this name: the app removes
@@ -139,8 +147,11 @@ export const AGENT_MARKS = 'superego-agent'
 
 export const PAGE_EVENTS = {
   takenOver: 'superego.takenOver', handedBack: 'superego.handedBack', detached: 'superego.detached', blocked: 'superego.blocked',
-  dialog: 'superego.dialog', left: 'superego.left', seen: 'superego.seen',
+  dialog: 'superego.dialog', left: 'superego.left', seen: 'superego.seen', held: 'superego.held', away: 'superego.away',
 } as const
+
+/** A page the user has: whose machine's (as the app was asked), which pane's, and on which computer (`PageInfo.host`). */
+export type PageHeld = { machine: string; thread: string; pane: string; host?: string }
 
 /**
  * The dialog the page's pane shows now (`PAGE_EVENTS.dialog`, `{ dialog }`; null once there's none), drawn in place of

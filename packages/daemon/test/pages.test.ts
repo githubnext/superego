@@ -4,10 +4,10 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, expect, it } from 'vitest'
-import { PAGE_EVENTS, type PageDrive } from '@superegotools/protocol'
+import { afterEach, expect, it, vi } from 'vitest'
+import { PAGE_EVENTS, RpcError, type PageDrive } from '@superegotools/protocol'
 import type { Clients } from '../src/clients.ts'
-import { Pages } from '../src/pages.ts'
+import { DRIVE_TIMEOUT, Pages, type PageTaken } from '../src/pages.ts'
 
 const dirs: string[] = []
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
@@ -72,31 +72,86 @@ it('says there is no app to ask, with none here', async () => {
   await expect(pages.allow('t1', 'github.com')).rejects.toMatchObject({ kind: 'no_page' })
 })
 
-it('hands a page back once every app says so, and says when one did not, or none is here', async () => {
-  const { clients, heard } = apps(2)
-  await new Pages(clients).handBack('t1', 'p1')
-  expect(heard).toEqual([[{ op: 'handBack', thread: 't1', pane: 'p1' }], [{ op: 'handBack', thread: 't1', pane: 'p1' }]])
-  const app = (id: string, call: () => Promise<unknown>) => ({ info: { id, label: id, activeAt: 0 }, call })
-  const failing = new Pages({ offering: () => [app('mac', async () => null), app('mini', async () => { throw new Error('closed') })] } as unknown as Clients)
-  await expect(failing.handBack('t1', 'p1')).rejects.toThrow('closed')
-  await expect(new Pages({ offering: () => [] } as unknown as Clients).handBack('t1')).rejects.toMatchObject({ kind: 'no_page' })
+/** An app at `label`, answering `handBack` as `had` says; what it was asked kept. */
+const holder = (label: string, had: () => unknown, features = ['pages', 'page-holds']) => {
+  const asked: PageDrive[] = []
+  return { asked, info: { id: label, label, activeAt: 0, features }, async call(_method: string, drive: PageDrive) { asked.push(drive); return drive.op === 'handBack' ? had() : null } }
+}
+const asleep = () => new Promise(() => {})
+const over = (...list: ReturnType<typeof holder>[]) => new Pages({ offering: () => list, get: (id: string) => list.find((app) => app.info.id === id)?.info } as unknown as Clients)
+const handBacks = ({ asked }: ReturnType<typeof holder>) => asked.filter((d) => d.op === 'handBack')
+
+it('hands a page back as the app that has it says so, never waiting on another; not known, asks those that never said', async () => {
+  const mac = holder('mac', () => true), mini = holder('mini', asleep)
+  const pages = over(mini, mac)
+  // Known to have it: it alone is asked.
+  pages.event('mac', { session: 's1', method: PAGE_EVENTS.takenOver, params: { machine: 'local', thread: 't1', pane: 'p1' } })
+  expect(await pages.handBack('t1', 'p1')).toBe(true)
+  expect(handBacks(mac)).toEqual([{ op: 'handBack', thread: 't1', pane: 'p1' }])
+  expect(handBacks(mini)).toEqual([])
+  // Neither said yet: the one that had it answers for it.
+  expect(await over(holder('mini', asleep), holder('mac', () => true)).handBack('t1', 'p1')).toBe(true)
+  // Both said what they have, and not this: nobody's here, asked of none.
+  const knows = over(mini)
+  knows.event('mini', { session: '', method: PAGE_EVENTS.held, params: { machine: 'local' } })
+  expect(await knows.handBack('t1', 'p1')).toBe(false)
+  expect(handBacks(mini)).toEqual([])
+  expect(await over(holder('mac', () => false), holder('old', () => null, ['pages'])).handBack('t1', 'p1')).toBe(false)
+  // Where one that may have it fails, or none is here, it isn't known.
+  await expect(over(holder('mac', () => false), holder('mini', () => { throw new Error('stuck') })).handBack('t1', 'p1')).rejects.toThrow('stuck')
+  await expect(over().handBack('t1', 'p1')).rejects.toMatchObject({ kind: 'no_page' })
 })
 
-it('ends the session as the user takes the page, its listeners hearing them hand it back, once, from that app alone', async () => {
+it("doesn't take another app's word, nor one's sleep, for the app that has the page", async () => {
+  vi.useFakeTimers()
+  try {
+    const mac = holder('mac', asleep), pages = over(mac, holder('mini', () => true))
+    pages.event('mac', { session: 's1', method: PAGE_EVENTS.takenOver, params: { machine: 'local', thread: 't1', pane: 'p1' } })
+    const handed = pages.handBack('t1', 'p1').catch((error: RpcError) => error.kind)
+    await vi.advanceTimersByTimeAsync(DRIVE_TIMEOUT)
+    expect(await handed).toBe('timeout')
+  } finally { vi.useRealTimers() }
+})
+
+it('tells who has the page as the apps say: taken, handed back once and from that app alone, not known as it goes', async () => {
   const { clients, heard } = apps()
+  Object.assign(clients, { get: () => ({ label: 'mac' }) })
   const pages = new Pages(clients)
+  const told: PageTaken[] = []
+  pages.onTaken((now) => told.push(now))
   const session = await pages.attach({ thread: 't1', pane: 'p1' })
   const { session: id } = heard[0]!.find((d) => d.op === 'attach') as Extract<PageDrive, { op: 'attach' }>
-  let handed = 0
-  session.on(PAGE_EVENTS.handedBack, () => { handed++ })
+  const page = { host: 'mac', thread: 't1', pane: 'p1' }
   pages.event('app0', { session: id, method: PAGE_EVENTS.takenOver })
   expect(session.signal.reason).toMatchObject({ kind: 'taken_over' })
   await expect(session.send('Page.reload')).rejects.toMatchObject({ kind: 'taken_over' })
   pages.event('app1', { session: id, method: PAGE_EVENTS.handedBack })
-  expect(handed).toBe(0)
+  expect(told).toEqual([{ state: 'taken', ...page }])
   pages.event('app0', { session: id, method: PAGE_EVENTS.handedBack })
   pages.event('app0', { session: id, method: PAGE_EVENTS.handedBack })
-  expect(handed).toBe(1)
+  expect(told.slice(1)).toEqual([{ state: 'handedBack', ...page }])
+  // Its app goes with one of theirs, and is back on another connection, saying it still is; closed there.
+  told.length = 0
+  const again = { session: 's2', method: PAGE_EVENTS.takenOver, params: { machine: 'local', thread: 't1', pane: 'p1' } }
+  pages.event('app0', again)
+  pages.gone('app0')
+  pages.event('app2', again)
+  pages.event('app2', { session: '', method: PAGE_EVENTS.held, params: { machine: 'local' } })
+  pages.gone('app0')
+  pages.event('app2', { session: 's2', method: PAGE_EVENTS.detached, params: { reason: 'The page closed.' } })
+  expect(told).toEqual([{ state: 'taken', ...page }, { state: 'away', ...page }, { state: 'taken', ...page }, { state: 'known', host: 'mac', pages: [{ thread: 't1', pane: 'p1' }] }, { state: 'closed', ...page }])
+})
+
+it('asks an app which pages the user has as it connects, and as it refuses one they have; never one too old to say', async () => {
+  const mac = holder('mac', () => true), old = holder('old', () => null, ['pages'])
+  mac.call = async (_method, drive) => { mac.asked.push(drive); if (drive.op === 'attach') throw new RpcError('taken_over', 'The user took over the page.'); return { page: 'shown' } }
+  const pages = over(mac, old)
+  pages.appeared('mac')
+  pages.appeared('old')
+  expect(mac.asked).toEqual([{ op: 'held' }])
+  await expect(pages.attach({ thread: 't1', pane: 'p1' })).rejects.toMatchObject({ kind: 'taken_over' })
+  expect(mac.asked.map((d) => d.op)).toEqual(['held', 'find', 'attach', 'held'])
+  expect(old.asked.map((d) => d.op)).toEqual(['find'])
 })
 
 it("opens a pane's page of another thread's folder (a lane's worktree) from that folder", async () => {

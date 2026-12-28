@@ -33,9 +33,9 @@
 // `browser_screenshot`.
 //
 // Who has each page is said to the windows (control.ts): the pages the agent holds, with its step and that still (LIVE,
-// live); how the others were left (KEPT, with the thread): taken over, asked for since, handed back, the agent stopped.
-// The user hands one back there (HAND_BACK: answered once the apps say it's done, never with the agent told to go on),
-// or with their next message.
+// live); those the user has, as the apps connected say (TAKEN, live); how each was left (KEPT, with the thread): taken
+// over, asked for since, handed back, the agent stopped. The user hands one back there (HAND_BACK: answered once the app
+// with it says it's done, never with the agent told to go on), or with their next message.
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
@@ -43,7 +43,7 @@ import { defineExtension, defineTool, LiveDoc, section } from '@earendil-works/p
 import { arr, bool, num, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
 import { defineAction, defineDaemonExtension, sniff } from '@superegotools/daemon'
 import { localPage, PAGE_EVENTS, RpcError, siteOf, type Pane, type UploadRefusal } from '@superegotools/protocol'
-import { HAND_BACK, KEPT, LIVE, nextOf, type HandedBack, type LivePage, type LivePages } from './control.ts'
+import { HAND_BACK, KEPT, LIVE, nextOf, TAKEN, type HandedBack, type LivePage, type LivePages, type TakenPages } from './control.ts'
 import { about, BROWSER, DRIVING, MENTION, TOOLS, type BrowserParams, type BrowserTool, type DrivingFact, type StepDetails, type StepImage } from './shared.ts'
 import { abortable, DriveError, Driver, type Still } from './driver.ts'
 import { createQueue } from './queue.ts'
@@ -109,9 +109,23 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
       /** The panes each thread's run has taken a step in. */
       const stepped = new Map<string, Set<string>>()
       /** What each thread keeps across restarts: the sites the user refused there, how its pages were left. */
-      const state = browserState(superego.state<BrowserState>({ publish: { key: KEPT, empty: {} } }), (thread, text) => {
+      const state = browserState(superego.state<BrowserState>({ publish: { key: KEPT, empty: {} } }), superego.scopedValue<TakenPages>(TAKEN, {}), (thread, text) => {
         superego.threads.notice(thread, { text }).catch((failed: unknown) => console.error(`Telling ${thread} who has its page wasn't saved:`, failed))
       })
+      superego.pages.onTaken((told) => {
+        if (told.state === 'known') {
+          superego.threads.list().then((threads) => state.known(threads.map(({ id }) => id), told.host, told.pages))
+            .catch((error: unknown) => console.error(`Working out which pages the user no longer has on ${told.host}:`, error))
+        } else if (told.state === 'taken') void state.markTaken(told.thread, told.pane, told.host)
+        else if (told.state === 'handedBack') void state.markHandedBack(told.thread, told.pane)
+        else if (told.state === 'closed') void state.clear(told.thread, told.pane)
+        else state.markAway(told.thread, told.pane)
+      })
+      /** The user's take-over of `pane`'s page ends: throws, saying why, unless it's known they no longer have it. */
+      async function handBack(thread: string, pane: string) {
+        if (await superego.pages.handBack(thread, pane) || !(await state.taken(thread)).includes(pane)) return
+        throw new RpcError('no_page', "The app where you took the page over isn't connected, so it can't be handed back yet.", { hint: 'Open it there, then try again.' })
+      }
       const takenOver = (error: unknown) => error instanceof RpcError && error.kind === 'taken_over'
       const keyOf = (thread: string, id: string) => `${thread}\n${id}`
 
@@ -192,16 +206,12 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
           tell(thread, found.id, driver, (page) => ({ ...page, unseen: session.unseen }))
           publish(thread)
         })
-        // Heard once the user has it: they hand it back, or it closes.
-        session.on(PAGE_EVENTS.handedBack, () => { void state.markHandedBack(thread, found.id) })
-        session.on(PAGE_EVENTS.detached, () => { void state.clear(thread, found.id) })
         session.signal.addEventListener('abort', () => {
           offSeen()
           if (drivers.get(key) === driver) drivers.delete(key)
           const { [found.id]: _gone, ...left } = live.get(thread)
           if (Object.keys(left).length) live.set(thread, left)
           else live.delete(thread)
-          if (takenOver(session.signal.reason)) void state.markTaken(thread, found.id, session.host)
           publish(thread)
         }, { once: true })
         // It couldn't start on the page (it went elsewhere, didn't answer): let go of, so the next step attaches anew.
@@ -272,28 +282,31 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
               void driver?.page.detach().catch((error: unknown) => console.error(`Letting go of ${thread}'s page:`, error))
               return new DriveError(`${tool} gave up after ${stepLimit / 1000}s: the page didn't settle. It may still be loading: look with ${TOOLS.snapshot} or ${TOOLS.screenshot}, or try again.`)
             })
-            let outcome!: Awaited<ReturnType<typeof run>>
-            for (let tries = 0; ; tries++) {
-              try {
-                outcome = await capped((async () => {
-                  driver = await attach(thread, found)
-                  tell(thread, found.id, driver, (page) => ({ ...page, step: { tool, state: 'working' } }))
-                  return abortable(run(driver), signal, driver.page.signal)
-                })())
-                break
-              } catch (error) {
-                const site = siteRefused(error)
-                const upload = uploadRefused(error)
-                if ((!site && !upload) || tries >= ASKS_PER_STEP) {
-                  if (driver) tell(thread, found.id, driver, (page) => ({ ...undrawn(page), step: { tool, state: 'failed' } }))
-                  throw error
+            /** The step, tried again as the user allows what it was refused. */
+            const attempt = async () => {
+              for (let tries = 0; ; tries++) {
+                try {
+                  return await capped((async () => {
+                    driver = await attach(thread, found)
+                    tell(thread, found.id, driver, (page) => ({ ...page, step: { tool, state: 'working' } }))
+                    return abortable(run(driver), signal, driver.page.signal)
+                  })())
+                } catch (error) {
+                  const site = siteRefused(error)
+                  const upload = uploadRefused(error)
+                  if ((!site && !upload) || tries >= ASKS_PER_STEP) throw error
+                  const since = Date.now()
+                  if (upload) await uploadConsent(thread, found.id, upload, signal)
+                  else await consent(thread, site!, signal, { pane: found.id })
+                  deadline += Date.now() - since
                 }
-                const since = Date.now()
-                if (upload) await uploadConsent(thread, found.id, upload, signal)
-                else await consent(thread, site!, signal, { pane: found.id })
-                deadline += Date.now() - since
               }
             }
+            // However it failed, the user's no included.
+            const outcome = await attempt().catch((error: unknown) => {
+              if (driver) tell(thread, found.id, driver, (page) => ({ ...undrawn(page), step: { tool, state: 'failed' } }))
+              throw error
+            })
             const used = driver!
             // The page as the step left it (a screenshot's own, for that one).
             const { moves } = used
@@ -537,10 +550,9 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
         // The run is over: the page is the user's alone again.
         turnEnd: async ({ id }) => {
           await release(id)
-          const panes = stepped.get(id) ?? []
+          const panes = stepped.get(id)
           stepped.delete(id)
-          if (await wasStopped(id)) await state.markStopped(id, panes)
-          else await state.clearLeft(id, 'handedBack')
+          if (panes && await wasStopped(id)) await state.markStopped(id, panes)
         },
         stopped: (thread) => release(thread.id),
         paneClosed: async (thread, closed) => {
@@ -565,7 +577,7 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
         params: obj({ thread: str(), pane: str() }),
         async run({ thread, pane }): Promise<HandedBack> {
           if (!(await superego.threads.get(thread)).panes?.some((p) => p.id === pane && p.kind === BROWSER)) throw new RpcError('not_found', 'That page is closed.')
-          await superego.pages.handBack(thread, pane)
+          await handBack(thread, pane)
           // Where the agent hasn't taken it again already.
           if (!drivers.has(keyOf(thread, pane))) await state.markHandedBack(thread, pane)
           return { next: nextOf((await superego.threads.get(thread)).status) }
@@ -574,9 +586,9 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
       // A message from the user says go on: a page they took over is handed back (survives daemon restarts).
       superego.beforeSend(async ({ thread, by, from }) => {
         if (by || from) return
-        let wasTaken: boolean
+        let panes: string[]
         try {
-          wasTaken = await state.wasTaken(thread.id)
+          panes = await state.taken(thread.id)
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error)
           console.error(`Checking takeover state for thread ${thread.id}:`, error)
@@ -584,19 +596,20 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
             .catch((failed: unknown) => console.error(`Telling ${thread.id} about takeover check failure:`, failed))
           return
         }
-        if (!wasTaken) return
-        try {
-          await superego.pages.handBack(thread.id)
-        } catch (error) {
-          // No app open to have it: nothing to use either, and handed back with a message once there is.
-          if (error instanceof RpcError && error.kind === 'no_page') return
-          const message = error instanceof Error ? error.message : String(error)
-          console.error(`Handing ${thread.id}'s page back:`, error)
-          superego.threads.notice(thread.id, { text: `The page wasn't handed back to the agent: ${message}` })
-            .catch((failed: unknown) => console.error(`Telling ${thread.id} its page wasn't handed back:`, failed))
-          return
-        }
-        await state.clearLeft(thread.id, 'taken', 'wanted')
+        await Promise.all(panes.map(async (pane) => {
+          try {
+            await handBack(thread.id, pane)
+          } catch (error) {
+            // No app here to have it: nothing to use either, and handed back with a message once there is.
+            if (error instanceof RpcError && error.kind === 'no_page') return
+            const message = error instanceof Error ? error.message : String(error)
+            console.error(`Handing ${thread.id}'s page back:`, error)
+            superego.threads.notice(thread.id, { text: `The page wasn't handed back to the agent: ${message}` })
+              .catch((failed: unknown) => console.error(`Telling ${thread.id} its page wasn't handed back:`, failed))
+            return
+          }
+          await state.clear(thread.id, pane)
+        }))
       })
       superego.signal.addEventListener('abort', () => { for (const driver of drivers.values()) void driver.page.detach() })
       return async () => { await state.flush() }
