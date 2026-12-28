@@ -112,6 +112,9 @@ cat > "$SUPEREGO_REPLAY" <<'TURNS'
 {"thread":"Drive the kept page","at":0,"provider":"x","model":"x","message":{"role":"assistant","content":[{"type":"text","text":"The page is yours for now."}],"stopReason":"stop"}}
 {"thread":"Drive the kept page","at":0,"provider":"x","model":"x","message":{"role":"assistant","content":[{"type":"toolCall","id":"drive-5","name":"browser_snapshot","arguments":{}}],"stopReason":"toolUse"}}
 {"thread":"Drive the kept page","at":0,"provider":"x","model":"x","message":{"role":"assistant","content":[{"type":"text","text":"Went on with the page."}],"stopReason":"stop"}}
+{"thread":"Open the gated page","at":0,"provider":"x","model":"x","message":{"role":"assistant","content":[{"type":"toolCall","id":"gated-1","name":"browser_navigate","arguments":{"url":"https://gated.example/"}}],"stopReason":"toolUse"}}
+{"thread":"Open the gated page","at":0,"provider":"x","model":"x","message":{"role":"assistant","content":[{"type":"toolCall","id":"gated-2","name":"browser_wait","arguments":{"text":"never there","timeout":30000}}],"stopReason":"toolUse"}}
+{"thread":"Open the gated page","at":0,"provider":"x","model":"x","message":{"role":"assistant","content":[{"type":"text","text":"The page is yours for now."}],"stopReason":"stop"}}
 {"at":0,"provider":"x","model":"x","message":{"role":"assistant","content":[{"type":"toolCall","id":"ask-1","name":"ask_user","arguments":{"question":"Which colour?","options":["red","blue"]}}],"stopReason":"toolUse"}}
 {"at":0,"provider":"x","model":"x","message":{"role":"assistant","content":[{"type":"text","text":"Blue it is."}],"stopReason":"stop"}}
 {"at":0,"provider":"x","model":"x","message":{"role":"assistant","content":[{"type":"text","text":"Noted for later."}],"stopReason":"stop"}}

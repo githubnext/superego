@@ -361,6 +361,13 @@ it('says who has the page from what is known alone', () => {
   expect(of({ page: nobody, kept: hold('taken', 'mac') })).not.toHaveProperty('unknown')
   expect(of({ page: nobody, live: { p1: { ...live.p1!, host: 'mini' } } })).toMatchObject({ mode: 'driving', here: false, host: 'mini' })
   expect(of({ page: nobody, live }).mode).toBe('idle')
+  // This app's, but not in this window yet: here, as the daemon says; and nobody's where nothing says so.
+  const unheard = {}
+  expect(of({ page: unheard, live })).toMatchObject({ mode: 'driving', by: 'agent', here: true, host: 'Mac', step: live.p1!.step, preview })
+  expect(of({ page: unheard, live, status: blocked })).toMatchObject({ mode: 'waiting', here: true })
+  expect(of({ page: unheard, taken: { p1: 'mac' } })).toMatchObject({ mode: 'taken', here: true })
+  expect(of({ page: unheard, live: { p1: { ...live.p1!, host: 'mini' } } })).toMatchObject({ mode: 'driving', here: false, host: 'mini' })
+  expect(of({ page: unheard, kept: hold('taken', 'mac') })).toEqual({ mode: 'idle', here: false, next: 'message' })
   // Left: handed back until the agent goes on, or stopped.
   expect(of({ page: nobody, kept: hold('handedBack'), status: blocked })).toMatchObject({ mode: 'handedBack', next: 'question' })
   expect(of({ page: nobody, kept: hold('handedBack'), status: { state: 'working' } }).mode).toBe('idle')

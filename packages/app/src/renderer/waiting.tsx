@@ -67,7 +67,8 @@ export type AskShown = {
 }
 
 /**
- * An ask, as the board answers it: its own key (`data-ask`, which `thread.select`'s `ask` finds), when it
+ * An ask, as the board answers it: its own key (`data-ask`, which `thread.select`'s `ask` finds; `data-answering`, on
+ * the one the composer answers), when it
  * was made, its title (`line`, and drawn as `question`), its options and how they're answered; and how it's drawn.
  * One without a reply of its own refuses words, saying so.
  */
@@ -200,7 +201,7 @@ function WaitingAsk({ board, held, place, composer }: { composer: boolean; board
   const error = board.errors.get(held.key)
   const busy = board.busy.has(held.key)
   return (
-    <section className="ask" data-ask={held.id} data-tone={shown.tone} role="group" aria-label={shown.kind}>
+    <section className="ask" data-ask={held.id} data-answering={answers || undefined} data-tone={shown.tone} role="group" aria-label={shown.kind}>
       <div className="ask__label"><Glyph shape={toneShape(shown.tone)} />{shown.kind}{place && <span className="ask__place">{place}</span>}</div>
       <Contained name={held.owner.extension} scope={styleScope(held.owner)}>
         <QuestionView question={held.question} detail={<AskFace shown={shown} />} options={held.options}

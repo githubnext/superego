@@ -72,8 +72,8 @@ const keyOf = ({ machine, thread, pane }: PaneRef) => JSON.stringify([machine, t
 export type KeptPage = {
   /** Where it is, and what it asks for (`ask`, `open`, `dialog`); none before it's said. */
   state?: WebViewState | undefined
-  /** Who's using it as the agent drives it. */
-  driving: Driving | null
+  /** Who's using it as the agent drives it (null: nobody); none before it's said. */
+  driving?: Driving | null | undefined
   /** The site it's on, and whether the agent may use it there; none before it's said. */
   access?: PageSite | undefined
   /** Whether another window has it now. */
@@ -86,7 +86,7 @@ const kept = new Map<string, Kept>()
 const watchers = new Set<() => void>()
 const changed = () => { for (const watcher of watchers) watcher() }
 const pageOf = ({ view, state, driving, access, elsewhere }: Pick<Kept, 'view' | 'state' | 'driving' | 'access' | 'elsewhere'>): KeptPage =>
-  ({ state: state?.state, driving: driving?.driving ?? null, access: access?.access, elsewhere: elsewhere?.elsewhere ?? false, drive: (op) => view.drive(op) })
+  ({ state: state?.state, driving: driving?.driving, access: access?.access, elsewhere: elsewhere?.elsewhere ?? false, drive: (op) => view.drive(op) })
 const watch = (watcher: () => void) => { watchers.add(watcher); return () => { watchers.delete(watcher) } }
 
 /**

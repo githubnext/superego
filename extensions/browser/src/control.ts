@@ -2,7 +2,8 @@
 // (the pane, its card minimized, a phone). Worked out (`controlOf`) from what each party knows for sure:
 //
 // - the app showing the page (`PageHere`: its web view's events): who has it here now, and whether the agent may use the
-//   site it's on. Only the desktop's own page has these; a framed one, or one another computer shows, has none;
+//   site it's on. Only the desktop's own page has these; a framed one, or one another computer shows, has none. One no
+//   window here has drawn yet (the agent opened it out of sight) has a `PageHere` that doesn't say who has it;
 // - the daemon, live: the pages its agent holds, the step it's on, and a picture of the page after its last one (LIVE);
 //   and those the user has, as the apps connected to it say (TAKEN);
 // - the thread, over restarts (KEPT): the sites refused there, and how each page was left;
@@ -50,8 +51,8 @@ export type HandedBack = { next: Next }
 export type Next = 'message' | 'question'
 export const nextOf = (status: Status): Next => status.state === 'blocked' ? 'question' : 'message'
 
-/** The page as this window's app has it: who has it (null: nobody), and whether the agent may use its site. */
-export type PageHere = { by: 'agent' | 'user' | null; access?: PageSite }
+/** The page as this window's app has it: who has it (null: nobody; none: this window hasn't heard), and whether the agent may use its site. */
+export type PageHere = { by?: 'agent' | 'user' | null | undefined; access?: PageSite }
 
 export type BrowserMode =
   /** The agent asks to use a site, or to put files into a page there (`ask`). */
@@ -100,13 +101,16 @@ export function controlOf({ pane, url, page, computer, live, taken, kept, asks, 
 }): BrowserControl {
   const held = live?.[pane]
   const hold = kept?.holds?.[pane]
-  // Said to be held on this computer, the app here knows better: it may have been restarted since.
   const elsewhere = (at: string | undefined) => !page || at === undefined || at.toLowerCase() !== computer?.toLowerCase()
+  // Said to be held on this computer, the app here knows better, where this window has heard from it: it may have been
+  // restarted since.
+  const heldAt = (at: string | undefined) => at !== undefined && (page?.by === undefined || elsewhere(at))
   const theirs = taken?.[pane]
-  const by = page?.by ?? (held && elsewhere(held.host) ? 'agent' : theirs !== undefined && elsewhere(theirs) ? 'user' : undefined)
-  const here = Boolean(page?.by)
+  const by = page?.by ?? (heldAt(held?.host) ? 'agent' : heldAt(theirs) ? 'user' : undefined)
+  const at = by === 'agent' ? held?.host : by && theirs
+  const here = Boolean(page?.by) || !elsewhere(at)
   const unknown = !by && theirs === undefined && (hold?.state === 'taken' || hold?.state === 'wanted') && elsewhere(hold.host)
-  const host = here ? computer : by === 'agent' ? held?.host : by === 'user' ? theirs : unknown ? hold?.host : undefined
+  const host = here ? computer : at ?? (unknown ? hold?.host : undefined)
 
   const site = page?.access?.site ?? (page?.access?.allowed || !url ? undefined : siteOf(url))
   const refused = site !== undefined && Boolean(kept?.refused?.includes(site))

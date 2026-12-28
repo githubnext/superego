@@ -36,7 +36,7 @@
 // what it asks. Minimized, the page lives on in a card over the composer. Its calls show in the transcript as rows with
 // stills, and past three in a run as a filmstrip (steps.tsx).
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { askText, call, siteName, Chip, defineAction, defineUiExtension, factsOf, has, hasWebViews, HeaderChip, PaneHeader, PaneItem, PaneNote, PANE_PRIORITY, PaneMessage, useApp, useDispatch, useMinimizedPanes, useNarrow, usePaneMention, useTabGlyph, thisComputer, keyLabel, ThreadBadge, ThreadMenuItem, useMachines, useThreads, WebView, type OpenAnswer, type OpenAsk, type PageDialog, type PaneProps, type PermissionAsk, type SlotProps, type WebViewEvent, type WebViewHandle } from '@superegotools/app/ui'
+import { askText, call, siteName, Chip, defineAction, defineUiExtension, factsOf, has, hasWebViews, HeaderChip, PaneHeader, PaneItem, PaneNote, PANE_PRIORITY, PaneMessage, useApp, useDispatch, useMinimizedPanes, useNarrow, usePaneMention, useSelection, useTabGlyph, thisComputer, keyLabel, ThreadBadge, ThreadMenuItem, useMachines, useThreads, WebView, type OpenAnswer, type OpenAsk, type PageDialog, type PaneProps, type PermissionAsk, type SlotProps, type WebViewEvent, type WebViewHandle } from '@superegotools/app/ui'
 import type { Pane } from '@superegotools/protocol'
 import { ArrowsInSimpleIcon, CursorClickIcon, Button, GlobeIcon, IconButton, XIcon } from '@superegotools/ui'
 import './styles.css'
@@ -45,7 +45,7 @@ import { fit, isViewport, viewportText, type Fit } from './viewport.ts'
 import { PickedCard, usePicking } from './pick.tsx'
 import { readElement, type SentElement } from './element.ts'
 import { registerSteps } from './steps.tsx'
-import { gateOf, HandBar, minimize, MinimizedPages, usePageControl } from './hand.tsx'
+import { gateOf, HandBar, minimize, MinimizedPages, usePageControl, useTaking } from './hand.tsx'
 import { useBrowserAsks } from './site-ask.tsx'
 import { PageDialogSheet } from './page-dialog.tsx'
 import { DEFAULT_SEARCH_ENGINE, SEARCH_ENGINE, SEARCH_ENGINES, webAddress, type Destination } from './address.ts'
@@ -54,12 +54,14 @@ import { BrowserToolbar, PICK, Spinner, useShownLoad } from './toolbar.tsx'
 const params = (pane: Pane) => (pane.params ?? {}) as BrowserParams
 /**
  * The page the thread's agent uses where no window shows it, as its facts say; none while a window shows it, or its card
- * here does (minimized, hand.tsx).
+ * does (minimized, hand.tsx), over the composer of the thread shown.
  */
 function useUnseen({ machine, thread }: SlotProps['header.chips']) {
   const minimized = useMinimizedPanes(machine.id, thread.id)
+  const { selection } = useSelection()
+  const shown = selection?.machine === machine.id && selection.thread === thread.id
   const fact = factsOf<Record<string, DrivingFact>>(thread, about)?.[DRIVING]
-  return fact?.unseen && !minimized.includes(fact.pane) ? fact : undefined
+  return fact?.unseen && !(shown && minimized.includes(fact.pane)) ? fact : undefined
 }
 
 /**
@@ -219,6 +221,7 @@ function BrowserPane({ machine, thread, pane }: PaneProps) {
   const busy = shown !== undefined && loading
   const page = usePageControl({ machine, thread, pane })
   const { control, framed } = page
+  useTaking(pane.id, page.kept)
   useTabGlyph(busy ? <Spinner /> : framed ? <CursorClickIcon size={14} className="browser-tab-driven" aria-label="The agent is using this page" /> : null, busy ? 'busy' : String(framed))
   const [notice, setNotice] = useState<Notice>()
   const [keyboard, setKeyboard] = useState<'held' | 'releasable'>()
@@ -377,7 +380,7 @@ function BrowserPane({ machine, thread, pane }: PaneProps) {
       )}
       {/* Not where there's nothing to have: a blank page, or one framed here, which the agent doesn't use. */}
       {!framed && (gate || control.unknown || control.mode !== 'idle' || (native && !blank)) && (
-        <HandBar page={page} gate={gate} status={thread.status} leave={focusBox} take={() => { page.kept?.drive('take'); focusBox() }} />
+        <HandBar page={page} gate={gate} status={thread.status} leave={focusBox} take={() => { page.take(); focusBox() }} />
       )}
     </div>
   )

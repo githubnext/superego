@@ -3,7 +3,7 @@
 // and that handing back, going on, taking over and answering do only what they say.
 import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { WebViewEvent } from '@superegotools/app/ui'
+import { minimizePane, type WebViewEvent } from '@superegotools/app/ui'
 import type { Pane, Status } from '@superegotools/protocol'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
 import browser from '../src/ui.tsx'
@@ -17,27 +17,29 @@ afterEach(async () => { await ui?.unmount(); ui = undefined })
 const url = 'http://localhost:5173/'
 const question: Status = { state: 'blocked', kind: 'question', msg: '**Which** colour?' }
 
-/** A thread's Browser pane in a window (`framed`: a browser's), its page's events told by `tell`, what's asked of its machine in `asked`. */
-async function open({ status = { state: 'done' }, handBack = async () => 'message' as Next, framed = false, by, at = url }: { status?: Status; handBack?: () => Promise<Next>; framed?: boolean; by?: 'agent'; at?: string } = {}) {
+/** A thread's Browser pane in a window (`framed`: a browser's; `minimized`, never drawn there), its page's events told by `tell`, what's asked of its machine in `asked`. */
+async function open({ status = { state: 'done' }, handBack = async () => 'message' as Next, framed = false, minimized = false, by, at = url }: { status?: Status; handBack?: () => Promise<Next>; framed?: boolean; minimized?: boolean; by?: 'agent'; at?: string } = {}) {
   const pane: Pane = { id: 'p1', kind: BROWSER, params: { url: at }, ...(by ? { by } : {}) }
   const thread = (now: Status) => testThread({ id: 't1', status: now, panes: [pane], facts: { browser: { [DRIVING]: { pane: 'p1', host: 'mac', unseen: true } } } })
   const m = fakeMachine({
     threads: [thread(status)], values: { [LIVE]: { t1: {} }, [TAKEN]: { t1: {} }, [KEPT]: { t1: {} }, [ASKS]: { t1: [] } },
     methods: { [HAND_BACK]: async () => ({ next: await handBack() }), [ANSWER]: () => null, 'thread.send': () => null, 'pane.focus': () => null },
   })
-  ui = await mountUi({ extensions: [browser], machines: [m] })
+  ui = await mountUi({ extensions: [browser], machines: [m], select: { thread: 't1' } })
   const ops: unknown[][] = []
   let listener: ((event: WebViewEvent) => void) | undefined
   window.superego.forward = undefined
   window.superego.webView = framed ? undefined : () => new Proxy({} as never, {
     get: (_t, name) => name === 'onEvent' ? (next: typeof listener) => { listener = next } : (...args: unknown[]) => { ops.push([name, ...args]) },
   })
-  const drawn = await ui.render({ thread: 't1', pane })
-  if (!framed && !by) await vi.waitFor(() => expect(listener).toBeTruthy())
+  const draw = () => ui!.render({ thread: 't1', pane })
+  if (minimized) minimizePane({ machine: m.id, thread: 't1', pane: 'p1' })
+  const drawn = minimized ? undefined! : await draw()
+  if (!framed && !by && !minimized) await vi.waitFor(() => expect(listener).toBeTruthy())
   return {
-    m, ops, pane: drawn, tell: (event: WebViewEvent) => act(() => listener!(event)), status: (now: Status) => m.setThreads([thread(now)]),
+    m, ops, draw, pane: drawn, tell: (event: WebViewEvent) => act(() => listener!(event)), status: (now: Status) => m.setThreads([thread(now)]),
     bar: () => drawn.find('.browser-hand')?.textContent ?? '',
-    asked: () => m.calls.filter((c) => c.method === 'action.run').map((c) => c.params as { id: string; params: unknown }).filter(({ id }) => id !== 'pane.focus').map(({ id, params }) => [id, params]),
+    asked: () => m.calls.filter((c) => c.method === 'action.run').map((c) => c.params as { id: string; params: unknown }).filter(({ id }) => id !== 'pane.focus' && id !== 'thread.seen').map(({ id, params }) => [id, params]),
     card: () => ui!.render({ slot: 'composer.above', thread: 't1' }),
   }
 }
@@ -168,4 +170,70 @@ it('minimizes to a card over the composer: the same page, expanded without chang
   expect(again.find('.browser-mini')).toBeTruthy()
   expect(document.activeElement).toBe(field)
   field.remove()
+})
+
+it("takes over from the card a page the agent opened out of sight, as its pane comes to have it", async () => {
+  const p = await open({ minimized: true, status: { state: 'working' } })
+  p.m.setValue(LIVE, { p1: { host: 'local', unseen: true, step: { tool: 'browser_wait', state: 'working' } } }, 't1')
+  const slot = await p.card()
+  await vi.waitFor(() => expect(slot.text()).toBe('Agent is drivingWaiting for the pageTake over'))
+  p.status(question)
+  await vi.waitFor(() => expect(slot.text()).toBe('The agent is waiting for youWhich colour?Take over'))
+  expect(slot.find('.browser-mini')?.classList.contains('is-waits')).toBe(true)
+  await slot.click('Take over')
+  await vi.waitFor(() => expect(slot.text()).toBe(''))
+  // Not in the window yet: nothing to take, until its pane draws it.
+  expect(p.ops).toEqual([])
+  const pane = await p.draw()
+  await vi.waitFor(() => expect(p.ops).toContainEqual(['drive', 'take']))
+  p.tell(user)
+  await vi.waitFor(() => expect(pane.text()).toContain('You’re driving'))
+  // Once: the agent's again, it stays so as the pane is drawn anew.
+  p.tell(agent)
+  await pane.unmount()
+  await p.draw()
+  expect(p.ops.filter(([op]) => op === 'drive')).toHaveLength(1)
+})
+
+it("never offers to take over what the agent uses on another computer", async () => {
+  const p = await open({ minimized: true, status: { state: 'working' } })
+  p.m.setValue(LIVE, { p1: { host: 'mini', unseen: true } }, 't1')
+  const slot = await p.card()
+  await vi.waitFor(() => expect(slot.text()).toBe('The agent is using this page on miniThe page here is a separate one.'))
+})
+
+it("marks a thread's row while its card is in another thread than the one shown", async () => {
+  const facts = { browser: { [DRIVING]: { pane: 'p1', host: 'local', unseen: true } } }
+  const panes: Pane[] = [{ id: 'p1', kind: BROWSER }]
+  const project = { root: '/dev/farm', name: 'Farm', id: 'farm' }
+  const m = fakeMachine({
+    features: ['projects'], values: { projects: [{ id: 'farm', name: 'Farm', settings: {}, createdAt: 1, updatedAt: 1, paths: ['/dev/farm'] }] },
+    threads: [testThread({ id: 't1', title: 'Driven', project, panes, facts }), testThread({ id: 't2', title: 'Other', project })], methods: { 'pane.focus': () => null, 'thread.watch': () => new Promise(() => {}) },
+  })
+  ui = await mountUi({ window: true, extensions: [browser], machines: [m], select: { thread: 't1' } })
+  await ui.until(() => Boolean(document.querySelector('.browser-unseen-badge')), 'its mark')
+  act(() => minimizePane({ machine: m.id, thread: 't1', pane: 'p1' }))
+  await ui.until(() => Boolean(document.querySelector('.browser-mini')) && !document.querySelector('.browser-unseen-badge'), 'its card, in its place')
+  await ui.select({ thread: 't2' })
+  await ui.until(() => !document.querySelector('.browser-mini') && Boolean(document.querySelector('.browser-unseen-badge')), 'its mark again')
+})
+
+it('goes on to the question the composer answers, and answers none', async () => {
+  const thread = testThread({ id: 't1', status: { state: 'blocked', kind: 'permission' }, panes: [{ id: 'p1', kind: BROWSER }] })
+  const ask = (id: string, site: string, at: number) => ({ id, thread: 't1', site, at })
+  const m = fakeMachine({
+    threads: [thread], values: { [KEPT]: { t1: { holds: { p1: { state: 'handedBack' } } } }, [ASKS]: { t1: [ask('a1', 'github.com', 1), ask('a2', 'gitlab.com', 2)] } },
+    methods: { [ANSWER]: () => null, 'thread.send': () => null, 'pane.focus': () => null, 'thread.watch': () => new Promise(() => {}) },
+  })
+  ui = await mountUi({ window: true, extensions: [browser], machines: [m], select: { thread: 't1' } })
+  await ui.until(() => document.querySelectorAll('.thread .ask').length === 2 && document.querySelector('.browser-hand')?.textContent?.includes('Tell it to go on') === true, 'both questions, and the bar')
+  const scrolled: (string | undefined)[] = []
+  const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) { if (this.matches('[data-ask]')) scrolled.push((this as HTMLElement).dataset.ask) })
+  await ui.window!.click('Tell it to go on')
+  await vi.waitFor(() => expect(scrolled).toEqual(['a1']))
+  await ui.window!.click('[data-ask="a2"] .ask-other')
+  await ui.window!.click('Tell it to go on')
+  await vi.waitFor(() => expect(scrolled).toEqual(['a1', 'a2']))
+  scroll.mockRestore()
+  expect(m.calls.filter((c) => c.method === 'action.run').map((c) => (c.params as { id: string }).id).filter((id) => id !== 'pane.focus' && id !== 'thread.seen')).toEqual([])
 })

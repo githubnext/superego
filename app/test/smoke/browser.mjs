@@ -4,7 +4,8 @@
 // (with its own cookies), and the web page again is still signed in; a page that refuses frames loads; a link to a new
 // window opens in a Browser pane of its own, and Open in browser in the browser. The view follows its pane: hidden (a still in its place) under a dialog, hidden at the back of a stack, a still under the thread kept in view as the panes scroll under it. It's kept for its pane: drawn again, it's as it was.
 // Driven by an agent (handoff): minimized to a card over the composer and expanded, it's the same page; taken over and
-// handed back to go on, a question that waits is the user's to answer, and with none the agent is told in the thread.
+// handed back to go on, a question that waits is the user's to answer, and with none the agent is told in the thread. One
+// minimized before the agent might use its site (gated): the card says the agent has it, and Take over there takes it.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { createServer } from 'node:http'
@@ -352,6 +353,7 @@ export default async function browser(t) {
   await t.until(() => !pageAt(strictUrl), 'its page closed with its pane')
   for (const server of [app, signIn, refusing, strict]) server.close()
   await handoff(t)
+  await gated(t)
   if (before) {
     await openRow(t, before)
     await t.until(`document.querySelector('.thread__title')?.textContent === ${JSON.stringify(before)}`, `back to ${before}`)
@@ -411,4 +413,38 @@ async function handoff(t) {
   await same('handed back')
   await t.type('.dock .composer textarea', '')
   server.close()
+}
+
+/** A page the agent opens beyond this computer, minimized while it asks to: allowed in the thread, no window has drawn it. */
+async function gated(t) {
+  const url = 'https://gated.example/'
+  const { protocol } = session.fromPartition('persist:browser')
+  protocol.handle('https', () => new Response('<title>gated</title><button>Buy</button>', { headers: { 'content-type': 'text/html' } }))
+  const { id: thread } = await t.call('thread.start', { cwd: home, title: 'gated', model: 'replay/replay' })
+  const show = async (title) => {
+    await openRow(t, title)
+    await t.until(`document.querySelector('.thread__title')?.textContent === ${JSON.stringify(title)}`, `${title} open`)
+  }
+  const card = (words) => t.until(`document.querySelector('.dock .browser-mini')?.textContent.includes(${JSON.stringify(words)})`, `the card: ${words}`, 30_000)
+  const mark = `Boolean([...document.querySelectorAll('.app__sidebar .psb-other')].find((li) => li.textContent.includes('gated'))?.querySelector('.browser-unseen-badge'))`
+  await show('gated')
+  await t.call('thread.send', { thread, text: 'Open the gated page' })
+  await t.until(`document.querySelector('.browser-frame .browser-hand')?.textContent.includes('Let the agent use gated.example?')`, 'the site asked about', 30_000)
+  await t.click('button[aria-label="Minimize the browser"]')
+  await card('Not opened yet')
+  await t.click('.thread .ask .ask-option')
+  await card('Agent is driving')
+  await card('Waiting for the page')
+  const { id: contents } = pageAt(url)
+  // Its card says it while it's in view; with another thread shown, the row does.
+  await t.check(`!${mark}`, 'the row marked beside the card')
+  await show('driven')
+  await t.until(mark, 'the row marked while its card is out of view')
+  await show('gated')
+  await t.click('.browser-mini button', 'Take over')
+  await t.until(`document.querySelector('.browser-frame .browser-hand')?.textContent.includes('You’re driving')`, 'the page taken over from the card')
+  if (pageAt(url)?.id !== contents) t.fail('another page taken over than the agent’s')
+  await t.until(`document.querySelector('.thread__scroll')?.textContent.includes('The page is yours for now.')`, 'the agent done without the page', 30_000)
+  await t.check(`document.querySelector('.browser-hand')?.textContent.includes('You’re driving')`, 'the page still the user’s')
+  protocol.unhandle('https')
 }

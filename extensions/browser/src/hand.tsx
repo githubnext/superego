@@ -37,7 +37,7 @@ export function usePageControl(where: Where) {
   const { machine, thread, pane } = where
   const kept = useKeptPage(refOf(where))
   // Framed, the page is this window's own: nothing the agent has, or could be taken over.
-  const here: PageHere | undefined = hasWebViews() ? { by: kept?.driving?.by ?? null, ...(kept?.access ? { access: kept.access } : {}) } : undefined
+  const here: PageHere | undefined = hasWebViews() ? { by: kept?.driving && kept.driving.by, ...(kept?.access ? { access: kept.access } : {}) } : undefined
   const { control, handBack } = useBrowserControl({ machine, thread, pane, page: here })
   const dispatch = useDispatch()
   const answer = useAnswerAsk(machine)
@@ -61,13 +61,16 @@ export function usePageControl(where: Where) {
   const goOn = async (next: Next) => {
     if (next === 'message' && nextOf(status.current) === 'message') return dispatch('thread.send', { thread: thread.id, text: GO_ON }, on)
     await dispatch('pane.focus', { thread: thread.id }, on)
-    document.querySelector('.thread [data-ask]')?.scrollIntoView({ block: 'nearest' })
+    // The one the composer answers (Other… picks it), where it answers one.
+    ;(document.querySelector('.thread [data-answering]') ?? document.querySelector('.thread [data-ask]'))?.scrollIntoView({ block: 'nearest' })
     return dispatch('focus.prompt')
   }
   return {
     control, kept, busy, error,
     /** The agent drives it in this window: framed, with the app's controls over it. */
-    framed: control.mode === 'driving' && control.here && !kept?.elsewhere,
+    framed: control.mode === 'driving' && kept?.driving?.by === 'agent' && !kept.elsewhere,
+    /** The user takes it: at once, or, not in this window yet (the agent opened it out of sight), as its pane draws it. */
+    take() { if (kept) kept.drive('take'); else taking = pane.id },
     stop: () => dispatch('thread.stop', { thread: thread.id }, on),
     act,
     goOn: act('Telling the agent to go on', () => goOn(control.next)),
@@ -78,6 +81,19 @@ export function usePageControl(where: Where) {
   }
 }
 export type PageControl = ReturnType<typeof usePageControl>
+
+/** The pane whose page is to be taken over as this window has it. */
+let taking: string | undefined
+
+/** In the pane: Take over, asked for before its page was in this window, done as it is; given up as the pane goes. */
+export function useTaking(pane: string, kept: KeptPage | undefined) {
+  useEffect(() => {
+    if (!kept || taking !== pane) return
+    taking = undefined
+    kept.drive('take')
+  })
+  useEffect(() => () => { if (taking === pane) taking = undefined }, [pane])
+}
 
 type Act = { label: string; variant?: 'primary' | 'ghost'; run(): void }
 type Words = { tone: 'agent' | 'waits' | 'you' | 'quiet'; icon: Icon; fill?: boolean; title: string; line?: string | undefined; acts: Act[] }
@@ -206,7 +222,7 @@ function Card(where: Where) {
   const gate = gateOf(pane)
   const { mode, preview, next } = page.control
   const expand = () => expandPane(refOf(where))
-  const words = wordsOf({ page, gate, status: thread.status, take: () => { page.kept?.drive('take'); expand() } })
+  const words = wordsOf({ page, gate, status: thread.status, take: () => { page.take(); expand() } })
   const button = useRef<HTMLButtonElement>(null)
   useLayoutEffect(() => {
     if (minimizing !== pane.id) return

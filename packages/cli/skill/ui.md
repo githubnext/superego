@@ -338,7 +338,8 @@ pane.id })` takes it out of the thread's row, still open. `useMinimizedPanes(mac
 minimized: draw what stands for yours (a card in `composer.above`), or nothing in the thread leads back to it.
 `expandPane(…)`, or the user going to it (`pane.focus`), puts it back with the focus; the agent using it doesn't. Its
 component goes, but its `WebView`'s page stays live: `useKeptPage(…)` is that page (`state`, `driving`, `access`,
-`drive('take')`), undefined while the window keeps none.
+`drive('take')`), undefined while the window keeps none: one the agent opened out of sight isn't in it until its pane is
+drawn. Its `driving` is null when nobody has the page, undefined until that's said.
 
 ## From 'superego/ui'
 
