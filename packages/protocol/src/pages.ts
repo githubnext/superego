@@ -150,7 +150,7 @@ export const PAGE_EVENTS = {
 export type PageDialogInfo = { id: number; type: 'alert' | 'confirm' | 'prompt' | 'beforeunload'; message: string; value?: string; url: string }
 
 /**
- * What the page tried while the agent had it, and wasn't let: open a window (in the user's browser, or a mail app), or
+ * What the page tried while the agent had it, and wasn't let: open a window (a page's, or a mail app), or
  * go to a page the agent may not use (a link, a redirect, a script): one of a site the user hasn't let it use (`site`).
  * `url` is the address, or only its origin when it's a page the agent may not use.
  */

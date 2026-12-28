@@ -42,6 +42,8 @@ type Kept = PaneRef & {
   driving?: Extract<WebViewEvent, { type: 'driving' }>
   /** Whether another window has the page now, told again likewise. */
   elsewhere?: Extract<WebViewEvent, { type: 'elsewhere' }>
+  /** The last window it opened while no pane drew it, for the next that does. */
+  openWindow?: Extract<WebViewEvent, { type: 'openWindow' }> | undefined
   listener?: ((event: WebViewEvent) => void) | undefined
   /** Drawn by a pane now. */
   shown: boolean
@@ -94,6 +96,7 @@ export function holdWebView(pane: PaneRef | undefined, ask: WebViewAsk, listener
       if (event.type === 'state') made.state = event
       if (event.type === 'driving') made.driving = event
       if (event.type === 'elsewhere') made.elsewhere = event
+      if (event.type === 'openWindow' && !made.listener) made.openWindow = event
       made.listener?.(event)
     })
     kept.set(key, made)
@@ -106,6 +109,8 @@ export function holdWebView(pane: PaneRef | undefined, ask: WebViewAsk, listener
   if (held.state) listener(held.state)
   if (held.driving) listener(held.driving)
   if (held.elsewhere) listener(held.elsewhere)
+  if (held.openWindow) listener(held.openWindow)
+  held.openWindow = undefined
   const request = (next: WebViewAsk) => {
     if (next.src !== held.src) {
       held.src = next.src

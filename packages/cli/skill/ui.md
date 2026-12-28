@@ -324,6 +324,8 @@ on the desktop (own cookies), a frame in a browser (`sandbox` is the frame's); `
 - `onEvent`: where it is, `state.loading`, `state.progress`, a file it saved, what it was refused, and `state.dialog`
   (`PageDialog`: the page's `alert`, `confirm`, `prompt` or asking to stay, which no native sheet shows on the desktop:
   draw it and answer with `ref.answerDialog(id, { accept, value? })`, or the page waits).
+- `onOpenWindow(url)` (API ^5.102): the page opens a web page in a new window (`target="_blank"`). Unset, it opens in
+  the user's browser.
 - Focused, the pane keeps the keyboard until Return (or a click) passes it in; `onWaiting(waiting)` says when, for a
   hint.
 

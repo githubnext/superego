@@ -22,7 +22,7 @@
 //   and that for each frame a command reaches, not only the page's: a click lands, a key types, a screenshot shows only
 //   in frames of those (a page can frame a site the user is signed in to; a frame of another site is its own). One
 //   not allowed is refused saying which (`site_not_allowed`, `{ site }`), for the daemon to ask the user. While the
-//   agent has the page it doesn't leave them (a link, a redirect, a script), nor opens windows in the user's browser;
+//   agent has the page it doesn't leave them (a link, a redirect, a script), nor opens windows;
 //   it's told so instead. What the page does elsewhere (a request's address, a frame's, a dialog's or the console's
 //   words from another site) reaches the session as the address's origin at most, and a request's headers never
 //   carry its cookies or credentials (SECRET_HEADER).
@@ -130,7 +130,7 @@ export type PageHandle = {
   input(kind: 'key' | 'mouse' | 'toolbar', at?: { x: number; y: number }): void
   /** Whether the page may go to `url` (its own navigation: a link, a redirect, a script). Not, it's told why. */
   mayGo(url: string): boolean
-  /** Whether a window the page opens (at `url`) may open in the user's browser. Not, it's told why. */
+  /** Whether a window the page opens (at `url`) may open, for the user. Not, it's told why. */
   mayOpen(url: string): boolean
   /** The user's Take over and Hand back, from the pane. */
   take(): void

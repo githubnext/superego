@@ -208,7 +208,7 @@ describe('local pages, and the sites the user allowed', () => {
     expect(app.heard.at(-1)).toEqual({ session: 's1', method: PAGE_EVENTS.blocked, params: { what: 'navigation', url: 'https://github.com', site: 'github.com' } })
   })
 
-  it("opens no window in the user's browser for the agent; told", async () => {
+  it("opens no window for the agent; told", async () => {
     const app = setup()
     expect(app.handle.mayOpen('https://github.com/')).toBe(true)
     await app.attach()

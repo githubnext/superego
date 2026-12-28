@@ -8,14 +8,15 @@ import type { ExtensionAbout } from '@superegotools/protocol'
  * site), or an HTML file in the thread's folder, given `{ path }`, shown sandboxed from an origin of its own (another
  * thread's folder on the same machine, given its id as `thread`: a lane's worktree, shown beside its lead). Given
  * neither, a blank page with its address bar to type in. A site the agent opened beyond this computer and its network
- * loads once the user says so (`asksFirst`).
+ * loads once the user says so (`asksFirst`). A page another opened in a new window has an `opened` of its own: another
+ * pane than one at that address already (`pane.open` finds a pane by its params).
  */
 export const BROWSER = 'browser'
 
 /** The page's viewport, set from its toolbar: laid out at that width (and height), centred in the pane. None: the pane's. */
 export type Viewport = { width: number; height?: number }
 
-export type BrowserParams = { url?: string; path?: string; thread?: string; viewport?: Viewport }
+export type BrowserParams = { url?: string; path?: string; thread?: string; viewport?: Viewport; opened?: string }
 
 /**
  * A Browser pane as a mention, `@browser:<pane id>`: the agent's told which page, and to use it with its tools (`pane`).
@@ -88,7 +89,7 @@ export const uploadQuestion = (site: string, files: readonly string[]) => {
 export const askLine = (ask: Pick<SiteAsk, 'site' | 'files'>) => ask.files ? uploadQuestion(ask.site, ask.files) : askQuestion(ask.site)
 
 export const about = {
-  name: 'browser', version: '1.14.0', api: '^5.94', title: 'Browser', group: 'beside', description: 'Web pages and HTML files in a pane, which the agent can read and use.',
+  name: 'browser', version: '1.15.0', api: '^5.102', title: 'Browser', group: 'beside', description: 'Web pages and HTML files in a pane, which the agent can read and use.',
   panes: {
     // An address can carry what's secret (a token in its query): only an HTML file's path is told of an open one.
     // Its page is read and driven by the browser's own tools (the page's rules, the user's takeover), not pane_read.

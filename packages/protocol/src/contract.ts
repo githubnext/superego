@@ -381,11 +381,12 @@ import type { ExtensionAbout } from './app.ts'
  * 5.101: the daemon half's `completeModel({ thread?, tier?, fallback? })`: the model `complete` would ask, asking nothing.
  * 5.101: `superego.parked` (`ParkedCalls`), the tool calls parked on a signal of an extension's, to show and to wake, over
  * restarts; pi-durable's `defineSignal`, to define one; and `canPark`, whether a tool's call can wait so.
+ * 5.102: a `WebView`'s `onOpenWindow`, what becomes of a window its page opens (unset, the user's browser, as before).
  * Minor: something added (an extension that uses it asks for `^5.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.101.0'
+export const EXTENSION_API = '5.102.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

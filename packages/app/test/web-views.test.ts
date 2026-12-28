@@ -10,6 +10,7 @@ const permissionHandlers = new Map<string, (...args: unknown[]) => void>()
 let nextContentsId = 100
 let focusedContents: FakeWebContents | undefined
 const createdViews: FakeWebContentsView[] = []
+const openExternal = vi.hoisted(() => vi.fn(async (_url: string) => {}))
 
 class FakeWebContents extends EventEmitter {
   readonly id = nextContentsId++
@@ -82,7 +83,7 @@ vi.mock('electron', () => ({
       webRequest: { onBeforeRequest: () => {} },
     }),
   },
-  shell: { openExternal: () => Promise.resolve(), showItemInFolder: () => {} },
+  shell: { openExternal, showItemInFolder: () => {} },
   systemPreferences: { getMediaAccessStatus: () => 'granted', askForMediaAccess: () => Promise.resolve(true) },
   WebContentsView: FakeWebContentsView,
 }))
@@ -91,7 +92,7 @@ vi.mock('../src/main/context-menu.ts', () => ({ attachContextMenu: () => {} }))
 vi.mock('../src/main/artifacts.ts', () => ({ SCHEME: 'superego-artifact', serveArtifacts: () => {} }))
 
 const { app } = await import('electron')
-const { browserKey, mayNavigate, opensInBrowser, savePath, serveWebViews } = await import('../src/main/web-views.ts')
+const { browserKey, mayNavigate, opensInPane, savePath, serveWebViews } = await import('../src/main/web-views.ts')
 const { createOutsideApps } = await import('../src/main/outside-apps.ts')
 type OpeningView = import('../src/main/web-views.ts').OpeningView
 
@@ -105,11 +106,11 @@ describe('a web view', () => {
     for (const url of ['file:///etc/passwd', 'mailto:me@example.com', 'javascript:alert(1)', 'chrome://gpu']) expect(mayNavigate('browser', url)).toBe(false)
   })
 
-  it("opens a new window's web page in the user's browser, and nothing else unasked", () => {
-    expect(opensInBrowser('https://example.com/')).toBe(true)
-    expect(opensInBrowser('mailto:me@example.com')).toBe(false)
-    expect(opensInBrowser('file:///Applications/Calculator.app')).toBe(false)
-    expect(opensInBrowser('superego-artifact://local/t/x.html')).toBe(false)
+  it("leaves a new window's web page to its pane, and nothing else", () => {
+    expect(opensInPane('https://example.com/')).toBe(true)
+    expect(opensInPane('mailto:me@example.com')).toBe(false)
+    expect(opensInPane('file:///Applications/Calculator.app')).toBe(false)
+    expect(opensInPane('superego-artifact://local/t/x.html')).toBe(false)
   })
 
   it('saves a file under its own name, numbered when that is taken, never outside the folder', () => {
@@ -466,6 +467,55 @@ describe('web view focus restoration on cross-document navigation', () => {
     expect(focusedContents).toBe(view)
     expect(windowContents.focusCalls).toBe(0)
     expect(focusEventsFor('v1')).toHaveLength(1)
+  })
+})
+
+describe('a page opening a new window', () => {
+  function setup(mayOpen: () => boolean) {
+    ipcOn.clear()
+    createdViews.length = 0
+    openExternal.mockClear()
+    const windowContents = new FakeWebContents()
+    const appWindow = { browser: { isFocused: () => true, isDestroyed: () => false, contentView: { addChildView: () => {}, removeChildView: () => {} } }, contents: windowContents, views: new Map(), takeKey: () => false }
+    const asked: string[] = []
+    serveWebViews({
+      windowOf: (c) => (c === (windowContents as unknown) ? (appWindow as never) : undefined),
+      linkOf: () => undefined,
+      sites: { drop: () => {} } as never,
+      apps: { request: (_view: unknown, to: string) => { asked.push(to) }, drop: () => {} } as never,
+      pages: { add: () => ({ placedChanged: () => {}, close: () => {}, inUse: () => false, mayOpen }), capturer: () => {}, opener: () => {} } as never,
+      back: () => undefined,
+    })
+    const open = (partition: 'browser' | 'artifact', url: string) => {
+      ipcOn.get(CHANNEL.viewOpen)!({ sender: windowContents }, 'v', url, partition, { machine: 'local', thread: 't', pane: 'p' }, 'local')
+      const contents = createdViews[0]!.webContents
+      contents.url = url
+      return contents
+    }
+    const windows = () => windowContents.sent.map((m) => (m.payload as { event: WebViewEvent }).event).filter((e) => e.type === 'openWindow')
+    return { open, windows, asked }
+  }
+
+  it('leaves a web page to its pane, where it is, and never to the user’s browser', () => {
+    const { open, windows, asked } = setup(() => true)
+    const page = open('browser', 'https://example.com/')
+    expect(page.windowOpen!({ url: 'https://example.com/next' })).toEqual({ action: 'deny' })
+    expect(windows()).toEqual([{ type: 'openWindow', url: 'https://example.com/next' }])
+    expect(page.url).toBe('https://example.com/')
+    for (const url of ['mailto:me@example.com', 'file:///etc/passwd', 'javascript:alert(1)']) expect(page.windowOpen!({ url })).toEqual({ action: 'deny' })
+    expect(asked).toEqual(['mailto:me@example.com', 'file:///etc/passwd', 'javascript:alert(1)'])
+    expect(windows()).toHaveLength(1)
+    expect(openExternal).not.toHaveBeenCalled()
+  })
+
+  it("opens none for the agent, and an artifact's own file in its place", () => {
+    const { open, windows } = setup(() => false)
+    const page = open('artifact', 'superego-artifact://local/t/a.html')
+    page.windowOpen!({ url: 'superego-artifact://local/t/b.html' })
+    expect(page.url).toBe('superego-artifact://local/t/b.html')
+    page.windowOpen!({ url: 'https://example.com/' })
+    expect(windows()).toEqual([])
+    expect(openExternal).not.toHaveBeenCalled()
   })
 })
 

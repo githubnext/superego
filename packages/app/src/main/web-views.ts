@@ -18,14 +18,13 @@
 // after all, is done again. A web page asks the user, in its pane, for the local network, the camera, the microphone and to
 // show notifications, as a browser does, and has them once they allow it (site-permissions.ts); anything else is
 // refused, and its pane says so. An artifact is the agent's file, not a website: it's refused everything.
-// A link that opens a window opens in the user's browser (not while the agent uses the page: pages.ts); one to an
+// A link that opens a window is its pane's to open, in a pane of its own (not while the agent uses the page: pages.ts); one to an
 // app (a scheme not the web's: Okta Verify, `mailto:`), however the page goes there, is asked about in its pane
 // (outside-apps.ts); a file it saves goes to the Downloads folder. Web pages share
 // cookies and storage, kept between launches (`persist:browser`); an artifact's are its own, gone as the app quits.
 import { existsSync } from 'node:fs'
 import { join, parse } from 'node:path'
 import { app, BaseWindow, ipcMain, session, shell, systemPreferences, WebContentsView, type Input, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebContents } from 'electron'
-import { openOutside } from './outside.ts'
 import { CHANNEL, type OpenAnswer, type OpenAsk, type PageDialogAnswer, type PermissionAsk, type SitePermission, type WebViewEvent, type WebViewPane, type WebViewPartition, type WebViewRect, type WebViewState } from '../shared/bridge.ts'
 import { PAGE_DIALOG } from '../shared/page-dialog.ts'
 import { createPageDialogs, type PageDialogs } from './page-dialogs.ts'
@@ -78,8 +77,8 @@ export function mayNavigate(partition: WebViewPartition, url: string): boolean {
   return scheme === 'http:' || scheme === 'https:' || scheme === 'about:' || (partition === 'artifact' && scheme === `${ARTIFACT_SCHEME}:`)
 }
 
-/** Opened in the user's browser, when a page opens a window there (a link to a new window). */
-export const opensInBrowser = (url: string) => /^https?:/i.test(url)
+/** Opened in a pane of its own, when a page opens a window there (a link to a new window). */
+export const opensInPane = (url: string) => /^https?:/i.test(url)
 
 /** A file saved as `name` in `dir`: the name itself, unless that's taken, then `name (1)`, `name (2)`… as a browser does. */
 export function savePath(dir: string, name: string, exists: (path: string) => boolean = existsSync): string {
@@ -503,13 +502,16 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
 
     // Inspect Element always: what's previewed is most often what's being made.
     attachContextMenu(contents, { dev: true, window: () => hostWindow(entry)?.browser })
-    // A new window (a link to another tab, window.open) opens in the user's browser; an artifact's own file, in its place;
-    // a link to an app, asked about. Not while the agent has the page: it's the agent's click, and the user's browser has
-    // their sign-ins (it's told).
+    // A new window (a link to another tab, window.open) is its pane's to open; an artifact's own file, in its place; a
+    // link to an app, asked about. Not while the agent has the page: it's the agent's click, and a page opened for the
+    // user loads unasked (it's told).
     contents.setWindowOpenHandler(({ url: to }) => {
       if (partition === 'artifact' && to.startsWith(`${ARTIFACT_SCHEME}:`)) void contents.loadURL(to)
-      else if (!opensInBrowser(to)) openOutsideApp(entry, to, contents.getURL())
-      else if (entry.page?.mayOpen(to) ?? true) openOutside(to)
+      else if (!opensInPane(to)) openOutsideApp(entry, to, contents.getURL())
+      else if (entry.page?.mayOpen(to) ?? true) {
+        if (hostWindow(entry)) tell(entry, { type: 'openWindow', url: to })
+        else console.error(`A page in no window tried to open ${to} in a new one: not opened`)
+      }
       return { action: 'deny' }
     })
     // Where the page goes itself (a link, a script, a redirect): the web; while the agent has it, only local pages. A

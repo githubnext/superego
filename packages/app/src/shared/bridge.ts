@@ -190,6 +190,8 @@ export type WebViewEvent =
   | { type: 'release' }
   | { type: 'download'; name: string; path: string; state: 'progressing' | 'completed' | 'cancelled' | 'interrupted' }
   | { type: 'denied'; permission: string }
+  /** It opens a window at `url`, a web page (a `target="_blank"` link, `window.open`): not opened, its pane's to open. */
+  | { type: 'openWindow'; url: string }
   /** The user allowed the site the camera or microphone, but the system doesn't let the app use it. */
   | { type: 'blocked'; permission: 'camera' | 'microphone' }
   /**

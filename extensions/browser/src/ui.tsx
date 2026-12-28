@@ -6,6 +6,9 @@
 // at as the thread moves on). A web page at `localhost` on another machine than this computer loads from that machine's,
 // forwarded here by the app (the bridge's `forward`).
 //
+// A link of the page's to a new window opens in a pane of its own beside it, on the same machine; Open in browser in the
+// toolbar takes the page itself to the user's browser. Framed, the browser it's in opens the link's window.
+//
 // Its address bar: a quiet pill until it's clicked, then a field with the address selected. Return goes where it says (address.ts: a web address, a bare host, an HTML file's
 // path, else a search), by pointing the pane there (`pane.update`), so the pane is where it was sent, for the agent and
 // the next launch alike; Esc leaves it as it was, and stops a page loading.
@@ -269,6 +272,18 @@ function BrowserPage({ machine, thread, pane }: PaneProps) {
     if (event.type === 'blocked') setNotice({ text: `macOS doesn't let ${app.name} use the ${event.permission}: allow it in System Settings → Privacy & Security` })
   }
 
+  /**
+   * A window the page opens (a `target="_blank"` link): a pane of its own beside the thread, even where one shows that
+   * address already (`opened`), at its address on the thread's machine, as this page's is.
+   */
+  const openWindow = (to: string) => {
+    const url = addressOf(to)
+    dispatch('pane.open', { thread: thread.id, kind: BROWSER, title: new URL(url).host, params: { url, opened: crypto.randomUUID() } satisfies BrowserParams }, { machine: machine.id, source: 'browser' }).catch((error: Error) => {
+      console.error(`Opening ${url} in a pane:`, error)
+      setNotice({ text: `Couldn't open ${url}: ${error.message}` })
+    })
+  }
+
   /** Where the page is, as the address bar says it: a web page's address (from its machine), or a file's path. */
   const current = state?.url || src
   const addressOf = (at: string) => url && src ? fromMachine(url, src, at) : artifact && path !== undefined ? fileAt(machine.id, folder, at) ?? at : at
@@ -358,7 +373,7 @@ function BrowserPage({ machine, thread, pane }: PaneProps) {
           ? <div className="browser-page" style={fitted && pageStyle(fitted, viewport!)}>
               <WebView releaseOnShiftEscape ref={view} src={target.src} partition={target.partition} revision={target.revision} title={url ?? path ?? 'Browser'}
                 sandbox={target.partition === 'browser' ? 'allow-scripts allow-same-origin allow-forms allow-popups' : 'allow-scripts allow-forms allow-popups'}
-                onEvent={onEvent} onWaiting={setWaiting} sized={Boolean(fitted)} />
+                onEvent={onEvent} onOpenWindow={openWindow} onWaiting={setWaiting} sized={Boolean(fitted)} />
             </div>
           : !blank && <PaneMessage>{target?.message ?? 'Loading…'}</PaneMessage>}
         {state?.dialog && target && 'src' in target && (

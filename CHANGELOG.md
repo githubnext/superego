@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- On the desktop, a link that opens a new window in a Browser pane opens in a new Browser pane beside it, not in your browser. Extensions choose what their pages' new windows do (`WebView`'s `onOpenWindow`, API 5.102).
 - Lead uses text alone for board questions when a diagram wouldn’t help.
 - In threads on Superego’s own agent, a question it asked you, and the answer you gave, are kept if Superego restarts or crashes: it isn’t asked again. In Claude Agent and Antigravity threads a restart still ends the turn that asked. Extensions’ tools can wait this way too (`superego.parked`, API 5.101).
 - Changes and a pull request's Files can list their files by folder: Folders, in the bar. In a wide pane it stays beside the diffs, as you last left it; in a narrower one it opens over them and closes once you pick a file.

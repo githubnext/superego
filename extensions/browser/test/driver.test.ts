@@ -115,7 +115,7 @@ it("forgets what the last page said as it goes to another, and says what the pag
   page.emit(PAGE_EVENTS.blocked, { what: 'navigation', url: 'chrome://settings' })
   const outcome = await driver.click('e16')
   expect(outcome.text).not.toContain('from the old page')
-  expect(outcome.text).toContain("The page tried to open https://github.com in a new window: not opened (the agent doesn't open windows in the user's browser).")
+  expect(outcome.text).toContain("The page tried to open https://github.com in a new window: not opened (the agent doesn't open windows).")
   expect(outcome.text).toContain("The page tried to go to https://accounts.google.com: stopped, as the user hasn't let the agent use google.com. To go on there, browser_navigate to it: the user is asked.")
   expect(outcome.text).toContain("The page tried to go to chrome://settings: stopped, as the agent can't use it.")
 })

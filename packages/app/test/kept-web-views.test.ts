@@ -64,6 +64,21 @@ describe('holdWebView', () => {
     expect(events).toEqual([at('http://a/next')])
   })
 
+  it('tells of the last window a page opened while no pane drew it, once', async () => {
+    const { holdWebView } = await load()
+    const told: string[] = []
+    const draw = () => holdWebView(pane('p'), { src: 'http://a/', partition: 'browser' }, (event) => { if (event.type === 'openWindow') told.push(event.url) })
+    draw().release()
+    opened[0]!.tell({ type: 'openWindow', url: 'http://a/1' })
+    opened[0]!.tell({ type: 'openWindow', url: 'http://a/2' })
+    expect(told).toEqual([])
+    draw().release()
+    draw()
+    expect(told).toEqual(['http://a/2'])
+    opened[0]!.tell({ type: 'openWindow', url: 'http://a/3' })
+    expect(told).toEqual(['http://a/2', 'http://a/3'])
+  })
+
   it('goes where its pane points it, and reloads as what it shows changes', async () => {
     const { holdWebView } = await load()
     const held = holdWebView(pane('p'), { src: 'http://a/', partition: 'browser', revision: '1' }, () => {})

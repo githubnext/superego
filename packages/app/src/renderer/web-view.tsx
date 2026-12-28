@@ -78,6 +78,11 @@ export type WebViewProps = {
    * a frame's page doesn't say where it went.
    */
   onEvent?(event: WebViewEvent): void
+  /**
+   * (API ^5.102) The page opens a window at `url`, a web page (a `target="_blank"` link, `window.open`): what to do with
+   * it. Unset, it opens in the user's browser. Framed, the browser opens it itself, and this is never called.
+   */
+  onOpenWindow?(url: string): void
   /** Whether the pane has the keyboard and its page doesn't, as that changes: Return passes it in (a hint can say so). */
   onWaiting?(waiting: boolean): void
   /**
@@ -227,7 +232,7 @@ function FramedWebView({ src, partition, title, sandbox, revision, onEvent, onWa
 
 export type Still = { url: string; width: number }
 
-function NativeWebView({ src, partition, revision, onEvent, onWaiting, releaseOnShiftEscape, sized = false, ref }: WebViewProps) {
+function NativeWebView({ src, partition, revision, onEvent, onOpenWindow, onWaiting, releaseOnShiftEscape, sized = false, ref }: WebViewProps) {
   const host = useRef<HTMLDivElement>(null)
   const held = useRef<HeldWebView>(undefined)
   const view = () => held.current?.view
@@ -238,6 +243,8 @@ function NativeWebView({ src, partition, revision, onEvent, onWaiting, releaseOn
   const [elsewhere, setElsewhere] = useState(false)
   const listener = useRef(onEvent)
   listener.current = onEvent
+  const opener = useRef(onOpenWindow)
+  opener.current = onOpenWindow
   // The box has the window's focus (the pane's), and the page has the keyboard: the pane waits for Return while it has
   // the one and not the other.
   const [hasFocus, setHasFocus] = useState(false)
@@ -257,6 +264,11 @@ function NativeWebView({ src, partition, revision, onEvent, onWaiting, releaseOn
     // Kept, it tells its last state at once: whether it failed is kept for the placer, made once there's a view to place.
     let failed = false
     const holding = holdWebView(pane, asked.current, (event) => {
+      if (event.type === 'openWindow') {
+        if (opener.current) opener.current(event.url)
+        else window.open(event.url, '_blank', 'noopener,noreferrer')
+        return
+      }
       if (event.type === 'settled') placer.current?.settled()
       // The agent is to act in it: its pane brought forward (from behind a stack, a maximized pane) and into view, as
       // the pane's focus would, without taking the focus. Only a pane drawn here (in the thread shown) hears it.

@@ -19,13 +19,20 @@ export default async function remote(t, s) {
   await t.check(async () => await copyRef(t) === `@thread:Second/${onSecond}`, `Copy ref copies @thread:Second/${onSecond}`)
   // A dev server on the second machine's localhost (this computer's too, here): its port is taken here, so the page is
   // forwarded at another, and loads in the Browser pane's own view through the machine's link.
-  const devServer = await new Promise((resolve) => { const server = createServer((_q, r) => { r.setHeader('content-type', 'text/html'); r.end('<title>on second</title>') }).listen(0, '127.0.0.1', () => resolve(server)) })
+  const devServer = await new Promise((resolve) => { const server = createServer((_q, r) => { r.setHeader('content-type', 'text/html'); r.end(_q.url === '/opened' ? '<title>opened on second</title>' : '<title>on second</title><a id="out" href="/opened" target="_blank">out</a>') }).listen(0, '127.0.0.1', () => resolve(server)) })
   const devUrl = `http://127.0.0.1:${devServer.address().port}/`
   await t.call('pane.open', { thread: onSecond, kind: 'browser', params: { url: devUrl } }, s.second)
   await t.until(`document.querySelector('.panes__column:has(.web-view) .browser-address')?.textContent.includes('here at 127.0.0.1:')`, 'the page forwarded at another port')
   const forwarded = await t.run(`document.querySelector('.panes__column:has(.web-view) a[aria-label="Open in browser"]').href`)
   await t.until(() => pageAt(forwarded)?.isLoading() === false && pageAt(forwarded).getTitle() === 'on second', "the second machine's page, through the forward")
   const previewPane = (await t.call('thread.list', {}, s.second)).find((x) => x.id === onSecond).panes.find((p) => p.kind === 'browser').id
+  // A link to a new window there: a pane of the same thread's, at its address on the second machine, forwarded too.
+  await pageAt(forwarded).executeJavaScript(`document.getElementById('out').click()`, true)
+  const openedPane = async () => (await t.call('thread.list', {}, s.second)).find((x) => x.id === onSecond).panes.find((p) => p.kind === 'browser' && p.id !== previewPane)
+  await t.until(async () => (await openedPane())?.params.url === `${devUrl}opened`, "a pane at the second machine's address")
+  await t.until(() => pageAt(`${forwarded}opened`)?.getTitle() === 'opened on second', 'its page, through the forward')
+  await t.call('pane.close', { thread: onSecond, pane: (await openedPane()).id }, s.second)
+  await t.until(`document.querySelectorAll('.web-view').length === 1`, 'the opened pane closed')
   await t.call('app.settings.set', { key: 'app.panes.layout', value: 'scroll' }, 'app')
   await t.until(`!!document.querySelector('.panes--keep')`, 'scroll layout for pane resizing')
   // Its width, dragged at its end, is kept with the thread on the second machine.

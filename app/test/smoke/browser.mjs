@@ -2,7 +2,7 @@
 // redirects to another holds, and still does after a reload; the header follows the page's address and goes back; ⌘L in
 // the page is the navigator; the address bar, clicked, takes a bare host typed there, an HTML file's path shows the file
 // (with its own cookies), and the web page again is still signed in; a page that refuses frames loads; a link to a new
-// window goes to the browser. The view follows its pane: hidden (a still in its place) under a dialog, hidden at the back of a stack, a still under the thread kept in view as the panes scroll under it. It's kept for its pane: drawn again, it's as it was.
+// window opens in a Browser pane of its own, and Open in browser in the browser. The view follows its pane: hidden (a still in its place) under a dialog, hidden at the back of a stack, a still under the thread kept in view as the panes scroll under it. It's kept for its pane: drawn again, it's as it was.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { createServer } from 'node:http'
@@ -19,7 +19,8 @@ export default async function browser(t) {
   const app = await listen((req, res) => {
     const signedIn = /(^|;\s*)session=mikker/.test(req.headers.cookie ?? '')
     res.writeHead(200, { 'content-type': 'text/html' })
-    if (req.url === '/popup') return res.end('<a id="out" href="https://example.com/elsewhere" target="_blank">out</a>')
+    if (req.url === '/popup') return res.end('<title>opener</title><a id="out" href="/opened" target="_blank">Open in a new window</a>')
+    if (req.url === '/opened') return res.end(`<title>${signedIn ? 'opened, signed in' : 'opened'}</title>In a pane of its own`)
     // Never answered until it's let go (`slow`): a page that takes its time.
     if (req.url === '/slow') return held.push(res)
     res.end(signedIn ? `<title>signed in as mikker</title><a id="next" href="/next">next</a>` : '<title>visit /as/&lt;login&gt; first</title>')
@@ -161,7 +162,8 @@ export default async function browser(t) {
   await t.until(`document.activeElement?.matches('.web-view')`, 'a click into the page focuses its pane')
   await t.until(`document.querySelector('.panes__tab.is-active')?.textContent.startsWith('Browser')`, 'and brings it forward')
 
-  // A link to a new window opens in the browser: through Electron on macOS and Windows, through xdg-open on Linux, which
+  // A link to a new window opens in a Browser pane of its own, focused, with the same cookies; the page it's in stays
+  // where it is. The same link again: another. Open in browser goes to the browser: through Electron on macOS and Windows, through xdg-open on Linux, which
   // the app runs itself to hear how it ends (open-outside.ts): here one first on the PATH that notes what it was given.
   const opened = []
   const openExternal = shell.openExternal
@@ -172,9 +174,25 @@ export default async function browser(t) {
   const path = process.env.PATH
   process.env.PATH = `${bin}:${path}`
   await page().loadURL(`${appUrl}/popup`)
-  await page().executeJavaScript(`document.getElementById('out').click()`, true)
+  const browserPanes = async () => (await t.call('thread.list')).find((x) => x.id === thread).panes.filter((p) => p.kind === 'browser')
+  const [opener] = await browserPanes()
+  const popup = pageAt(`${appUrl}/popup`)
+  for (const count of [2, 3]) {
+    await popup.executeJavaScript(`document.getElementById('out').click()`, true)
+    await t.until(async () => (await browserPanes()).length === count, `${count - 1} opened in a pane of its own`)
+  }
+  const [, ...fresh] = await browserPanes()
+  if (fresh.some((p) => p.params.url !== `${appUrl}/opened` || p.by)) t.fail(`opened as ${JSON.stringify(fresh)}`)
+  await t.until(() => pageAt(`${appUrl}/opened`)?.getTitle() === 'opened, signed in', "the new window's page, signed in as its opener is")
+  await t.until(`document.activeElement?.closest('[data-column]')?.dataset.column === ${JSON.stringify(fresh[1].id)}`, 'the new pane focused')
+  if (popup.isDestroyed() || popup.getURL() !== `${appUrl}/popup`) t.fail('the page that opened it went elsewhere')
+  for (const { id } of fresh) await t.call('pane.close', { thread, pane: id })
+  await t.call('pane.focus', { thread, pane: opener.id })
   const xdgOpened = () => { try { return readFileSync(noted, 'utf8').split('\n') } catch { return [] /* nothing run yet */ } }
-  await t.until(() => [...opened, ...xdgOpened()].includes('https://example.com/elsewhere'), 'a new window opened in the browser')
+  if ([...opened, ...xdgOpened()].some(Boolean)) t.fail(`a new window opened in the browser too: ${[...opened, ...xdgOpened()]}`)
+  await t.until(`document.querySelectorAll('.web-view').length === 1`, 'the opened panes closed')
+  await t.click('.panes__column:has(.web-view) a[aria-label="Open in browser"]')
+  await t.until(() => [...opened, ...xdgOpened()].includes(`${appUrl}/popup`), 'Open in browser opened the page in the browser')
   shell.openExternal = openExternal
   process.env.PATH = path
   rmSync(bin, { recursive: true, force: true })

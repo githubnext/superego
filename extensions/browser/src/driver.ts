@@ -211,7 +211,7 @@ export class Driver {
     page(PAGE_EVENTS.blocked, (params) => {
       const { what, url, site } = params as PageBlocked
       this.#blocked.push(what === 'window'
-        ? `The page tried to open ${url || 'a window'} in a new window: not opened (the agent doesn't open windows in the user's browser).`
+        ? `The page tried to open ${url || 'a window'} in a new window: not opened (the agent doesn't open windows).`
         : site ? `The page tried to go to ${url}: stopped, as the user hasn't let the agent use ${site}. To go on there, ${'browser_navigate'} to it: the user is asked.`
         : `The page tried to go to ${url}: stopped, as the agent can't use it.`)
     })
