@@ -788,7 +788,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       throw new RpcError('no_model', 'No model is available', { hint: 'Sign in to a provider in Settings.' })
     }
     await configureAgent(m.conversation.id, { ...(runner ? { runner, model: null, thinkingLevel: null } : { model, thinkingLevel: thinkingLevel ?? null, runner: null }), ...rest })
-    if (!runner && !m.live?.run) await loadFromStart(id, m)
+    if (!m.live?.run) await loadFromStart(id, m)
   }
 
   /**

@@ -8,7 +8,7 @@ import { withAbortSignal, type Context } from '@earendil-works/chord/context'
 import type { JsonValue } from '@earendil-works/chord/json'
 import type { ToolResultMessage } from '@earendil-works/pi-ai'
 import { validateToolArguments } from '@earendil-works/pi-ai/utils/validation'
-import type { Agent, TaskRuntime, ToolExecutionApi, ToolRegistration } from '@earendil-works/pi-durable'
+import { AgentDoc, type Agent, type TaskRuntime, type ToolExecutionApi, type ToolRegistration } from '@earendil-works/pi-durable'
 
 /** A turn task's runtime, as host tools and prompt sections read it. */
 export type AgentToolRuntime = TaskRuntime<any, any, any, any>
@@ -39,15 +39,14 @@ export const OFFERED_TOOLS: ReadonlySet<string> = new Set([
  * processes, schedules, browser), and the profile's own instructions, last.
  */
 export const PROMPT_SECTIONS: readonly string[] = [
-  'markdown', 'where', 'panes', 'threads', 'thread_reports', 'ui_blocks', 'images', 'task_reporting',
+  'markdown', 'where', 'extensions_to_load', 'panes', 'threads', 'thread_reports', 'ui_blocks', 'images', 'task_reporting',
   'pull_request', 'processes', 'schedules', 'browser', 'instructions',
 ]
 
-/**
- * The thread's offered host tools, as its agent has them now (both eager and deferred, deduplicated). Tools whose
- * extension is disabled or excluded by the profile aren't on `agent` and are never advertised.
- */
-export function offeredTools(agent: Agent, allowed: ReadonlySet<string> = OFFERED_TOOLS): ToolRegistration[] {
+export function offeredTools(
+  agent: Agent,
+  allowed: ReadonlySet<string> = OFFERED_TOOLS,
+): ToolRegistration[] {
   const seen = new Set<string>()
   return [...agent.tools, ...agent.deferred].filter(
     (tool) => allowed.has(tool.name) && !seen.has(tool.name) && seen.add(tool.name),
@@ -58,26 +57,37 @@ export function offeredTools(agent: Agent, allowed: ReadonlySet<string> = OFFERE
 export const firstSentence = (text: string): string =>
   (/^[\s\S]*?[.!?](?=\s|$)/.exec(text.trim())?.[0] ?? text.trim()).replace(/\s+/g, ' ')
 
-/** Options for rendering the prompt sections of a thread for an external agent. */
 export type PromptSectionsOptions = {
   /** Section keys to render from `agent.sections`, in order. Defaults to `PROMPT_SECTIONS`. */
   sections?: readonly string[]
   /** Label used in error logs when a section fails to render. */
   label?: string
+  /** Include deferred tools when evaluating section visibility (default true for eager hosts; false keeps lazy extensions gated until loaded). */
+  includeDeferred?: boolean
+  /** When `includeDeferred` is false, restrict visible `agent.tools` and `agent.deferred` to these tool names so non-portable extensions stay hidden. */
+  allowed?: ReadonlySet<string>
 }
 
-/**
- * Render the thread's prompt sections as Superego's own threads do, exposing both eager and deferred tools so sections
- * for deferred extensions (Processes, Browser, …) render their instructions.
- */
+function filterAgent(agent: Agent, allowed: ReadonlySet<string>): Agent {
+  return {
+    ...agent,
+    tools: agent.tools.filter((t) => allowed.has(t.name)),
+    deferred: agent.deferred.filter((t) => allowed.has(t.name)),
+  }
+}
+
 export async function renderPromptSections(
   runtime: AgentToolRuntime,
   agent: Agent,
   context: Context,
-  { sections = PROMPT_SECTIONS, label = 'Agent tools' }: PromptSectionsOptions = {},
+  { sections = PROMPT_SECTIONS, label = 'Agent tools', includeDeferred = true, allowed }: PromptSectionsOptions = {},
 ): Promise<string[]> {
   const env = await runtime.env(context).catch((error: unknown) => { runtime.report(error); return undefined })
-  const all = { ...agent, tools: [...agent.tools, ...agent.deferred] }
+  const all = includeDeferred
+    ? { ...agent, tools: [...agent.tools, ...agent.deferred] }
+    : allowed
+      ? filterAgent(agent, allowed)
+      : agent
   const out: string[] = []
   for (const key of sections) {
     const section = agent.sections.find((s) => s.key === key)
@@ -86,7 +96,6 @@ export async function renderPromptSections(
       const text = await section.render({ conversationId: runtime.conversationId, agent: all, env, shown: {}, read: runtime }, context)
       if (text !== undefined) out.push(section.tag === false ? text : `<${key}>\n${text}\n</${key}>`)
     } catch (error) {
-      // As Superego's own threads do: a section that fails is left out, and logged.
       console.error(`${label}: the prompt section ${key} failed:`, error)
     }
   }
@@ -110,7 +119,7 @@ export async function renderHostPrompt(
   agent: Agent,
   tools: readonly ToolRegistration[],
   context: Context,
-  { discovery, extra = [], sections, label }: HostPromptOptions,
+  { discovery, extra = [], ...sectionOptions }: HostPromptOptions,
 ): Promise<string> {
   const parts = [
     'You are working in a Superego thread: Superego is the app showing this conversation to the user, beside others, '
@@ -125,15 +134,16 @@ export async function renderHostPrompt(
     ].join('\n'))
   }
   for (const block of extra) if (block) parts.push(block)
-  parts.push(...await renderPromptSections(runtime, agent, context, { sections, label }))
+  parts.push(...await renderPromptSections(runtime, agent, context, sectionOptions))
   return parts.join('\n\n')
 }
 
-/** What a tool call gave back: its content blocks (for MCP), error flag, and optional transcript details. */
+/** What a tool call gave back: its content blocks (for MCP), error flag, optional transcript details, and deferred tools loaded by `load_extension`. */
 export type ToolRun = {
   content: ToolResultMessage['content']
   isError: boolean
   details?: JsonValue
+  addTools?: readonly string[]
 }
 
 /** Options for running one of a thread's tools against its durable runtime. */
@@ -146,6 +156,8 @@ export type RunToolOptions = {
   details?: (value: JsonValue) => void
   /** Thread kind named in unsupported-capability errors (e.g. "a Claude Agent thread"). */
   threadLabel?: string
+  /** Restrict `api.agent()` to these tool names so tools like `load_extension` only expose portable tools. */
+  allowed?: ReadonlySet<string>
 }
 
 const unsupported = (what: string, threadLabel: string) => () => {
@@ -161,7 +173,7 @@ const unsupported = (what: string, threadLabel: string) => () => {
 export async function runTool(
   tool: ToolRegistration,
   args: Record<string, unknown>,
-  { runtime, callId, signal, context, details, threadLabel = 'an external agent thread' }: RunToolOptions,
+  { runtime, callId, signal, context, details, threadLabel = 'an external agent thread', allowed }: RunToolOptions,
 ): Promise<ToolRun> {
   if (signal.aborted) return { content: [{ type: 'text', text: 'Stopped' }], isError: true }
   const output: string[] = []
@@ -185,7 +197,10 @@ export async function runTool(
       checkpoint: undefined,
       readSignal: (token, key, c) => runtime.readSignal(token, key, c),
       registry: runtime.registry,
-      agent: (c) => runtime.agent(c),
+      agent: async (c) => {
+        const current = await runtime.agent(c)
+        return allowed ? filterAgent(current, allowed) : current
+      },
       get models() { return runtime.models },
       env,
       now: () => runtime.now(),
@@ -213,11 +228,72 @@ export async function runTool(
     if (result.kind !== undefined) throw new Error(`Parking isn't available to tools in ${threadLabel}`)
     const content = result.output ?? [{ type: 'text' as const, text: output.join('') }]
     const final = result.details ?? reported
-    return { content, isError: Boolean(result.isError), ...(final !== undefined ? { details: final } : {}) }
+    const addTools = result.control?.addTools?.length ? result.control.addTools : undefined
+    return {
+      content,
+      isError: Boolean(result.isError),
+      ...(final !== undefined ? { details: final } : {}),
+      ...(addTools ? { addTools } : {}),
+    }
   } catch (error) {
     const message = signal.aborted ? 'Stopped' : error instanceof Error ? error.message : String(error)
     return { content: [{ type: 'text', text: message }], isError: true, ...(reported !== undefined ? { details: reported } : {}) }
   }
+}
+
+const EXTENSION_SECTIONS = new Set(PROMPT_SECTIONS.filter((key) => key !== 'extensions_to_load'))
+
+/**
+ * Persist tools loaded by `load_extension` into `AgentDoc.modelTools` and render the loaded extension's prompt
+ * sections against the host's allowed tool set.
+ */
+export async function applyLoadedTools(
+  runtime: AgentToolRuntime,
+  agent: Agent,
+  addedNames: readonly string[],
+  {
+    allowed = OFFERED_TOOLS,
+    sections: requestedSections = [],
+    persist = (commit) => runtime.commit(commit, context),
+    label = 'Agent tools',
+    context,
+  }: {
+    allowed?: ReadonlySet<string>
+    sections?: readonly string[]
+    persist?: (commit: Parameters<AgentToolRuntime['commit']>[0]) => Promise<unknown>
+    label?: string
+    context: Context
+  },
+): Promise<{ added: ToolRegistration[]; sections: string[] }> {
+  const addedSet = new Set(addedNames.filter((name) => allowed.has(name)))
+  const seen = new Set<string>()
+  const added = [...agent.tools, ...agent.deferred].filter(
+    (tool) => addedSet.has(tool.name) && !seen.has(tool.name) && seen.add(tool.name),
+  )
+  if (!added.length) return { added: [], sections: [] }
+  const names = added.map((tool) => tool.name)
+  const resolved = new Set(names)
+  await persist(async (tx) => {
+    const state = await tx.doc(AgentDoc, runtime.conversationId)
+    if (Array.isArray(state.modelTools)) {
+      state.modelTools = [...new Set([...state.modelTools, ...names])]
+      return undefined
+    }
+    const remove = (state.modelTools?.remove ?? []).filter((name) => !resolved.has(name))
+    const add = [...new Set([...(state.modelTools?.add ?? []), ...names])]
+    state.modelTools = { ...(remove.length ? { remove } : {}), add }
+    return undefined
+  })
+  const sectionKeys = [...new Set(requestedSections)].filter((key) => EXTENSION_SECTIONS.has(key))
+  const withAdded: Agent = {
+    ...agent,
+    tools: [...agent.tools.filter((tool) => !resolved.has(tool.name)), ...added],
+    deferred: agent.deferred.filter((tool) => !resolved.has(tool.name)),
+  }
+  const sections = sectionKeys.length
+    ? await renderPromptSections(runtime, withAdded, context, { sections: sectionKeys, label, includeDeferred: false, allowed })
+    : []
+  return { added, sections }
 }
 
 /** An MCP `tools/list` tool descriptor, compatible with both `@modelcontextprotocol/sdk` and raw JSON-RPC MCP bridges. */

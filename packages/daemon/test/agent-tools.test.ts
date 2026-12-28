@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context'
 import { defineTool, section, type Agent, type ToolRegistration } from '@earendil-works/pi-durable'
 import {
+  applyLoadedTools,
   createMcpToolHost,
   firstSentence,
   mcpCallResult,
@@ -102,6 +103,117 @@ describe('offeredTools', () => {
       sections: [],
     } as unknown as Agent
     expect(offeredTools(agent, new Set(['lane_start', 'process_start'])).map((t) => t.name)).toEqual(['lane_start', 'process_start'])
+  })
+})
+
+describe('lazy prompt rendering and addTools control', () => {
+  it('restricts tools and deferred to allowed when includeDeferred is false, including mixed extensions and renderHostPrompt forwarding', async () => {
+    const allowed = new Set(['pane_open', 'process_start', 'mixed_portable'])
+    const agent = {
+      tools: [fakeTool('pane_open')],
+      deferred: [fakeTool('process_start'), fakeTool('mixed_portable'), fakeTool('mixed_native'), fakeTool('canvas_draw')],
+      sections: [
+        section('extensions_to_load', ({ agent: a }) => {
+          const loaded = new Set(a.tools.map((t) => t.name))
+          const deferred = new Set(a.deferred.map((t) => t.name))
+          const exts = [
+            { name: 'processes', tools: ['process_start'] },
+            { name: 'mixed', tools: ['mixed_portable', 'mixed_native'] },
+            { name: 'canvas', tools: ['canvas_draw'] },
+          ]
+          return exts.filter((e) => !e.tools.some((t) => loaded.has(t)) && e.tools.some((t) => deferred.has(t))).map((e) => e.name).join(',')
+        }),
+        section('processes', ({ agent: a }) => (a.tools.some((t) => t.name === 'process_start') ? 'Processes guide.' : undefined)),
+        section('mixed', ({ agent: a }) => (a.tools.some((t) => t.name === 'mixed_portable' || t.name === 'mixed_native') ? 'Mixed guide.' : undefined)),
+        section('canvas', ({ agent: a }) => (a.tools.some((t) => t.name === 'canvas_draw') ? 'Canvas guide.' : undefined)),
+      ],
+    } as unknown as Agent
+
+    const sections = await renderPromptSections(fakeRuntime(), agent, ctx, {
+      sections: ['extensions_to_load', 'processes', 'mixed', 'canvas'],
+      includeDeferred: false,
+      allowed,
+    })
+    expect(sections).toEqual(['<extensions_to_load>\nprocesses,mixed\n</extensions_to_load>'])
+
+    const hostPrompt = await renderHostPrompt(fakeRuntime(), agent, [fakeTool('pane_open')], ctx, {
+      discovery: 'Use MCP.',
+      sections: ['extensions_to_load', 'processes', 'mixed', 'canvas'],
+      includeDeferred: false,
+      allowed,
+    })
+    expect(hostPrompt).toContain('<extensions_to_load>\nprocesses,mixed\n</extensions_to_load>')
+    expect(hostPrompt).not.toContain('Processes guide.')
+  })
+
+  it('surfaces control.addTools on ToolRun', async () => {
+    const loader = defineTool({
+      name: 'load_extension',
+      description: 'Load an extension.',
+      parameters: { type: 'object', properties: { name: { type: 'string' } } } as never,
+      replay: 'safe',
+      async execute() {
+        return { output: [{ type: 'text', text: 'Loaded processes.' }], control: { addTools: ['process_start', 'process_stop'] } }
+      },
+    })
+    const res = await runTool(loader, { name: 'processes' }, {
+      runtime: fakeRuntime(), callId: 'c-load', signal: new AbortController().signal, context: ctx,
+    })
+    expect(res).toEqual({
+      content: [{ type: 'text', text: 'Loaded processes.' }],
+      isError: false,
+      addTools: ['process_start', 'process_stop'],
+    })
+  })
+
+  it('filters api.agent() when runTool is given allowed and persists/renders loaded tools via applyLoadedTools', async () => {
+    const paneOpen = fakeTool('pane_open')
+    const procStart = fakeTool('process_start')
+    const nativeTool = fakeTool('native_only')
+    const agent = {
+      tools: [paneOpen],
+      deferred: [procStart, nativeTool],
+      sections: [
+        section('processes', ({ agent: a }) => a.tools.some((t) => t.name === 'process_start') ? 'Processes guide.' : undefined),
+        section('extensions_to_load', () => 'Should stay excluded.'),
+      ],
+    } as unknown as Agent
+    const state: { modelTools?: { add?: string[]; remove?: string[] } } = { modelTools: { remove: ['process_start', 'other'] } }
+    const runtime = fakeRuntime({
+      agent: async () => agent,
+      commit: vi.fn(async (change) => {
+        await change({ doc: async () => state } as never)
+        return undefined as never
+      }),
+    })
+
+    const inspector = defineTool({
+      name: 'inspect_agent',
+      description: 'Inspect filtered agent.',
+      parameters: { type: 'object', properties: {} } as never,
+      replay: 'safe',
+      async execute(_args, api, callCtx) {
+        const seen = await api.agent(callCtx)
+        return { output: [{ type: 'text', text: JSON.stringify({ tools: seen.tools.map((t) => t.name), deferred: seen.deferred.map((t) => t.name) }) }] }
+      },
+    })
+    const allowed = new Set(['pane_open', 'process_start'])
+    const inspected = await runTool(inspector, {}, {
+      runtime, callId: 'c-filter', signal: new AbortController().signal, context: ctx, allowed,
+    })
+    expect(JSON.parse((inspected.content[0] as { text: string }).text)).toEqual({
+      tools: ['pane_open'],
+      deferred: ['process_start'],
+    })
+
+    const loaded = await applyLoadedTools(runtime, agent, ['process_start', 'native_only'], {
+      allowed,
+      sections: ['processes', 'extensions_to_load'],
+      context: ctx,
+    })
+    expect(loaded.added.map((t) => t.name)).toEqual(['process_start'])
+    expect(loaded.sections).toEqual(['<processes>\nProcesses guide.\n</processes>'])
+    expect(state.modelTools).toEqual({ remove: ['other'], add: ['process_start'] })
   })
 })
 

@@ -4,6 +4,7 @@
 
 - The type check of a new profile refuses an `enum`, a `namespace` with code and constructor parameter properties, which used to pass and then fail as the daemon loaded the file. For a profile you have, add `"erasableSyntaxOnly": true` to its `tsconfig.json`.
 - In extension tests, closing or restarting a test daemon under a mounted window no longer prints that the profile's UI didn't load. The window shows its machine as disconnected.
+- Antigravity threads keep on-request extensions lazy until `load_extension` (with profile `load` preloading and compact nested tool signatures).
 
 ## 0.24.0
 

@@ -156,6 +156,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   }
   /** The tools an extension's built-in agent parts give, by name. */
   const toolsOf = (owner: string) => new Set(builtins.filter((b) => b.owner === owner).flatMap((b) => b.part.tools?.map((tool) => tool.name) ?? []))
+  const sectionsOf = (owner: string) => [...new Set(builtins.filter((b) => b.owner === owner).flatMap((b) => b.part.sections?.map((s) => s.key) ?? []))]
   /** Whether an extension is loaded for an agent offered `offered`: one of its tools is (one with none always is). */
   const isLoaded = (owner: string, offered: readonly { name: string }[]) => {
     const tools = toolsOf(owner)
@@ -183,7 +184,15 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     const without = withoutFor(id, meta)
     return [...new Set(builtins.map((b) => b.owner))].filter((owner) => onRequest(owner) && !without.has(owner) && toolsOf(owner).size).map((owner) => {
       const about = records.get(owner)?.about
-      return { name: owner, ...(about?.title ? { title: about.title } : {}), ...(about?.description ? { description: about.description } : {}), tools: [...toolsOf(owner)], loaded: isLoaded(owner, offered) }
+      const sections = sectionsOf(owner)
+      return {
+        name: owner,
+        ...(about?.title ? { title: about.title } : {}),
+        ...(about?.description ? { description: about.description } : {}),
+        tools: [...toolsOf(owner)],
+        ...(sections.length ? { sections } : {}),
+        loaded: isLoaded(owner, offered),
+      }
     })
   }
 
