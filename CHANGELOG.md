@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Completion labels like `/skill:pr` no longer get cut off with an ellipsis when their description is long.
+
 ## 0.23.0
 
 **Terminal:** Update both ends. Save your work first — updating a remote machine closes its shells.

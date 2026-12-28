@@ -56,6 +56,30 @@ export default async function layout(t) {
     return hidden && gone
   })()`, 'an empty view takes room, or a column beside of only those shows')
 
+  await t.check(`(() => {
+    const el = (tag, className, text = '') => Object.assign(document.createElement(tag), { className, textContent: text })
+    const menu = el('div', 'completions')
+    menu.style.cssText = 'right:auto;width:480px'
+    const row = (label, detail, end) => {
+      const item = el('div', 'completions__item')
+      const l = el('span', 'completions__label', label)
+      const d = el('span', 'completions__detail', detail)
+      const e = end ? el('span', 'completions__end', end) : null
+      item.append(l, d, ...(e ? [e] : []))
+      menu.append(item)
+      return { item, l, d, e }
+    }
+    const fits = (node) => { const r = document.createRange(); r.selectNodeContents(node); return node.scrollWidth <= node.clientWidth && r.getBoundingClientRect().width <= node.getBoundingClientRect().width }
+    const inside = (node, container) => node.getBoundingClientRect().right <= container.getBoundingClientRect().right + 0.5
+    const skill = row('/skill:pr', 'Create or update pull requests and push their branches. Use when the user asks to open a PR, update a PR, or push a branch for a PR.')
+    const long = row('A very long thread title '.repeat(12), 'Superego · workbox', '3m')
+    document.body.append(menu)
+    const ok = fits(skill.l) && skill.d.scrollWidth > skill.d.clientWidth && inside(skill.d, skill.item)
+      && long.l.scrollWidth > long.l.clientWidth && fits(long.e) && inside(long.e, long.item)
+    menu.remove()
+    return ok
+  })()`, 'completions label clips before its detail, or a long label overflows its end')
+
   // The layout as text: layout.json has the window's layout, and the views at its head; Edit layout… opens it beside the
   // thread.
   const layoutNow = `window.superego.call('app', 'settings.watch', {}).then((r) => JSON.stringify(r.value.values['app.layout'] ?? {}))`
