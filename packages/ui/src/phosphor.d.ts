@@ -82,6 +82,8 @@ declare module '@phosphor-icons/react/dist/csr/GearSix' { export const GearSixIc
 declare module '@phosphor-icons/react/dist/csr/SidebarSimple' { export const SidebarSimpleIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/GitBranch' { export const GitBranchIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/ArrowsOutLineHorizontal' { export const ArrowsOutLineHorizontalIcon: import('@phosphor-icons/react').Icon }
+declare module '@phosphor-icons/react/dist/csr/ArrowsInSimple' { export const ArrowsInSimpleIcon: import('@phosphor-icons/react').Icon }
+declare module '@phosphor-icons/react/dist/csr/ArrowsOutSimple' { export const ArrowsOutSimpleIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/DeviceMobile' { export const DeviceMobileIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/DeviceTablet' { export const DeviceTabletIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/Laptop' { export const LaptopIcon: import('@phosphor-icons/react').Icon }
@@ -105,6 +107,7 @@ declare module '@phosphor-icons/react/dist/csr/PushPinSlash' { export const Push
 declare module '@phosphor-icons/react/dist/csr/Plug' { export const PlugIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/PlugsConnected' { export const PlugsConnectedIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/Plus' { export const PlusIcon: import('@phosphor-icons/react').Icon }
+declare module '@phosphor-icons/react/dist/csr/ShieldCheck' { export const ShieldCheckIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/ShieldWarning' { export const ShieldWarningIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/Sparkle' { export const SparkleIcon: import('@phosphor-icons/react').Icon }
 declare module '@phosphor-icons/react/dist/csr/SquareSplitHorizontal' { export const SquareSplitHorizontalIcon: import('@phosphor-icons/react').Icon }

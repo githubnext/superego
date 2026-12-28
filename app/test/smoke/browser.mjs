@@ -3,6 +3,8 @@
 // the page is the navigator; the address bar, clicked, takes a bare host typed there, an HTML file's path shows the file
 // (with its own cookies), and the web page again is still signed in; a page that refuses frames loads; a link to a new
 // window opens in a Browser pane of its own, and Open in browser in the browser. The view follows its pane: hidden (a still in its place) under a dialog, hidden at the back of a stack, a still under the thread kept in view as the panes scroll under it. It's kept for its pane: drawn again, it's as it was.
+// Driven by an agent (handoff): minimized to a card over the composer and expanded, it's the same page; taken over and
+// handed back to go on, a question that waits is the user's to answer, and with none the agent is told in the thread.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { createServer } from 'node:http'
@@ -349,8 +351,64 @@ export default async function browser(t) {
   await t.until(`!document.querySelector('.web-view')`, 'cmd+w from inside the page closed its pane')
   await t.until(() => !pageAt(strictUrl), 'its page closed with its pane')
   for (const server of [app, signIn, refusing, strict]) server.close()
+  await handoff(t)
   if (before) {
     await openRow(t, before)
     await t.until(`document.querySelector('.thread__title')?.textContent === ${JSON.stringify(before)}`, `back to ${before}`)
   }
+}
+
+/** An agent (smoke.sh's recorded one) driving a page as the user minimizes it, takes it over and hands it back. */
+async function handoff(t) {
+  const server = await listen((_req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<title>kept</title><button>Buy</button>') })
+  const url = `http://127.0.0.1:${server.address().port}/`
+  const { id: thread } = await t.call('thread.start', { cwd: home, title: 'driven', model: 'replay/replay' })
+  await openRow(t, 'driven')
+  await t.until(`document.querySelector('.thread__title')?.textContent === 'driven'`, 'the driven thread open')
+  await t.call('pane.open', { thread, kind: 'browser', params: { url } })
+  await t.until(() => pageAt(url)?.isLoading() === false && pageAt(url).getTitle() === 'kept', 'its page loaded')
+  const { id: contents } = pageAt(url)
+  await pageAt(url).executeJavaScript(`window.kept = 'as it was'; 0`)
+  const same = async (when) => { if (pageAt(url)?.id !== contents || await pageAt(url).executeJavaScript('window.kept') !== 'as it was') t.fail(`another page ${when}`) }
+  const bar = (words) => t.until(`document.querySelector('.browser-frame .browser-hand')?.textContent.includes(${JSON.stringify(words)})`, `the bar: ${words}`, 30_000)
+  const info = async () => (await t.call('thread.list')).find((x) => x.id === thread)
+
+  // It waits on a question, the page still its own: the bar has the question. Minimized, the page lives on, still its pane's.
+  await t.call('thread.send', { thread, text: 'Drive the kept page' })
+  await bar('Anything to change on the page first?')
+  await t.click('button[aria-label="Minimize the browser"]')
+  await t.until(`!document.querySelector('.browser-frame') && document.querySelector('.dock .browser-mini')?.textContent.includes('The agent is waiting for you')`, 'the card over the composer')
+  await t.check(`document.activeElement?.getAttribute('aria-label') === 'Expand the browser'`, 'the card without the keyboard')
+  if (!(await info()).panes.some((p) => p.kind === 'browser')) t.fail('the pane minimized is closed')
+  await same('minimized')
+  await t.click('.browser-mini button[aria-label="Expand the browser"]')
+  await bar('The agent is waiting for you')
+  await same('expanded')
+  // Taken over from the card, it's back in its pane.
+  await t.click('button[aria-label="Minimize the browser"]')
+  await t.until(`Boolean(document.querySelector('.browser-mini'))`, 'the card again')
+  await t.click('.browser-mini button', 'Take over')
+  await bar('You’re driving')
+  await same('taken over')
+  // To go on, its question is the user's to answer: they're taken to it, and nothing's said for them.
+  await t.click('.browser-hand button', 'Hand back and continue')
+  await bar('You handed the page back')
+  await t.until(`document.activeElement?.matches('.dock .composer textarea')`, 'the keyboard where the question is answered')
+  if ((await info()).status.state !== 'blocked') t.fail('the question answered for the user')
+  await t.click('.thread .ask .ask-option')
+  // At work in the page: framed. Taken over, it's refused it, and ends its turn.
+  await t.until(`Boolean(document.querySelector('.browser-stage.is-framed'))`, 'the page framed as the agent drives it', 30_000)
+  await t.click('.web-view__controls [data-control="take"]')
+  await bar('You’re driving')
+  await t.until(async () => (await info()).status.state === 'done', 'the agent done without the page', 30_000)
+  // Nothing waits: told to go on in the thread, what's typed there left as it is.
+  await t.type('.dock .composer textarea', 'half a thought')
+  await t.click('.browser-hand button', 'Hand back and continue')
+  await t.until(`[...document.querySelectorAll('.thread__scroll *')].some((el) => !el.children.length && el.textContent === 'Go on')`, 'Go on, in the thread')
+  await t.until(`document.body.textContent.includes('Went on with the page.')`, 'the agent went on', 30_000)
+  await bar('No one is driving')
+  await t.check(`document.querySelector('.dock .composer textarea').value === 'half a thought'`, 'the draft lost')
+  await same('handed back')
+  await t.type('.dock .composer textarea', '')
+  server.close()
 }

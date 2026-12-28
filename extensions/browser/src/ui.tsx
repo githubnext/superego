@@ -25,47 +25,54 @@
 // composer or copy the selector of.
 //
 // A page the agent opened (the pane's `by`) beyond this computer and its network waits for the user: its address in
-// full, and Open page (AgentPage). It's the agent's to choose and could carry what it read, so loading it unasked would
-// send that out. A dev server here or near loads at once. While the agent asks whether it may use that site (its
-// browser tools, the thread's question: site-ask.tsx), the gate is that question: allowed, the page loads.
+// full, and Open page, in the bar under it. It's the agent's to choose and could carry what it read, so loading it
+// unasked would send that out. A dev server here or near loads at once. While the agent asks whether it may use that site
+// (its browser tools, the thread's question: site-ask.tsx), the bar is that question: allowed, the page loads.
 //
-// While the agent uses the page (its browser_ tools, daemon.ts), a bar under the toolbar says so, with Take over and
-// Stop (DrivingBar), and the address can't be edited; a pointer in the page shows where it acts. A click or key in the
-// page takes it over too; then the bar says the user has it, with Hand back (a message to the thread hands it back as
-// well). Its calls show in the transcript as rows with stills, and past three in a run as a filmstrip (steps.tsx).
+// Who has the page (hand.tsx): while the agent drives it (its browser_ tools, daemon.ts) it's framed in the accent, with
+// the app's own Take over and Stop over it (WebView's `drivingControls`), and the address can't be edited; a pointer in
+// the page shows where it acts. A click or key in the page takes it over too. Otherwise a bar under the page says who
+// has it and what the user can do: hand it back (a message to the thread does as well), tell the agent to go on, answer
+// what it asks. Minimized, the page lives on in a card over the composer. Its calls show in the transcript as rows with
+// stills, and past three in a run as a filmstrip (steps.tsx).
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { askText, call, siteName, Chip, defineAction, defineUiExtension, factsOf, has, hasWebViews, HeaderChip, PaneHeader, PaneNote, PaneMessage, useApp, useDispatch, usePaneMention, useTabGlyph, thisComputer, keyLabel, ThreadBadge, ThreadMenuItem, useMachines, useThreads, WebView, type Driving, type OpenAnswer, type OpenAsk, type PageDialog, type PaneProps, type PermissionAsk, type SlotProps, type WebViewEvent, type WebViewHandle } from '@superegotools/app/ui'
+import { askText, call, siteName, Chip, defineAction, defineUiExtension, factsOf, has, hasWebViews, HeaderChip, PaneHeader, PaneItem, PaneNote, PANE_PRIORITY, PaneMessage, useApp, useDispatch, useMinimizedPanes, useNarrow, usePaneMention, useTabGlyph, thisComputer, keyLabel, ThreadBadge, ThreadMenuItem, useMachines, useThreads, WebView, type OpenAnswer, type OpenAsk, type PageDialog, type PaneProps, type PermissionAsk, type SlotProps, type WebViewEvent, type WebViewHandle } from '@superegotools/app/ui'
 import type { Pane } from '@superegotools/protocol'
-import { CursorClickIcon, Button, GlobeIcon, XIcon } from '@superegotools/ui'
+import { ArrowsInSimpleIcon, CursorClickIcon, Button, GlobeIcon, IconButton, XIcon } from '@superegotools/ui'
 import './styles.css'
 import { about, BROWSER, DRIVING, MENTION, mentionTitle, type BrowserParams, type DrivingFact, type Viewport } from './shared.ts'
 import { fit, isViewport, viewportText, type Fit } from './viewport.ts'
 import { PickedCard, usePicking } from './pick.tsx'
 import { readElement, type SentElement } from './element.ts'
-import { DrivingBar, registerSteps } from './steps.tsx'
-import { SiteAskGate, useBrowserAsks, useSiteAsks } from './site-ask.tsx'
+import { registerSteps } from './steps.tsx'
+import { gateOf, HandBar, minimize, MinimizedPages, usePageControl } from './hand.tsx'
+import { useBrowserAsks } from './site-ask.tsx'
 import { PageDialogSheet } from './page-dialog.tsx'
-import { asksFirst, DEFAULT_SEARCH_ENGINE, SEARCH_ENGINE, SEARCH_ENGINES, webAddress, type Destination } from './address.ts'
+import { DEFAULT_SEARCH_ENGINE, SEARCH_ENGINE, SEARCH_ENGINES, webAddress, type Destination } from './address.ts'
 import { BrowserToolbar, PICK, Spinner, useShownLoad } from './toolbar.tsx'
 
 const params = (pane: Pane) => (pane.params ?? {}) as BrowserParams
-/** The page the thread's agent uses where no window shows it, as its facts say; none while a window shows it. */
-const unseenOf = (thread: SlotProps['header.chips']['thread']) => {
+/**
+ * The page the thread's agent uses where no window shows it, as its facts say; none while a window shows it, or its card
+ * here does (minimized, hand.tsx).
+ */
+function useUnseen({ machine, thread }: SlotProps['header.chips']) {
+  const minimized = useMinimizedPanes(machine.id, thread.id)
   const fact = factsOf<Record<string, DrivingFact>>(thread, about)?.[DRIVING]
-  return fact?.unseen ? fact : undefined
+  return fact?.unseen && !minimized.includes(fact.pane) ? fact : undefined
 }
 
 /**
  * The thread's header, while its agent uses a page no window shows (none is open there, or none draws its pane): it
  * says so, and where. The user can't take over a page they can't see: showing it (Show, on this computer; its thread
- * opened from the menu bar where no window is open) brings it into a window, with its driving bar and Take over.
+ * opened from the menu bar where no window is open) brings it into a window, with its controls.
  */
 function UnseenChip({ machine, thread }: SlotProps['header.chips']) {
   const dispatch = useDispatch()
   const machines = useMachines()
   // Show failing: said in the chip (its words and title) until it's tried again.
   const [failed, setFailed] = useState<string>()
-  const fact = unseenOf(thread)
+  const fact = useUnseen({ machine, thread })
   if (!fact) return null
   const here = hasWebViews() && machines.find((m) => !m.remote)?.machine?.hostname
   const onThisComputer = Boolean(here && here.toLowerCase() === fact.host.toLowerCase())
@@ -85,8 +92,8 @@ function UnseenChip({ machine, thread }: SlotProps['header.chips']) {
 }
 
 /** The thread's row, while its agent uses a page no window shows. */
-function UnseenMark({ thread }: SlotProps['thread.badge']) {
-  const fact = unseenOf(thread)
+function UnseenMark({ machine, thread }: SlotProps['thread.badge']) {
+  const fact = useUnseen({ machine, thread })
   if (!fact) return null
   return (
     <ThreadBadge label={`The agent is using a page no window shows, on ${fact.host}`}>
@@ -110,6 +117,8 @@ export default defineUiExtension({
     // A page the agent uses where no window shows it: said in the thread's header (with Show) and on its row.
     superego.slot('header.chips', UnseenChip)
     superego.slot('thread.badge', UnseenMark)
+    // Its pages minimized in this window, nearest the composer.
+    superego.slot('composer.above', MinimizedPages, { order: 250 })
     // `@browser:` offers the thread's pages; a sent one links to its pane, brought to the front while it's open.
     superego.composer.mention({
       kind: MENTION, title: 'Pages', icon: GlobeIcon,
@@ -173,51 +182,23 @@ type Target = { src: string; partition: 'browser' | 'artifact'; revision?: strin
 /** What a page did that its pane tells of, until it's dismissed: a file it saved, something it was refused. */
 type Notice = { text: string; path?: string }
 
-function BrowserPane(props: PaneProps) {
-  const { url: given } = params(props.pane)
-  usePaneMention({ kind: MENTION, id: props.pane.id, title: mentionTitle(params(props.pane)) })
-  const url = given === undefined ? undefined : webAddress(given)
-  return props.pane.by === 'agent' && url && asksFirst(url) ? <AgentPage {...props} url={url} /> : <BrowserPage {...props} />
-}
-
-/** A page the agent opened, beyond this computer: where it goes, all of it, until the user says to load it. */
-function AgentPage({ machine, thread, pane, url }: PaneProps & { url: string }) {
-  const dispatch = useDispatch()
-  const [error, setError] = useState<string>()
-  // As it is: the user's from then (`by` goes), and it loads.
-  const open = () => dispatch('pane.update', { thread: thread.id, pane: pane.id, params: pane.params }, { machine: machine.id, source: 'browser' })
-    .then(() => setError(undefined), (e: Error) => { console.error(`Opening ${url}:`, e); setError(e.message) })
-  const host = URL.parse(url)?.host ?? url
-  // The agent asks whether it may use this site: answered here, it loads once allowed.
-  const ask = useSiteAsks(machine, thread.id).find((a) => a.pane === pane.id && !a.files)
-  return (
-    <div className="browser-frame">
-      <div className="browser-agent-page" role="group" aria-label={`The agent opened a page on ${host}`}>
-        <GlobeIcon size={24} aria-hidden />
-        <p>The agent opened a page on <strong>{host}</strong></p>
-        <code className="browser-agent-page__url superego-selectable">{url}</code>
-        {ask
-          ? <SiteAskGate machine={machine} ask={ask} />
-          : <Button variant="primary" onClick={() => void open()}>Open page</Button>}
-        {error && <p className="browser-agent-page__error superego-selectable" role="alert">{error}</p>}
-      </div>
-    </div>
-  )
-}
-
-function BrowserPage({ machine, thread, pane }: PaneProps) {
+function BrowserPane({ machine, thread, pane }: PaneProps) {
   const { url: given, path, thread: other, viewport: asked } = params(pane)
+  usePaneMention({ kind: MENTION, id: pane.id, title: mentionTitle(params(pane)) })
   // Whose folder serves an HTML file: this thread's, or another's on its machine (a lane's worktree, beside its lead).
   const folder = typeof other === 'string' && other ? other : thread.id
   const viewport = isViewport(asked) ? asked : undefined
   const url = given === undefined ? undefined : webAddress(given)
-  const forwarded = useForwarded(machine, url)
+  // Not loaded until the user says so: where it would go.
+  const gate = gateOf(pane)
+  const forwarded = useForwarded(machine, gate ? undefined : url)
   // Looked at again as the thread whose folder it is moves on: it's the one that rewrites the file.
   const owner = useThreads(machine.id)?.find((t) => t.id === folder)
   const { revision, error: revisionError } = useRevision(machine.id, folder, (owner ?? thread).activeAt, path)
   const artifact = path === undefined ? undefined : window.superego.artifactUrl?.(machine.id, folder, path)
   const target: Target =
-    given !== undefined ? (!url ? { message: `Not a web address: ${given}` } : forwarded?.for !== url ? undefined : forwarded.error ? { message: forwarded.error } : { src: forwarded.at!, partition: 'browser' })
+    gate ? undefined
+    : given !== undefined ? (!url ? { message: `Not a web address: ${given}` } : forwarded?.for !== url ? undefined : forwarded.error ? { message: forwarded.error } : { src: forwarded.at!, partition: 'browser' })
     : path !== undefined ? (artifact ? { src: artifact, partition: 'artifact', revision } : { message: "HTML files aren't shown here." })
     : undefined
 
@@ -236,10 +217,9 @@ function BrowserPage({ machine, thread, pane }: PaneProps) {
   const loading = Boolean(starting) || Boolean(state?.loading)
   const shown = useShownLoad(loading)
   const busy = shown !== undefined && loading
-  // Who's using the page as the agent drives it: the agent (its pointer on the tab), or the user who took it over.
-  const [driving, setDriving] = useState<Driving | null>(null)
-  const agentHas = driving?.by === 'agent'
-  useTabGlyph(busy ? <Spinner /> : agentHas ? <CursorClickIcon size={14} className="browser-tab-driven" aria-label="The agent is using this page" /> : null, busy ? 'busy' : String(agentHas))
+  const page = usePageControl({ machine, thread, pane })
+  const { control, framed } = page
+  useTabGlyph(busy ? <Spinner /> : framed ? <CursorClickIcon size={14} className="browser-tab-driven" aria-label="The agent is using this page" /> : null, busy ? 'busy' : String(framed))
   const [notice, setNotice] = useState<Notice>()
   const [keyboard, setKeyboard] = useState<'held' | 'releasable'>()
   const [waiting, setWaiting] = useState(false)
@@ -261,7 +241,6 @@ function BrowserPage({ machine, thread, pane }: PaneProps) {
       setState(event.state)
       if (event.state.loading) setStarting(0)
     }
-    if (event.type === 'driving') setDriving(event.driving)
     if (event.type === 'download' && event.state !== 'progressing') {
       setNotice(event.state === 'completed' ? { text: `Saved ${event.name} to Downloads`, path: event.path } : { text: `${event.name} wasn't saved (${event.state})` })
     }
@@ -287,14 +266,14 @@ function BrowserPage({ machine, thread, pane }: PaneProps) {
   /** Where the page is, as the address bar says it: a web page's address (from its machine), or a file's path. */
   const current = state?.url || src
   const addressOf = (at: string) => url && src ? fromMachine(url, src, at) : artifact && path !== undefined ? fileAt(machine.id, folder, at) ?? at : at
-  const address = !current ? '' : addressOf(current)
+  const address = !current ? gate ?? '' : addressOf(current)
   const where = url && src && src !== url && current?.startsWith(new URL(src).origin)
     ? `${machine.label}${new URL(src).port !== new URL(url).port ? `, here at ${new URL(src).host}` : ''}` : undefined
 
   const go = (to: Destination) => {
     focusPage.current = true
     // Where the pane points already (the page has moved on since, or the user wants it again): loaded there.
-    if (('url' in to && to.url === url) || ('path' in to && to.path === path)) {
+    if (!gate && (('url' in to && to.url === url) || ('path' in to && to.path === path))) {
       focusPage.current = false
       if (src) {
         begin()
@@ -326,6 +305,13 @@ function BrowserPage({ machine, thread, pane }: PaneProps) {
     view.current?.stop()
   }
   const native = hasWebViews()
+  const narrow = useNarrow()
+  const onStop = () => page.stop().catch((error: Error) => {
+    console.error('Stopping the agent:', error)
+    setNotice({ text: error.message })
+  })
+  /** The pane keeps the keyboard, its page not in it: Return passes it there. */
+  const focusBox = () => frame.current?.querySelector<HTMLElement>('.web-view')?.focus({ preventScroll: true })
   // Selecting an element: in a view of its own, any page; framed, only one of this window's origin (a frame's page of
   // another can't be reached into, nor can an HTML file's, which has no origin).
   const picking = usePicking(view, frame, (text) => setNotice({ text }))
@@ -343,22 +329,25 @@ function BrowserPage({ machine, thread, pane }: PaneProps) {
   const pickingNow = picking.picking
   useEffect(() => { if (pickingNow) picking.cancel() }, [current, src])
   return (
-    <div ref={frame} className="browser-frame" aria-busy={busy}
+    <div ref={frame} className={`browser-frame ${native || !narrow ? 'is-inset' : ''}`} aria-busy={busy}
       onKeyDown={(event) => { if (event.key === 'Escape' && picking.picking && !event.defaultPrevented) { event.preventDefault(); picking.cancel() } }}>
-      {keyboard && <PaneHeader keyboard>
+      {(keyboard || native) && <PaneHeader keyboard={Boolean(keyboard)}>
         {keyboard === 'releasable' && <PaneNote>{keyLabel('shift+escape')}<span className="browser-release"> to release</span></PaneNote>}
+        {/* Where its page lives on meanwhile: framed, it would be loaded again. */}
+        {native && (
+          <PaneItem label="Minimize the browser" icon={ArrowsInSimpleIcon} priority={PANE_PRIORITY.maximize} className="browser-minimize">
+            <IconButton label="Minimize the browser" variant="ghost" onClick={(event) => {
+              // Not the column's too, which takes the focus on a click that leaves it elsewhere (from the header's ···): that brings it back.
+              event.stopPropagation()
+              minimize({ machine, thread, pane })
+            }}><ArrowsInSimpleIcon size={13} aria-hidden /></IconButton>
+          </PaneItem>
+        )}
       </PaneHeader>}
       <BrowserToolbar view={view} frame={frame} native={native} history={state} loading={loading} shown={shown}
         progress={state?.loading ? state.progress : undefined} busy={busy} src={src} current={current} address={address} where={where} web={Boolean(url)}
-        blank={blank} agentHas={agentHas} revisionError={revisionError} waiting={waiting} picking={picking} pickable={pickable} framedAway={framedAway}
+        blank={blank} agentHas={page.kept?.driving?.by === 'agent'} allowed={control.access === 'allowed' ? control.site : undefined} revisionError={revisionError} waiting={waiting} picking={picking} pickable={pickable} framedAway={framedAway}
         viewport={viewport} scale={fitted?.scale ?? 1} begin={begin} stop={stop} go={go} resize={resize} />
-      {driving && (
-        <DrivingBar driving={driving} onTake={() => view.current?.drive('take')} onHandBack={() => view.current?.drive('handBack')}
-          onStop={() => dispatch('thread.stop', { thread: thread.id }, { machine: machine.id, source: 'browser' }).catch((error: Error) => {
-            console.error('Stopping the agent:', error)
-            setNotice({ text: error.message })
-          })} />
-      )}
       {state?.ask && <Ask ask={state.ask} answer={(allow) => view.current?.answer(allow)} />}
       {state?.open && <OpenBar ask={state.open} answer={(answer) => view.current?.answerOpen(answer)} />}
       {notice && (
@@ -368,13 +357,15 @@ function BrowserPage({ machine, thread, pane }: PaneProps) {
           <button type="button" aria-label="Dismiss" onClick={() => setNotice(undefined)}><XIcon size={11} aria-hidden /></button>
         </div>
       )}
-      <div ref={stage} className={`browser-stage ${fitted ? 'is-sized' : ''}`}>
+      <div ref={stage} className={`browser-stage ${fitted ? 'is-sized' : ''} ${framed ? 'is-framed' : ''}`}>
         {target && 'src' in target
           ? <div className="browser-page" style={fitted && pageStyle(fitted, viewport!)}>
               <WebView releaseOnShiftEscape ref={view} src={target.src} partition={target.partition} revision={target.revision} title={url ?? path ?? 'Browser'}
                 sandbox={target.partition === 'browser' ? 'allow-scripts allow-same-origin allow-forms allow-popups' : 'allow-scripts allow-forms allow-popups'}
-                onEvent={onEvent} onOpenWindow={openWindow} onWaiting={setWaiting} sized={Boolean(fitted)} />
+                onEvent={onEvent} onOpenWindow={openWindow} onWaiting={setWaiting} sized={Boolean(fitted)}
+                drivingControls={control.mode === 'driving' ? { onStop } : undefined} />
             </div>
+          : gate ? <div className="browser-gate"><GlobeIcon size={24} aria-hidden /><code className="superego-selectable">{gate}</code></div>
           : !blank && <PaneMessage>{target?.message ?? 'Loading…'}</PaneMessage>}
         {state?.dialog && target && 'src' in target && (
           <PageDialogSheet key={state.dialog.id} dialog={state.dialog} answer={(answer) => view.current?.answerDialog(state.dialog!.id, answer)} />
@@ -383,6 +374,10 @@ function BrowserPage({ machine, thread, pane }: PaneProps) {
       {picking.selection && (
         <PickedCard selection={picking.selection} address={addressOf(picking.selection.picked.url)} where={{ machine: machine.id, thread: thread.id }}
           onDone={picking.dismiss} onError={(text) => setNotice({ text })} />
+      )}
+      {/* Not where there's nothing to have: a blank page, or one framed here, which the agent doesn't use. */}
+      {!framed && (gate || control.unknown || control.mode !== 'idle' || (native && !blank)) && (
+        <HandBar page={page} gate={gate} status={thread.status} leave={focusBox} take={() => { page.kept?.drive('take'); focusBox() }} />
       )}
     </div>
   )

@@ -1,35 +1,17 @@
-// What the user sees of the agent using a Browser pane's page, beside the page itself (its pointer, overlay.ts): the
-// bar over the page while it does (DrivingBar), and its steps in the transcript. Each step is a row like every other
-// tool's (`Clicked button "Continue"`, with a crop of the element as it was; `Read the page · 58 elements`, opening to
+// The agent's steps on a Browser pane's page, in the transcript (beside the page: its pointer, overlay.ts, and who has
+// it, hand.tsx). Each step is a row like every other tool's (`Clicked button "Continue"`, with a crop of the element as it was; `Read the page · 58 elements`, opening to
 // what it read; a screenshot shown inline), kept out of the run's fold; a run of more than three becomes a filmstrip of
 // the page after each step (Filmstrip), its rows a click away.
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { ImageFrame, Lightbox, Output, ToolSteps, useImageSource, type Driving, type ImageItem, type MachineEntry, type ToolCallProps, type ToolGroupProps, type ToolRow, type ToolRowCall, type UiApi } from '@superegotools/app/ui'
+import { ImageFrame, Lightbox, Output, ToolSteps, useImageSource, type ImageItem, type MachineEntry, type ToolCallProps, type ToolGroupProps, type ToolRow, type ToolRowCall, type UiApi } from '@superegotools/app/ui'
 import {
-  ArrowsDownUpIcon, Button, CameraIcon, CaretRightIcon, ChatTextIcon, ClockIcon, CodeIcon, CursorClickIcon, CursorIcon, GlobeIcon, HandIcon,
-  KeyboardIcon, ListBulletsIcon, ListChecksIcon, PulseIcon, StopIcon, TerminalIcon, UploadSimpleIcon, XIcon,
+  ArrowsDownUpIcon, CameraIcon, CaretRightIcon, ChatTextIcon, ClockIcon, CodeIcon, CursorClickIcon, CursorIcon, GlobeIcon,
+  KeyboardIcon, ListBulletsIcon, ListChecksIcon, PulseIcon, TerminalIcon, UploadSimpleIcon, XIcon,
 } from '@superegotools/ui'
 import { TOOLS, type StepDetails, type StepImage } from './shared.ts'
 
 /** How many steps a run shows as rows before they become a filmstrip. */
 export const STRIP_AFTER = 3
-
-/** Over the page while the agent uses it (or the user took it over): who has it, and what they can do. */
-export function DrivingBar({ driving, onTake, onHandBack, onStop }: { driving: Driving; onTake(): void; onHandBack(): void; onStop(): void }) {
-  const agent = driving.by === 'agent'
-  return (
-    <div className={`browser-driving ${agent ? 'is-agent' : 'is-user'}`} role="status">
-      <span className="browser-driving__dot" aria-hidden />
-      <span className="browser-driving__text">{agent ? 'Agent is using this page' : 'You have the page'}</span>
-      {agent
-        ? <>
-            <Button className="browser-driving__take" onClick={onTake}><HandIcon size={13} aria-hidden />Take over</Button>
-            <Button variant="ghost" className="browser-driving__stop" onClick={onStop}><StopIcon size={12} weight="fill" aria-hidden />Stop</Button>
-          </>
-        : <Button onClick={onHandBack}>Hand back</Button>}
-    </div>
-  )
-}
 
 const detailsOf = (call: { result?: { details?: unknown }; live?: { details?: unknown } }) => (call.result?.details ?? call.live?.details) as StepDetails | undefined
 const arg = (call: ToolRowCall, key: string) => call.call.arguments[key]

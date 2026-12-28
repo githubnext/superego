@@ -1,6 +1,6 @@
 /* A page in a pane: the page (the app's WebView) fills the column under its header; what it asks for, and what it did
    (a file saved, something refused), show above it until answered or dismissed. */
-.browser-frame { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.browser-frame { flex: 1; display: flex; flex-direction: column; min-height: 0; container: browser / inline-size; }
 /* Its toolbar, a browser's at its quietest: of a piece with the pane's tab above it (its tint), with a line where the
    page starts (wide, the page's own edge, below), the page being anyone's colours and its scrolling out of the pane's
    sight. One fixed height, so the page under it never moves as what's in it changes. */
@@ -28,27 +28,22 @@
 .browser-address__text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .browser-address__quiet { color: var(--superego-faint); }
 .browser-where { flex: none; font-size: var(--superego-text-xs); color: var(--superego-muted); }
+/* Whether the agent may use the site: short of room, its shield alone. */
+.browser-address { container: browser-address / inline-size; }
+.browser-allowed { flex: none; display: flex; align-items: center; gap: 3px; margin-left: auto; font-size: var(--superego-text-xs); color: var(--superego-muted); }
+@container browser-address (max-width: 190px) { .browser-allowed > span { display: none; } }
 a.superego-icon-button { text-decoration: none; }
 .browser-notice { flex: none; display: flex; align-items: center; gap: var(--superego-space-2); padding: 4px var(--superego-space-3); border-bottom: 1px solid var(--superego-line); font-size: var(--superego-text-xs); color: var(--superego-muted); }
 .browser-notice > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .browser-notice button { flex: none; display: grid; place-items: center; height: 20px; padding: 0 6px; border: 0; border-radius: 5px; background: none; color: var(--superego-text); font: inherit; cursor: default; }
 .browser-notice button:hover { background: var(--superego-fill); }
-/* A page the agent opened elsewhere, before it loads (ui.tsx's AgentPage): where it goes, in full, and Open page. */
-.browser-agent-page {
-  margin: auto; max-width: 480px; padding: var(--superego-space-5); display: flex; flex-direction: column; align-items: center; gap: var(--superego-space-2);
-  text-align: center; color: var(--superego-muted); font-size: var(--superego-text-ui);
+/* A page the agent opened elsewhere, before it loads: where it goes, in full. */
+.browser-gate {
+  flex: 1; min-height: 0; box-sizing: border-box; padding: var(--superego-space-5); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  border-radius: var(--page-radius, 0); box-shadow: inset 0 0 0 .5px var(--superego-line); color: var(--superego-faint);
 }
-.browser-agent-page p { margin: 0; }
-.browser-agent-page strong { color: var(--superego-text); font-weight: 500; }
-.browser-agent-page__url {
-  max-width: 100%; max-height: 8lh; overflow: auto; overflow-wrap: anywhere; padding: 6px 10px; border-radius: var(--superego-radius);
-  background: var(--superego-surface); box-shadow: inset 0 0 0 .5px var(--superego-line); font: var(--superego-text-xs) var(--superego-mono); color: var(--superego-text); text-align: left;
-}
-.browser-agent-page > .superego-button { margin-top: var(--superego-space-1); }
-.browser-agent-page__error { color: var(--superego-status-error); font-size: var(--superego-text-sm); }
-.browser-agent-page__question { margin-top: var(--superego-space-2) !important; color: var(--superego-text); font-weight: 600; font-size: var(--superego-text-body); }
-/* Whether the agent may use a site (site-ask.tsx), in a pane's gate: its three answers under the question. */
-.browser-agent-page__answers { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: var(--superego-space-1); }
+.browser-gate svg { flex: none; }
+.browser-gate code { max-width: 100%; max-height: 12lh; overflow: auto; overflow-wrap: anywhere; font: var(--superego-text-sm) var(--superego-mono); color: var(--superego-muted); }
 /* What the page asks for: a line under the toolbar, its question as text and its two answers, until one's chosen. */
 .browser-ask { flex: none; display: flex; align-items: center; gap: var(--superego-space-1); min-height: 32px; padding: 0 var(--superego-space-2) 0 var(--superego-space-3); border-bottom: 1px solid var(--superego-line); font-size: var(--superego-text-sm); }
 .browser-ask > span { flex: 1; min-width: 0; padding: 6px 0; overflow-wrap: anywhere; }
@@ -81,14 +76,17 @@ a.superego-icon-button { text-decoration: none; }
 .browser-size-field[aria-invalid="true"] { box-shadow: 0 0 0 1px var(--superego-status-error); }
 /* Where the page goes: all of it, or (at a size) a box of that size centred on a quiet backdrop, scaled down to fit. */
 .browser-stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-/* Wide, the page is a sheet of its own in the column, on the toolbar's tint, which runs on round it (no line between):
-   inset a little all round, its corners concentric with the column's, all four (a view of its own over the window
-   rounds all or none), its edge a hairline as the column's. Framed (Web access), the frame and its line under it are
-   that sheet. Narrow, the page fills the column, as the device's corners round it. */
-.panes:not(.panes--narrow) .browser-frame { --page-inset: var(--superego-space-1); --page-radius: calc(var(--side-radius) - var(--page-inset)); }
-.panes:not(.panes--narrow) .browser-toolbar { border-bottom-color: transparent; }
-.panes:not(.panes--narrow) .browser-stage:not(.is-sized) { padding: var(--page-inset); background: var(--superego-pane-tab); }
-.panes:not(.panes--narrow) .browser-stage:not(.is-sized) .web-view { border-radius: var(--page-radius); box-shadow: 0 0 0 .5px var(--superego-line); }
+/* The page is a sheet of its own in the column, on the toolbar's tint, which runs on round it (no line between): inset a
+   little all round, its corners concentric with the column's, all four (a view of its own over the window rounds all or
+   none), its edge a hairline as the column's. Framed (Web access), the frame and its line under it are that sheet; on a
+   phone there, the page fills the column, as the device's corners round it. While the agent drives it, the inset is a
+   frame in the accent: kept for it, so it never moves the page. */
+.browser-frame.is-inset { --page-inset: var(--superego-space-1); --page-radius: calc(var(--side-radius) - var(--page-inset)); background: var(--superego-pane-tab); }
+.panes--narrow .browser-frame.is-inset { --side-radius: calc(var(--phone-card-top) - 2px); }
+.is-inset > .browser-toolbar { border-bottom-color: transparent; }
+.is-inset > .browser-stage { border: var(--page-inset) solid transparent; border-radius: var(--side-radius); }
+.is-inset > .browser-stage.is-framed { border-color: var(--superego-accent); }
+.is-inset > .browser-stage:not(.is-sized) .web-view { border-radius: var(--page-radius); box-shadow: 0 0 0 .5px var(--superego-line); }
 .browser-page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .browser-stage.is-sized { background: var(--superego-chrome); }
 .browser-stage.is-sized > .browser-page { position: absolute; transform-origin: 0 0; box-shadow: 0 0 0 1px var(--superego-line); }
@@ -108,20 +106,81 @@ a.superego-icon-button { text-decoration: none; }
 .browser-picked .superego-icon-button { flex: none; color: var(--superego-muted); }
 .browser-picked .superego-icon-button:hover { color: var(--superego-text); }
 .browser-picked .superego-button--primary { flex: none; }
-/* The agent using the page (steps.tsx's DrivingBar): a line under the toolbar, tinted in the accent while the agent has
-   it, its dot breathing; plain while the user has it, with Hand back. */
-.browser-driving {
-  flex: none; display: flex; align-items: center; gap: var(--superego-space-2); min-height: 34px; box-sizing: border-box;
-  padding: 0 var(--superego-space-2) 0 var(--superego-space-3); border-bottom: 1px solid var(--superego-line); font-size: var(--superego-text-sm);
+/* Minimize, in the pane's header: beside its maximize and close. */
+.browser-minimize { order: 1; }
+.panes__tab:has(.browser-minimize) .panes__fill ~ * { order: 2; }
+.browser-minimize .superego-icon-button { width: 22px; height: 22px; min-height: 22px; }
+.app.is-narrow .browser-minimize .superego-icon-button { width: 34px; height: 34px; }
+/* Who has the page, and what the user can do (hand.tsx), a sheet of its own under the page's: amber while the agent waits
+   for the user, the text's colour while they have the page, else quiet. */
+.browser-hand {
+  --hand-bg: color-mix(in srgb, var(--superego-text) 6%, var(--superego-pane-tab)); --hand-text: var(--superego-text); --hand-line: var(--superego-muted);
+  flex: none; display: flex; align-items: center; gap: 11px; min-height: 58px; box-sizing: border-box; margin: 1px 4px 4px; padding: 8px 10px 8px 13px;
+  border-radius: 10px; background: var(--hand-bg); color: var(--hand-text); font-size: var(--superego-text-ui);
+  animation: browser-hand-in .26s cubic-bezier(.2, .8, .2, 1);
 }
-.browser-driving.is-agent { background: color-mix(in srgb, var(--superego-accent) 9%, var(--superego-pane-tab)); }
-.browser-driving__dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--superego-muted); }
-.browser-driving.is-agent .browser-driving__dot { background: var(--superego-accent); animation: browser-driving-dot 1.6s ease-in-out infinite; }
-@keyframes browser-driving-dot { 50% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--superego-accent) 25%, transparent); } }
-@media (prefers-reduced-motion: reduce) { .browser-driving.is-agent .browser-driving__dot { animation: none; } }
-.browser-driving__text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.browser-driving .superego-button { flex: none; gap: 5px; }
-.browser-driving__stop { color: var(--superego-muted); }
+.browser-hand > svg { flex: none; }
+.is-waits:is(.browser-hand, .browser-mini) {
+  --hand-bg: color-mix(in srgb, var(--superego-status-blocked) 21%, var(--superego-bg)); --hand-text: color-mix(in srgb, var(--superego-status-blocked-text) 45%, var(--superego-text)); --hand-line: var(--hand-text);
+}
+.browser-hand.is-you { --hand-bg: var(--superego-text); --hand-text: var(--superego-bg); --hand-line: var(--superego-bg); }
+.browser-hand__words { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; color: var(--hand-line); }
+.browser-hand__words b { display: flex; align-items: center; gap: 6px; font-size: calc(14px * var(--superego-text-scale)); font-weight: 600; color: var(--hand-text); overflow-wrap: anywhere; }
+.browser-hand__words svg { flex: none; }
+/* The agent's question, or files to upload, in full if they're few: longer, they scroll. */
+.browser-hand__line { max-height: 4lh; overflow-y: auto; overflow-wrap: anywhere; white-space: pre-line; }
+.browser-hand__error { overflow-wrap: anywhere; font-weight: 500; }
+.browser-hand__acts { flex: none; display: flex; flex-wrap: wrap; gap: 4px; }
+.browser-hand__acts .superego-button { min-height: 26px; }
+/* On a colour of its own, a button is white (or, on the text's, its ground's), and a quiet one has the words' colour. */
+.is-waits .browser-hand__acts .superego-button--default { background: #fff; color: #262628; box-shadow: none; }
+.is-you .browser-hand__acts .superego-button--default { background: var(--superego-bg); color: var(--superego-text); box-shadow: none; }
+.browser-hand__acts .superego-button--ghost { color: inherit; }
+.browser-hand__acts .superego-button:is(.superego-button--default, .superego-button--ghost):hover:not(:disabled) { background: color-mix(in srgb, currentColor 12%, var(--act-bg, transparent)); }
+.is-waits .browser-hand__acts .superego-button--default { --act-bg: #fff; }
+.is-you .browser-hand__acts .superego-button--default { --act-bg: var(--superego-bg); }
+.browser-hand:not(.is-waits, .is-you) .superego-button--default, .browser-mini:not(.is-waits) .superego-button--default { --act-bg: var(--superego-control); }
+.browser-hand.is-you .superego-button:focus-visible { outline-color: currentColor; }
+@keyframes browser-hand-in { from { opacity: 0; clip-path: inset(9px 28% round 24px); } to { clip-path: inset(0 round 10px); } }
+@container browser (max-width: 600px) {
+  .browser-hand { flex-wrap: wrap; row-gap: 8px; }
+  .browser-hand__words { flex-basis: calc(100% - 40px); }
+  .browser-hand .browser-hand__acts { flex: 1 0 100%; padding-left: 29px; }
+}
+/* A minimized page's card over the composer (hand.tsx): a picture of it while the agent has it, who has it, what to do. */
+.browser-minis { container: browser-minis / inline-size; display: flex; flex-direction: column; gap: 8px; }
+.dock:has(.dock__join) .browser-minis { margin-bottom: 8px; }
+.browser-mini {
+  --hand-text: var(--superego-text); --hand-line: var(--superego-muted);
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 13px; padding: 7px; border-radius: 14px;
+  background: var(--hand-bg, var(--superego-surface)); color: var(--hand-text); font-size: var(--superego-text-ui);
+  animation: browser-mini-in .24s cubic-bezier(.2, .8, .2, 1);
+}
+.browser-mini.is-agent b { color: var(--superego-link); }
+.browser-mini__shot { display: grid; place-items: center; width: 176px; height: 110px; padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: color-mix(in srgb, var(--hand-text) 6%, transparent); color: var(--hand-line); }
+.browser-mini.is-agent .browser-mini__shot.browser-mini__shot { box-shadow: 0 0 0 2.5px var(--superego-accent); }
+.browser-mini__shot:has(img) { box-shadow: 0 0 0 1px var(--superego-line); }
+.browser-mini__shot img { width: 100%; height: 100%; object-fit: cover; object-position: top left; }
+.browser-mini.has-acts .browser-mini__shot { grid-row: span 2; }
+.browser-mini.has-acts .browser-hand__words { align-self: end; }
+.browser-mini .browser-hand__acts { grid-column: 2; align-self: start; margin-top: 9px; }
+.browser-mini .browser-mini__expand { align-self: flex-start; color: inherit; }
+.browser-mini.is-slim { display: flex; gap: 8px; padding: 6px 7px 6px 12px; color: var(--superego-muted); }
+.browser-mini.is-slim > svg { flex: none; }
+.browser-mini.is-slim .browser-mini__expand { align-self: center; }
+.browser-mini__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@keyframes browser-mini-in { from { opacity: 0; transform: translateY(10px); } }
+@container browser-minis (max-width: 480px) {
+  .browser-mini__shot { width: 96px; height: 72px; }
+  .browser-mini.has-acts .browser-mini__shot { grid-row: auto; }
+  .browser-mini.has-acts .browser-hand__words { align-self: center; }
+  .browser-mini .browser-hand__acts { grid-column: 1 / -1; }
+}
+/* In a narrow window, for a finger. */
+.is-narrow:is(.browser-hand, .browser-mini) .browser-hand__acts { padding-left: 0; }
+.is-narrow:is(.browser-hand, .browser-mini) .browser-hand__acts .superego-button { min-height: 34px; padding-inline: 14px; }
+.browser-mini.is-narrow .browser-mini__expand { width: 34px; height: 34px; }
+@media (prefers-reduced-motion: reduce) { .browser-hand, .browser-mini { animation: none; } }
 /* Not editable while the agent has the page. */
 .browser-address[aria-disabled] { cursor: default; }
 .browser-tab-driven { color: var(--superego-accent); }

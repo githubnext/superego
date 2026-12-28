@@ -2,7 +2,7 @@
 // Select element; the page's size; Open in browser; and the page's load, as a line along its foot.
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { keyLabel, PaneItem, PaneToolbar, useAppSetting, useShortcut, type WebViewHandle } from '@superegotools/app/ui'
-import { autoFocusOnOpen, ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, ArrowsOutLineHorizontalIcon, ArrowSquareOutIcon, CursorClickIcon, DeviceMobileIcon, DeviceTabletIcon, Glyph, GlobeIcon, IconButton, LaptopIcon, Menu, ResizeIcon, XIcon } from '@superegotools/ui'
+import { autoFocusOnOpen, ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, ArrowsOutLineHorizontalIcon, ArrowSquareOutIcon, CursorClickIcon, DeviceMobileIcon, DeviceTabletIcon, Glyph, GlobeIcon, IconButton, LaptopIcon, Menu, ResizeIcon, ShieldCheckIcon, XIcon } from '@superegotools/ui'
 import type { Viewport } from './shared.ts'
 import { parseViewport, PRESETS, presetOf, viewportText } from './viewport.ts'
 import { PickButton, type usePicking } from './pick.tsx'
@@ -35,6 +35,8 @@ type ToolbarProps = {
   web: boolean
   blank: boolean
   agentHas: boolean
+  /** The site the agent may use here, where that's known. */
+  allowed: string | undefined
   revisionError: string | undefined
   /** Whether the pane has the keyboard and its page doesn't. */
   waiting: boolean
@@ -85,6 +87,7 @@ export function BrowserToolbar(props: ToolbarProps) {
             }} />
         : <Address title={where ? `${address} (${where})` : address} parts={props.web ? urlParts(address) : pathParts(address)} busy={busy} onEdit={agentHas ? undefined : () => setEditing(true)}>
             {where && <span className="browser-where">{where}</span>}
+            {props.allowed && <span className="browser-allowed" title={`The agent may use ${props.allowed}`}><ShieldCheckIcon size={13} aria-hidden /><span>Allowed</span></span>}
           </Address>}
       {props.revisionError && <span className="browser-hint" data-keep="0" role="alert" title={props.revisionError}>Won't reload as it changes: {props.revisionError}</span>}
       {picking.picking ? <span className="browser-hint" data-keep="0">↑ parent · esc to cancel</span> : props.waiting && !editing && <ReturnHint />}
@@ -172,7 +175,7 @@ function SizeField({ viewport, onDone }: { viewport: Viewport | undefined; onDon
 
 /**
  * Where the page is, in a quiet pill: what says little (the scheme, `localhost`, a file's folder) faint, the rest as
- * text. A click makes it a field to type in; `children` follow it, inside (where a forwarded page is from).
+ * text. A click makes it a field to type in; `children` follow it, inside (where a forwarded page is from, whether the agent may use its site).
  */
 function Address({ title, parts: [quiet, rest], busy, onEdit, children }: { title: string; parts: [string, string]; busy: boolean; onEdit: (() => void) | undefined; children?: ReactNode }) {
   return (

@@ -90,7 +90,7 @@ export const uploadQuestion = (site: string, files: readonly string[]) => {
 export const askLine = (ask: Pick<SiteAsk, 'site' | 'files'>) => ask.files ? uploadQuestion(ask.site, ask.files) : askQuestion(ask.site)
 
 export const about = {
-  name: 'browser', version: '1.16.0', api: '^5.102', title: 'Browser', group: 'beside', description: 'Web pages and HTML files in a pane, which the agent can read and use.',
+  name: 'browser', version: '1.17.0', api: '^5.104', title: 'Browser', group: 'beside', description: 'Web pages and HTML files in a pane, which the agent can read and use.',
   panes: {
     // An address can carry what's secret (a token in its query): only an HTML file's path is told of an open one.
     // Its page is read and driven by the browser's own tools (the page's rules, the user's takeover), not pane_read.

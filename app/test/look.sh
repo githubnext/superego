@@ -125,7 +125,7 @@
 #   row, its form, its failing run waking the agent), and the phone's sheet; the long case (a long `until`, a long
 #   command and label) on one line each, wide, narrow, on a phone and opened; light and dark.
 # - `browser-drive`: the agent using a Browser pane's page on a dev server: its steps as rows (a crop, a screenshot),
-#   the bar over the page while it holds it, the page taken over by a click, and a run's steps as a filmstrip; then the
+#   the bar under the page as it asks, the page taken over by a click, minimized, and a run's steps as a filmstrip; then the
 #   ask before it uses a site beyond this computer, in the thread with a question of the agent's (on a phone too), a
 #   confirm there it answers, and one the user answers by hand, drawn
 #   in the pane over the page; a page framing another site's (allowed) read and clicked into; last, the page used out of

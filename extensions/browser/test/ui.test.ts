@@ -255,7 +255,7 @@ it('waits for the user before loading a page the agent opened elsewhere: its add
   const asked = await ui.render({ thread: 't1', pane: { id: 'p7', kind: BROWSER, params: { url }, by: 'agent' } })
   expect(asked.find('iframe')).toBeNull()
   expect(asked.text()).toContain('The agent opened a page on evil.example')
-  expect(asked.find('.browser-agent-page__url')?.textContent).toBe(url)
+  expect(asked.find('.browser-gate code')?.textContent).toBe(url)
   // Open page: the pane as it is, the user's now (the daemon drops its `by`), and it loads.
   await asked.click('Open page')
   expect(m.calls).toContainEqual({ method: 'action.run', params: expect.objectContaining({ id: 'pane.update', params: { thread: 't1', pane: 'p7', params: { url } } }) })
@@ -372,7 +372,7 @@ it('starts the line at once when sent somewhere from the pane, before the page s
 })
 
 it('says while the agent uses the page, with Take over and Stop; and while the user has it, Hand back', async () => {
-  const m = fakeMachine({ threads: [testThread({ id: 't1' })], methods: { 'thread.stop': () => ({ returned: [] }) } })
+  const m = fakeMachine({ threads: [testThread({ id: 't1' })], methods: { 'thread.stop': () => ({ returned: [] }), 'browser.handBack': () => ({ next: 'message' }) } })
   ui = await mountUi({ extensions: [browser], machines: [m] })
   globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as never
   let listener: ((event: WebViewEvent) => void) | undefined
@@ -388,25 +388,29 @@ it('says while the agent uses the page, with Take over and Stop; and while the u
   const pane = await ui.render({ thread: 't1', pane: { id: 'p1', kind: BROWSER, params: { url: 'http://localhost:5173/' } } })
   await vi.waitFor(() => expect(listener).toBeTruthy())
   act(() => listener!({ type: 'state', state: { url: 'http://localhost:5173/', title: 'Ledger', loading: false, canGoBack: false, canGoForward: false } }))
-  expect(pane.text()).not.toContain('Agent is using this page')
+  expect(pane.text()).toContain('No one is driving')
   // An address being typed in is left as the agent takes the page.
   await pane.click('button.browser-address')
   await vi.waitFor(() => expect(pane.find('input.browser-address')).toBeTruthy())
   act(() => listener!({ type: 'driving', driving: { by: 'agent' } }))
-  await vi.waitFor(() => expect(pane.text()).toContain('Agent is using this page'))
+  await vi.waitFor(() => expect(pane.text()).toContain('Agent is driving'))
+  // Framed, with the app's own controls in the bar's place.
+  expect(pane.find('.browser-stage')?.classList.contains('is-framed')).toBe(true)
+  expect(pane.find('.browser-hand')).toBeNull()
   await vi.waitFor(() => expect(pane.find('input.browser-address')).toBeFalsy())
   // The address isn't the user's to change meanwhile.
   expect(pane.find('.browser-address')?.getAttribute('aria-disabled')).toBe('true')
   await pane.click('Take over')
   expect(ops).toContainEqual(['drive', 'take'])
-  await pane.click('Stop')
+  await pane.click('Stop the agent')
   await vi.waitFor(() => expect(m.calls).toContainEqual({ method: 'action.run', params: expect.objectContaining({ id: 'thread.stop', params: { thread: 't1' } }) }))
   act(() => listener!({ type: 'driving', driving: { by: 'user' } }))
-  await vi.waitFor(() => expect(pane.text()).toContain('You have the page'))
+  await vi.waitFor(() => expect(pane.text()).toContain('You’re driving'))
+  expect(pane.find('.browser-stage')?.classList.contains('is-framed')).toBe(false)
   await pane.click('Hand back')
-  expect(ops).toContainEqual(['drive', 'handBack'])
+  await vi.waitFor(() => expect(m.calls).toContainEqual({ method: 'action.run', params: expect.objectContaining({ id: 'browser.handBack', params: { thread: 't1', pane: 'p1' } }) }))
   act(() => listener!({ type: 'driving', driving: null }))
-  await vi.waitFor(() => expect(pane.text()).not.toContain('You have the page'))
+  await vi.waitFor(() => expect(pane.text()).toContain('No one is driving'))
 })
 
 it('asks before the page opens a link in an app: Open, Always for this site, Cancel; why it failed; refused for another machine', async () => {

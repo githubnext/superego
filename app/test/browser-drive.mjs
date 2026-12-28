@@ -1,6 +1,6 @@
 // The agent using a Browser pane's page (run by `test/look.sh <dir> browser-drive`): a dev server here (the scene's
 // own: Hamster Farm's seed shop), opened and searched by the agent, its steps as rows; then bought from, read, refused a password, its steps as a
-// filmstrip; meanwhile the bar over the page, the user taking the page over with a click and handing it back. Then a
+// filmstrip; meanwhile the bar under the page, the user taking the page over with a click, minimizing it, and handing it back. Then a
 // site beyond this computer (the docs, served inside the app): the agent asks first, the user allows it, and a confirm
 // there the agent answers; its ask waits in the thread with a question of the agent's. Light and dark, into $SUPEREGO_SHOWCASE_OUT. On the way it checks what only the app can:
 // the agent's typing reaches the page (its search asked the server), its pointer is drawn there and stays while it has
@@ -157,7 +157,7 @@ await openApp({ name: 'browser-drive', timeout: 300_000 }, async (t) => {
   await until(`[...document.querySelectorAll('.step')].some((s) => s.textContent.includes('Typed') && s.querySelector('.browser-crop'))`, "the typing row's crop")
   if (await run(`Boolean(document.querySelector('.browser-strip'))`)) t.fail('three steps drawn as a filmstrip, not rows')
   // The run over, the page is the user's alone again, the agent's pointer gone with it (it stayed until then: drawn).
-  await until(`!document.querySelector('.browser-driving')`, 'the bar gone with the run')
+  await until(`document.querySelector('.browser-hand')?.textContent.includes('No one is driving')`, 'nobody has it after the run')
   for (let i = 0; i < 50 && await viewOf().executeJavaScript(`Boolean(document.querySelector('superego-agent'))`); i++) await new Promise((resolve) => setTimeout(resolve, 50))
   if (await viewOf().executeJavaScript(`Boolean(document.querySelector('superego-agent'))`)) t.fail("the agent's pointer stayed after its run")
   for (const theme of ['light', 'dark']) {
@@ -170,7 +170,7 @@ await openApp({ name: 'browser-drive', timeout: 300_000 }, async (t) => {
   await send(SECOND)
   await until(`document.querySelector('.ask')?.textContent.includes('The Leaderboard needs you signed in')`, 'the question', 60_000)
   if (!(await viewOf().executeJavaScript(`location.pathname`)).startsWith('/leaderboard')) t.fail('the agent didn\'t go to the Leaderboard')
-  await until(`document.querySelector('.browser-driving')?.textContent.includes('Agent is using this page')`, 'the bar')
+  await until(`document.querySelector('.browser-hand')?.textContent.includes('The Leaderboard needs you signed in')`, 'the bar, with the question')
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)
     await drawPage()
@@ -179,14 +179,24 @@ await openApp({ name: 'browser-drive', timeout: 300_000 }, async (t) => {
   // A real click in the page takes it over; Hand back gives it back.
   const pageDriver = t.on(viewOf, 'page')
   await pageDriver.mouse('input[type=email]')
-  await until(`document.querySelector('.browser-driving')?.textContent.includes('You have the page')`, 'the page taken over')
+  await until(`document.querySelector('.browser-hand')?.textContent.includes('You’re driving')`, 'the page taken over')
   for (const theme of ['light', 'dark']) {
     await t.theme(theme)
     await drawPage()
     await t.shot(`browser-drive-taken-${theme}`, pane)
   }
-  await t.click('.browser-driving button', 'Hand back')
-  await until(`!document.querySelector('.browser-driving')`, 'the page handed back')
+  // Minimized: its card over the composer, the page no window's now; expanded, it's in its pane again, still the user's.
+  await t.click('button[aria-label="Minimize the browser"]')
+  await until(`document.querySelector('.browser-mini')?.textContent.includes('You’re driving') && !document.querySelector('.browser-frame')`, 'the card')
+  for (const theme of ['light', 'dark']) {
+    await t.theme(theme)
+    await t.shot(`browser-drive-minimized-${theme}`, window)
+  }
+  await t.click('button[aria-label="Expand the browser"]')
+  await until(`document.querySelector('.browser-frame .browser-hand')?.textContent.includes('You’re driving')`, 'expanded, the page still theirs')
+  // Handed back alone, the agent isn't told: its question waits.
+  await t.click('.browser-hand button', 'Hand back')
+  await until(`document.querySelector('.browser-hand')?.textContent.includes('You handed the page back')`, 'the page handed back')
   // Answered: it goes on, and is refused the password; more than three steps, a filmstrip.
   await run(`[...document.querySelectorAll('.ask button')].find((b) => b.textContent.includes('Go on')).click()`)
   await until(`document.body.textContent.includes('Buying works')`, 'the second run done', 60_000)
@@ -202,7 +212,7 @@ await openApp({ name: 'browser-drive', timeout: 300_000 }, async (t) => {
     await t.shot(`browser-drive-strip-${theme}`, window)
   }
   // Its run over, its pointer goes with it.
-  await until(`!document.querySelector('.browser-driving')`, 'the bar gone with the second run')
+  await until(`document.querySelector('.browser-hand')?.textContent.includes('No one is driving')`, 'nobody has it after the second run')
   for (let i = 0; i < 50 && await viewOf().executeJavaScript(`Boolean(document.querySelector('superego-agent'))`); i++) await new Promise((resolve) => setTimeout(resolve, 50))
   if (await viewOf().executeJavaScript(`Boolean(document.querySelector('superego-agent'))`)) t.fail("the agent's pointer stayed after its run")
 
@@ -261,7 +271,7 @@ await openApp({ name: 'browser-drive', timeout: 300_000 }, async (t) => {
   }
   // The user's own: a click in the page opens the confirm, drawn in the pane over the page (nothing native), and they
   // answer it there.
-  await until(`!document.querySelector('.browser-driving')`, 'the bar gone with the third run')
+  await until(`document.querySelector('.browser-hand')?.textContent.includes('No one is driving')`, 'nobody has it after the third run')
   await t.on(viewOf, 'page').mouse('#reset')
   await until(`document.querySelector('.browser-dialog')?.textContent.includes('Reset the sample farm? Its 3 hamsters go.')`, "the page's confirm in the pane")
   if (!await run(`document.querySelector('.browser-dialog__sheet') && document.activeElement?.textContent === 'OK'`)) t.fail("the confirm's OK doesn't have the keyboard")
