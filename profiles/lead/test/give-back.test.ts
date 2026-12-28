@@ -60,7 +60,7 @@ it('gives a taken local lane back from the board, restores ownership and reporti
   await t.window!.until(() => !row('Fix columns')?.querySelector('.lead-board__taken'), 'taken bar cleared', 10_000)
   await watched.until((b) => b.reports.some((r) => r.id === lane.id && r.answer.includes('Simplified and proved')), 'latest report recorded', 10_000)
   expect(await t.daemon!.call('thread-reports.claim', { threads: [lane.id] })).toEqual({ taken: [], owned: [lane.id] })
-  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `On the board, the user gave [Fix columns](thread:${lane.id}) back to you: it's yours again.`)) > 0, 'lead told')
+  await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `On the board, the user gave [Fix columns](thread:${lane.id}) back to you: it's yours again. Use lane_read with thread "${lane.id}" to read its latest answer.`)) > 0, 'lead told')
   await t.daemon!.idle(lead.id)
   const reads = (await t.daemon!.toolCalls(lead.id)).filter((c) => c.name === 'lane_read')
   expect(reads).toHaveLength(2)
@@ -100,10 +100,10 @@ it('refuses unauthorized callers, unconfirmed children, invalid lanes, and missi
 
   await t.daemon!.send(lane.id, 'User message')
   await t.daemon!.idle(lane.id)
-  await expect(api.dispatch('thread-reports.giveBack', { thread: lane.id })).rejects.toMatchObject({ kind: 'forbidden' })
-  await expect(api.call('thread-reports.giveBack', { thread: lane.id })).rejects.toThrow('No method thread-reports.giveBack')
+  await expect(api.dispatch('thread-reports.giveBack', { thread: lane.id, parent: lead.id })).rejects.toMatchObject({ kind: 'forbidden' })
+  await expect(api.call('thread-reports.giveBack', { thread: lane.id, parent: lead.id })).rejects.toThrow('No method thread-reports.giveBack')
   for (const caller of [{ from: lead.id }, { from: lead.id, extension: 'lead' }]) {
-    await expect(t.daemon!.call('relay.as', { caller, method: 'thread-reports.giveBack', params: { thread: lane.id } }))
+    await expect(t.daemon!.call('relay.as', { caller, method: 'thread-reports.giveBack', params: { thread: lane.id, parent: lead.id } }))
       .rejects.toMatchObject({ kind: 'forbidden' })
   }
 
@@ -129,6 +129,23 @@ it('refuses unauthorized callers, unconfirmed children, invalid lanes, and missi
     })
   } finally { await bare.close() }
 }, 40_000)
+
+it('refuses a saved remote lane whose actual parent is on another machine or outside this lead’s lineage', async () => {
+  const { mac, box } = await t.upWithBox({ tickMs: 60_000 }, [], [say('A'), say('B')], [], editable({ tickMs: 60_000 }))
+  const lead = await mac.thread(undefined, { title: 'Lead' })
+  const there = await daemonId(box)
+  for (const parentAt of [{ machine: 'other', thread: lead.id }, { machine: await daemonId(mac), thread: 'other' }]) {
+    const lane = await box.call<ThreadInfo>('thread.start', { parentAt, title: 'Stale' })
+    await box.send(lane.id, 'Private turn')
+    await box.idle(lane.id)
+    const key = `${there}/${lane.id}`
+    const remote = { [key]: { machine: there, thread: lane.id, title: lane.title, project: '', at: Date.now(), taken: true } }
+    await mac.call('lead.edit', { id: lead.id, patch: { remote } })
+    await expect(mac.dispatch('lead.giveBack', { id: lead.id, lane: lane.id, there })).rejects.toMatchObject({ kind: 'not_found' })
+    expect(await box.call('thread-reports.claim', { threads: [lane.id] })).toEqual({ taken: [lane.id], owned: [] })
+    expect(await mac.call('lead.saved', { id: lead.id })).toMatchObject({ remote })
+  }
+}, 30_000)
 
 it('handles remote lanes: unreachable refusal, give back, latest report, and sendBack', async () => {
   const { mac, box } = await t.upWithBox({ tickMs: 100 }, [
@@ -181,7 +198,7 @@ it('handles remote lanes: unreachable refusal, give back, latest report, and sen
   await watched.stop()
 }, 60_000)
 
-it('does not let a stale in-flight remote tick re-set remote.taken after giveBack', async () => {
+it('skips both the takeover notice and its mark when handback wins the serialized post', async () => {
   const racingProfile = {
     ...profile({ tickMs: 60_000 }),
     'lead.ts': `import { lead } from ${JSON.stringify(LEAD_MODULE)}
@@ -194,11 +211,12 @@ export default { ...shipped, setup(api) {
   api.method('lead.arm', () => { armed = true; return null })
   api.method('lead.wait', () => entered.then(() => true))
   api.method('lead.release', () => { go(); return null })
-  return shipped.setup({ ...api, machines: { ...api.machines, async call(link, method, params) {
-    const res = await api.machines.call(link, method, params)
-    if (armed && method === 'thread-reports.claim' && res?.taken?.length) { armed = false; hit(); await release }
-    return res
-  } } })
+  return shipped.setup({ ...api, state: () => ({ ...stored, async update(id, edit) {
+    if (armed && edit(await stored.get(id))?.outbox?.some(o => o.text.includes("is the user's now"))) {
+      armed = false; hit(); await release
+    }
+    return stored.update(id, edit)
+  } }) })
 } }`,
   }
   const { mac, box } = await t.upWithBox({ tickMs: 60_000 }, [
@@ -225,6 +243,8 @@ export default { ...shipped, setup(api) {
   expect(await box.call('thread-reports.claim', { threads: [lane!.id] })).toEqual({ taken: [], owned: [lane!.id] })
   expect((await mac.call<{ remote?: Record<string, { taken?: boolean }> }>('lead.saved', { id: lead.id })).remote?.[key]?.taken).toBeUndefined()
   expect(watched.value.taken).toBeUndefined()
+  await mac.waitFor(lead.id, async () => (await said(lead.id, 'Box v2')) > 0, 'post-race report')
+  expect(await mac.transcript(lead.id)).not.toContain("is the user's now")
   await watched.stop()
 }, 45_000)
 

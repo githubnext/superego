@@ -53,7 +53,7 @@ const PROOF_ENTRIES = 400
  * next turn; `quiet`: routine (a lane started from the queue, a machine back, a lane's report the lead acts on), so it
  * folds to a line in the thread and never makes it unread; `failed`: a lane failed (`Note.failed`), never routine.
  */
-type Outgoing = { id: string; text: string; wake: boolean; quiet?: boolean; failed?: boolean; /** The decision the user's answer was kept as: told with what stands by then. */ kept?: string }
+type Outgoing = { takeover?: string; id: string; text: string; wake: boolean; quiet?: boolean; failed?: boolean; /** The decision the user's answer was kept as: told with what stands by then. */ kept?: string }
 /**
  * `reported`: by lane, the activity (activeAt) its last report was of, so each is recorded once, dismissed or not.
  * `warned`: by lane, the last step (`lastStep`) its stall was told of, so each stall is told once, restarts too.
@@ -335,10 +335,11 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
        * Record what a lead is to be told, in its outbox, with `mark` (what says it's recorded: `reported`, `warned`…) in
        * the same write: told by `flush`, at the tick's end or the next's.
        */
-      async function post(leadId: string, words: string, { wake = true, quiet = false, failed = false, mark, key, kept }: { wake?: boolean; quiet?: boolean; failed?: boolean; key?: string; kept?: string; mark?: (s: State) => State } = {}) {
+      async function post(leadId: string, words: string, { wake = true, quiet = false, failed = false, mark, key, kept, takeover }: { takeover?: string; wake?: boolean; quiet?: boolean; failed?: boolean; key?: string; kept?: string; mark?: (s: State) => State | undefined } = {}) {
         await state.update(leadId, (s) => {
           const next = mark ? mark(s ?? {}) : s ?? {}
-          return { ...next, ...(key === undefined ? {} : { relayed: [...next.relayed ?? [], key].slice(-100) }), outbox: [...(next.outbox ?? []), { id: randomUUID(), text: words, wake, ...(quiet ? { quiet } : {}), ...(failed ? { failed } : {}), ...(kept ? { kept } : {}) }] }
+          if (!next) return s // The notice and its mark are obsolete together.
+          return { ...next, ...(key === undefined ? {} : { relayed: [...next.relayed ?? [], key].slice(-100) }), outbox: [...(next.outbox ?? []), { id: randomUUID(), text: words, wake, ...(takeover ? { takeover } : {}), ...(quiet ? { quiet } : {}), ...(failed ? { failed } : {}), ...(kept ? { kept } : {}) }] }
         })
       }
       /**
@@ -838,7 +839,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         let failed: { error: unknown } | undefined
         try { await tickLeadNow(leadThread, all) } catch (error) { failed = { error } }
         if (!superego.signal.aborted) {
-          await flush(leadThread.id)
+          await inOrder(leadThread.id, () => flush(leadThread.id))
           if (externalAgent(leadThread) && !(await state.get(leadThread.id))?.paused && !await slots.externalSlotBusy(leadThread.id)) {
             if (superego.extensions().some((e) => e.name === 'thread-reports' && e.on)) {
               await superego.call('thread-reports.idle', { thread: leadThread.id })
@@ -1085,8 +1086,12 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
 
       registerActions<State>({
         superego, state, keep, clear, post, relay, asks, poke, ownLead, live, linkOf, laneNow, laneName,
-        quietStall, claimLanes, answerOf, withSlots, delivery, land, landing, remoteCall, withRemote, clearTaken,
-        markGivenBack: remotes.markGivenBack,
+        quietStall, claimLanes, answerOf, withSlots, delivery, land, landing, remoteCall, clearTaken,
+        // Don’t remove a notice while flush is delivering its sealed batch.
+        clearRemoteTaken: (id, key) => inOrder(id, () => keep(id, (s) => ({
+          ...withRemote(s, key, ({ taken: _, ...r }) => ({ ...r, handbacks: (r.handbacks ?? 0) + 1 })),
+          outbox: s.outbox?.filter((o) => o.takeover !== key),
+        }))),
       })
 
       // The push grant: the user's, from the board, never an agent's (a thread's shell, an extension) nor a project's

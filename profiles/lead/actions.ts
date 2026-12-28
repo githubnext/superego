@@ -47,6 +47,7 @@ export type ActionsDeps<S extends ActionsState> = {
   answerOf(threadId: string): Promise<string | undefined>
   withSlots<T>(leadId: string, work: () => Promise<T>): Promise<T>
   delivery: {
+    continues(lead: ThreadInfo, owner: string): Promise<boolean>
     findLaunch(leadId: string, request: Launching, link: MachineEntry | undefined): Promise<ThreadInfo | undefined>
     register(leadId: string, request: Launching, lane: ThreadInfo, label: string | undefined, fromQueue: boolean): Promise<unknown>
     drop(leadId: string, key: string, revision: string, from: 'held' | 'sending'): Promise<unknown>
@@ -55,14 +56,13 @@ export type ActionsDeps<S extends ActionsState> = {
   land: ReturnType<typeof lander>
   landing: ReturnType<typeof landingOf>
   remoteCall<T>(link: string, method: string, params: unknown): Promise<T>
-  withRemote(s: S, key: string, change: (r: Remote) => Remote): S
   clearTaken(leadId: string, key: string): Promise<void>
-  markGivenBack(leadId: string, key: string): void
+  clearRemoteTaken(leadId: string, key: string): Promise<unknown>
 }
 
 export function registerActions<S extends ActionsState>({
   superego, state, keep, clear, post, relay, asks, poke, ownLead, live, linkOf, laneNow, laneName,
-  quietStall, claimLanes, answerOf, withSlots, delivery, land, landing, remoteCall, withRemote, clearTaken, markGivenBack,
+  quietStall, claimLanes, answerOf, withSlots, delivery, land, landing, remoteCall, clearTaken, clearRemoteTaken,
 }: ActionsDeps<S>) {
   // The board's buttons and keys: the user's, from a window, refused to a thread (`from`) and to an extension (`by`:
   // here, or another machine's through its link).
@@ -329,43 +329,47 @@ export function registerActions<S extends ActionsState>({
       const missing = (kind: unknown) => kind === 'unknown_action' || kind === 'unknown_method' || kind === 'not_found'
       const key = there ? remoteKey(there, lane) : lane
       const remote = there ? (await state.get(id))?.remote?.[key] : undefined
-      const thread = there ? undefined : await live(lane, true)
-      const link = there ? linkOf(there) : undefined
-      const label = link?.label ?? there
-      if (there ? !remote : thread?.parent !== id) {
-        throw new RpcError('not_found', `Thread ${lane}${there ? ` on ${label}` : ''} isn't one of this lead's lanes`)
-      }
-      const name = there ? named(remote!, label!) : linkTo(thread!)
-      const title = there ? name : thread!.title
-      if (there ? remote!.archived : thread!.archived) {
-        throw new RpcError('invalid', `${title} is archived${there ? ` on ${label}` : ''}: unarchive it before giving it back to the lead`)
-      }
+      const notLane = () => new RpcError('not_found', `Thread ${lane} isn't one of this lead's lanes`)
+      type Result = { given: boolean; owned: boolean }
+      let res: Result | undefined, name: string, title: string
       if (there) {
+        if (remote?.machine !== there || remote.thread !== lane) throw notLane()
+        const link = linkOf(there)
+        const label = link?.label ?? there
+        name = title = named(remote, label)
         if (link && resting(link)) throw new RpcError('unavailable', restingWords(link))
         if (link?.state !== 'connected') throw new RpcError('unavailable', `${label} is unreachable now (${link?.state ?? 'no longer reached'}): ${name} can't be given back until it's back`)
-      }
-      const res = await (there
-        ? remoteCall<{ given?: boolean; owned?: boolean }>(link!.id, 'thread-reports.giveBack', { thread: lane }).catch((error: unknown) => {
+        // The board can outlive the relationship. Check metadata, not the user's private answer.
+        const threads = await remoteCall<ThreadInfo[]>(link.id, 'thread.list', {})
+        const parent = threads.find((t) => t.id === lane)?.parentAt
+        if (parent?.machine !== superego.machine.id || !await delivery.continues(await superego.threads.get(id), parent.thread)) throw notLane()
+        res = await remoteCall<Result>(link.id, 'thread-reports.giveBack', { thread: lane, parent: parent.thread, machine: parent.machine }).catch((error: unknown) => {
           const kind = kindOf(error)
           if (missing(kind) || kind === 'consent') throw new RpcError('unsupported', `Update Superego on ${label} to give a lane back to the lead`)
-          if (kind === 'disconnected' || kind === 'asleep') throw new RpcError('unavailable', `${label} couldn't be reached: ${message(machineError(error, label!))}`)
-          throw new RpcError('internal', `Couldn't give ${name} back on ${label}: ${message(machineError(error, label!))}`)
+          throw machineError(error, label)
         })
-        : superego.dispatch('thread-reports.giveBack', { thread: lane }).catch((error: unknown) => {
+      } else {
+        const thread = await live(lane, true)
+        if (thread?.parent !== id) throw notLane()
+        name = linkTo(thread)
+        title = thread.title
+        if (thread.archived) throw new RpcError('invalid', `${title} is archived: unarchive it before giving it back to the lead`)
+        res = await superego.dispatch('thread-reports.giveBack', { thread: lane, parent: id }).catch((error: unknown) => {
           if (missing(kindOf(error))) throw new RpcError('unavailable', "Thread reports isn't running, so this lane can't be given back to the lead")
           throw error
-        }) as Promise<{ given?: boolean; owned?: boolean } | undefined>)
+        }) as Result | undefined
+      }
       if (!res?.given && (!res?.owned || !remote?.taken)) {
         throw new RpcError('invalid', `${title} ${res?.owned ? 'already belongs to' : "can't be given back to"} the lead`)
       }
       if (there) {
-        markGivenBack(id, key)
-        await keep(id, (s) => withRemote(s, key, ({ taken: _, ...r }) => r))
+        await clearRemoteTaken(id, key)
       } else {
         await clearTaken(id, lane)
       }
       void poke()
-      await relayOrSurface(id, `On the board, the user gave ${name} back to you: it's yours again.`,
+      const read = there ? '' : ` Use lane_read with thread "${lane}" to read its latest answer.`
+      await relayOrSurface(id, `On the board, the user gave ${name} back to you: it's yours again.${read}`,
         (error) => `Gave ${name} back to the lead, but couldn't notify the lead: ${message(error)}.`)
       return { given: true }
     },

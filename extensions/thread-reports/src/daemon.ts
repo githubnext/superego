@@ -35,7 +35,7 @@
 // whose parent hasn't for a long while (`LetGo`: its machine gone for good, or its lead archived there) is let go: an
 // ordinary thread here, unread once it finishes, until its parent claims it again.
 import { defineExtension, section } from '@earendil-works/pi-durable'
-import { arr, obj, str } from '@earendil-works/pi-schema'
+import { arr, obj, opt, str } from '@earendil-works/pi-schema'
 import { defineAction, defineDaemonExtension, describeReport, reportAdmission, type ReportHow } from '@superegotools/daemon'
 import { linkTo, RpcError, stuck, waitingForSignIn, type ThreadInfo } from '@superegotools/protocol'
 import { about as reportsAbout } from './shared.ts'
@@ -88,7 +88,7 @@ export const LET_GO: LetGo = { afterMs: 3 * 24 * 60 * 60_000, everyMs: 10 * 60_0
 export const CLAIM = 'thread-reports.claim'
 /** Tell thread-reports a parent is free again (e.g. after `lead.resume`), returning child ids currently queued for it. */
 export const IDLE = 'thread-reports.idle'
-/** Hand a child thread taken over by the user back to its parent: `{ thread }` → `{ given, owned }`. */
+/** Hand a child thread taken over by the user back to its parent: `{ thread, parent, machine? }` → `{ given, owned }`. */
 export const GIVE_BACK = 'thread-reports.giveBack'
 
 /** Timestamp of a structured vendor quota/rate-limit rejection on `thread.facts[kind].quota`, if any. */
@@ -383,14 +383,15 @@ export const threadReports = (batching: Batching = BATCHING, letGo: LetGo = LET_
     }, { params: obj({ thread: str() }) })
     s.action(defineAction({
       id: GIVE_BACK, title: 'Give a lane back to its parent', expose: [], quiet: true,
-      params: obj({ thread: str() }),
-      async run({ thread: id }, context) {
+      params: obj({ thread: str(), parent: str(), machine: opt(str()) }),
+      async run({ thread: id, parent, machine }, context) {
         if (context.from || context.by !== 'lead') throw new RpcError('forbidden', 'Only the lead extension can give a lane back to its parent')
         const thread = await s.threads.get(id).catch((error: unknown) => {
           if ((error as { kind?: unknown } | null)?.kind === 'not_found') return undefined
           throw error
         })
-        if (!thread || thread.archived || thread.without?.includes(reportsAbout.name) || (!thread.parent && !thread.parentAt)) {
+        if (!thread || thread.archived || thread.without?.includes(reportsAbout.name) ||
+            (machine === undefined ? thread.parent !== parent : thread.parentAt?.machine !== machine || thread.parentAt.thread !== parent)) {
           return { given: false, owned: false }
         }
         let given = false, owned = false
