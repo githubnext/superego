@@ -360,7 +360,7 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
         : was.profile === null || was.profile === NO_PROFILE || found.some((p) => p.name === was.profile) || agentProfiles.includes(was.profile) ? was.profile : null }))
     },
   })
-  const { models, modelsFailed, profiles: profileList, profilesFailed, fallback, shownProfile, picked, modelPickerAgents, levels, defaultLabel } = how
+  const { models, modelsFailed, profiles: profileList, profilesFailed, fallback, shownProfile, picked, modelsFrom, levels, defaultLabel } = how
   /** Something under Advanced isn't its default (a profile or thinking picked, an extension's field set): it stays open. */
   const held = picks.profile !== null || picks.thinking !== null || Object.keys(fieldOptions).length > 0
   const advanced = held || leftOpen || peeked
@@ -522,7 +522,7 @@ export function NewThreadDialog({ start: asked, projects = [], onClose }: { star
               <ModelPicker label="Model" fit catalog={models} value={picks.model} nullLabel={defaultLabel}
                 nullShown={how.unavailable && !picks.model ? 'Unavailable' : undefined}
                 placeholder={how.modelsAsked ? 'Unavailable' : 'Loading…'}
-                agents={modelPickerAgents} {...machine.id === 'local' ? {} : { where: `on ${machine.label}` }} onChange={how.pickModel} {...modelsOf(how, Boolean(place))} />
+                agents={modelsFrom} {...machine.id === 'local' ? {} : { where: `on ${machine.label}` }} onChange={how.pickModel} {...modelsOf(how, Boolean(place))} />
             </Field>
             <StartSummary start={how} stacked className="new-thread__summary" />
           </div>

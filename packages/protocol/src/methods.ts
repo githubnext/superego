@@ -542,23 +542,21 @@ export const shipsWithApp = (ref: Pick<ProfileRef, 'scope'>) => ref.scope === 'a
  * path alone, in the profile's own folder.
  */
 export type ProfileUiEntry = { dir: string; path: string; scope?: string }
+/** Superego's own agent, among the kinds a profile runs on (its `agent`, `ProfileInfo.agents`). */
+export const NATIVE_AGENT = 'superego'
+
 /**
  * A profile as `profile.list` tells it: once loaded, what it brings (its extensions, and what extensions' keys in it
  * bring, by their titles) and its problems: what's wrong with it that doesn't stop it loading (a key nothing reads).
  */
-/** The runtime name representing Superego's own native agent in `ProfileSpec.agent` and `ProfileInfo.agents`. */
-export const NATIVE_AGENT = 'superego'
-
 export type ProfileInfo = ProfileRef & {
   /** Project revision for profile.allow, paired with dir. */
   hash?: string
   description?: string; allowed: boolean; extensions?: string[]; brings?: Record<string, string[]>; problems?: string[]
-  /** The single external agent kind its threads are pinned to (`claude-agent`), once known; unset when native-only or multi-runtime. */
+  /** The kind of agent its threads run on (an extension's: `claude-agent`), where it's one; unset, Superego's own or one of several. */
   agent?: string
-  /** The allowed runtime names (`'superego'`, `'claude-agent'`, `'antigravity-agent'`, …), once known. */
+  /** What its threads may run on, `NATIVE_AGENT` and other kinds. Unset where it isn't known: not allowed, broken, or an older daemon's. */
   agents?: string[]
-  /** True when the profile allows multiple runtimes without pinning a `model`. */
-  flexibleRole?: true
 }
 
 /**
@@ -604,7 +602,7 @@ export type ThreadResolution = {
   modelFrom: 'explicit' | 'profile' | 'machine' | 'none'
   /** The effective thinking level, if any. */
   thinking?: string
-  /** True when the resolved profile is a multi-runtime flexible profile rather than pinned to one runtime. */
+  /** The resolved profile runs on several kinds of agent (`ProfileInfo.agents`), its model picking which. */
   flexibleRole?: true
   /** Whether a thread started with these inputs can run now. */
   available: boolean

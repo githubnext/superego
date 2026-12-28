@@ -1060,7 +1060,7 @@ describe('daemon role/runtime resolution', () => {
       .rejects.toThrow(/can't run on superego's own agent/)
   })
 
-  it('validates malformed agent specs, agent/model conflicts, and Pi-only extensions at load time', async () => {
+  it('refuses a malformed agent as it loads, and leaves a kind pinned over a Superego model as it is', async () => {
     const h = await openHarness({ nativeModel: 'faux' })
 
     // 1. Malformed `agent` values fail at profile load time.
@@ -1075,47 +1075,31 @@ describe('daemon role/runtime resolution', () => {
       await expect(h.peer.call('profile.reload', { name })).rejects.toMatchObject({ kind: 'invalid' })
     }
 
-    // 2. Contradictory `agent` + `model` surfaces in profile problems on load and is refused on resolve/start.
+    // 2. One kind alone is the profile's, whatever its model: a Superego one (as inherited from yours) doesn't apply.
     const nativeModel = (await h.peer.call<{ models: { value: string }[] }>('agent.models', {})).models[0]!.value
-    const conflictDir = join(h.dataDir, 'profiles', 'conflict')
-    mkdirSync(conflictDir, { recursive: true })
-    writeFileSync(join(conflictDir, 'profile.ts'), `export default { agent: 'claude-agent', model: ${JSON.stringify(nativeModel)} }\n`)
-    const reloaded = await h.peer.call<{ problems?: string[] }>('profile.reload', { name: 'conflict' })
-    expect(reloaded.problems).toContainEqual(expect.stringMatching(/model: .*isn't allowed by this profile's agent/))
-    const conflictPred = await h.peer.call<ThreadResolution>('thread.resolve', { profile: 'conflict' })
-    expect(conflictPred).toMatchObject({ available: false, unavailable: { kind: 'invalid' } })
-    await expect(h.peer.call('thread.start', { profile: 'conflict', prompt: 'Nope' })).rejects.toMatchObject({ kind: 'invalid' })
+    const write = (name: string, body: string) => {
+      mkdirSync(join(h.dataDir, 'profiles', name), { recursive: true })
+      writeFileSync(join(h.dataDir, 'profiles', name, 'profile.ts'), `export default ${body}\n`)
+    }
+    write('mine', `{ model: ${JSON.stringify(nativeModel)} }`)
+    write('pinned', "{ extends: 'user:mine', agent: 'claude-agent' }")
+    expect(await h.peer.call('thread.resolve', { profile: 'pinned' })).toMatchObject({ available: true, agent: 'claude-agent', modelFrom: 'none' })
+    const started = await h.peer.call<ThreadInfo>('thread.start', { profile: 'pinned', prompt: 'Hi' })
+    expect((await h.waitDone(started.id)).agent?.kind).toBe('claude-agent')
 
-    // 3. Pi-only extensions on an external-capable profile surface clear problems at load time, while native-only stays quiet.
-    const piExtCode = `import { defineExtension, defineTool, GenerationTask, hook, section, wrapTool, obj } from 'superego'
-export default defineExtension({
-  name: 'custom-pi',
-  tools: [defineTool({ name: 'custom_deploy', description: 'Deploy', parameters: obj({}), execute: async () => ({ output: [] }) })],
-  sections: [section('custom_section', () => 'hi')],
-  hooks: [hook(GenerationTask, { beforeRequest: () => undefined })],
-  wraps: [wrapTool('bash', (next) => next)],
-})
-`
-    const flexPiDir = join(h.dataDir, 'profiles', 'flex-pi')
-    mkdirSync(flexPiDir, { recursive: true })
-    writeFileSync(join(flexPiDir, 'custom.ts'), piExtCode)
-    writeFileSync(join(flexPiDir, 'profile.ts'), "export default { extends: 'app:lead', extensions: ['./custom.ts'] }\n")
-    const flexReload = await h.peer.call<{ problems?: string[] }>('profile.reload', { name: 'flex-pi' })
-    expect(flexReload.problems).toContainEqual(expect.stringMatching(/custom-pi has Pi-only parts \(tools: custom_deploy; sections: custom_section; 1 hook; 1 wrapper\) that don't run on claude-agent, antigravity-agent/))
-
-    const listed = await h.peer.call<ProfileInfo[]>('profile.list', {})
-    expect(listed.find((p) => p.name === 'flex-pi')?.problems).toEqual(flexReload.problems)
-
-    // Same Pi-only extension on a native-only profile reports no problems.
-    const nativePiDir = join(h.dataDir, 'profiles', 'native-pi')
-    mkdirSync(nativePiDir, { recursive: true })
-    writeFileSync(join(nativePiDir, 'custom.ts'), piExtCode)
-    writeFileSync(join(nativePiDir, 'profile.ts'), "export default { extensions: ['./custom.ts'] }\n")
-    const nativeReload = await h.peer.call<{ problems?: string[] }>('profile.reload', { name: 'native-pi' })
-    expect(nativeReload.problems).toBeUndefined()
+    // 3. A model of its kind is the profile's own: as it starts, and as a thread moves onto it. One not offered is refused.
+    write('sonnet', "{ extends: 'app:lead', model: 'claude-agent/sonnet' }")
+    const empty = await h.peer.call<ThreadInfo>('thread.start', {})
+    await h.peer.call('thread.setProfile', { thread: empty.id, profile: 'sonnet' })
+    const moved = (await h.peer.call<{ thread: ThreadInfo }>('thread.read', { thread: empty.id })).thread
+    expect(moved).toMatchObject({ agent: { kind: 'claude-agent' }, chosen: { model: 'claude-agent/sonnet' } })
+    write('gone', "{ extends: 'app:lead', model: 'claude-agent/retired' }")
+    expect(await h.peer.call('thread.resolve', { profile: 'gone' })).toMatchObject({
+      available: false, unavailable: { kind: 'model_unavailable', message: expect.stringContaining("doesn't offer claude-agent/retired") },
+    })
   })
 
-  it('exposes effective agents and flexibleRole in profile.list for unloaded allowed profiles without executing unallowed project profiles', async () => {
+  it('exposes effective agents in profile.list for unloaded allowed profiles without executing unallowed project profiles', async () => {
     const h = await openHarness({ nativeModel: 'faux' })
 
     // Unloaded user profiles covering flexible extends, native-only, pinned external model, and external-only multi-runtime.
@@ -1128,7 +1112,7 @@ export default defineExtension({
     writeProfile(join(h.dataDir, 'profiles', 'claude-lead'), "export default { extends: 'app:lead', model: 'claude-agent/sonnet' }")
     writeProfile(join(h.dataDir, 'profiles', 'vendors-only'), "export default { agent: ['claude-agent', 'antigravity-agent'] }")
 
-    // Unallowed project profile extending app:lead: must NOT execute or expose agents/flexibleRole until allowed.
+    // Unallowed project profile extending app:lead: must NOT execute or expose agents until allowed.
     const projDir = join(h.root, 'proj-list')
     const sentinel = join(h.root, 'unallowed-ran')
     writeProfile(
@@ -1141,20 +1125,15 @@ export default defineExtension({
     expect(before.find((p) => p.name === 'lead')).toMatchObject({
       scope: 'user',
       agents: ['superego', 'claude-agent', 'antigravity-agent'],
-      flexibleRole: true,
     })
     expect(before.find((p) => p.name === 'coder')).toMatchObject({ agents: ['superego'] })
-    expect(before.find((p) => p.name === 'coder')?.flexibleRole).toBeUndefined()
     expect(before.find((p) => p.name === 'claude-lead')).toMatchObject({ agent: 'claude-agent', agents: ['claude-agent'] })
-    expect(before.find((p) => p.name === 'claude-lead')?.flexibleRole).toBeUndefined()
     expect(before.find((p) => p.name === 'vendors-only')).toMatchObject({
       agents: ['claude-agent', 'antigravity-agent'],
-      flexibleRole: true,
     })
     const unallowed = before.find((p) => p.name === 'proj-lead')!
     expect(unallowed.allowed).toBe(false)
     expect(unallowed.agents).toBeUndefined()
-    expect(unallowed.flexibleRole).toBeUndefined()
 
     // Once allowed, profile.list inspects it and reports its inherited flexible runtimes even before any thread loads it.
     await h.peer.call('profile.allow', { cwd: projDir, name: 'proj-lead' })
@@ -1163,7 +1142,25 @@ export default defineExtension({
       scope: 'project',
       allowed: true,
       agents: ['superego', 'claude-agent', 'antigravity-agent'],
-      flexibleRole: true,
     })
+
+    // As its files are now, once loaded too; and what the list says is what resolving says, however `agent` is left out.
+    await h.peer.call('profile.reload', { name: 'lead' })
+    const listed = async () => (await h.peer.call<ProfileInfo[]>('profile.list', {})).find((p) => p.name === 'lead')!
+    for (const [body, agents] of [
+      ["{ extends: 'app:lead', agent: 'claude-agent' }", ['claude-agent']],
+      ["{ extends: 'app:lead', agent: undefined }", ['superego']],
+      ["{ extends: 'app:lead' }", ['superego', 'claude-agent', 'antigravity-agent']],
+    ] as const) {
+      writeProfile(join(h.dataDir, 'profiles', 'lead'), `export default ${body}`)
+      const info = await listed()
+      const resolved = await h.peer.call<ThreadResolution>('thread.resolve', { profile: 'lead' })
+      expect(info.agents).toEqual(agents)
+      expect(resolved.agent).toBe(info.agent)
+      expect(Boolean(resolved.flexibleRole)).toBe(agents.length > 1)
+    }
+    // One that can't be read is listed all the same, its agents unknown.
+    writeProfile(join(h.dataDir, 'profiles', 'lead'), "export default { extends: 'user:nowhere' }")
+    expect((await listed()).agents).toBeUndefined()
   })
 })

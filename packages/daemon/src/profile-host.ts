@@ -13,7 +13,7 @@ import type { ExtensionHost } from './extension-host.ts'
 import { defineAction } from './extension.ts'
 import type { Host, ThreadMeta } from './host.ts'
 import {
-  allUserProfiles, broughtBy, checkProfileModel, currentRef, DEFAULT_PROFILE, defaultProfile, findDefault, findProfile, hashProfile, isProfileDir, listedFiles, listProfiles, loadProfile, profileModule, profileRuntimeInfo, readProfileRuntimeSpec, uiFiles,
+  allUserProfiles, broughtBy, currentRef, DEFAULT_PROFILE, defaultProfile, findDefault, findProfile, hashProfile, isProfileDir, listedFiles, listProfiles, loadProfile, pinnedAgent, profileModule, readAgents, uiFiles,
   shadowing, userProfiles, type LoadedProfile, type ProfileDaemonExtension, type ProfileRef,
 } from './profiles.ts'
 import { projectRootOf } from './git.ts'
@@ -189,6 +189,14 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
     loads = next.catch(() => {})
     return next
   }
+  /** A profile's modules may hang as they load (a top-level await): given up on in time, so what's behind it goes on. */
+  function inTime<T>(ref: ProfileRef, loading: Promise<T>): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    return Promise.race([
+      loading,
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new RpcError('invalid', `Profile ${ref.name} didn't load in ${host.inTime}: one of its modules hangs as it loads`)), host.setupTimeout) }),
+    ]).finally(() => clearTimeout(timer))
+  }
   async function reload(ref: ProfileRef, superseded: () => boolean): Promise<LoadedProfile> {
     const cached = profiles.get(ref.dir)
     if (cached && await current(cached)) return cached
@@ -200,12 +208,7 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
     let loaded: LoadedProfile
     try {
       if (!existsSync(join(ref.dir, 'profile.ts'))) throw new RpcError('not_found', `No profile ${ref.name} at ${ref.dir}`)
-      // Its modules may hang as they load (a top-level await): given up on in time, so the profiles behind it load.
-      let timer: ReturnType<typeof setTimeout> | undefined
-      loaded = await Promise.race([
-        loadProfile(ref, profileSources.roots(), allowances, profileKeys),
-        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new RpcError('invalid', `Profile ${ref.name} didn't load in ${host.inTime}: one of its modules hangs as it loads`)), host.setupTimeout) }),
-      ]).finally(() => clearTimeout(timer))
+      loaded = await inTime(ref, loadProfile(ref, profileSources.roots(), allowances, profileKeys))
     } catch (error) {
       if (superseded()) throw error
       unload(ref.dir)
@@ -257,8 +260,6 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
       if (!extensions.known(name)) loaded.problems.push(`load: ${name} isn't an extension here`)
       else if (!extensions.loadsOnRequest(name)) loaded.problems.push(`load: ${name} is in every thread from the start already`)
     }
-    const modelCheck = checkProfileModel(loaded.spec, extensions.kindModel, extensions.kindTitle)
-    if (modelCheck.conflict) loaded.problems.push(`model: ${modelCheck.conflict}`)
     for (const problem of loaded.problems) console.error(`Profile ${ref.name}: ${problem}`)
     return loaded
   }
@@ -388,10 +389,14 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
         const hash = retained?.hash ?? disk
         const allowed = !!retained || runnable
         const brought = loaded ? broughtBy(loaded, profileKeys) : {}
-        const runtimeSpec = loaded && allowed ? loaded.spec : runnable ? await readProfileRuntimeSpec(ref, roots, allowances).catch(() => undefined) : undefined
-        const runtime = runtimeSpec ? profileRuntimeInfo(runtimeSpec, extensions.kindModel) : {}
+        // As its files are now, loaded or not. One that can't be read says why as it's picked (thread.resolve).
+        const agents = retained ? loaded?.agents : runnable ? await inTime(ref, readAgents(ref, roots, allowances)).catch((error: Error) => {
+          console.error(`Profile ${ref.name}: ${error.message}`)
+          return undefined
+        }) : undefined
+        const agent = agents && pinnedAgent(agents)
         const problems = [...shadows.get(ref.dir) ?? [], ...brought.problems ?? [], ...extensions.problemsOfProfile(ref.dir)]
-        return { ...ref, ...(ref.scope === 'project' && hash ? { hash } : {}), ...(description ? { description } : {}), allowed, ...brought, ...runtime, ...(problems.length ? { problems } : {}) }
+        return { ...ref, ...(ref.scope === 'project' && hash ? { hash } : {}), ...(description ? { description } : {}), allowed, ...brought, ...(agent ? { agent } : {}), ...(agents ? { agents } : {}), ...(problems.length ? { problems } : {}) }
       }))
     },
   }))

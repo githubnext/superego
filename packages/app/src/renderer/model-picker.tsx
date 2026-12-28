@@ -5,7 +5,7 @@
 // it; so does ⌘D (Ctrl+D) on the highlighted row. The list is laid out as it opens: a model starred or unstarred keeps its
 // place until it's opened again, so a star clicked by mistake is undone where it was.
 import { useMemo, useRef, useState } from 'react'
-import { summarizeAgentCapabilities, type AgentCapability, type AgentCapabilityState, type ModelCatalog } from '@superegotools/protocol'
+import { NATIVE_AGENT, summarizeAgentCapabilities, type AgentCapability, type AgentCapabilityState, type ModelCatalog } from '@superegotools/protocol'
 import { BaseUI, CaretDownIcon, popupFocus, StarIcon, usePortalAttributes } from '@superegotools/ui'
 import { keyLabel } from '../shared/shortcuts.ts'
 
@@ -30,11 +30,8 @@ type Group = {
 }
 type Favourite = NonNullable<ModelCatalog['favourites']>[number]
 
-export type ModelPickerAgents =
-  | 'all'
-  | 'none'
-  | { only: string }
-  | { allow: readonly string[]; native?: boolean }
+/** Whose models are listed: every kind of agent's, or only those of a kind or some (`NATIVE_AGENT`, the providers'). Unset, the providers'. */
+export type ModelPickerAgents = 'all' | { only: string | readonly string[] }
 
 /**
  * The list's groups: the default (`nullLabel`), the favourites, other kinds of agent's (`agents`), then each provider's.
@@ -48,19 +45,12 @@ export function modelGroups(catalog: ModelCatalog, { nullLabel, agents, where, a
   const atTop = new Set(placed.map((f) => f.value))
   const out: Group[] = []
   if (nullLabel !== undefined) out.push({ group: '', items: [{ value: null, label: nullLabel, group: '', starred: false }] })
-  const showNative = !agents || agents === 'all' || agents === 'none' || ('allow' in agents && Boolean(agents.native))
-  const allowedKinds: ReadonlySet<string> | 'all' | undefined =
-    !agents || agents === 'none'
-      ? undefined
-      : agents === 'all'
-        ? 'all'
-        : 'only' in agents
-          ? new Set([agents.only])
-          : new Set(agents.allow)
-  if (showNative && placed.length) out.push({ group: heading, items: placed.map((f) => ({ ...f, starred: starred.has(f.value) })) })
+  const only = agents === 'all' ? undefined : [agents?.only ?? NATIVE_AGENT].flat()
+  const native = !only || only.includes(NATIVE_AGENT)
+  if (native && placed.length) out.push({ group: heading, items: placed.map((f) => ({ ...f, starred: starred.has(f.value) })) })
   // Other kinds of agent next: few, and a choice of their own.
-  if (allowedKinds) for (const menu of catalog.agents ?? []) {
-    if (allowedKinds !== 'all' && !allowedKinds.has(menu.kind)) continue
+  for (const menu of catalog.agents ?? []) {
+    if (only && !only.includes(menu.kind)) continue
     const summary = menu.unavailable ? undefined : summarizeAgentCapabilities(menu.capabilities)
     const degraded = summary && summary.state !== 'healthy' ? summary : undefined
     const capabilityReason = degraded ? degraded.gaps.map((g) => g.reason ?? g.label).join(' ') : undefined
@@ -75,7 +65,7 @@ export function modelGroups(catalog: ModelCatalog, { nullLabel, agents, where, a
       })),
     })
   }
-  if (showNative) {
+  if (native) {
     const byProvider = new Map<string, Row[]>()
     for (const model of catalog.models) {
       if (atTop.has(model.value)) continue
@@ -90,7 +80,7 @@ export function modelGroups(catalog: ModelCatalog, { nullLabel, agents, where, a
  * Pick a model from `catalog`: `value` is `provider/model`, or null for `nullLabel` (the default), listed first when
  * given. `onStar` stars or unstars a model (the new favourites, in order); without it, there are no stars. `agents`:
  * other kinds of agent's models too (`ModelCatalog.agents`, never starred), each kind's group said to run `where`
- * ("on this Mac"): all of them (`all`), or one kind's alone, without the providers' (a profile of that kind's picked).
+ * ("on this Mac"): all of them (`all`), or only those a picked profile runs on.
  * `starred`: what the favourites' group is called ("Favourites"). `trigger`: its button's own class, in place of a
  * field's or a chip's (an extension's pill); `side`: where the list opens (below, unless there's no room). `fit`: the field
  * as wide as the longest name it offers, not its column's. `abouts`, `note`: what's said of a provider, and under the list.
@@ -139,13 +129,8 @@ export function ModelPicker({ catalog, value, onChange, onStar, nullLabel, label
       return next
     })
   }
-  const agentsKey = !agents || typeof agents === 'string'
-    ? agents
-    : 'only' in agents
-      ? `only:${agents.only}`
-      : `allow:${agents.native ? '1' : '0'}:${agents.allow.join(',')}`
   const groups = useMemo<Group[]>(() => catalog ? modelGroups(catalog, { nullLabel, agents, where, starred, abouts, ...(placed ? { placed } : {}) }) : [],
-    [catalog, nullLabel, agentsKey, where, placed, starred, abouts])
+    [catalog, nullLabel, String(agents && agents !== 'all' ? agents.only : agents), where, placed, starred, abouts])
 
   const shown = useMemo(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)

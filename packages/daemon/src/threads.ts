@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
 import { InboxDoc, LiveDoc, type ConversationId, type ConversationRecord, type ConversationView, type Cursor, type EntryId, type EntryRecord, type Harness, type LiveState } from '@earendil-works/pi-durable'
-import { consentRefused, CONVERSATION_PROFILE_SETTING, DEFAULT_CONVERSATION_PROFILE, deriveStatus, MESSAGE_ENTRY, signedBy, NOTE_ENTRY, RpcError, type Attachment, type Json, type MessageData, type MessageOrigin, type Note, type Pane, type PaneView, type ProviderRejection, type StartRefused, type ThreadFailure, type ThreadInfo } from '@superegotools/protocol'
+import { consentRefused, CONVERSATION_PROFILE_SETTING, DEFAULT_CONVERSATION_PROFILE, deriveStatus, MESSAGE_ENTRY, NATIVE_AGENT, signedBy, NOTE_ENTRY, RpcError, type Attachment, type Json, type MessageData, type MessageOrigin, type Note, type Pane, type PaneView, type ProviderRejection, type StartRefused, type ThreadFailure, type ThreadInfo } from '@superegotools/protocol'
 import { attachmentsDir, contentOf } from './attachments.ts'
 import type { ExtensionHost } from './extension-host.ts'
 import { reportAdmission } from './extension.ts'
@@ -15,7 +15,7 @@ import { renameIn } from './renamed.ts'
 import { titleOf } from './names.ts'
 import type { InstalledHost } from './installed.ts'
 import type { ProfileHost } from './profile-host.ts'
-import { checkProfileModel, currentRef, findProfile, NATIVE_AGENT, whoseProfile, type ProfileRef } from './profiles.ts'
+import { currentRef, findProfile, pinnedModel, whoseProfile, type ProfileRef } from './profiles.ts'
 import { lastRun, newsWalk, noteRecap, recapOf, startsRun } from './recap.ts'
 import { failureKind } from './request-budget.ts'
 import { pickModel, runCompletion, type Completion, type CompletionModelRequest, type CompletionRequest } from './complete.ts'
@@ -1093,14 +1093,10 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     const ref = name ? findProfile(m.meta.cwd, profileSources.roots(), name) : name === undefined ? await profiles.defaultRefFor(m.meta.cwd) : undefined
     // Checked (and allowed) now, as a new thread's is: a thread isn't left with one it can't run.
     const loaded = ref ? await profiles.profileOf(ref) : undefined
-    const { kind: profileModelKind, allowed, conflict } = checkProfileModel(loaded?.spec, extensions.kindModel, extensions.kindTitle)
-    if (conflict) throw new RpcError('invalid', `The ${ref!.name} profile's model ${conflict}`)
-    const currentRuntime = m.meta.agent ?? NATIVE_AGENT
-    const kind = loaded?.spec.model
-      ? profileModelKind
-      : allowed.includes(currentRuntime)
-        ? m.meta.agent
-        : (allowed.includes(NATIVE_AGENT) ? undefined : allowed[0])
+    // On what it runs on now, where the profile may; else on what the profile runs on, Superego's own first.
+    const agents = loaded?.agents ?? [NATIVE_AGENT]
+    const runsOn = [m.meta.agent ?? NATIVE_AGENT, NATIVE_AGENT, ...agents].find((agent) => agents.includes(agent))!
+    const kind = runsOn === NATIVE_AGENT ? undefined : runsOn
     const was = m.meta.profile
     if (was?.dir === ref?.dir) return ref ?? null
     const moving = kind !== m.meta.agent
@@ -1116,7 +1112,8 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       if (ref) meta.profile = ref; else delete meta.profile
       if (kind === meta.agent) return
       if (kind) meta.agent = kind; else delete meta.agent
-      delete meta.model
+      const model = loaded && pinnedModel(loaded)
+      if (model) meta.model = model; else delete meta.model
       delete meta.thinking
     })
     if (was) letGoOf(was)

@@ -21,7 +21,7 @@ describe('the model menu', () => {
     ])
   })
 
-  it('filters groups strictly by allowed agent runtimes (none, allowlist with native, and external-only allowlist)', () => {
+  it("lists only the models of the kinds of agent asked for, Superego's own among them", () => {
     const withAgents: ModelCatalog = {
       ...catalog,
       agents: [
@@ -30,13 +30,13 @@ describe('the model menu', () => {
         { kind: 'other-agent', title: 'Other', description: 'Other', profile: 'other', models: [{ value: 'other-agent/big', label: 'Big', thinking: [] }] },
       ],
     }
-    expect(layout(modelGroups(withAgents, { nullLabel: 'Default', agents: 'none' }))).toEqual([
+    expect(layout(modelGroups(withAgents, { nullLabel: 'Default', agents: { only: ['superego'] } }))).toEqual([
       ['', ['null']], ['Favourites', ['a/two*']], ['A', ['a/one']], ['B', ['b/three']],
     ])
-    expect(layout(modelGroups(withAgents, { nullLabel: 'Default', agents: { allow: ['claude-agent', 'antigravity-agent'], native: true } }))).toEqual([
+    expect(layout(modelGroups(withAgents, { nullLabel: 'Default', agents: { only: ['superego', 'claude-agent', 'antigravity-agent'] } }))).toEqual([
       ['', ['null']], ['Favourites', ['a/two*']], ['Claude Agent', ['claude-agent/sonnet']], ['Antigravity', ['antigravity-agent/gemini']], ['A', ['a/one']], ['B', ['b/three']],
     ])
-    expect(layout(modelGroups(withAgents, { nullLabel: 'Default', agents: { allow: ['claude-agent', 'antigravity-agent'], native: false } }))).toEqual([
+    expect(layout(modelGroups(withAgents, { nullLabel: 'Default', agents: { only: ['claude-agent', 'antigravity-agent'] } }))).toEqual([
       ['', ['null']], ['Claude Agent', ['claude-agent/sonnet']], ['Antigravity', ['antigravity-agent/gemini']],
     ])
   })

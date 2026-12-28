@@ -72,7 +72,7 @@ extension reads, a `without` naming no extension) is reported on the profile's c
 | `load` | extensions loaded on request ([bundled.md](bundled.md), installed ones too) that its threads have from their first turn, by name: their tools and instructions there without the agent loading them. With `extends`, its own list replaces the other's |
 | `options` | what its threads ask extensions for, as `thread.start`'s `options` (a thread's own win): `{ worktrees: true }` gives each a git worktree. Not for threads they start ([thread-tools.md](thread-tools.md#what-a-child-gets)) |
 | `model`, `thinking` | apply where a thread hasn't chosen its own |
-| `agent` | another kind of agent (an extension's `superego.agentKind`), fixed for each thread's life; see [Claude Agent](#claude-agent), [Antigravity Agent](#antigravity-agent) |
+| `agent` | another kind of agent (an extension's `superego.agentKind`), fixed for each thread's life, or `'superego'`, Superego's own (the default). A list (`['superego', 'claude-agent']`): whichever a thread's model is of, else the machine's default model; a `model` of one of them settles on it. With `extends`, its own replaces the other's; see [Claude Agent](#claude-agent), [Antigravity Agent](#antigravity-agent) |
 | `extends` | `'user:<name>'`: start from your profile of that name; `'app:<name>'`: from Superego's. Its extensions, prompt, UI and panes come along, and its `without` unless this one says its own; a project's profile may extend either |
 
 **Extensions' keys.** A bundled extension can add a key (`superego.profileKey`, [daemon.md](daemon.md));
@@ -124,6 +124,8 @@ shadowing warning) and keeps everything it has, its UI included:
 import { defineProfile } from 'superego'
 export default defineProfile({ extends: 'app:lead', prompt: 'Merge with a rebase onto main.' })
 ```
+
+It runs on what `lead` does, Superego's agent, Claude Agent or Antigravity, unless it says its own `agent` or `model`.
 
 ### Lead
 

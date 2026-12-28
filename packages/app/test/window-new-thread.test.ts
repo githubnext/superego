@@ -832,8 +832,8 @@ it('preserves compatible vendor models when picking a user/project profile with 
     methods: {
       'agent.models': () => catalog,
       'profile.list': () => [
-        { name: 'lead', scope: 'user', dir: '/u/lead', allowed: true, agents: ['superego', 'claude-agent', 'antigravity-agent'], flexibleRole: true },
-        { name: 'vendors-only', scope: 'user', dir: '/u/vendors', allowed: true, agents: ['claude-agent', 'antigravity-agent'], flexibleRole: true },
+        { name: 'lead', scope: 'user', dir: '/u/lead', allowed: true, agents: ['superego', 'claude-agent', 'antigravity-agent'] },
+        { name: 'vendors-only', scope: 'user', dir: '/u/vendors', allowed: true, agents: ['claude-agent', 'antigravity-agent'] },
         { name: 'native-only', scope: 'user', dir: '/u/native', allowed: true, agents: ['superego'] },
       ],
       'profile.default': () => ({ root: '/tmp/work', from: 'none', fallback: { from: 'none' } }),
@@ -898,4 +898,65 @@ it('preserves compatible vendor models when picking a user/project profile with 
   expect(model()).toBe('Default · Claude Sonnet 4')
   await openModelMenu()
   expect(headings()).toEqual(['Favourites'])
+})
+
+it("offers every kind's models where a profile's agents aren't known (an older daemon), and beside a default that isn't picked", async () => {
+  localStorage.clear()
+  const catalog: ModelCatalog = {
+    models: [{ value: 'anthropic/claude-sonnet-4', label: 'Claude Sonnet 4', group: 'Anthropic', thinking: [] }],
+    agents: [{ kind: 'claude-agent', title: 'Claude Agent', description: 'Claude', profile: 'claude', models: [{ value: 'claude-agent/sonnet', label: 'Sonnet', thinking: [] }] }],
+    default: { model: 'anthropic/claude-sonnet-4', thinking: null },
+  }
+  const started: Record<string, unknown>[] = []
+  const machine = fakeMachine({
+    id: 'local',
+    features: [...FEATURES],
+    methods: {
+      'agent.models': () => catalog,
+      'profile.list': () => [
+        { name: 'default', scope: 'user', dir: '/u/default', allowed: true, agents: ['superego'] },
+        { name: 'older', scope: 'user', dir: '/u/older', allowed: true },
+      ],
+      'profile.default': () => ({ root: '/tmp/work', profile: 'default', from: 'user', fallback: { profile: 'default', from: 'user' } }),
+      'thread.resolve': ({ profile, model }: { profile?: string; model?: string }) => {
+        const claude = model?.startsWith('claude-agent/')
+        const name = profile ?? (claude ? 'claude' : 'default')
+        return {
+          profile: { name, scope: 'user' as const, dir: `/u/${name}` }, profileFrom: profile ? 'explicit' as const : claude ? 'kind' as const : 'user' as const,
+          ...(claude ? { agent: 'claude-agent' } : {}), agentTitle: claude ? 'Claude Agent' : 'Superego',
+          model: model ?? 'anthropic/claude-sonnet-4', modelFrom: model ? 'explicit' as const : 'machine' as const, available: true,
+        }
+      },
+      'thread.start': (params: Record<string, unknown>) => { started.push(params); return testThread({ id: 'made', cwd: '/tmp/work' }) },
+    },
+  })
+  ui = await mountUi({ window: true, machines: [machine] })
+  await ui.key('mod+n')
+  await ui.until(() => runs().startsWith('Superego'), 'default resolved')
+  $('.new-thread__disclosure')!.click()
+  await ui.until(() => Boolean($('.new-thread select[aria-label="Profile"]')), 'Advanced open')
+  const offered = async () => {
+    $('.new-thread [aria-label="Model"]')!.click()
+    await ui!.until(() => $$('.model-picker__item').length > 0, 'model picker open')
+    return $$('.model-picker__item').map((el) => el.textContent)
+  }
+  const select = async (value: string) => {
+    const el = $<HTMLSelectElement>('.new-thread select[aria-label="Profile"]')!
+    const view = el.ownerDocument.defaultView as unknown as typeof globalThis
+    el.value = value
+    el.dispatchEvent(new view.Event('change', { bubbles: true }))
+    await ui!.until(() => $<HTMLSelectElement>('.new-thread select[aria-label="Profile"]')!.value === value, `${value} picked`)
+  }
+  await select('older')
+  expect(await offered()).toContain('Sonnet')
+  await ui.key('escape')
+  await select('')
+  expect(await offered()).toContain('Sonnet')
+  $$('.model-picker__item').find((el) => el.textContent === 'Sonnet')!.click()
+  await ui.until(() => runs().startsWith('Claude Agent'), "on Claude Agent's own profile")
+  await ui.type('.new-thread [aria-label="Prompt"]', 'Go')
+  $$('.new-thread__foot button').find((b) => b.textContent?.startsWith('Start'))!.click()
+  await ui.until(() => started.length === 1, 'started')
+  expect(started[0]).toMatchObject({ model: 'claude-agent/sonnet' })
+  expect(started[0]).not.toHaveProperty('profile')
 })
