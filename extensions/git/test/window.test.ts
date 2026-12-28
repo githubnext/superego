@@ -8,7 +8,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { Pane, ThreadInfo } from '@superegotools/protocol'
-import { fakeMachine, mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superegotools/sdk/testing'
+import { fakeMachine, mountUi, testDaemon, testThread, type TestDaemon, type TestWindow } from '@superegotools/sdk/testing'
 import git from '../src/daemon.ts'
 import gitUi from '../src/ui.tsx'
 import { CHANGES, DIFF, PATCHES } from '../src/shared.ts'
@@ -178,6 +178,26 @@ it('lists the files by folder from Folders: over the diffs in a narrow pane, bes
   expect(listed()).toEqual(order)
   expect($('.diffs')).toBe(view)
 
+  // A folder closed stays so: the picker closed and opened, the pane drawn again, made wider.
+  toggle().click()
+  await ui.until(() => Boolean($('.diffs-folders')), 'the picker once more')
+  $$('.diffs-folders__row').find((r) => r.getAttribute('aria-level') === '2' && r.textContent!.startsWith('a'))!.click()
+  await ui.until(() => !names().includes('one.ts'), 'src/a closed')
+  toggle().click()
+  await ui.until(() => !$('.diffs-folders'), 'closed by Folders')
+  toggle().click()
+  await ui.until(() => Boolean($('.diffs-folders')), 'opened by it')
+  expect(names()).toEqual(['src', 'a', 'b', 'two.ts', 'README.md'])
+  await pane.unmount()
+  width = 900
+  pane = await ui.render({ pane: { kind: 'diff', id: 'changes' } })
+  await ui.until(() => $$('.diffs-file').length === 5, 'the files listed again', 20_000)
+  toggle().click()
+  await ui.until(() => Boolean($('.diffs-folders:not(.is-picker)')), 'beside the diffs')
+  expect(names()).toEqual(['src', 'a', 'b', 'two.ts', 'README.md'])
+  toggle().click()
+  await ui.until(() => !$('.diffs-folders'), 'closed')
+
   // Wide: closed still (the picker is nothing kept), then kept from pane to pane.
   await pane.unmount()
   width = 900
@@ -196,6 +216,37 @@ it('lists the files by folder from Folders: over the diffs in a narrow pane, bes
   await ui.render({ pane: { kind: 'diff', id: 'narrow' } })
   await ui.until(() => $$('.diffs-file').length === 5, 'the files listed in a narrow pane', 20_000)
   expect($('.diffs-folders')).toBeNull()
+})
+
+it('goes to a file picked while the patch of the one it was left at is still coming, and stays there', { timeout: 60_000 }, async () => {
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(900)
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600)
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, 900, 600))
+  const lines = 200
+  const patch = `@@ -1,${lines} +1,${lines} @@\n${Array.from({ length: lines }, (_, i) => `-was ${i}\n+is ${i}`).join('\n')}`
+  const paths = ['a.ts', 'b.ts', 'c.ts', 'd.ts']
+  const changes = { repo: true, base: 'uncommitted', ref: 'abc', files: paths.map((path) => ({ path, change: 'modified', additions: lines, deletions: lines })), additions: 800, deletions: 800, untracked: [], bases: [{ base: 'uncommitted' }] }
+  let come = () => {}
+  const coming = new Promise<void>((done) => { come = done })
+  const thread = testThread({ id: 't1', title: 'one', cwd: '/w', panes: [{ id: 'changes', kind: 'diff' }] })
+  const machine = fakeMachine({ features: ['pane-resume'], threads: [thread], extensions: [{ name: 'git', version: '2.6.0' }], methods: {
+    [DIFF]: () => changes,
+    [PATCHES]: async (params: { files: unknown[] }) => { await coming; return { patches: params.files.map(() => ({ patch })) } },
+    'pane.resume': () => ({ changes: { anchor: { v: 1, path: 'c.ts', line: 150, side: 'new', text: 'is 149' }, version: 1, at: 1 } }),
+    'pane.checkpoint': () => ({ taken: true, version: 2 }),
+  } as never })
+  ui = await mountUi({ extensions: [gitUi], machines: [machine] })
+  await ui.render({ pane: { kind: 'diff', id: 'changes' }, thread: 't1' })
+  await ui.until(() => $$('.diffs-file').length === 4 && ui!.calls.some((c) => c.method === 'pane.resume') && ui!.calls.some((c) => c.method === PATCHES), 'its patches asked for', 20_000)
+  $('.diffs-folders-toggle')!.click()
+  await ui.until(() => Boolean($('.diffs-folders')), 'its folders')
+  $$('.diffs-folders__row').find((r) => r.textContent!.includes('b.ts'))!.click()
+  come()
+  await ui.until(() => $('.diffs')!.scrollTop > 0, 'gone to it, its diffs here')
+  await new Promise((done) => setTimeout(done, 500))
+  // b.ts is 400 lines down, the line it was left at some 1,100.
+  expect($('.diffs')!.scrollTop).toBeLessThan(500 * 18)
+  expect($('.diffs-folders__row[aria-selected="true"]')!.textContent).toContain('b.ts')
 })
 
 it('wraps long lines from Wrap lines in its header, remembered as the app\'s setting', { timeout: 60_000 }, async () => {

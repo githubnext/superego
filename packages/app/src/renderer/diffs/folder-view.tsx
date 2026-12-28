@@ -6,32 +6,34 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { CaretDownIcon } from '@superegotools/ui'
 import { useMedia } from '../media.ts'
 import { CHANGE_LETTER, type DiffEntry, type DiffFiles } from './files.ts'
-import { folderOf, folderRows, folderTree, type FolderRow } from './folders.ts'
+import type { DiffFolders } from './view.tsx'
+import { folderOf, folderRows, folderTree } from './folders.ts'
 
 /** Rows drawn past each end of what's on screen, and kept between the marked file and the edge it's scrolled in from. */
 const OVERSCAN = 6
 const MARGIN = 2
-/** The last row while there's more of the list to come. */
-const MORE: FolderRow = { key: '/more', name: 'List more files', depth: 0, nth: 1, of: 1 }
+/** The last row while there's more of the list to come, List more files: none of the tree's, so never a path. */
+const MORE = Symbol('more')
 
-export function FolderView<F extends DiffEntry>({ files, diffs, held, atTop, picker, onPick, onClose, onMore }: {
+export function FolderView<F extends DiffEntry>({ files, folders, diffs, held, atTop, onPick, onMore }: {
   files: DiffFiles<F>
+  /** How it's shown. Over the diffs (`picker`), to pick one file, it takes the keyboard, and closes once one's picked. */
+  folders: DiffFolders
   /** What the diffs scroll in: followed, and given the keyboard once it's done here. */
   diffs: RefObject<HTMLElement | null>
   /** The file gone to, the one being read until the user scrolls on; else the one at the top (`atTop`). */
   held: string | undefined
   atTop(): string | undefined
-  /** Over the diffs, to pick one file: it takes the keyboard, and closes (`onClose`) once one's picked. */
-  picker: boolean
   onPick(path: string): void
-  onClose(): void
   /** The list's next page, while there's one. */
   onMore?: (() => void) | undefined
 }) {
   const list = useSyncExternalStore(useCallback((changed) => files.subscribe((c) => { if (c.kind === 'list') changed() }), [files]), () => files.files)
-  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
+  const { closed, fold, close, button } = folders
+  const picker = folders.shown === 'picker'
   const tree = useMemo(() => folderTree(list), [list])
-  const rows = useMemo(() => [...folderRows(tree, closed), ...onMore ? [MORE] : []], [tree, closed, Boolean(onMore)])
+  const rows = useMemo(() => folderRows(tree, closed), [tree, closed])
+  const count = rows.length + (onMore ? 1 : 0)
   const at = useMemo(() => new Map(rows.map((row, i) => [row.key, i])), [rows])
   /** A file's row, or the closed folder's it's in. */
   const rowOf = (key: string | undefined) => {
@@ -52,19 +54,20 @@ export function FolderView<F extends DiffEntry>({ files, diffs, held, atTop, pic
   }, [files, diffs, atTop])
   const reading = held !== undefined && files.indexOf(held) >= 0 ? held : top
   const marked = rowOf(reading)
-  /** Where the arrows are: the marked row, until they move. */
-  const [cursor, setCursor] = useState<string>()
+  /** Where the arrows are: the marked row, until they move. On List more files: at the end, there or not once it's all listed. */
+  const [cursor, setCursor] = useState<string | typeof MORE>()
   useEffect(() => setCursor(undefined), [reading])
-  const here = rowOf(cursor) ?? marked ?? 0
+  const here = cursor === MORE ? count - 1 : rowOf(cursor) ?? marked ?? 0
 
   // Which rows are on screen, and where they stay: as rows come and go, the one marked if it's in view, else the first.
   const height = useMedia('(pointer: coarse)') ? 36 : 26
   const box = useRef<HTMLDivElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
   const [first, setFirst] = useState(0)
   const [shown, setShown] = useState(0)
   const stay = useRef<{ key: string; y: number }>(undefined)
   const inView = (el: HTMLElement, row: number | undefined): row is number => row !== undefined && row * height >= el.scrollTop && (row + 1) * height <= el.scrollTop + el.clientHeight
-  const hold = (row: number) => { const key = rows[row]?.key; if (key !== undefined && box.current) stay.current = { key, y: row * height - box.current.scrollTop } }
+  const hold = (row: number) => { const key = rows[row]?.key; stay.current = key === undefined ? undefined : { key, y: row * height - box.current!.scrollTop } }
   const measure = () => {
     const el = box.current
     if (!el) return
@@ -109,28 +112,37 @@ export function FolderView<F extends DiffEntry>({ files, diffs, held, atTop, pic
     if (!picker) return toDiffs()
     if (opener instanceof HTMLElement) opener.focus({ preventScroll: true })
     if (document.activeElement !== opener || opener === document.body) toDiffs()
-    onClose()
+    close()
   }
-  const choose = (row: FolderRow) => {
-    if (row === MORE) return onMore?.()
-    if (row.files !== undefined) {
-      hold(at.get(row.key)!)
-      return setClosed((was) => { const next = new Set(was); if (!next.delete(row.key)) next.add(row.key); return next })
+  // A click anywhere else closes the picker, but on Folders, which does itself. The keyboard is where the click put it by
+  // then; one that puts it nowhere (over the diffs) leaves it here, for the diffs as this goes.
+  useEffect(() => {
+    if (!picker) return
+    const away = ({ target }: MouseEvent) => {
+      if (target instanceof Node && !panel.current?.contains(target) && !button.current?.contains(target)) close()
     }
+    window.addEventListener('click', away, true)
+    return () => window.removeEventListener('click', away, true)
+  }, [picker, close, button])
+  /** The row at `index`, chosen: a folder opened or closed, a file gone to, or (past the tree's) more of the list. */
+  const choose = (index: number) => {
+    const row = rows[index]
+    if (!row) return onMore?.()
+    if (row.files !== undefined) { hold(index); return fold(row.key) }
     onPick(row.key)
-    if (picker) { toDiffs(); onClose() }
+    if (picker) { toDiffs(); close() }
   }
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey && event.key !== 'Tab') return
     // Tab goes on from what opened it: nothing under it takes the keyboard.
     if (event.key === 'Tab') return picker ? leave() : undefined
     const row = rows[here]
-    const go = (to: number | undefined) => { const next = to === undefined ? undefined : rows[to]; if (next) { setCursor(next.key); reveal(to) } }
+    const go = (to: number | undefined) => { if (to !== undefined && to >= 0 && to < count) { setCursor(rows[to]?.key ?? MORE); reveal(to) } }
     const keys: Record<string, () => void> = {
-      ArrowDown: () => go(here + 1), ArrowUp: () => go(here - 1), Home: () => go(0), End: () => go(rows.length - 1),
-      ArrowRight: () => { if (row?.open === false) choose(row); else if (row?.open) go(here + 1) },
-      ArrowLeft: () => { if (row?.open) choose(row); else if (row) go(rowOf(folderOf(row.key))) },
-      Enter: () => { if (row) choose(row) }, ' ': () => { if (row) choose(row) },
+      ArrowDown: () => go(here + 1), ArrowUp: () => go(here - 1), Home: () => go(0), End: () => go(count - 1),
+      ArrowRight: () => { if (row?.open === false) choose(here); else if (row?.open) go(here + 1) },
+      ArrowLeft: () => { if (row?.open) choose(here); else if (row) go(rowOf(folderOf(row.key))) },
+      Enter: () => choose(here), ' ': () => choose(here),
       Escape: leave,
     }
     if (!keys[event.key]) return
@@ -139,24 +151,28 @@ export function FolderView<F extends DiffEntry>({ files, diffs, held, atTop, pic
   }
 
   const id = useId()
-  const from = Math.max(0, Math.min(first, rows.length - shown) - OVERSCAN)
-  const drawn = rows.slice(from, first + shown + OVERSCAN)
+  const from = Math.max(0, Math.min(first, count - shown) - OVERSCAN)
+  const to = Math.min(count, first + shown + OVERSCAN)
+  /** What any row has, by where it is. */
+  const placed = (index: number, depth: number) => ({
+    id: `${id}${index}`, role: 'treeitem', 'aria-level': depth + 1, className: `diffs-folders__row${index === here ? ' is-here' : ''}`,
+    style: { height, paddingLeft: 8 + depth * 12 }, onClick: () => { setCursor(undefined); choose(index) },
+  })
   return (
     <>
-      {picker && <div className="diffs-folders__away" onClick={onClose} />}
-      <div className={`diffs-folders${picker ? ' is-picker' : ''}`}>
+      {/* (Its own click too: Safari on an iPad makes none of a tap on what doesn't take one.) */}
+      {picker && <div className="diffs-folders__away" onMouseDown={(event) => event.preventDefault()} onClick={close} />}
+      <div ref={panel} className={`diffs-folders${picker ? ' is-picker' : ''}`}>
         <div ref={box} className="diffs-folders__list" role="tree" aria-label="Changed files" tabIndex={0} data-keyed={cursor === undefined ? undefined : ''} onScroll={measure} onKeyDown={onKeyDown}
-          aria-activedescendant={here >= from && here < from + drawn.length ? `${id}${here}` : undefined}>
-          <div role="none" style={{ boxSizing: 'border-box', height: rows.length * height, paddingTop: from * height }}>
-            {drawn.map((row, i) => (
-              <div key={row.key} id={`${id}${from + i}`} role="treeitem" aria-level={row.depth + 1} aria-posinset={row.nth} aria-setsize={row.of} aria-selected={from + i === marked} aria-expanded={row.open}
-                className={`diffs-folders__row${from + i === here ? ' is-here' : ''}`}
-                style={{ height, paddingLeft: 8 + row.depth * 12 }} onClick={() => { setCursor(undefined); choose(row) }}>
+          aria-activedescendant={here >= from && here < to ? `${id}${here}` : undefined}>
+          <div role="none" style={{ boxSizing: 'border-box', height: count * height, paddingTop: from * height }}>
+            {rows.slice(from, to).map((row, i) => (
+              <div key={row.key} {...placed(from + i, row.depth)} aria-posinset={row.nth} aria-setsize={row.of} aria-selected={from + i === marked} aria-expanded={row.open}>
                 {row.files !== undefined ? <><CaretDownIcon className="diffs-folders__caret" size={10} weight="bold" aria-hidden /><span className="diffs-folders__name" title={row.key}>{row.name}</span><span className="diffs-folders__count">{row.files.toLocaleString()}</span></>
-                  : row === MORE ? <span className="diffs-folders__name">{row.name}</span>
                   : <FileInFolder files={files} path={row.key} name={row.name} />}
               </div>
             ))}
+            {onMore && to === count && <div {...placed(rows.length, 0)}><span className="diffs-folders__name">List more files</span></div>}
           </div>
         </div>
       </div>

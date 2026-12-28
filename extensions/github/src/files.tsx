@@ -164,7 +164,7 @@ function Diffs({ source, pr, folders }: { source: FilesSource; pr: PrDetail; fol
     for (const c of pr.comments) (by.get(c.path) ?? by.set(c.path, []).get(c.path)!).push(c)
     return by
   }, [pr.comments])
-  const onMore = useCallback(() => void source.loadMore(), [source])
+  const onMore = useCallback((asked?: boolean) => void source.loadMore(asked), [source])
   const note = useCallback((file: ChangedFile, patch: DiffPatch) => {
     const onGitHub = <a href={file.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>on GitHub</a>
     if (patch.tooLarge) return <span>Too large to show here: {onGitHub}</span>

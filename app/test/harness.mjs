@@ -185,6 +185,10 @@ function driver(contentsOf, name, shotsDir) {
     async mouse(selector, { button = 'left' } = {}) {
       const at = await run(`(() => { const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect(); return r && { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } })()`)
       if (!at) throw new Failure(`${name}: nothing to click at ${selector}`)
+      this.mouseAt(at, { button })
+    },
+    /** The same at a point in the page. */
+    mouseAt(at, { button = 'left' } = {}) {
       for (const type of ['mouseDown', 'mouseUp']) contents().sendInputEvent({ type, button, clickCount: 1, ...at })
     },
     /** The mouse moved over the middle of the first element `selector` matches (whose text is `text`, if given): Chromium's own pointer events. */

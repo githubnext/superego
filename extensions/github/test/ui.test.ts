@@ -206,10 +206,15 @@ it("lists a pull request's files by folder from Folders, those of its next page 
   // The diffs' end far off: the next page isn't fetched for being near.
   vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(100_000)
   const changed = (path: string): ChangedFile => ({ path, additions: 1, deletions: 1, change: 'modified', url: `${URL}/files#diff-1` })
+  let failing = false
   const pages = [[changed('src/b.ts'), changed('docs/x.md')], [changed('app/a.ts')]]
   const machine = fakeMachine({ threads: [thread(pr())], extensions: ['github'], methods: {
     [PR]: () => ({ pr: { ...pr(), head, checkList: [], reviews: [], comments: [] }, threads: [] }),
-    [FILES]: (params): FilesPage => { const page = (params as { page: number }).page; return { head, total: 3, additions: 3, deletions: 3, page, files: pages[page]!, more: page === 0 } },
+    [FILES]: (params): FilesPage => {
+      const page = (params as { page: number }).page
+      if (failing) throw new Error('rate limited')
+      return { head, total: 3, additions: 3, deletions: 3, page, files: pages[page]!, more: page === 0 }
+    },
     [PATCHES]: (): PatchesAnswer => ({ files: pages.flat().map(({ path }) => ({ path, patch: '@@ -1 +1 @@\n-a\n+b' })) }),
   } })
   try {
@@ -222,10 +227,28 @@ it("lists a pull request's files by folder from Folders, those of its next page 
     const names = () => [...document.querySelectorAll('.diffs-folders__name')].map((n) => n.textContent)
     await ui.until(() => names().length === 5, 'its files by folder')
     expect(names()).toEqual(['docs', 'x.md', 'src', 'b.ts', 'List more files'])
-    ;[...document.querySelectorAll<HTMLElement>('.diffs-folders__row')].at(-1)!.click()
+    const more = () => [...document.querySelectorAll<HTMLElement>('.diffs-folders__row')].at(-1)!.click()
+    const asks = () => ui!.calls.filter((c) => c.method === FILES).map(({ params: { page, asked } }) => ({ page, asked }))
+    // Asked for by the user, as Retry is; failed, again.
+    failing = true
+    more()
+    await ui.until(() => pane.text().includes('Listing its files failed: rate limited'), 'why it failed')
+    failing = false
+    more()
     await ui.until(() => names().length === 6, 'the next page among them')
+    expect(asks()).toEqual([{ page: 0, asked: undefined }, { page: 1, asked: true }, { page: 1, asked: true }])
     expect(names()).toEqual(['app', 'a.ts', 'docs', 'x.md', 'src', 'b.ts'])
     expect([...document.querySelectorAll('.diffs-file__path')].map((p) => p.getAttribute('title'))).toEqual(['src/b.ts', 'docs/x.md', 'app/a.ts'])
+    // A folder closed stays so as Files is left and shown again.
+    document.querySelector<HTMLElement>('.diffs-folders__row')!.click()
+    await ui.until(() => names()[1] === 'docs', 'app closed')
+    await pane.click('Overview')
+    await ui.until(() => !document.querySelector('.github-files'), 'Files left')
+    await pane.click('Files')
+    await ui.until(() => names().length > 0, 'Files again', 10_000)
+    ;[...document.querySelectorAll<HTMLElement>('.diffs-folders__row')].at(-1)!.click()
+    await ui.until(() => names().includes('app'), 'its next page again')
+    expect(names()).not.toContain('a.ts')
   } finally {
     vi.restoreAllMocks()
   }

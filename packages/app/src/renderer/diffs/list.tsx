@@ -145,9 +145,11 @@ export default function DiffList<F extends DiffEntry, A>({ files, more, onMore, 
   const byUser = useRef(false)
   const holdOn = useCallback((path: string | undefined, again = () => {}) => {
     goneTo.current = path === undefined ? undefined : again
-    byUser.current = false
+    byUser.current = path === undefined
     setHeld(path)
   }, [])
+  /** Whether it was moved since it was drawn, by the user or to a place asked for: not to be taken back where it was left. */
+  const wasMoved = () => byUser.current || goneTo.current !== undefined
 
   // The files listed when it's first drawn; then the list as it changes (more of it, or given again), and each file.
   const initialItems = useMemo(() => files.files.map((_, i) => itemOf(i)), [files]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -376,17 +378,20 @@ export default function DiffList<F extends DiffEntry, A>({ files, more, onMore, 
       return { path: at.id, line: at.lineNumber, side, ...(hunk > 0 ? { hunk } : {}), ...(text !== undefined ? { text } : {}) }
     },
     restore: async (at, { top }) => {
+      if (wasMoved()) return { ok: true }
       // This window's own place, the list as it was: exactly there.
-      if (top !== undefined && box.current && (!at.path || files.indexOf(at.path) >= 0)) { holdScroll(box.current, top); return { ok: true } }
+      if (top !== undefined && box.current && (!at.path || files.indexOf(at.path) >= 0)) { const el = box.current; holdScroll(el, () => { if (!wasMoved()) el.scrollTop = top }); return { ok: true } }
       if (!at.path) return { ok: true }
       const index = files.indexOf(at.path)
       if (index < 0) return { gone: `${at.path} isn't among the changes any more.` }
       const handle = view.current
       if (!handle) return { ok: true }
       const toFile = () => handle.scrollTo({ type: 'item', id: at.path!, align: 'start' })
-      if (at.line === undefined) { await nextFrame(); toFile(); return { ok: true } }
-      const got = await patchOf(index)
+      const got = at.line === undefined ? undefined : await patchOf(index)
       await nextFrame()
+      // Gone elsewhere while its patch came.
+      if (wasMoved()) return { ok: true }
+      if (at.line === undefined || !got) { toFile(); return { ok: true } }
       if ('problem' in got) { toFile(); return { moved: `Back at ${at.path}: ${got.problem}` } }
       const side = at.side === 'old' ? 'deletions' as const : 'additions' as const
       /**
@@ -398,6 +403,7 @@ export default function DiffList<F extends DiffEntry, A>({ files, more, onMore, 
         const go = () => handle.scrollTo({ type: 'line', id: at.path!, lineNumber: line, ...(side ? { side } : {}), align: 'start' })
         if (!el) return go()
         const there = () => {
+          if (wasMoved()) return true
           const top = el.clientHeight > 0 ? handle.getInstance()?.getScrollAnchor(el.scrollTop) : undefined
           return top?.type === 'line' && top.id === at.path && Math.abs(top.lineNumber - line) <= 1
         }
@@ -437,7 +443,7 @@ export default function DiffList<F extends DiffEntry, A>({ files, more, onMore, 
 
   const list = (
     <div ref={shell} className="diffs-shell">
-      {folders?.shown && <FolderView files={files} diffs={box} held={held} atTop={atTop} picker={folders.shown === 'picker'} onPick={goTo} onClose={folders.close} onMore={more ? onMore : undefined} />}
+      {folders?.shown && <FolderView files={files} folders={folders} diffs={box} held={held} atTop={atTop} onPick={goTo} onMore={more && onMore ? () => onMore(true) : undefined} />}
       <CodeView<A, undefined> ref={view} className={`diffs${className ? ` ${className}` : ''}`} initialItems={initialItems} options={options}
         containerRef={box} onScroll={onScroll} renderCustomHeader={header} onSelectedLinesChange={onSelectedLines} renderAnnotation={annotation} {...(footer ? { renderCodeViewFooter: end } : {})} />
     </div>

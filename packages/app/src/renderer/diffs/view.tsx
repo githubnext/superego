@@ -2,13 +2,14 @@
 // is loaded with @pierre/diffs only as one is first shown, so it costs nothing at startup or to whoever never looks.
 // `Diff` draws a unified diff's text the same way. `DiffWrapToggle` is the checkbox a pane puts in its bar over
 // them, `DiffFoldersToggle` (with `useDiffFolders`) the button for its files by folder.
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { DIFF_WRAP } from '../../shared/app-settings.ts'
 import { useAppSetting } from '../client.ts'
 import { useLocalState } from '../local-state.ts'
 import { Menu, TreeStructureIcon } from '@superegotools/ui'
 import { PaneMessage } from '../panes.tsx'
 import { PaneAction, PaneItem } from '../pane-header.tsx'
+import { WebViewPane } from '../web-view.tsx'
 import type { DiffFile } from '@superegotools/protocol'
 import { coreFirst, DiffFiles, foldedApart, splitDiff, type DiffEntry, type DiffPatch } from './files.ts'
 
@@ -22,9 +23,9 @@ export type DiffAnnotation<A> = { side: 'old' | 'new'; line: number; data: A }
 
 export type DiffFilesViewProps<F extends DiffEntry, A = undefined> = {
   files: DiffFiles<F>
-  /** More of the list to come: asked for (`onMore`) as its end nears. */
+  /** More of the list to come: asked for (`onMore`) as its end nears, or by the user (`asked`: List more files). */
   more?: boolean
-  onMore?(): void
+  onMore?(asked?: boolean): void
   note?: DiffNote<F>
   /** In a file's row, before its counts: a pane's own (an Open button, a count of comments). */
   extra?(file: F): ReactNode
@@ -91,9 +92,15 @@ const BESIDE = 720
 
 /**
  * A pane's files by folder: beside its diffs (`beside`), or over them, to pick one from (`picker`). The list says how
- * wide it is (`fit`).
+ * wide it is (`fit`). `closed`: the folders closed, by path (`fold` closes one or opens it again); `button`: around Folders.
  */
-export type DiffFolders = { shown: 'beside' | 'picker' | undefined; toggle(): void; close(): void; fit(width: number): void }
+export type DiffFolders = {
+  shown: 'beside' | 'picker' | undefined; toggle(): void; close(): void; fit(width: number): void
+  closed: ReadonlySet<string>; fold(folder: string): void; button: RefObject<HTMLSpanElement | null>
+}
+
+/** The folders closed in each pane, as this window lives: as they were when the pane's drawn again, or its Files are. */
+const closedIn = new Map<string, ReadonlySet<string>>()
 
 /**
  * Whether a pane shows its files by folder. Beside the diffs, as the user last chose in a pane that wide, off until
@@ -105,15 +112,25 @@ export function useDiffFolders(): DiffFolders {
   const [wide, setWide] = useState(false)
   const close = useCallback(() => setPicking(false), [])
   const fit = useCallback((width: number) => { setWide(width >= BESIDE); if (width >= BESIDE) close() }, [close])
+  const pane = useContext(WebViewPane)
+  const key = pane && `${pane.machine}/${pane.thread}/${pane.pane}`
+  const [closed, setClosed] = useState<ReadonlySet<string>>(() => (key && closedIn.get(key)) || new Set())
+  useEffect(() => { if (key) closedIn.set(key, closed) }, [key, closed])
+  const fold = useCallback((folder: string) => setClosed((was) => { const next = new Set(was); if (!next.delete(folder)) next.add(folder); return next }), [])
+  const button = useRef<HTMLSpanElement>(null)
   return {
     shown: wide ? beside ? 'beside' : undefined : picking ? 'picker' : undefined,
-    toggle: wide ? () => setBeside(!beside) : () => setPicking(!picking), close, fit,
+    toggle: wide ? () => setBeside(!beside) : () => setPicking(!picking), close, fit, closed, fold, button,
   }
 }
 
 /** "Folders": the button for the bar over a pane's diffs, on while its files by folder show. */
 export function DiffFoldersToggle({ folders }: { folders: DiffFolders }) {
-  return <PaneAction label="Folders" icon={TreeStructureIcon} iconOnly priority={55} className="diffs-folders-toggle" pressed={folders.shown !== undefined} onClick={folders.toggle} />
+  return (
+    <span ref={folders.button} style={{ display: 'contents' }}>
+      <PaneAction label="Folders" icon={TreeStructureIcon} iconOnly priority={55} className="diffs-folders-toggle" pressed={folders.shown !== undefined} onClick={folders.toggle} />
+    </span>
+  )
 }
 
 // A diff's files as both halves read them (the daemon groups their hunks by intent): the protocol's.

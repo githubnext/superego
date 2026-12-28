@@ -2,7 +2,8 @@
 // pane as wide as one opens at 1440 (524px), to pick a file from, and beside them in a wide one, light and dark, into
 // $SUPEREGO_SHOWCASE_OUT. On the way it checks what only a page laid out can: the diffs as wide as before under the
 // picker, the file gone to at the top (or marked, the last ones, which can't come there), the mark following the diffs
-// and in view, the keyboard given back, the pane resized under it. Then 10,000 files: the frames of scrolling the diffs
+// and in view, the keyboard given back (or left where a real click outside put it: the prompt, the title, the diffs), the
+// folders closed kept, the pane resized under it. Then 10,000 files: the frames of scrolling the diffs
 // with Folders closed and open, of scrolling the tree, and what opening it and going to a file take (folders-numbers.json).
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -92,9 +93,36 @@ await openApp({ name: 'diff-folders', timeout: 420_000 }, async (t) => {
   await until(`[...document.querySelectorAll('.diffs-file')].find((r) => r.textContent.includes('pnpm-lock.yaml'))?.hasAttribute('data-open')`, 'the lockfile shown')
   await t.click('.diffs-folders-toggle')
   await until(`${marked}?.textContent.includes('pnpm-lock.yaml') && ${visible(marked)}`, 'the lockfile marked, in view')
-  // Clicked outside, it closes; nothing under it folded.
-  await run(`document.querySelector('.diffs-folders__away').click()`)
-  await until(`!document.querySelector('.diffs-folders')`, 'closed by a click outside')
+  // Clicked outside, it closes: on Folders; over the diffs, nothing under it folded and the keyboard theirs; in the prompt
+  // and on the title, the keyboard where the click puts it. A folder closed stays so.
+  const open = `document.querySelectorAll('.diffs-file[data-open]').length`
+  await run(`${inFolders('protocol/src')}.click()`)
+  await until(`!${inFolders('pages.ts')}`, 'protocol/src closed')
+  await t.mouse('.diffs-folders-toggle')
+  await until(`!document.querySelector('.diffs-folders') && document.activeElement === ${toggle}`, 'closed by Folders')
+  const pickAgain = async () => {
+    await t.mouse('.diffs-folders-toggle')
+    await until(`document.activeElement?.classList.contains('diffs-folders__list') && Boolean(${inFolders('protocol/src')}) && !${inFolders('pages.ts')}`, 'the picker, protocol/src closed still')
+  }
+  await pickAgain()
+  const wasOpen = await run(open)
+  const below = await run(`(() => { const r = document.querySelector('.diffs').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.bottom - 30) } })()`)
+  await t.mouseAt(below)
+  await until(`!document.querySelector('.diffs-folders') && document.activeElement === document.querySelector('.diffs')`, 'closed by a click over the diffs, the keyboard theirs')
+  if (await run(open) !== wasOpen) t.fail('folders: the click that closed the picker folded a file under it')
+  await pickAgain()
+  await both('changes-narrow-picker-folded')
+  await t.mouse('.app__main .composer textarea')
+  await until(`!document.querySelector('.diffs-folders') && document.activeElement === document.querySelector('.app__main .composer textarea')`, 'closed by a click in the prompt, the keyboard there')
+  await pickAgain()
+  await t.mouse('.thread__title')
+  await until(`!document.querySelector('.diffs-folders') && document.activeElement !== document.querySelector('.diffs')`, "closed by a click on the thread's title")
+  t.key('Escape', [])
+  await pickAgain()
+  await run(`${inFolders('protocol/src')}.click()`)
+  await until(`Boolean(${inFolders('pages.ts')})`, 'protocol/src opened again')
+  t.key('Escape', [])
+  await until(`!document.querySelector('.diffs-folders')`, 'closed')
   // Put away in the ··· of a header too narrow for it: opened from there, with the keyboard once the menu's gone.
   await run(`${column}.style.cssText += '; width: 200px !important; min-width: 0 !important; flex: none !important'`)
   await until(`${toggle}.hasAttribute('data-out')`, 'Folders in the ···')
@@ -204,4 +232,25 @@ await openApp({ name: 'diff-folders', timeout: 420_000 }, async (t) => {
   const tall = await run(`document.querySelector('.diffs-folders__list').scrollHeight`)
   await run(`${inFolders('List more files')}.click()`)
   await until(`document.querySelector('.diffs-folders__list').scrollHeight > ${tall}`, 'its next page', 30_000)
+  // From the keyboard: Left on it goes nowhere, Enter lists more until there's no more, and the arrows go on from the end.
+  await run(`document.querySelector('.diffs-folders__list').focus()`)
+  const atEnd = `document.querySelector('.diffs-folders__row.is-here')?.textContent === 'List more files'`
+  t.key('End', [])
+  await until(atEnd, 'List more files under the arrows')
+  t.key('Left', [])
+  t.key('Right', [])
+  await t.settled()
+  await t.check(atEnd, 'folders: Left on List more files went elsewhere')
+  await t.shot('folders-more', column)
+  const listing = () => run(`document.querySelector('.github-files').hasAttribute('data-more')`)
+  for (let pages = 0; await listing(); pages++) {
+    if (pages > 60) t.fail('folders: List more files never came to the end')
+    const files = await run(`document.querySelector('.diffs-folders__list').scrollHeight`)
+    t.key('Enter', [])
+    await until(`document.querySelector('.diffs-folders__list').scrollHeight !== ${files} || !document.querySelector('.github-files').hasAttribute('data-more')`, 'the page after', 30_000)
+  }
+  t.key('Up', [])
+  t.key('Down', [])
+  await until(`(() => { const list = document.querySelector('.diffs-folders__list'), rows = [...list.querySelectorAll('.diffs-folders__row')]; return rows.at(-1)?.classList.contains('is-here') && rows.at(-1).textContent !== 'List more files' && list.scrollTop + list.clientHeight >= list.scrollHeight - 1 })()`, 'the last file under the arrows once all are listed')
+  await t.shot('folders-all-listed', column)
 })

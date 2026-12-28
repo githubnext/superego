@@ -2,13 +2,14 @@
 // The kit's diffs by folder: the rows a list makes (folders joined, sorted, folded), the diffs' order left alone; and the
 // view: only the rows on screen in the page, the file being read marked and in view, a page of the list added without
 // what's on screen moving, counts as they come (none for a file not counted yet, or counted before a Refresh), worked
-// from the keyboard, the picker giving it back.
-import { act, createElement as h, type RefObject } from 'react'
+// from the keyboard (List more files, the last row, no path of theirs), the picker giving it back, or leaving it where a
+// click outside put it.
+import { act, createElement as h, useState, type ComponentProps, type RefObject } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DiffFiles, type DiffEntry } from '../src/renderer/diffs/files.ts'
 import { FolderView } from '../src/renderer/diffs/folder-view.tsx'
-import { folderRows, folderTree } from '../src/renderer/diffs/folders.ts'
+import { folderOf, folderRows, folderTree } from '../src/renderer/diffs/folders.ts'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const entry = (path: string, more: Partial<DiffEntry> = {}): DiffEntry => ({ path, change: 'modified', additions: 4, deletions: 1, ...more })
@@ -31,6 +32,24 @@ describe('its rows', () => {
   })
 })
 
+describe('going up from a path', () => {
+  it('is shorter each time, to nothing, whatever the slashes', () => {
+    const up = (path: string) => { const all = []; for (let at = path; at && all.length <= path.length; at = folderOf(at)) all.push(folderOf(at)); return all }
+    expect(up('a/b/c.ts')).toEqual(['a/b/', 'a/', ''])
+    expect(up('/more')).toEqual(['/', ''])
+    expect(up('/')).toEqual([''])
+    expect(up('a//b')).toEqual(['a//', 'a/', ''])
+    expect(folderRows(folderTree([{ path: '/x' }]), new Set())).toHaveLength(2)
+  })
+})
+
+/** The view as `useDiffFolders` has it shown: the folders closed kept outside it. */
+function Shown({ picker, close, button, ...props }: Omit<ComponentProps<typeof FolderView>, 'folders'> & { picker: boolean; close(): void; button: RefObject<HTMLElement | null> }) {
+  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
+  const fold = (folder: string) => setClosed((was) => new Set(was.has(folder) ? [...was].filter((f) => f !== folder) : [...was, folder]))
+  return h(FolderView, { ...props, folders: { shown: picker ? 'picker' : 'beside', closed, fold, close, button, toggle() {}, fit() {} } })
+}
+
 describe('its view', () => {
   let root: Root
   let diffs: RefObject<HTMLElement | null>
@@ -40,7 +59,7 @@ describe('its view', () => {
   const onClose = vi.fn()
   const onMore = vi.fn()
   beforeEach(() => {
-    document.body.innerHTML = '<button></button><section tabindex="-1"></section><main></main>'
+    document.body.innerHTML = '<button></button><textarea></textarea><section tabindex="-1"></section><main></main>'
     opener = document.querySelector('button')!
     diffs = { current: document.querySelector('section') }
     root = createRoot(document.querySelector('main')!)
@@ -55,8 +74,8 @@ describe('its view', () => {
   const row = (name: string) => rows().find((r) => r.querySelector('.diffs-folders__name')!.textContent === name)
   const marked = () => rows().filter((r) => r.getAttribute('aria-selected') === 'true').map((r) => r.querySelector('.diffs-folders__name')!.textContent)
   const here = () => document.getElementById(list().getAttribute('aria-activedescendant') ?? '')?.querySelector('.diffs-folders__name')!.textContent
-  const draw = (files: DiffFiles, more: { held?: string; picker?: boolean; paged?: boolean } = {}) => act(async () => root.render(h(FolderView, {
-    files, diffs, held: more.held, atTop: () => top, picker: more.picker ?? false, onPick, onClose, onMore: more.paged ? onMore : undefined,
+  const draw = (files: DiffFiles, more: { held?: string; picker?: boolean; paged?: boolean } = {}) => act(async () => root.render(h(Shown, {
+    files, diffs, held: more.held, atTop: () => top, picker: more.picker ?? false, onPick, close: onClose, button: { current: opener }, onMore: more.paged ? onMore : undefined,
   })))
   const scrollTree = (to: number) => act(async () => { list().scrollTop = to; list().dispatchEvent(new Event('scroll')) })
   const read = (path: string) => act(async () => { top = path; diffs.current!.dispatchEvent(new Event('scroll')); await new Promise((done) => requestAnimationFrame(done)) })
@@ -124,6 +143,32 @@ describe('its view', () => {
     expect(onPick).not.toHaveBeenCalled()
   })
 
+  it('takes List more files for no path: Left and Up from it, and the arrows still at the end once the last page is listed', async () => {
+    const files = listOf([entry('src/a.ts'), entry('src/b.ts')])
+    top = 'src/a.ts'
+    await draw(files, { paged: true })
+    await act(async () => list().focus())
+    await key('End')
+    await key('ArrowLeft')
+    await key('ArrowRight')
+    expect(here()).toBe('List more files')
+    await key('ArrowUp')
+    expect(here()).toBe('b.ts')
+    await key('End')
+    await key('Enter')
+    expect(onMore).toHaveBeenCalledOnce()
+    // A page with another to come: still on it, to ask again.
+    await act(async () => files.append([entry('src/c.ts')]))
+    expect(here()).toBe('List more files')
+    // The last: its row is gone.
+    await act(async () => files.append([entry('z.ts')]))
+    await draw(files)
+    expect(row('List more files')).toBeUndefined()
+    expect(here()).toBe('z.ts')
+    await key('ArrowUp')
+    expect(here()).toBe('c.ts')
+  })
+
   it('counts a file as its patch does: nothing before it, or from before a Refresh', async () => {
     let lines = 7
     const files = listOf([entry('new.ts', { change: 'added', additions: 0, deletions: 0, uncounted: true }), entry('old.ts')], async (_from, chunk) => chunk.map(() => ({ patch: '@@ -0,0 +1 @@\n+a', additions: lines })))
@@ -173,9 +218,28 @@ describe('its view', () => {
     expect(onPick).toHaveBeenCalledWith('b.ts')
     expect(document.activeElement).toBe(diffs.current)
     expect(onClose).toHaveBeenCalledTimes(2)
+    // Clicked elsewhere, it closes, the keyboard where the click put it; but not on Folders, which closes it itself.
+    onClose.mockClear()
+    const clicked = (el: HTMLElement) => act(async () => { el.focus(); el.click() })
+    const gone = () => act(async () => root.render(null))
+    await draw(files, { picker: true })
+    await act(async () => opener.click())
+    expect(onClose).not.toHaveBeenCalled()
+    await clicked(document.querySelector('textarea')!)
+    expect(onClose).toHaveBeenCalledOnce()
+    await gone()
+    expect(document.activeElement).toBe(document.querySelector('textarea'))
+    // Over the diffs, which it covers: theirs.
+    await draw(files, { picker: true })
+    const away = document.querySelector<HTMLElement>('.diffs-folders__away')!
+    expect(away.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))).toBe(false)
+    await act(async () => away.click())
+    await gone()
+    expect(document.activeElement).toBe(diffs.current)
     // Gone while it has the keyboard (the pane made wider): the diffs have it.
+    await draw(files)
     await act(async () => list().focus())
-    await act(async () => root.render(null))
+    await gone()
     expect(document.activeElement).toBe(diffs.current)
   })
 })

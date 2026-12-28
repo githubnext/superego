@@ -8,8 +8,8 @@ export type FolderRow = { key: string; name: string; depth: number; files?: numb
 
 type Folder = { key: string; name: string; folders: Folder[]; files: { path: string; name: string }[]; count: number }
 
-/** What a path is in: `a/b/` of `a/b/c.ts`, `a/` of `a/b/`, nothing of `a`. */
-export const folderOf = (key: string) => key.slice(0, key.lastIndexOf('/', key.length - 2) + 1)
+/** What a path is in: `a/b/` of `a/b/c.ts`, `a/` of `a/b/`, nothing of `a` or `/`. Always shorter, so going up ends. */
+export const folderOf = (key: string) => key.slice(0, key.slice(0, -1).lastIndexOf('/') + 1)
 const nameOf = (key: string) => key.slice(folderOf(key).length)
 
 /** `files` by folder. */
