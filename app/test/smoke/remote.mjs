@@ -109,6 +109,21 @@ export default async function remote(t, s) {
   await p.click('.app__mobilebar button')
   await p.until(`[...document.querySelectorAll('.app__drawer .superego-list-item')].some((li) => li.textContent.includes('over on second'))`, 'the remote thread in the phone’s drawer')
   await p.run(`[...document.querySelectorAll('.app__drawer .superego-list-item')].find((li) => li.textContent.includes('over on second')).click()`)
+  // The bar's title says which machine it's on, by its mark: whole beside a long title, between the bar's buttons, on a
+  // narrow phone too.
+  await t.call('thread.rename', { thread: onSecond, title: 'over on second, with a title far too long for the bar of a phone' }, s.second)
+  for (const width of [320, 390]) {
+    phone.setContentSize(width, 844)
+    await p.until(`(() => {
+      const title = document.querySelector('button.app__mobiletitle')
+      const [text, mark, caret] = ['.app__mobiletitle-text', '.psb-chip', ':scope > svg'].map((each) => title?.querySelector(each)?.getBoundingClientRect())
+      const [first, last] = [...document.querySelectorAll('.app__mobilebar > .app__barbutton')].map((each) => each.getBoundingClientRect())
+      return innerWidth === ${width} && title.querySelector('.app__mobiletitle-text').textContent.includes('far too long') && title.querySelector('.psb-chip').textContent === 'Se'
+        && first.width === 44 && last.width === 44 && last.right <= innerWidth && first.right <= text.left && text.width >= 100
+        && text.right <= mark.left && mark.width >= 24 && mark.right <= caret.left && caret.width === 11 && caret.right <= last.left
+    })()`, `the machine's mark in the title, ${width} wide`)
+    await p.shot(`remote-title-${width}`)
+  }
   await p.until(`document.querySelector('.profile-ui-notice')?.textContent.includes('Second’s profile default has UI code')`, 'asked over the composer in the browser')
   await p.until(`(() => { const tab = document.querySelector('.strip__tab[data-pane="${pane}"]'); tab?.click(); return tab?.classList.contains('is-focused') })()`, 'the pane’s tab')
   await p.until(`document.querySelector('.missing-pane')?.textContent.includes('No pane of kind “smoke-board” here yet') && [...document.querySelectorAll('.missing-pane__ui')].some((r) => r.textContent.includes('Second’s profile default') && r.querySelector('button')?.textContent === 'Allow')`, 'the pane says what it waits on, with Allow, in the browser')

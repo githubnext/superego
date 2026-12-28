@@ -26,6 +26,7 @@ import { ThreadConnection } from './MachineAuthNotice.tsx'
 import { ThreadView } from './ThreadView.tsx'
 import { PaneOpenMenu, ThreadTitle, ThreadTools } from './thread-header.tsx'
 import { Overflow, OverflowMenu, OverflowProvider, titlebarSlack } from './overflow.tsx'
+import { MachineMark, markWords } from './machine-mark.tsx'
 import { ThreadSheet } from './thread-sheet.tsx'
 import { StripSlot, SwipeEdgeRef } from './panes.tsx'
 import { WatchedAsks } from './asks.tsx'
@@ -245,8 +246,8 @@ export function Shell() {
                 </button>
               ) : thread && machine
                 ? (
-                  <BaseUI.Drawer.Trigger handle={sheetHandle} className="app__mobiletitle" aria-label={`${threadName}: the thread's tools`}>
-                    <StatusGlyph status={thread.status} quiet={thread.quiet} /><span className="app__mobiletitle-text">{threadName}</span><CaretDownIcon size={11} weight="bold" aria-hidden />
+                  <BaseUI.Drawer.Trigger handle={sheetHandle} className="app__mobiletitle" aria-label={`${threadName}${machine.id === 'local' ? '' : ` on ${markWords(machine)}`}: the thread's tools`}>
+                    <StatusGlyph status={thread.status} quiet={thread.quiet} /><span className="app__mobiletitle-text">{threadName}</span><MachineMark machine={machine} /><CaretDownIcon size={11} weight="bold" aria-hidden />
                   </BaseUI.Drawer.Trigger>
                 )
                 : <span className="app__mobiletitle">{registry.app.name}</span>}

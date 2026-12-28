@@ -42,6 +42,7 @@
 - On a phone, Settings → Remote & Access no longer runs off the screen sideways: a long address is cut short and long errors wrap.
 - The iOS app runs on iPad, in any orientation and in Split View, Slide Over and Stage Manager.
 - Agents are told which panes are open only with messages you send from a window, and no longer with each message about the Lead board, which is always open.
+- On a phone, a thread's title shows which other machine it's on, by the same two-letter badge as the sidebar; a project's conversation too.
 
 ## 0.22.0
 

@@ -128,3 +128,29 @@ it("titles a project's conversation with the project's name in the narrow bar, a
   await ui.select({ thread: 'other' })
   await ui.until(() => $('.app__mobiletitle-text')?.textContent === 'Other', "another thread's own title")
 })
+
+it("marks another machine in the narrow bar's title by its short name, a project's conversation too, and opens the sheet from it", async () => {
+  const watch = { 'thread.watch': () => new Promise(() => {}) }
+  const project = { root: '/dev/site', name: 'Site', id: 'site' }
+  const here = fakeMachine({ threads: [testThread({ id: 'near', title: 'Near' })], methods: watch })
+  const box = fakeMachine({ id: 'workbox', colour: 4, features: [...FEATURES], methods: watch,
+    threads: [testThread({ id: 'lead', title: 'Refactor sweep', cwd: '/dev/site', project }), testThread({ id: 'far', title: 'A long title' })],
+    values: { projects: [{ id: 'site', name: 'Site', settings: {}, paths: ['/dev/site'], conversationProfile: 'lead', createdAt: 1, updatedAt: 1, conversations: { 'workbox-daemon': 'lead' } }] as never } })
+  // Another whose name starts the same: the mark tells them apart, as the sidebar's.
+  const station = fakeMachine({ id: 'workstation', methods: watch, threads: [] })
+  ui = await mountUi({ window: true, machines: [here, box, station], extensions: [sample], select: { machine: 'workbox', thread: 'lead' }, narrow: true })
+  const mark = () => $('button.app__mobiletitle > .psb-chip')
+  await ui.until(() => $('.app__mobiletitle-text')?.textContent === 'Site' && Boolean(mark()), "the project's name, marked")
+  expect(mark()!.textContent).toBe('wb')
+  expect(mark()!.style.color).toBe('var(--superego-machine-4)')
+  expect($('.app__mobiletitle')!.getAttribute('aria-label')).toBe("Site on workbox: the thread's tools")
+  await ui.select({ machine: 'workbox', thread: 'far' })
+  await ui.until(() => $('.app__mobiletitle-text')?.textContent === 'A long title', 'its other thread')
+  expect(mark()!.textContent).toBe('wb')
+  mark()!.click()
+  await ui.until(() => Boolean($('.thread-sheet')), 'the sheet, from the mark')
+  // On the machine the page is from, unmarked, as in the sidebar.
+  await ui.select({ machine: 'local', thread: 'near' })
+  await ui.until(() => $('.app__mobiletitle-text')?.textContent === 'Near', 'a thread here')
+  expect(mark()).toBeNull()
+})
