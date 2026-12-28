@@ -4,32 +4,31 @@
 
 ## 0.23.0
 
-**Terminal needs an update on both ends.** Save your work in open shells before updating a remote machine. Restarting its daemon ends those shells.
+**Terminal:** Update both ends. Save your work first — updating a remote machine closes its shells.
 
 ### Core
 
-- **Project skills.** Put skills in `.agents/skills` to make them available to agents and in the composer with `$` or `/`. The nearest skill with a matching name wins.
-- **Profiles across agents.** Use the same profile with multiple agents, including your own Lead profiles. The model picker shows compatible models and keeps your choice when starting a cloud VM.
-- **Tablet layout.** Get the full workspace from 744 points wide, with the sidebar collapsed to icons until 1200. On touchscreens, hold a tab to move it.
-- On phones, remote threads show the sidebar’s two-letter machine badge beside the title.
-- Scroll up while an agent writes and the thread stays put, even as images load above you (requires iOS 27 on iPhone and iPad). Scroll to the bottom or send a message to follow again.
-- Right-click a thread in the collapsed sidebar to pin, snooze or archive it.
-- OpenCode Go works as a Quick model. If prompt suggestions fail, the composer tells you why.
-- A pane that can’t open because its versions differ tells you which machine or window to update.
+- Improved responsive layout.
+- Drag tabs on touchscreens.
+- Remote machine badges in mobile thread titles.
+- Threads keep your scroll position while agents write.
+- Project skills in `.agents/skills`.
+- Use one profile across multiple agents.
+- Right-click menus in the collapsed sidebar.
+- OpenCode Go support for the Quick model.
 
 ### Extensions
 
-- **Changes.** Browse files by folder in Changes and pull requests. Review untracked files as diffs, see source files first and limit the list to the thread’s subfolder.
-- Group changes by intent in Claude Agent and Antigravity threads using your Quick model.
-- **Agent UI.** On Superego’s own agent, questions and answers survive a restart or crash. You won’t be asked twice.
-- **Browser.** On desktop, links that would open a new window open in a new Browser pane in the same thread.
-- **Antigravity.** Use MCP servers from your profile or settings and see tool calls as they happen.
-- Claude Agent and Antigravity tell you which interrupted calls may have run. Claude Agent distinguishes calls still waiting for approval.
-- **Lead.** Board questions can be text only. Lead follows your project’s checks before pushing and alerts you if CI fails.
-- **Processes.** When a process starts several servers, choose which one opens in Browser.
-- **Canvas.** Move the touch toolbar, draw with Pencil and step through items in Review.
-- Terminal starts fish without a long pause and no longer sends duplicate replies when open in two windows.
-- **API note.** 5.100 adds `quiet` panes, 5.101 adds `completeModel`, and 5.102 adds durable tool waits (`parked`, `defineSignal`, `canPark`) and `WebView.onOpenWindow`.
+- **Changes.** Folder trees in diffs and pull requests. Diffs for untracked files.
+- Group changes by intent with Claude Agent and Antigravity.
+- **Agent UI.** Superego’s own agent remembers questions and answers across restarts.
+- **Browser.** New-window links open in new panes on desktop.
+- **Antigravity.** MCP support and live tool calls.
+- **Lead.** Fewer diagrams, project-specific checks and CI failure alerts.
+- **Processes.** Choose which server to open in Browser.
+- **Canvas.** Pencil drawing and a movable touch toolbar.
+- **Terminal.** Faster fish startup. Fixed duplicate replies.
+- **API note.** 5.100: quiet panes. 5.101: `completeModel`. 5.102: durable tool waits and `WebView.onOpenWindow`.
 
 ## 0.22.0
 
