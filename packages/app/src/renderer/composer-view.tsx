@@ -198,8 +198,11 @@ function visibleColumns(box: HTMLElement | null): string[] {
   })
 }
 
-/** A thread's composer, docked under its transcript; `onJump`, offered while scrolled away from the end, goes back down. */
-export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine: MachineEntry; thread: ThreadInfo; busy: boolean; inbox: InboxState | undefined; onJump?: () => void }) {
+/**
+ * A thread's composer, docked under its transcript; `onJump`, offered while scrolled away from the end, goes back down;
+ * `onSent` hears a message of its own taken, while the thread's still shown.
+ */
+export function ComposerView({ machine, thread, busy, inbox, onJump, onSent }: { machine: MachineEntry; thread: ThreadInfo; busy: boolean; inbox: InboxState | undefined; onJump?: () => void; onSent: () => void }) {
   const promptKeys = useShortcut('focus.prompt')
   const dispatch = useRegistry().router.dispatch
   const [claims, setClaims] = useState<ComposerClaim[]>([])
@@ -381,6 +384,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump }: { machine
       }
       // Nobody answered, it's at the thread's end, to send again (unsent.tsx); refused with another thread shown by now, too.
       if (!await ask(dispatch, attempt!, 'composer', { gone: () => at.current !== sent })) return
+      if (at.current === sent) onSent()
       // Sent with it: off the composer until another is selected, as is every other selection then (one made since stays).
       if (view?.selection) dismissSent(where, upTo)
     } catch (error) {

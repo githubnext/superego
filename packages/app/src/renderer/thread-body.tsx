@@ -321,7 +321,7 @@ export const ThreadBody = memo(function ThreadBody({ machine, thread, readOnly =
           </div>
         </div>
       </div>
-      {!readOnly && <ComposerView machine={machine} thread={thread} busy={Boolean(live?.run)} inbox={watched?.docs['pi.inbox'] as InboxState | undefined} onJump={away ? jumpToEnd : undefined} />}
+      {!readOnly && <ComposerView machine={machine} thread={thread} busy={Boolean(live?.run)} inbox={watched?.docs['pi.inbox'] as InboxState | undefined} onJump={away ? jumpToEnd : undefined} onSent={jumpToEnd} />}
     </div>
     </WaitingBoardContext.Provider>
     </Images.Provider>

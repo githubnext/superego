@@ -163,6 +163,65 @@ it("shrinking isn't scrolling up, nor back to its end", () => {
   expect(keep.pinned).toBe(false)
 })
 
+it('its viewport grown, brought up to its new end: still followed, its scroll heard before the resize or after', () => {
+  for (const order of [['scrolled', 'resized'], ['resized', 'scrolled']] as const) {
+    const { el, keep, grow } = landed()
+    el.clientHeight += 200
+    for (const heard of order) {
+      keep[heard]()
+      expect(fromEnd(el)).toBe(0)
+      expect(keep.pinned).toBe(true)
+    }
+    grow(3_020)
+    expect(fromEnd(el)).toBe(0)
+  }
+})
+
+it('its viewport grown and more in under it since, before either is heard: still followed', () => {
+  for (const heard of ['scrolled', 'resized'] as const) {
+    const { el, keep } = landed()
+    el.clientHeight += 200
+    // Laid out between frames: brought up to its end then, not down to where that is by the time it's heard.
+    expect(el.scrollTop).toBe(2_200)
+    el.scrollHeight += 100
+    keep[heard]()
+    expect(keep.pinned).toBe(true)
+  }
+})
+
+it('its viewport shrunk (the keyboard up), and grown back: still at its end', () => {
+  const { el, keep } = landed()
+  for (const px of [-300, 300]) {
+    el.clientHeight += px
+    keep.resized()
+    keep.scrolled()
+    vi.advanceTimersByTime(1_000)
+    expect(fromEnd(el)).toBe(0)
+    expect(keep.pinned).toBe(true)
+  }
+})
+
+it('its viewport grown as it was scrolled up: still where it was put, whichever is heard first', () => {
+  for (const heard of ['scrolled', 'resized'] as const) {
+    const { el, keep, grow } = landed()
+    el.scrollTop -= 230
+    el.clientHeight += 200
+    keep[heard]()
+    expect(keep.pinned).toBe(false)
+    grow(3_020)
+    expect(fromEnd(el)).toBe(50)
+  }
+})
+
+it('less than a pixel up is rounding, but a slow scroll up of as little adds up', () => {
+  const { el, keep, scroll } = landed()
+  scroll(-0.5)
+  expect(keep.pinned).toBe(true)
+  scroll(-0.5)
+  expect(keep.pinned).toBe(false)
+  expect(fromEnd(el)).toBe(1)
+})
+
 it('pulled past its end (touch), it springs back still followed', () => {
   const { el, keep } = landed()
   const past = vi.spyOn(el, 'scrollTop', 'get')

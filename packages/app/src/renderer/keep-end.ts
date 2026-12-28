@@ -7,8 +7,8 @@
 //
 // Every move to the end is made here, a glide's each step too, and where it left the scroller is known: found above
 // there, the user scrolled up, however little and by whatever means (wheel, touch, keys, the scrollbar), and it's
-// followed no more until it's scrolled back down to its end. A browser's own smooth scroll can't be told from the
-// user's, and swallows a small scroll up made while it runs.
+// followed no more until it's scrolled back down to its end, or taken there (Jump to bottom, a message sent). A
+// browser's own smooth scroll can't be told from the user's, and swallows a small scroll up made while it runs.
 
 /** How close to its end is at it (px): heights are rounded, places in them aren't. */
 const AT_END = 1
@@ -34,7 +34,7 @@ export type EndKeeper = {
   resized(): void
   /** It scrolled (the user, or a move of its own). */
   scrolled(): void
-  /** Back to its end (the composer's Jump to bottom), followed again. */
+  /** Back to its end (the composer's Jump to bottom, or a message sent from it), followed again. */
   toEnd(): void
   /** Scrolled away by the app (a call shown): not followed. */
   release(): void
@@ -51,8 +51,9 @@ export function endKeeper(el: Scroller, { motion }: { motion(): boolean }): EndK
   let latest: ReturnType<typeof setTimeout> | undefined
   /** The glide's next step, while there's one. */
   let gliding: number | undefined
-  /** Where its end is, and where it was left: as last laid out, moved or scrolled. */
-  let end = el.scrollHeight - el.clientHeight
+  /** Its viewport's height, where its end is, and where it was left: as last laid out, moved or scrolled. */
+  let height = el.clientHeight
+  let end = el.scrollHeight - height
   let last = el.scrollTop
   const put = (top: number) => { el.scrollTop = top; last = el.scrollTop }
   const halt = () => { if (gliding !== undefined) cancelAnimationFrame(gliding); gliding = undefined }
@@ -70,11 +71,20 @@ export function endKeeper(el: Scroller, { motion }: { motion(): boolean }): EndK
     gliding = requestAnimationFrame(step)
   }
   const release = () => { pinned = false; halt() }
-  /** Where it is now, before it's moved: shrinking takes it up to its new end; any further up, it was scrolled. */
+  /**
+   * Where it is now, laid out as it is now: a scroll or a resize, whichever is heard first. Its end moving up takes it
+   * along (its viewport growing, by as much, though more has come in under it by then), and pulled past it (touch) it
+   * springs back; any further up, it was scrolled. Less than AT_END is rounding: not taken for where it was left, or a
+   * slow scroll up would never add up.
+   */
   const look = () => {
-    end = el.scrollHeight - el.clientHeight
-    if (el.scrollTop < Math.min(last, end - AT_END)) release()
-    last = el.scrollTop
+    const grown = el.clientHeight - height
+    height = el.clientHeight
+    end = el.scrollHeight - height
+    const top = el.scrollTop
+    const left = Math.min(last, last - grown, end)
+    if (top <= left - AT_END) release()
+    last = pinned ? Math.max(top, left) : top
   }
   const landNow = () => { clearTimeout(settle); clearTimeout(latest); landed = true }
   const land = () => { clearTimeout(settle); settle = setTimeout(landNow, LAND_MS) }
@@ -96,11 +106,10 @@ export function endKeeper(el: Scroller, { motion }: { motion(): boolean }): EndK
       else { halt(); put(end) }
     },
     scrolled() {
-      // Pulled past its end (touch), it springs back up to it: that's still at it.
-      const top = Math.min(el.scrollTop, end)
-      if (top < last) release()
-      else if (top > last && end - top <= AT_END) pinned = true
-      last = top
+      // Scrolled down to its end as it was last drawn: more may be in under it since.
+      const from = last, drawn = end
+      look()
+      if (last > from && last >= Math.min(drawn, end) - AT_END) pinned = true
     },
     toEnd() {
       look()

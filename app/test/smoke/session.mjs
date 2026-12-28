@@ -383,6 +383,15 @@ export default async function session(t, s) {
   await t.until(async () => { await wheelTo(5_000); return t.run(`(() => { const el = ${scroller}; return el.scrollHeight - el.scrollTop - el.clientHeight <= 1 })()`) }, 'scrolled back to its end')
   await more('followed again')
   await t.until(`(() => { const el = ${scroller}; return el.scrollHeight - el.scrollTop - el.clientHeight <= 1 })()`, 'followed again from its end')
+  // Scrolled up a little again, one sent from its composer takes it back to its end.
+  const end = await t.run(`${scroller}.scrollTop`)
+  await wheelTo(-30)
+  await t.until(`${scroller}.scrollTop < ${end}`, 'scrolled up a little again')
+  await t.run(`document.querySelector('[data-column="thread"] .composer textarea').focus()`)
+  t.text('sent from here')
+  await t.until(`document.querySelector('[data-column="thread"] .composer textarea').value === 'sent from here'`, 'typed')
+  t.key('Enter', [])
+  await t.until(`(() => { const el = ${scroller}; return el.textContent.includes('echo: sent from here') && el.scrollHeight - el.scrollTop - el.clientHeight <= 1 })()`, 'one sent from its composer followed')
   // Each try scrolls to the top again: what's paged in above moves it down.
   await t.until(`(() => { const el = ${scroller}; el.scrollTop = 0; el.dispatchEvent(new Event('scroll')); return document.querySelector('.transcript').textContent.includes('echo: message 0') && !document.querySelector('.transcript__more') })()`, 'scrolled back to the first message')
   // Scrolled up, the composer offers the way back down; taking it hides it again.
