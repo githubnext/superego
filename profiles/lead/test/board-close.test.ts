@@ -2,7 +2,8 @@
 // to that line, and the pane closed once the board's empty again, if the lead opened it (a receipt in its thread), not
 // if the user did. In a real daemon and a window (./harness.ts).
 import { expect, it } from 'vitest'
-import { callTool, say } from 'superego/testing'
+import { callTool, callTools, say } from 'superego/testing'
+import decisionsWindow from '@superegotools/decisions/ui'
 import { BOARD, isEmpty, PANE, RECEIPT, type Board, type Occupancy, type Receipt } from '../shared.ts'
 import { leadTest } from './harness.ts'
 
@@ -134,3 +135,59 @@ it('closes the board it opened on board_clear, with a receipt in its thread nami
   expect(await boardPanes(lead.id)).toHaveLength(1)
   expect(await receipts(lead.id)).toHaveLength(1)
 }, 20_000)
+
+it('clears decisions from view with the board and forgets none; Clear decisions… is asked first, and leaves none standing', async () => {
+  const decide = (choice: string) => ({ name: 'decide', args: { choice, instead: 'the other', why: 'It has to.' } })
+  await up({ tickMs: 100 }, [
+    callTools(decide('Saves stay for a year'), decide('Seeds are free')), say('Decided.'), say('Read.'),
+    callTools(decide('Hamsters sleep by day')), callTool('board_clear', {}), say('Cleared.'), say('Read again.'),
+  ])
+  const cwd = t.repo()
+  await t.daemon!.dispatch('project.create', { path: cwd, name: 'Farm' })
+  const lead = await t.daemon!.thread('Decide', { cwd, title: 'Lead' })
+  const told = async (title: string) => (await t.daemon!.transcript((await t.daemon!.thread('Read', { cwd, title })).id)).includes('Saves stay for a year')
+  await showBoard(lead, { window: true, extensions: [decisionsWindow] })
+  await t.window!.dispatch('pane.open', { thread: lead.id, kind: PANE })
+  const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
+  const drawn = () => [...document.querySelectorAll('.lead-board .decision__choice')].map((e) => e.textContent)
+  const away = () => $('.lead-board .decisions-board__away')
+  await t.window!.until(() => drawn().length === 2, 'both on the board, nothing else there')
+
+  // Decisions alone are enough to clear: X.
+  $('.lead-board')!.focus()
+  await t.window!.key('shift+x')
+  await t.window!.until(() => away()?.textContent?.startsWith('Decisions (2)') ?? false, 'folded away')
+  expect(drawn()).toEqual([])
+  const standing = () => t.daemon!.dispatch<{ name: string }[]>('decisions.list', { thread: lead.id, show: 'standing' })
+  expect((await standing()).map((d) => d.name)).toEqual(['D2', 'D1'])
+  expect(await told('Next')).toBe(true)
+  // Its line takes the keys that press it, not the board.
+  const pressed = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+  away()!.dispatchEvent(pressed)
+  expect(pressed.defaultPrevented).toBe(false)
+
+  // The lead's own clear says they stand, and folds the new one with them.
+  await t.daemon!.send(lead.id, 'One more, then clear')
+  expect(await t.daemon!.transcript(lead.id)).toContain('Cleared 1 decision from the board. The decision still stands.')
+  await t.window!.until(() => away()?.textContent?.startsWith('Decisions (3)') ?? false, 'three folded away')
+
+  const menu = async (item: string) => {
+    await t.window!.window!.click('.lead-board__more')
+    const found = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((e) => e.textContent === item)
+    await t.window!.until(() => Boolean(found()), item)
+    return found()!
+  }
+  expect((await menu('Clear board')).getAttribute('aria-disabled')).toBe('true')
+  await t.window!.window!.click('Clear decisions…')
+  await t.window!.until(() => $('[role="alertdialog"]')?.textContent?.includes('Clear 3 decisions in Farm?') ?? false, 'asked')
+  await t.window!.window!.click('Cancel')
+  await t.window!.until(() => !$('[role="alertdialog"]'), 'cancelled')
+  expect(await standing()).toHaveLength(3)
+  await menu('Clear decisions…')
+  await t.window!.window!.click('Clear decisions…')
+  await t.window!.until(() => Boolean($('[role="alertdialog"]')), 'asked again')
+  await t.window!.window!.click('Clear 3 decisions')
+  await t.window!.until(() => $('.lead-board .decisions-board')?.textContent === '3 retired', 'retired')
+  expect(await standing()).toEqual([])
+  expect(await told('Last')).toBe(false)
+}, 30_000)

@@ -13,7 +13,7 @@ import { currentDecision, decisionName, linkTo, RpcError, type Decision, type De
 import { createStore } from './kept.ts'
 import * as records from './records.ts'
 import { lineOf, nameOf, Refused, saidOf, standing, type Truth } from './records.ts'
-import { about, ACTIONS, DECIDE, FIX, INSTEAD, isNew, leadingRefs, MADE, MENTION, named, newestFirst, refsIn, withoutLeadingRefs, type Made } from './shared.ts'
+import { about, ACTIONS, DECIDE, FIX, INSTEAD, isCleared, isNew, leadingRefs, MADE, MENTION, named, newestFirst, refsIn, withoutLeadingRefs, type Made } from './shared.ts'
 
 const DECIDE_DESCRIPTION = `Put a defining decision you made on record: a staying product decision, or a rule that has to hold for a reason, that the user and every later agent should know. It shows in the thread as you make it and on the project's board.
 - A decision: "Pull requests from a VM come from the App's bot, not the user" (a token acting as them can't be limited to one repository).
@@ -413,6 +413,12 @@ export default defineDaemonExtension({
       },
     }))
     superego.action(defineAction({
+      id: ACTIONS.clear, title: 'Clear decisions', expose: ['ui'], consent: true,
+      description: 'Those confirmed, each as it was worded then: one decided since stays.',
+      params: obj({ scope: str({ minLength: 1 }), confirmed: arr(obj({ id: str({ minLength: 1 }), words: int({ minimum: 1 }) }), { minItems: 1 }) }),
+      async run({ scope, confirmed }) { await opened; await act(scope, (t) => records.clear(t, confirmed)); return null },
+    }))
+    superego.action(defineAction({
       id: ACTIONS.seen, title: 'Mark decisions seen', expose: ['ui'], consent: true, quiet: true,
       description: 'Each as it was worded on the screen (`words`): one reworded since is still new.',
       params: obj({ scope: str({ minLength: 1 }), seen: arr(obj({ id: str({ minLength: 1 }), words: int({ minimum: 1 }) }), { minItems: 1 }) }),
@@ -445,7 +451,7 @@ export default defineDaemonExtension({
             return {
               name: decisionName(d) ?? null, id: d.id, in: store.nameOf(scope), state: d.state, by: d.by, choice: d.choice,
               ...(d.answer ? { answer: d.answer.text } : {}), ...(d.instead ? { instead: d.instead } : {}), ...(d.why ? { why: d.why } : {}),
-              ...(to ? { now: nameOf(to), changedBy: d.changedBy ?? 'agent' } : {}), ...(d.taken ? { takenBack: d.taken } : {}),
+              ...(to ? { now: nameOf(to), changedBy: d.changedBy ?? 'agent' } : {}), ...(d.taken ? { takenBack: d.taken } : {}), ...(isCleared(d) ? { cleared: true } : {}),
               ...(d.thread ? { madeBy: d.thread.title } : {}), at: at(d.at), seen: Boolean(d.seen), opened: Boolean(d.opened),
             }
           })
@@ -475,6 +481,22 @@ export default defineDaemonExtension({
         const made = `${thread.id}-${call}`.replace(/[^A-Za-z0-9-]/g, '-') + `-${me.slice(0, 8)}`
         await act(scope, (t) => records.keep(t, { id: made, at: Date.now(), about: lanes ?? [], ...makerOf(thread), question, answer, ...(replaces ? { replaces } : {}), ...(on ? { on } : {}) }))
         return recordOf(scope, made)
+      },
+    }))
+    // How many were in view. They stand as before, for every thread.
+    superego.action(defineAction({
+      id: ACTIONS.clearFrom, title: 'Fold decisions away on a cleared board', expose: [], quiet: true,
+      params: obj({ thread: str({ minLength: 1 }) }),
+      async run({ thread }, context) {
+        byExtension(context, 'clear decisions from its board', 'lead')
+        await opened
+        let cleared = 0
+        await act(await store.scopeOf(await superego.threads.get(thread)), (t) => {
+          const next = records.clearFrom(t, thread)
+          cleared = next.decisions.filter((d, i) => d !== t.decisions[i]).length
+          return next
+        })
+        return cleared
       },
     }))
     /** What a thread asked of the user when that was a record here too, as it was, for its asker to take back (Lead's board); `kept`: a decision still. */

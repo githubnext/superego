@@ -7,7 +7,7 @@ import {
   type MachineEntry, type ThreadInfo,
 } from '@superegotools/app/ui'
 import { decisionName, type Decision, type DecisionThread } from '@superegotools/protocol'
-import { ACTIONS, aside, INSTEAD, isNew, RECORDS, refOf } from './shared.ts'
+import { ACTIONS, aside, INSTEAD, isCleared, isNew, RECORDS, refOf } from './shared.ts'
 
 /** Where a row is drawn: a thread, whose project's decisions it's one of. */
 export type Where = { machine: MachineEntry; thread: ThreadInfo }
@@ -154,7 +154,7 @@ export function DecisionRow({ machine, thread, scope, d, all, fresh, board }: Ro
   }
   // Changed with a message, unless the box is answering a question.
   const change = () => { if (atHand?.status.state === 'blocked' || thread.status.state === 'blocked') setSaying(''); else point(d, true) }
-  const state = d.state === 'changed' ? 'Changed' : news ? 'New' : d.by === 'user' ? 'You decided' : undefined
+  const state = isCleared(d) ? 'Cleared' : d.state === 'changed' ? 'Changed' : news ? 'New' : d.by === 'user' ? 'You decided' : undefined
   const number = name && <button type="button" className="decision__name" title={`Point at ${name} in your message`} aria-label={`Point at ${name} in your message`}
     onClick={(e) => { e.preventDefault(); e.stopPropagation(); point(d) }}>{name}</button>
   const choice = <span className="decision__choice">{d.choice}</span>

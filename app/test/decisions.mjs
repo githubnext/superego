@@ -1,7 +1,8 @@
 // A project's decisions where they turn up (run by `test/look.sh <dir> decisions`): a lane's thread, a decision between
 // its tasks, a card of its own (`decisions-lane`); Lead's board, its Direction section (`decisions-board`), and the lead's
 // thread beside it (`decisions-thread`); one on the board pointed at with Change… (`decisions-change`) and, sent, folded
-// under what stands (`decisions-changed`). Light and dark, into $SUPEREGO_SHOWCASE_OUT. With SUPEREGO_MOCKUP (the
+// under what stands (`decisions-changed`); then the board's menu, the board cleared from it, its decisions opened, and
+// Clear decisions… asked and done (`decisions-menu`, `-cleared`, `-cleared-open`, `-clear`, `-retired`). Light and dark, into $SUPEREGO_SHOWCASE_OUT. With SUPEREGO_MOCKUP (the
 // mockup's path), those it has are also put beside it (`beside-…`). The turns are test/showcase/decisions.mjs's.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -93,5 +94,27 @@ await openApp({ name: 'decisions', timeout: 300_000 }, async (t) => {
   await run(`document.querySelector('.lead-board .decisions-board .decisions-rows__more').click()`)
   await run(`(() => { document.activeElement?.blur(); document.querySelector('.lead-board .decisions-board').scrollIntoView({ block: 'end' }) })()`)
   await both('decisions-changed', `document.querySelector('.lead-board')`)
+
+  // The board cleared from its menu: its decisions folded to a line, opened from it; then every one cleared, asked first.
+  const pick = async (item) => {
+    await run(`document.querySelector('.lead-board__more').click()`)
+    await until(`document.querySelectorAll('[role="menuitem"]').length > 0`, 'the board’s menu')
+    if (item) await run(`[...document.querySelectorAll('[role="menuitem"]')].find((e) => e.textContent === ${JSON.stringify(item)}).click()`)
+  }
+  await pick()
+  await both('decisions-menu')
+  await t.key('Escape', [])
+  await until(`!document.querySelector('[role="menuitem"]')`, 'the menu closed')
+  await pick('Clear board')
+  await until(`Boolean(document.querySelector('.decisions-board__away'))`, 'the board cleared', 30_000)
+  await both('decisions-cleared')
+  await run(`document.querySelector('.decisions-board__away').click()`)
+  await both('decisions-cleared-open')
+  await pick('Clear decisions…')
+  await until(`Boolean(document.querySelector('[role="alertdialog"]'))`, 'asked')
+  await both('decisions-clear')
+  await run(`document.querySelector('[role="alertdialog"] .superego-alert__actions button:last-child').click()`)
+  await until(`!document.querySelector('[role="alertdialog"]') && !document.querySelector('.decisions-board__away')`, 'none standing', 30_000)
+  await both('decisions-retired')
   console.log(`decisions: done in ${out}`)
 })

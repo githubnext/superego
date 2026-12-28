@@ -142,3 +142,65 @@ it('changes one on its row while the message box answers a question, never as th
   await board.click('.decision__say button')
   await w.until(() => ran(ACTIONS.change).length === 1, 'changed')
 })
+
+it('folds those cleared off this board to a line, closed each time it’s opened, what’s new since and what’s unseen told apart', async () => {
+  const cleared = (id: string, more: Partial<Decision> = {}) => made(id, { seen: 1, clearedFrom: ['1'], ...more })
+  const all = [cleared('one'), cleared('two', { seen: 0 }), made('old', { state: 'changed', changedBy: 'user' })]
+  const { w, machine } = await open(all)
+  const board = await w.render({ slot: 'board.section' })
+  const list = () => texts(board.container, '.decision__choice')
+  const line = () => board.find('.decisions-board__away')
+  await w.until(() => Boolean(line()), 'the line')
+  expect(board.text()).toBe('Decisions (2)1 new')
+  expect(line()!.getAttribute('aria-expanded')).toBe('false')
+  await board.click('.decisions-board__away')
+  expect(list()).toEqual(['Choice two', 'Choice one'])
+  await board.click('.decisions-rows__more')
+  expect(list()).toEqual(['Choice two', 'Choice one', 'Choice old'])
+  expect(texts(board.container, '.decision__aside').at(-1)).toBe('cleared')
+
+  // One made since is in view, above; cleared too, the line closes over it.
+  machine.setValue(RECORDS, [...all, made('new')] as never, 'shop')
+  await w.until(() => board.find('h3')?.textContent === 'Direction', 'the new one in view')
+  expect(list()[0]).toBe('Choice new')
+  machine.setValue(RECORDS, [...all, cleared('new', { number: 4 })] as never, 'shop')
+  await w.until(() => line()?.getAttribute('aria-expanded') === 'false', 'closed')
+  expect(board.text()).toBe('Decisions (3)1 new')
+  await board.click('.decisions-board__away')
+  await board.unmount()
+  const again = await w.render({ slot: 'board.section' })
+  await w.until(() => Boolean(again.find('.decisions-board__away')), 'opened again')
+  expect(texts(again.container, '.decision__choice')).toEqual([])
+})
+
+it('asks before it clears, saying how many and where; Cancel and Escape clear nothing; confirmed, just those asked about, or says why not', async () => {
+  const all = [made('one', { seen: 1 }), made('two', { seen: 1, clearedFrom: ['1'] }), made('old', { state: 'changed' })]
+  let refuse = true
+  const { w, ran, machine } = await open(all, { methods: {
+    'decisions.scope': () => 'shop', 'decisions.all': () => all as never,
+    [ACTIONS.clear]: () => { if (refuse) throw new Error('D1 was reworded meanwhile. Nothing was cleared'); return null },
+  } }, { window: true })
+  const dialog = () => document.querySelector<HTMLElement>('[role="alertdialog"]')
+  const ask = async () => { await w.dispatch(ACTIONS.askClear, { machine: machine.entry.id, thread: '1' }); await w.until(() => Boolean(dialog()), 'asked') }
+  await ask()
+  expect(dialog()!.textContent).toContain('Clear 2 decisions in Shop?')
+  // From the keyboard, Enter is Cancel.
+  await w.until(() => document.activeElement?.textContent === 'Cancel', 'Cancel focused')
+  await w.window!.click('Cancel')
+  await w.until(() => !dialog(), 'cancelled')
+  await ask()
+  await w.key('escape')
+  await w.until(() => !dialog(), 'escaped')
+  expect(ran(ACTIONS.clear)).toEqual([])
+
+  await ask()
+  // One decided as it's asked isn't among them.
+  all.push(made('since'))
+  await w.window!.click('Clear 2 decisions')
+  await w.until(() => Boolean(dialog()?.querySelector('[role="alert"]')), 'refused')
+  expect(dialog()!.textContent).toContain('D1 was reworded meanwhile')
+  refuse = false
+  await w.window!.click('Clear 2 decisions')
+  await w.until(() => !dialog(), 'cleared')
+  expect(ran(ACTIONS.clear).at(-1)).toEqual({ scope: 'shop', confirmed: [{ id: 'one', words: 1 }, { id: 'two', words: 1 }] })
+})

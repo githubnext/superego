@@ -3,7 +3,7 @@
 // question that asked for one. The Decisions extension keeps them (extensions/decisions), each machine
 // those of its own project's threads; the window draws each as the same row wherever it turns up. A question waiting on
 // the user is no decision: it's an ask of whoever asked it (`superego.asks`), and only its answer may become one.
-// Decided (it stands), then changed (crossed out, `to` what replaced it, or taken back).
+// Decided (it stands), then changed (crossed out, `to` what replaced it, or taken back by its agent, or cleared by the user).
 
 /** A thread, by its machine's daemon id and its id there, titled as it was. */
 export type DecisionThread = { machine: string; id: string; title: string }
@@ -41,10 +41,13 @@ export type Decision = {
 
   /** The ids of those it replaced. */
   replaces?: string[]
-  /** Changed: what stands instead, who said so, and why it was taken back when nothing does. */
+  /** Changed: what stands instead, who said so, and why it was taken back when nothing does (cleared, where the user said so). */
   to?: string
   changedBy?: 'agent' | 'user'
   taken?: string
+
+  /** (API ^5.103) The boards, by their threads' ids, it was cleared from as it's worded now: it stands, folded away there. */
+  clearedFrom?: string[]
 
   /** The wording the user last had on screen; whether they've opened it. */
   seen?: number

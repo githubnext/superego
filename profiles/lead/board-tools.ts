@@ -53,7 +53,7 @@ export type BoardToolsDeps<S extends BoardToolsState> = {
   leadOf(conversationId: number): string
   state: { get(leadId: string): Promise<S | undefined> }
   keep(leadId: string, edit?: (s: S) => S, known?: Record<string, Known>): Promise<S | undefined>
-  clear(leadId: string): Promise<{ reports: number; asks: number; plan: boolean }>
+  clear(leadId: string): Promise<{ reports: number; asks: number; plan: boolean; decisions: number }>
   asks: Pick<BoardAsks, 'of' | 'ask' | 'close'>
   boardEmpty(leadId: string): Promise<boolean>
   showBoard(leadId: string): Promise<void>
@@ -309,13 +309,14 @@ export function createBoardTools<S extends BoardToolsState>({
     defineTool({
       name: 'board_clear',
       description: 'Only before planning unrelated work or at the user’s request, not on completion. ' +
-        'Clear settled reports, answered questions and the plan off the board (it keeps the plan as a line). ' +
+        'Clear settled reports, answered questions and the plan off the board (it keeps the plan as a line), and the ' +
+        'project’s decisions from view: they still stand. ' +
         'Running lanes and open questions stay. Empty, the board closes if it opened for your work, saying so in this thread.',
       parameters: obj({}),
       async execute(_, api) {
-        const { reports, asks: answered, plan } = await clear(leadOf(api.conversationId))
-        const what = [reports && plural(reports, 'report'), answered && plural(answered, 'answered question'), plan && 'the plan'].filter(Boolean)
-        return text(what.length ? `Cleared ${what.length > 1 ? `${what.slice(0, -1).join(', ')} and ${what.at(-1)}` : what[0]} from the board.` : 'Nothing to clear.')
+        const { reports, asks: answered, plan, decisions } = await clear(leadOf(api.conversationId))
+        const what = [reports && plural(reports, 'report'), answered && plural(answered, 'answered question'), plan && 'the plan', decisions && plural(decisions, 'decision')].filter(Boolean)
+        return text(what.length ? `Cleared ${what.length > 1 ? `${what.slice(0, -1).join(', ')} and ${what.at(-1)}` : what[0]} from the board.${decisions ? ` The ${decisions === 1 ? 'decision still stands' : 'decisions still stand'}.` : ''}` : 'Nothing to clear.')
       },
     }),
   ]

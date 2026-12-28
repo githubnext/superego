@@ -35,7 +35,7 @@ import { createRemoteLanes } from './remote-lanes.ts'
 import { createQueueAdmitter } from './queue.ts'
 import { createLaneTools } from './lane-tools.ts'
 import { createBoardTools } from './board-tools.ts'
-import { createBoardAsks, type BoardAsksState } from './board-asks.ts'
+import { createBoardAsks, hasDecisions, type BoardAsksState } from './board-asks.ts'
 import { registerActions } from './actions.ts'
 import { registerQueries } from './queries.ts'
 import { keyedLock } from './lock.ts'
@@ -527,7 +527,8 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
 
       /**
        * Clear a lead's board once the work is done: the reports of lanes done with (finished, failed or archived), the
-       * answered questions and the plan. Running lanes (stalled or asking too), open questions, held notes and queued
+       * answered questions and the plan, and the project's decisions from view (they stand: Decisions folds them away
+       * there). Running lanes (stalled or asking too), open questions, held notes and queued
        * starts stay.
        */
       async function clear(leadId: string) {
@@ -536,15 +537,16 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         const live = lanes.filter((t) => running(t, at)).map((t) => t.id)
         const { known } = boards.get(leadId)
         const asked = await asks.of(leadId)
+        const decisions = hasDecisions(superego) ? await superego.dispatch('decisions.clearFrom', { thread: leadId }) as number : 0
         const off = await asks.clear(leadId, () => true)
-        let cleared = { reports: 0, asks: off, plan: false }
+        let cleared = { reports: 0, asks: off, plan: false, decisions }
         await keep(leadId, ({ plan, ...s }) => {
           // The plan as it ends, kept in a line: what the board shows under Now once it's empty.
           const last = plan && finishedOf(plan, nodesOf({ plan, known, live: lanes.map((t) => liveLane(t, known, s, at)), reports: allReports(s), queued: queuedOf(s), asks: asked, ...(s.reviews ? { reviews: s.reviews } : {}) }), at)
           const reports = (s.reports ?? []).filter((r) => live.includes(r.id))
           // The reviews of lanes still here stay theirs; the rest go with the plan.
           const reviews = Object.fromEntries(Object.entries(s.reviews ?? {}).filter(([key]) => isRemoteKey(key) ? s.remote?.[key] : lanes.some((t) => t.id === key)))
-          cleared = { reports: (s.reports ?? []).length - reports.length, asks: off, plan: Boolean(plan) }
+          cleared = { reports: (s.reports ?? []).length - reports.length, asks: off, plan: Boolean(plan), decisions }
           return { ...s, reports, reviews, ...(last ? { last } : {}) }
         })
         await settle(leadId)
@@ -608,7 +610,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
       }
 
       /**
-       * Once a lead's board is empty again (board_clear, Clear everything, its last lane archived), close the pane it
+       * Once a lead's board is empty again (board_clear, Clear board, its last lane archived), close the pane it
        * opened, if it's still open, and say so in its thread, with the plan it ended on and a way back (`RECEIPT`). A pane
        * the user opened stays (it shows only Now, and that line). Closing that fails is said in the thread, and logged.
        */

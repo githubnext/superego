@@ -418,3 +418,35 @@ it('reads a file a build of this version wrote as version 2, and writes it as 1'
   expect((JSON.parse(readFileSync(file, 'utf8')) as { version: number }).version).toBe(1)
   expect(readdirSync(join(daemon.dataDir, 'extensions', 'decisions')).filter((f) => f.includes('.bad'))).toEqual([])
 })
+
+it('clears those the user confirmed for good, in their project alone: new threads aren’t told them, one told before is, and no agent may', async () => {
+  const { cwd, project } = await up([callTools({ name: 'decide', args: BOT }, { name: 'decide', args: OFF }), say('Done.'), callTool('decide', BOT), say('There.'), say('One.'), say('Two.'), say('Three.')])
+  const lane = await thread(cwd, 'Go')
+  const elsewhere = join(daemon.dataDir, 'farm')
+  mkdirSync(elsewhere)
+  const farm = await daemon.dispatch<{ id: string }>('project.create', { path: elsewhere, name: 'Farm' })
+  await thread(elsewhere, 'Go')
+  const before = await thread(cwd, 'Start', 'Before')
+  const told = async (id: string) => /What's decided in this project[\s\S]*?<\/decisions>/.exec(await daemon.transcript(id))?.[0]
+  expect(await told(before.id)).toContain('Copying your setup starts off')
+
+  const confirmed = (await records(project)).map(({ id, words }) => ({ id, words }))
+  await expect(api.dispatch(ACTIONS.clear, { scope: project, confirmed })).rejects.toThrow('consent')
+  await expect(api.dispatch(ACTIONS.clearFrom, { thread: lane.id })).rejects.toThrow('Only the lead extension')
+  await expect(daemon.dispatch(ACTIONS.clear, { scope: project, confirmed: [] })).rejects.toThrow()
+  await daemon.dispatch(ACTIONS.clear, { scope: project, confirmed })
+  expect(await records(project)).toMatchObject([{ state: 'changed', choice: BOT.choice, why: BOT.why }, { state: 'changed', choice: OFF.choice }])
+  expect((await records(farm.id)).map((d) => d.state)).toEqual(['decided'])
+  expect(await daemon.dispatch(ACTIONS.list, { thread: lane.id, show: 'standing' })).toEqual([])
+  expect(await daemon.dispatch(ACTIONS.list, { thread: lane.id })).toMatchObject([{ name: 'D2', cleared: true }, { name: 'D1', cleared: true }])
+
+  const after = await thread(cwd, 'Start', 'After')
+  expect(await told(after.id)).toBeUndefined()
+  await daemon.send(before, 'And now?')
+  expect(await daemon.transcript(before)).toContain('D1 no longer stands')
+
+  // Kept so over a restart, its numbers never given again.
+  await daemon.restart({ model: [callTool('decide', BOT), say('Again.')] })
+  await thread(cwd, 'Again')
+  expect((await records(project)).map((d) => [d.number, d.state])).toEqual([[1, 'changed'], [2, 'changed'], [3, 'decided']])
+})

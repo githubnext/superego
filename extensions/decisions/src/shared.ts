@@ -15,9 +15,13 @@ export type Made = { scope: string; ids: string[]; said: { choice: string; inste
 export const ACTIONS = {
   /** The user's: change one, and say they've had one on screen, or opened it. */
   seen: 'decisions.seen', opened: 'decisions.opened', change: 'decisions.change',
+  /** The user's: ask whether to clear every standing one (the window's), and once confirmed, clear those. */
+  askClear: 'decisions.askClear', clear: 'decisions.clear',
   list: 'decisions.list',
   /** Other extensions': keep the user's answer to their question as a decision, where it asked for a standing choice. */
   keep: 'decisions.keep',
+  /** Lead's: fold what stands away on its board, as that's cleared. */
+  clearFrom: 'decisions.clearFrom',
 } as const
 
 /** How a message names one: `@decision:D9`. */
@@ -36,6 +40,9 @@ export const isConversation = (scope: string) => scope.startsWith('t.')
 
 /** Made by an agent and not on the user's screen since it was made or reworded. */
 export const isNew = (d: Decision) => d.state === 'decided' && d.by === 'agent' && (d.seen ?? 0) < d.words
+
+/** Cleared by the user: it no longer stands, and nothing does in its place. */
+export const isCleared = (d: Decision) => d.state === 'changed' && d.changedBy === 'user' && d.to === undefined
 
 /** How it's written in a message: by its id, whatever it's called by then. */
 export const refOf = (d: Decision) => `@${MENTION}:${d.id}`
@@ -64,6 +71,7 @@ export const newestFirst = (a: Decision, b: Decision) => when(b) - when(a) || (b
 
 /** What it says after what was chosen: what it was instead of, what was answered, or what stands now. */
 export function aside(d: Decision, all: readonly Decision[]): string | undefined {
+  if (isCleared(d)) return 'cleared'
   if (d.state === 'changed') {
     const now = currentDecision(all, d)
     return now !== d ? `now ${decisionName(now) ?? now.answer?.text ?? now.choice}` : `taken back${d.taken ? `: ${d.taken}` : ''}`

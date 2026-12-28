@@ -1,11 +1,13 @@
 // decisions, UI half: the row (row.tsx), drawn where a decision was made (a small card between the steps, never in
 // the way), in the thread that started that one, and in a section of its own on a board (Lead's), Direction: the
-// project's standing decisions, new ones marked, those changed folded under them. And what points at one in a message, as a chip.
-import { useState } from 'react'
-import { call, Chip, defineUiExtension, has, type EntryProps, type SlotProps, type ToolCallProps } from '@superegotools/app/ui'
+// project's standing decisions, new ones marked, those cleared off that board folded away (Decisions (2)), and those that
+// no longer stand. Asks before every standing one is cleared, and draws what points at one in a message as a chip.
+import { useEffect, useState } from 'react'
+import { call, CaretRightIcon, Chip, ConfirmDialog, defineAction, defineUiExtension, has, type EntryProps, type SlotProps, type Store, type ToolCallProps, useDispatch } from '@superegotools/app/ui'
+import { obj, str } from '@earendil-works/pi-schema'
 import { decisionName, type Decision } from '@superegotools/protocol'
 import { DecisionRow, Mark, Rows, useDecisions } from './row.tsx'
-import { about, DECIDE, isNew, MADE, MENTION, named, newestFirst, withoutLeadingRefs, type Made } from './shared.ts'
+import { about, ACTIONS, DECIDE, isNew, MADE, MENTION, named, newestFirst, withoutLeadingRefs, type Made } from './shared.ts'
 import './styles.css'
 
 /** One as it was said, where its record isn't at hand: no number to press, nothing to do about it. */
@@ -38,23 +40,56 @@ function MadeThere({ machine, thread, entry }: EntryProps) {
 
 /**
  * On a board, a section of its own, Direction: what stands in the project, newest first, what's new marked (and kept so while the
- * board's open), and what was changed folded under it. Nothing while there's none.
+ * board's open), what was there as the board was cleared folded to a line, and what no longer stands folded under that.
+ * Nothing while there's none.
  */
 function OnBoard({ machine, thread }: SlotProps['board.section']) {
   const { scope, all } = useDecisions({ machine, thread })
   const [kept] = useState(() => new Set<string>())
-  const [changed, setChanged] = useState(false)
+  const [retired, setRetired] = useState(false)
+  const [open, setOpen] = useState(false)
   for (const d of all ?? []) if (isNew(d)) kept.add(d.id)
   const sorted = [...all ?? []].sort(newestFirst)
   const [standing, gone] = [sorted.filter((d) => d.state === 'decided'), sorted.filter((d) => d.state === 'changed')]
+  const isAway = (d: Decision) => Boolean(d.clearedFrom?.includes(thread.id))
+  const [shown, away] = [standing.filter((d) => !isAway(d)), standing.filter(isAway)]
+  // Cleared again, what's just folded away isn't left open to see.
+  const lastAway = Math.max(0, ...sorted.filter(isAway).map((d) => d.number ?? 0))
+  useEffect(() => setOpen(false), [lastAway])
   if (!standing.length && !gone.length) return null
+  const unseen = away.filter(isNew).length
   return (
-    <section className="decisions-board" aria-label="Direction">
-      <h3>Direction</h3>
-      <Rows board machine={machine} thread={thread} list={standing} scope={scope} all={all!} fresh={kept} />
-      {gone.length > 0 && <button type="button" className="decisions-rows__more" aria-expanded={changed} onClick={(e) => { e.stopPropagation(); setChanged(!changed) }}>{changed ? 'Hide changed' : `${gone.length} changed`}</button>}
-      {changed && <Rows board machine={machine} thread={thread} list={gone} scope={scope} all={all!} />}
+    // Its buttons and rows take the keys that press them, not the board's cursor.
+    <section className="decisions-board" aria-label="Decisions" onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation() }}>
+      {shown.length > 0 && <><h3>Direction</h3><Rows board machine={machine} thread={thread} list={shown} scope={scope} all={all!} fresh={kept} /></>}
+      {away.length > 0 && (
+        <button type="button" className="decisions-board__away" aria-expanded={open} onClick={(e) => { e.stopPropagation(); setOpen(!open) }}>
+          <CaretRightIcon size={12} aria-hidden />Decisions ({away.length}){unseen > 0 && <span>{unseen} new</span>}
+        </button>
+      )}
+      {open && away.length > 0 && <Rows board machine={machine} thread={thread} list={away} scope={scope} all={all!} fresh={kept} />}
+      {gone.length > 0 && (open || !away.length) && <>
+        <button type="button" className="decisions-rows__more" aria-expanded={retired} onClick={(e) => { e.stopPropagation(); setRetired(!retired) }}>{retired ? 'Hide retired' : `${gone.length} retired`}</button>
+        {retired && <Rows board machine={machine} thread={thread} list={gone} scope={scope} all={all!} />}
+      </>}
     </section>
+  )
+}
+
+/** What's to be cleared, as it stood when the user asked: `where`, whose they are. */
+type Clearing = { machine: string; scope: string; where: string; confirmed: { id: string; words: number }[] }
+
+/** Asked before a project's decisions are cleared: just those that stood as it opened. */
+function ConfirmClear({ asked }: { asked: Store<Clearing | null> }) {
+  const clearing = asked.use()
+  const dispatch = useDispatch()
+  if (!clearing) return null
+  const { machine, where, ...given } = clearing
+  const what = given.confirmed.length === 1 ? '1 decision' : `${given.confirmed.length} decisions`
+  return (
+    <ConfirmDialog tone="danger" title={`Clear ${what} in ${where}?`} confirmLabel={`Clear ${what}`}
+      description="Agents stop following them. You can still read them on the board, but not bring them back."
+      onConfirm={async () => { await dispatch(ACTIONS.clear, given, { machine }) }} onClose={() => asked.set(null)} />
   )
 }
 
@@ -67,6 +102,23 @@ export default defineUiExtension({
     superego.tool(DECIDE, Decided, { fold: false })
     superego.entry(MADE, MadeThere)
     superego.slot('board.section', OnBoard)
+
+    // Over the window, so it outlives the menu it's picked in.
+    const asked = superego.store<Clearing | null>('clearing', null)
+    superego.slot('overlay', () => <ConfirmClear asked={asked} />)
+    superego.action(defineAction({
+      id: ACTIONS.askClear, title: 'Clear decisions…', params: obj({ machine: str(), thread: str() }),
+      async run({ machine, thread }, { machines, threadOf }) {
+        const [scope, all] = await Promise.all([call<string>(machine, 'decisions.scope', { thread }), call<Decision[]>(machine, 'decisions.all', { thread })])
+        const confirmed = all.filter((d) => d.state === 'decided').map(({ id, words }) => ({ id, words }))
+        const project = threadOf({ machine, thread })?.project
+        const where = project?.id ? project.name : 'this conversation'
+        if (!confirmed.length) throw new Error(`No decisions stand in ${where}`)
+        // Each machine keeps its own.
+        const on = machines.length > 1 ? ` on ${machines.find((m) => m.id === machine)?.label ?? machine}` : ''
+        asked.set({ machine, scope, where: where + on, confirmed })
+      },
+    }))
 
     // `[D9](decision:<id>)`, as an agent names one in its report: the thread it was made in.
     superego.link({

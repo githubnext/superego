@@ -4,7 +4,7 @@
 // a fact never is. The lead is told "Answered: <question> → <answer>", "(kept as D9)" when a decision came of it.
 // What an earlier Lead kept elsewhere comes along once (`carry`): its own list from before decisions (`decisions`), and
 // what it then put on record as the project's (Decisions' `asked`), those it cleared off its board (`off`) left there.
-import { decisionName, decisionWords, defineAction, lit, obj, opt, RpcError, standingFor, str, union, type DaemonApi, type Decision, type Json } from 'superego'
+import { currentDecision, decisionName, decisionWords, defineAction, lit, obj, opt, RpcError, standingFor, str, union, type DaemonApi, type Decision, type Json } from 'superego'
 import type { BoardAsk, DrawnAsk, Plan } from './shared.ts'
 
 export type BoardAsksState = {
@@ -40,6 +40,9 @@ function fromRecord(d: Record<string, Json> & { kept?: boolean }): BoardAsk | un
   }
 }
 
+/** Whether this machine's Decisions extension is running, for a board to ask things of it. */
+export const hasDecisions = (superego: DaemonApi) => superego.extensions().some((e) => e.name === 'decisions' && e.on)
+
 export function createBoardAsks<S extends BoardAsksState>({ superego, state, changed, relay, ownLead }: {
   superego: DaemonApi
   state: { get(leadId: string): Promise<S | undefined>; update(leadId: string, edit: (s: S | undefined) => S | undefined): Promise<void> }
@@ -49,7 +52,7 @@ export function createBoardAsks<S extends BoardAsksState>({ superego, state, cha
   relay(leadId: string, words: string, key: string, kept?: string): Promise<void>
   ownLead(id: string): Promise<string>
 }) {
-  const decisionsOn = () => superego.extensions().some((e) => e.name === 'decisions' && e.on)
+  const decisionsOn = () => hasDecisions(superego)
   /** The decisions of a lead's project, for what its answers were kept as: none where they can't be read (said). */
   async function records(leadId: string): Promise<readonly Decision[]> {
     if (!decisionsOn()) return []
@@ -96,7 +99,7 @@ export function createBoardAsks<S extends BoardAsksState>({ superego, state, cha
       const d = a.kept ? all.find((o) => o.id === a.kept) : undefined
       if (d) {
         const now = standingFor(all, d.id)
-        return { ...a, ...(decisionName(d) ? { name: decisionName(d)! } : {}), ...(now?.id === d.id ? {} : { now: { ...(now && decisionName(now) ? { name: decisionName(now)! } : {}), choice: now ? now.answer?.text ?? now.choice : 'taken back' } }) }
+        return { ...a, ...(decisionName(d) ? { name: decisionName(d)! } : {}), ...(now?.id === d.id ? {} : { now: { ...(now && decisionName(now) ? { name: decisionName(now)! } : {}), choice: now ? now.answer?.text ?? now.choice : currentDecision(all, d).changedBy === 'user' ? 'cleared' : 'taken back' } }) }
       }
       const over = !a.answer && a.decision?.replaces ? standingFor(all, a.decision.replaces) : undefined
       return over ? { ...a, replacing: { id: over.id, words: decisionWords(over) } } : a

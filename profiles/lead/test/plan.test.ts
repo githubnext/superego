@@ -288,7 +288,7 @@ it('clears the board once the work is done: settled reports, answered decisions 
   await t.window!.dispatch('pane.open', { thread: lead.id, kind: PANE })
   const board = () => document.querySelector<HTMLElement>('.lead-board')
   await t.window!.until(() => board()?.textContent?.includes('Polish') ?? false, 'the board')
-  // Clear everything: X, or the ··· menu's, its tooltip saying what goes.
+  // Clear board: X, or the ··· menu's, its tooltip saying what goes.
   board()!.focus()
   await t.window!.key('shift+x')
   await watched.until((b) => !b.plan && b.asks.length === 1 && b.reports.length === 1, 'cleared')

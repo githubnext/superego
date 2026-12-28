@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Lead's board: Clear board (X, was Clear everything) also clears decisions from view, into a folded Decisions (2) line. They still stand. Clear decisions… is new in the ··· menu: once you confirm, agents in the project stop following them. Extensions see which boards one was cleared from (`Decision.clearedFrom`, API 5.103).
 - Completion labels like `/skill:pr` no longer get cut off with an ellipsis when their description is long.
 - From the Lead board, give a lane you took over back to its lead.
 

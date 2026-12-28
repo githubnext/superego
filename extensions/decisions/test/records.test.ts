@@ -2,8 +2,8 @@
 // numbers, what one list makes of another's, and what the first version's records are now.
 import { expect, it } from 'vitest'
 import { currentDecision, decisionName, type Decision } from '@superegotools/protocol'
-import { decide, fix, join, keep, lineOf, NONE, prepare, problemOf, see, settle, standing, STANDING, takeBack, upgrade, upgradeAll, type Truth } from '../src/records.ts'
-import { aside, isNew, leadingRefs, named, refsIn, withoutLeadingRefs } from '../src/shared.ts'
+import { change, clear, clearFrom, decide, fix, join, keep, lineOf, NONE, prepare, problemOf, see, settle, standing, STANDING, takeBack, upgrade, upgradeAll, type Truth } from '../src/records.ts'
+import { aside, isCleared, isNew, leadingRefs, named, refsIn, withoutLeadingRefs } from '../src/shared.ts'
 
 let clock = 1_000
 const made = (id: string, more: Partial<Decision> = {}): Decision =>
@@ -153,4 +153,29 @@ it('counts one as new until it’s been on screen, and again once reworded', () 
   expect(isNew({ ...d, seen: 1 })).toBe(false)
   expect(isNew({ ...d, seen: 1, words: 2 })).toBe(true)
   expect(isNew({ ...d, by: 'user' })).toBe(false)
+})
+
+it('is cleared from one board and stands as before, there again once it’s reworded', () => {
+  const t = clearFrom(chose(chose(NONE, 'one'), 'two'), '1')
+  expect(t.decisions.map((d) => [d.state, d.clearedFrom])).toEqual([['decided', ['1']], ['decided', ['1']]])
+  expect(standing(t.decisions).map((d) => d.id)).toEqual(['two', 'one'])
+  expect(clearFrom(t, '1')).toBe(t)
+  expect(problemOf(by(t, 'one'))).toBeUndefined()
+  const more = clearFrom(chose(t, 'three'), '2')
+  expect(more.decisions.map((d) => d.clearedFrom)).toEqual([['1', '2'], ['1', '2'], ['2']])
+  expect(by(fix(more, 'one', { choice: 'Another' }), 'one').clearedFrom).toBeUndefined()
+})
+
+it('clears just those confirmed, the user’s too, or none where one is no longer as confirmed', () => {
+  const t = kept(chose(NONE, 'one'), 'q', 'This')
+  const both = [{ id: 'one', words: 1 }, { id: 'q', words: 1 }]
+  const done = clear(chose(t, 'since'), both)
+  expect(done.decisions.map((d) => d.state)).toEqual(['changed', 'changed', 'decided'])
+  expect(done.decisions.map(isCleared)).toEqual([true, true, false])
+  expect(aside(by(done, 'one'), done.decisions)).toBe('cleared')
+  expect(by(done, 'q')).toMatchObject({ number: 2, answer: { text: 'This' }, changedBy: 'user' })
+  expect(standing(done.decisions).map((d) => d.id)).toEqual(['since'])
+  expect(() => clear(fix(t, 'one', { choice: 'Another' }), both)).toThrow('D1 was reworded meanwhile. Nothing was cleared')
+  expect(() => clear(change(t, 'c', ['q'], 'That', 9), both)).toThrow('D2 no longer stands: D3 does. Nothing was cleared')
+  expect(() => clear(done, both)).toThrow('D1 no longer stands. Nothing was cleared')
 })

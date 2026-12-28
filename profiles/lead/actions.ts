@@ -243,7 +243,7 @@ export function registerActions<S extends ActionsState>({
   }))
 
   superego.action(defineAction({
-    id: 'lead.clear', title: 'Clear the board: settled reports, answered questions and the plan', expose: ['ui'],
+    id: 'lead.clear', title: 'Clear the board: settled reports, answered questions, the plan, and decisions from view', expose: ['ui'],
     params: obj({ id: str() }),
     async run({ id }, context) {
       byUser(context, 'clear the board for the user')

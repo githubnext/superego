@@ -65,7 +65,7 @@ const MAY = {
   weight: among('direction', 'notable'),
   number: isCount, names: listOf(isText), instead: isText, why: isString, thread: isThread, parent: shape({ machine: isId, id: isId }), opened: isTrue,
   question: isText, answer: shape({ text: isText, at: isTime }, { on: among('board', 'thread') }),
-  replaces: listOf(isId), to: isId, changedBy: among('agent', 'user'), taken: isString, seen: isTime, ended: isTime,
+  replaces: listOf(isId), to: isId, changedBy: among('agent', 'user'), taken: isString, seen: isTime, ended: isTime, clearedFrom: listOf(isId),
 }
 /** Why something isn't a decision this version can keep, if it isn't. */
 export function problemOf(value: unknown): string | undefined {
@@ -154,12 +154,28 @@ export function keep(t: Truth, { replaces, question, answer, on, ...made }: Answ
 export function fix(t: Truth, id: string, w: Partial<Words>): Truth {
   const d = own(t, id, 'reword it')
   const next = wordsOf(w)
-  return edit(t, (o) => o === d ? { ...o, ...next, words: o.words + 1 } : o)
+  // Worded anew it's new to the user again: on every board, those it was cleared from too.
+  return edit(t, (o) => { if (o !== d) return o; const { clearedFrom: _, ...rest } = o; return { ...rest, ...next, words: o.words + 1 } })
 }
 export function takeBack(t: Truth, id: string, why: string): Truth {
   const d = own(t, id, 'take it back')
   const taken = said(why, MOST.taken, 'Why it’s taken back')
   return edit(t, (o) => o === d ? { ...o, state: 'changed', taken, changedBy: 'agent' } : o)
+}
+/** What stands folded away on a board (its thread's id): every bit as decided as before. */
+export function clearFrom(t: Truth, board: string): Truth {
+  const inView = (d: Decision) => d.state === 'decided' && !d.clearedFrom?.includes(board)
+  return t.decisions.some(inView) ? edit(t, (d) => inView(d) ? { ...d, clearedFrom: [...d.clearedFrom ?? [], board] } : d) : t
+}
+/** Those the user confirmed no longer stand, and nothing in their place: all of them as they were confirmed, or none. What was decided since stays. */
+export function clear(t: Truth, confirmed: readonly { id: string; words: number }[]): Truth {
+  const targets = confirmed.map(({ id, words }) => {
+    const d = find(t, id)
+    if (d.state === 'changed') refuse(`${gone(t, d)}. Nothing was cleared`)
+    if (d.words !== words) refuse(`${nameOf(d)} was reworded meanwhile. Nothing was cleared`)
+    return d
+  })
+  return edit(t, (d) => targets.includes(d) ? { ...d, state: 'changed', changedBy: 'user' } : d)
 }
 export const end = (t: Truth, ids: readonly string[], now: number): Truth => edit(t, (d) => ids.includes(d.id) && !d.ended ? { ...d, ended: now } : d)
 

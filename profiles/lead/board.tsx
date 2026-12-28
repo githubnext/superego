@@ -17,7 +17,7 @@
 //   machine can't be reached stays drawn, muted, saying since when; one done with work to land has Land (l).
 // - Answered (folded): answered and closed questions of the board's, until dismissed.
 // Empty (shared.ts's `isEmpty`, the daemon's rule too), it's the Now line alone, the last plan cleared off it a line
-// under it; the first lane of the next grows out of that line. A plan whose final wave landed shows whole while the
+// under it, and the project's decisions, with the menu that clears them; the first lane of the next grows out of that line. A plan whose final wave landed shows whole while the
 // window's in view, then folds to that line (its chevron opens it again). The lead closes the pane it opened once the
 // board's empty again, and says so in its thread (`BoardReceipt`, with the board to open again).
 //
@@ -25,14 +25,15 @@
 // o show the question in its thread (Show context: the lane asking, the lane a board question is about, else its ask in the
 // lead's thread; selected in the window, scrolled there),
 // n/N next/previous question, space fold a wave or the lanes past the last track, or open a lane (held note, report,
-// files), c drop a held note, s stop a lane, a archive it, l land a lane on another machine, x dismiss a report or answered question, X clear the board,
+// files), c drop a held note, s stop a lane, a archive it, l land a lane on another machine, x dismiss a report or answered question, X clear the board
+// (decisions folded away with it, not forgotten),
 // ? these keys, esc back to the message box.
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import {
   ArchiveIcon, ArrowElbowDownRightIcon, ChatTextIcon, ChatsIcon, defineUiExtension, GitMergeIcon, Glyph, has, keyLabel,
   call, DotsThreeIcon, IconButton, insertInComposer, addToComposer, Markdown, mentionRef, Menu, PaneAction, PaneHeader, PaneItem, PaneNote, TextField, ThreadRef, TreeStructureIcon, useDispatch,
   Lightbox, Question as AskedQuestion, useAllThreads, useMachines, useMethod, useSelection, useThreadAsks, useThreads, useValue, XIcon,
-  type AnsweredFrom, type Ask, type Block, type EntryProps, type ImageItem, type MachineEntry, type PaneProps, type SlotProps, type ThreadAsk, type ThreadInfo, type ToolCallProps, type ToolRow,
+  type AnsweredFrom, type Ask, type Block, type Decision, type EntryProps, type ImageItem, type MachineEntry, type PaneProps, type SlotProps, type ThreadAsk, type ThreadInfo, type ToolCallProps, type ToolRow,
 } from 'superego/ui'
 import {
   about, BOARD, BOARD_ASK, boardAsk, failedFlag, finishedWords, isEmpty, LANES, laneParams, LANE_ASK, PANE, proofFlag, QUESTIONS, RECEIPT, remoteKey, stalledFlag,
@@ -225,7 +226,7 @@ const KEYS: [string, string][] = [
   ['a', 'Archive a finished lane'],
   ['d', 'Dismiss an answered question or a landed report'],
   ['x', 'Clear landed: what landed, is done or was dropped, off the plan with its reports'],
-  ['X', 'Clear everything: the plan, reports and answered questions'],
+  ['X', 'Clear board: the plan, reports, answered questions, and decisions from view'],
   ['?', 'These keys'],
   ['esc', 'Back to the message box'],
 ]
@@ -526,6 +527,10 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
   useEffect(() => { if (read.problem) console.warn(`lead: the board's plan can't be read (${read.problem}): showing none`) }, [read.problem])
   const held = mine?.held ?? {}
   const queued = mine?.queued ?? []
+  // The project's decisions that stand, by Decisions' own records: its section draws them, the board's menu clears them.
+  const { data: ofConversation } = useMethod<string>(machine.id, 'decisions.scope', { thread: thread.id }, { enabled: !thread.project.id && machine.state === 'connected' && has(machine, 'ext:decisions') })
+  const scope = thread.project.id ?? ofConversation
+  const standing = (useValue<Decision[]>(scope ? machine : undefined, 'decisions.records', { scope: scope ?? '' }) ?? []).filter((d) => d.state === 'decided')
   const [now, setNow] = useState(Date.now())
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 20_000); return () => clearInterval(t) }, [])
   // Landed from the board (Land): its lane read again, its branch now merged.
@@ -912,8 +917,8 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
     if (child?.info && !child.remote?.away && working(child.info)) act('thread.stop', { thread: child.id }, onIts(child))
   }
 
-  const clearable = Boolean(plan) || asked.some((d) => d.answer) || reports.some((r) => !children.some((c) => c.key === r.id && c.info && working(c.info)))
-  /** Clear everything: the plan, settled reports and answered questions. */
+  const clearable = Boolean(plan) || asked.some((d) => d.answer) || standing.some((d) => !d.clearedFrom?.includes(thread.id)) || reports.some((r) => !children.some((c) => c.key === r.id && c.info && working(c.info)))
+  /** Clear board: the plan, settled reports and answered questions, and decisions from view. */
   const clear = () => { if (clearable) act('lead.clear', { id: thread.id }) }
   /** What Clear landed takes off: lanes landed, done or dropped (a passed gate is landed), drawn or folded. */
   const landedNodes = [...graph.nodes.values()].filter((n) => n.state === 'landed' || n.state === 'done' || n.state === 'dropped')
@@ -1117,7 +1122,8 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
 
   const clearMenu = <>
     <Menu.Item disabled={!landedNodes.length} onClick={clearLanded} title="Remove completed lanes and their reports (x)">Clear landed</Menu.Item>
-    <Menu.Item disabled={!clearable} onClick={clear} title="The plan, reports and answered questions (X)">Clear everything</Menu.Item>
+    <Menu.Item disabled={!clearable} onClick={clear} title="The plan, reports and answered questions, and decisions from view (X)">Clear board</Menu.Item>
+    <Menu.Item disabled={!standing.length} onClick={() => act('decisions.askClear', { machine: machine.id, thread: thread.id })}>Clear decisions…</Menu.Item>
     <Menu.Item onClick={() => setHelp(true)} title="What Lead may push without asking, and the board's keys (?)">Pushing and keys…</Menu.Item>
   </>
   const nowRow = graph.rows.find((r) => r.type === 'now')!
@@ -1134,13 +1140,13 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
   return (
     <div className="lead-board" ref={root} tabIndex={0} data-focus onKeyDown={onKeyDown}>
       {watches}
-      {!compact && <PaneHeader>
-        <PaneNote>
+      {(!compact || standing.length > 0) && <PaneHeader>
+        {!compact && <PaneNote>
           {mine?.paused ? <span className="lead-board__needing">Paused</span> : null}
           {mine?.paused ? ' · ' : ''}
           {needing ? <span className="lead-board__needing">{needing} need{needing === 1 ? 's' : ''} you</span> : null}
           {needing ? ' · ' : ''}{runningCount} running{toLand ? ` · ${toLand} to land` : ''}{queuedCount ? ` · ${queuedCount} queued` : ''}
-        </PaneNote>
+        </PaneNote>}
         {!following && <PaneAction label="Back to Now" onClick={() => { follow(true); root.current?.focus() }} />}
         {graph.hasHistory && <PaneAction label={hidePast ? 'Show completed' : 'Hide completed'} onClick={() => setHidePast(!hidePast)} />}
         <PaneItem label="More" icon={DotsThreeIcon} menu={clearMenu}>

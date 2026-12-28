@@ -285,7 +285,7 @@ export type Board = {
   failing?: string
   /** Paused on a verified vendor quota/rate-limit rejection until the user explicitly resumes. */
   paused?: LeadPaused
-  /** The last plan cleared off it (board_clear, Clear everything), as one line: drawn under Now while it's empty. */
+  /** The last plan cleared off it (board_clear, Clear board), as one line: drawn under Now while it's empty. */
   last?: Finished
   /** Lanes bound to a review (a pull request or Change), by key: its line on their rows, and whether it landed them. */
   reviews?: Record<string, LaneReview>
