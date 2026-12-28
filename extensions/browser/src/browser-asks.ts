@@ -20,7 +20,7 @@ export const refusedError = (site: string) => new DriveError(`The user didn't le
 export function browserAsks(superego: DaemonApi, state: BrowserStates) {
   const asks = superego.scopedValue<SiteAsk[]>(ASKS, [])
   /** What waits on each ask, by its id. */
-  const waiting = new Map<string, { id: string; thread: string; site: string; files?: string[]; waiters: number; answered: Promise<Answered>; resolve(answered: Answered): void }>()
+  const waiting = new Map<string, { id: string; thread: string; site: string; pane?: string; files?: string[]; waiters: number; answered: Promise<Answered>; resolve(answered: Answered): void }>()
 
   superego.status((thread) => {
     const first = asks.get(thread)[0]
@@ -48,23 +48,26 @@ export function browserAsks(superego: DaemonApi, state: BrowserStates) {
 
   /**
    * Ask the user (the thread's question, `what`) and wait for their answer; the same question already waiting is
-   * waited on with it. Withdrawn as `signal` aborts (the step stopped).
+   * waited on with it (files into another pane's page are a question of their own). Withdrawn as `signal` aborts (the step stopped).
    */
   async function ask(thread: string, what: Pick<SiteAsk, 'site' | 'url' | 'pane' | 'files'>, signal: AbortSignal | undefined): Promise<Answered> {
     if (signal?.aborted || superego.signal.aborted) throw new DriveError('Stopped.')
     const files = what.files?.join('\n')
-    let found = [...waiting.values()].find((w) => w.thread === thread && w.site === what.site && w.files?.join('\n') === files)
+    let found = [...waiting.values()].find((w) => w.thread === thread && w.site === what.site && w.files?.join('\n') === files && (!files || w.pane === what.pane))
     if (!found) {
       const id = randomUUID()
       let resolve!: (answered: Answered) => void
       const answered = new Promise<Answered>((done) => { resolve = done })
-      found = { id, thread, site: what.site, ...(what.files ? { files: what.files } : {}), waiters: 0, answered, resolve }
+      found = { id, thread, site: what.site, ...(what.pane ? { pane: what.pane } : {}), ...(what.files ? { files: what.files } : {}), waiters: 0, answered, resolve }
       waiting.set(id, found)
       asks.update(thread, (list) => [...list, {
         id, thread, site: what.site, at: Date.now(),
         ...(what.url ? { url: what.url } : {}), ...(what.pane ? { pane: what.pane } : {}), ...(what.files ? { files: what.files } : {}),
       }])
       superego.invalidate()
+    } else if (what.pane && what.pane !== found.pane) {
+      const { id } = found, { pane } = what
+      asks.update(thread, (list) => list.map((a) => a.id === id && !a.also?.includes(pane) ? { ...a, also: [...a.also ?? [], pane] } : a))
     }
     found.waiters++
     try {
@@ -104,8 +107,8 @@ export function browserAsks(superego: DaemonApi, state: BrowserStates) {
   }
 
   /** Whether `files` may go into a page on `site`: the user asked, each time. Allowed, the app is told (`pages.allowUpload`). */
-  async function uploadConsent(thread: string, { site, files }: UploadRefusal, signal: AbortSignal | undefined): Promise<void> {
-    const { answer, message } = await ask(thread, { site, files }, signal)
+  async function uploadConsent(thread: string, pane: string, { site, files }: UploadRefusal, signal: AbortSignal | undefined): Promise<void> {
+    const { answer, message } = await ask(thread, { site, pane, files }, signal)
     if (answer !== 'allow') throw new DriveError(`The user didn't let the agent upload ${files.map((f) => f.split('/').at(-1)).join(', ')} to ${site}.${saying(message)}`)
     await superego.pages.allowUpload(thread, site, files)
   }

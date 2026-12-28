@@ -190,15 +190,20 @@ export class Pages {
     return within(host.call<PageCapture>('page.drive', { op: 'capture', thread, ...request } satisfies PageDrive), ms)
   }
 
-  /** The user's take-over of `thread`'s pages (or `pane`'s) ends: a message they sent says go on. */
+  /**
+   * The user's take-over of `thread`'s pages (or `pane`'s) ends: they handed it back, or a message they sent says go on.
+   * Done once every app showing pages here says the user has none of them there; else it throws, as they may still.
+   */
   async handBack(thread: string, pane?: string): Promise<void> {
-    await Promise.all(this.#hosts().map((host) =>
-      within(host.call('page.drive', { op: 'handBack', thread, ...(pane ? { pane } : {}) } satisfies PageDrive)).catch((error: Error) => {
-        console.error(`Handing ${thread}'s page back on ${host.info.label}:`, error)
-      })))
+    const hosts = this.#hosts()
+    if (!hosts.length) throw new RpcError('no_page', 'No Superego app is open to hand the page back.', { hint: 'Open the app, then try again.' })
+    await Promise.all(hosts.map((host) => within(host.call('page.drive', { op: 'handBack', thread, ...(pane ? { pane } : {}) } satisfies PageDrive))))
   }
 
-  /** A client told what a page did: to its session's listeners; a session's end aborts it. */
+  /**
+   * A client told what a page did: to its session's listeners; a session's end aborts it. One the user took over is
+   * kept until they hand the page back (or it closes), for its listeners to hear that.
+   */
   event(client: string, event: PageEvent) {
     const session = this.#sessions.get(event?.session)
     if (!session || session.client !== client) return
@@ -207,7 +212,8 @@ export class Pages {
     for (const listener of session.listeners.get(event.method) ?? []) {
       try { listener(event.params, event.frame) } catch (error) { console.error(`A listener of ${event.method}:`, error) }
     }
-    if (event.method === PAGE_EVENTS.takenOver) this.#end(session, new RpcError('taken_over', 'The user took over the page.', { hint: 'Wait for them (ask_user) before going on.' }))
+    if (event.method === PAGE_EVENTS.handedBack) this.#sessions.delete(session.id)
+    else if (event.method === PAGE_EVENTS.takenOver) session.abort.abort(new RpcError('taken_over', 'The user took over the page.', { hint: 'Wait for them (ask_user) before going on.' }))
     else if (event.method === PAGE_EVENTS.detached) {
       const reason = (event.params as { reason?: string } | undefined)?.reason
       this.#end(session, new RpcError('detached', reason ?? 'The page went away.'))

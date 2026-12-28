@@ -43,7 +43,7 @@ it("lets go of a page whose machine's link went while it was being attached to",
   }
 })
 
-it('is done with a page the user takes over', async () => {
+it('is done with a page the user takes over once they hand it back', async () => {
   const { clients } = app((drive) => drive.op === 'find' ? { page: 'shown' } : page)
   const carry = createCarry(clients)
   const { home, there } = link()
@@ -53,8 +53,25 @@ it('is done with a page the user takes over', async () => {
   await there.call('page.drive', attach)
   expect(carry.event('app', { session: 's1', method: PAGE_EVENTS.takenOver })).toBe(true)
   await settle()
-  expect(heard).toEqual([PAGE_EVENTS.takenOver])
+  expect(carry.event('app', { session: 's1', method: PAGE_EVENTS.handedBack })).toBe(true)
+  await settle()
+  expect(heard).toEqual([PAGE_EVENTS.takenOver, PAGE_EVENTS.handedBack])
   expect(carry.event('app', { session: 's1', method: 'Page.loaded' })).toBe(false)
+})
+
+it("hands a machine's page back only as every app here says so", async () => {
+  let failing = false
+  const { asked, clients } = app(() => { if (failing) throw new Error('gone'); return null })
+  const { home, there } = link()
+  createCarry(clients).serve('vm', home)
+  const handBack = { op: 'handBack', thread: '1', pane: 'p' }
+  expect(await there.call('page.drive', handBack)).toBeNull()
+  expect(asked).toEqual(['handBack'])
+  failing = true
+  await expect(there.call('page.drive', handBack)).rejects.toThrow('gone')
+  const none = link()
+  createCarry({ offering: () => [] }).serve('vm', none.home)
+  await expect(none.there.call('page.drive', handBack)).rejects.toMatchObject({ kind: 'no_page' })
 })
 
 it('lets go of a page an app attaches to after it was given up on', async () => {

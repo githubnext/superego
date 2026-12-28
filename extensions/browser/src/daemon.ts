@@ -31,13 +31,20 @@
 // driving the page (STEP_LIMIT), so a page that never settles can't hold the agent. Each step keeps a still of the page (and of the element, before a
 // click or typing) among the thread's files, for the transcript; the model gets text, and images only from
 // `browser_screenshot`.
+//
+// Who has each page is said to the windows (control.ts): the pages the agent holds, with its step and that still (LIVE,
+// live); how the others were left (KEPT, with the thread): taken over, asked for since, handed back, the agent stopped.
+// The user hands one back there (HAND_BACK: answered once the apps say it's done, never with the agent told to go on),
+// or with their next message.
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
+import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
+import { defineExtension, defineTool, LiveDoc, section } from '@earendil-works/pi-durable'
 import { arr, bool, num, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
-import { defineDaemonExtension, sniff } from '@superegotools/daemon'
+import { defineAction, defineDaemonExtension, sniff } from '@superegotools/daemon'
 import { localPage, PAGE_EVENTS, RpcError, siteOf, type Pane, type UploadRefusal } from '@superegotools/protocol'
-import { about, BROWSER, DRIVING, MENTION, TOOLS, type BrowserParams, type DrivingFact, type StepDetails, type StepImage } from './shared.ts'
+import { HAND_BACK, KEPT, LIVE, nextOf, type HandedBack, type LivePage, type LivePages } from './control.ts'
+import { about, BROWSER, DRIVING, MENTION, TOOLS, type BrowserParams, type BrowserTool, type DrivingFact, type StepDetails, type StepImage } from './shared.ts'
 import { abortable, DriveError, Driver, type Still } from './driver.ts'
 import { createQueue } from './queue.ts'
 import { browserAsks, refusedError } from './browser-asks.ts'
@@ -52,6 +59,9 @@ const OPEN_WAIT = 10_000
  * allow) and for steps called before it isn't counted.
  */
 export const STEP_LIMIT = 60_000
+
+/** The steps held to it. */
+const LIMITED: readonly BrowserTool[] = [TOOLS.navigate, TOOLS.wait]
 
 /** How many times a step asks the user about sites before giving up (a page, then a frame in it…). */
 const ASKS_PER_STEP = 3
@@ -88,11 +98,21 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
         const fact = drivingOf(id)
         return fact ? { [DRIVING]: fact } : undefined
       })
-      /** What each thread keeps across restarts: the sites the user refused there, whether they took over its page. */
-      const state = browserState(superego.state<BrowserState>(), (thread, text) => {
-        superego.threads.notice(thread, { text }).catch((failed: unknown) => console.error(`Telling ${thread} its takeover state wasn't saved:`, failed))
+      /** The pages the agent holds, as the windows hear of them (LIVE). */
+      const live = superego.scopedValue<LivePages>(LIVE, {})
+      /** What's said of the page `driver` holds, changed: nothing once it's let go of. */
+      const tell = (thread: string, pane: string, driver: Driver, edit: (was: LivePage) => LivePage) => {
+        if (!driver.page.signal.aborted) live.update(thread, (pages) => ({ ...pages, [pane]: edit(pages[pane]!) }))
+      }
+      /** Without its picture: the page may look otherwise now. */
+      const undrawn = ({ preview: _old, ...page }: LivePage): LivePage => page
+      /** The panes each thread's run has taken a step in. */
+      const stepped = new Map<string, Set<string>>()
+      /** What each thread keeps across restarts: the sites the user refused there, how its pages were left. */
+      const state = browserState(superego.state<BrowserState>({ publish: { key: KEPT, empty: {} } }), (thread, text) => {
+        superego.threads.notice(thread, { text }).catch((failed: unknown) => console.error(`Telling ${thread} who has its page wasn't saved:`, failed))
       })
-      const takenOver = (thread: string, error: unknown) => { if (error instanceof RpcError && error.kind === 'taken_over') state.markTaken(thread) }
+      const takenOver = (error: unknown) => error instanceof RpcError && error.kind === 'taken_over'
       const keyOf = (thread: string, id: string) => `${thread}\n${id}`
 
       /** The thread's Browser pane to use: `asked`, else the last driven, else the only one, else the one in front. */
@@ -145,7 +165,7 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
         }
         // As it failed: the step says it (a site to ask about, first).
         const session = await superego.pages.attach({ thread, pane: found.id }).catch((error: unknown) => {
-          takenOver(thread, error)
+          if (takenOver(error)) void state.markWanted(thread, found.id)
           throw error
         })
         // A per-thread "Don't allow" holds even if the site is allowed globally in the app.
@@ -161,16 +181,27 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
             throw refusedError(pageSite)
           }
         }
-        const driver = new Driver(session)
+        const driver: Driver = new Driver(session, { moved: () => tell(thread, found.id, driver, undrawn) })
         drivers.set(key, driver)
         last.set(thread, found.id)
+        void state.clear(thread, found.id)
+        live.update(thread, (pages) => ({ ...pages, [found.id]: { host: session.host, unseen: session.unseen } }))
         publish(thread)
         // A window came to show it, or none does any more.
-        const offSeen = session.on(PAGE_EVENTS.seen, () => publish(thread))
+        const offSeen = session.on(PAGE_EVENTS.seen, () => {
+          tell(thread, found.id, driver, (page) => ({ ...page, unseen: session.unseen }))
+          publish(thread)
+        })
+        // Heard once the user has it: they hand it back, or it closes.
+        session.on(PAGE_EVENTS.handedBack, () => { void state.markHandedBack(thread, found.id) })
+        session.on(PAGE_EVENTS.detached, () => { void state.clear(thread, found.id) })
         session.signal.addEventListener('abort', () => {
           offSeen()
           if (drivers.get(key) === driver) drivers.delete(key)
-          takenOver(thread, session.signal.reason)
+          const { [found.id]: _gone, ...left } = live.get(thread)
+          if (Object.keys(left).length) live.set(thread, left)
+          else live.delete(thread)
+          if (takenOver(session.signal.reason)) void state.markTaken(thread, found.id, session.host)
           publish(thread)
         }, { once: true })
         // It couldn't start on the page (it went elsewhere, didn't answer): let go of, so the next step attaches anew.
@@ -179,6 +210,12 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
           await driver.page.detach()
         }).catch((error: unknown) => console.error(`Letting go of ${thread}'s page:`, error))
         return driver
+      }
+
+      /** Whether `thread`'s last run was stopped, rather than ending by itself. */
+      async function wasStopped(thread: string): Promise<boolean> {
+        const conversation = await superego.threads.conversation(thread)
+        return conversation.commit(async (tx) => (await tx.doc(LiveDoc, conversation.id)).runFailure?.reason === 'aborted', BACKGROUND_CONTEXT)
       }
 
       /** Let go of the thread's pages: its run ended, or it was stopped. */
@@ -214,48 +251,59 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
        * user hasn't let the agent use (the page's, a frame's, where it would go) is asked about, then the step is tried
        * again.
        */
-      async function step(api: { conversationId: number; callId: string }, signal: AbortSignal | undefined, asked: string | undefined, run: (driver: Driver) => Promise<{ text: string; target?: string; crop?: Still; still?: Still; count?: number }>, limited?: string): Promise<{ text: string; details: StepDetails | undefined }> {
+      async function step(tool: BrowserTool, api: { conversationId: number; callId: string }, signal: AbortSignal | undefined, asked: string | undefined, run: (driver: Driver) => Promise<{ text: string; target?: string; crop?: Still; still?: Still; count?: number }>): Promise<{ text: string; details: StepDetails | undefined }> {
         const thread = superego.threads.of(api.conversationId) ?? String(api.conversationId)
         try {
           const found = await paneOf(thread, asked)
           if (!found) throw new DriveError(`No Browser pane is open beside this thread: open one at a page with ${TOOLS.navigate} { url }.`)
+          stepped.set(thread, (stepped.get(thread) ?? new Set()).add(found.id))
           // Its page waits behind the gate for the user: asked, it loads, and is used once a window shows it.
-          if (await opened(thread, found, signal)) return await waitShown(signal, () => step(api, signal, found.id, run, limited))
+          if (await opened(thread, found, signal)) return await waitShown(signal, () => step(tool, api, signal, found.id, run))
           const key = keyOf(thread, found.id)
           return await abortable(serial(key, async () => {
             // Stopped while it waited its turn: not done after all.
             if (signal?.aborted) throw new DriveError('Stopped.')
             // A limited step's time driving the page, from its turn on; the user's answers aren't counted.
-            let deadline = limited ? Date.now() + stepLimit : Infinity
+            let deadline = LIMITED.includes(tool) ? Date.now() + stepLimit : Infinity
             let driver: Driver | undefined
             const capped = <T>(work: Promise<T>) => within(work, deadline - Date.now(), () => {
               // Its commands may still be under way: let go of the page, so the next step takes it anew.
               if (driver && drivers.get(key) === driver) drivers.delete(key)
               void driver?.page.detach().catch((error: unknown) => console.error(`Letting go of ${thread}'s page:`, error))
-              return new DriveError(`${limited} gave up after ${stepLimit / 1000}s: the page didn't settle. It may still be loading: look with ${TOOLS.snapshot} or ${TOOLS.screenshot}, or try again.`)
+              return new DriveError(`${tool} gave up after ${stepLimit / 1000}s: the page didn't settle. It may still be loading: look with ${TOOLS.snapshot} or ${TOOLS.screenshot}, or try again.`)
             })
             let outcome!: Awaited<ReturnType<typeof run>>
             for (let tries = 0; ; tries++) {
               try {
                 outcome = await capped((async () => {
                   driver = await attach(thread, found)
+                  tell(thread, found.id, driver, (page) => ({ ...page, step: { tool, state: 'working' } }))
                   return abortable(run(driver), signal, driver.page.signal)
                 })())
                 break
               } catch (error) {
                 const site = siteRefused(error)
                 const upload = uploadRefused(error)
-                if ((!site && !upload) || tries >= ASKS_PER_STEP) throw error
+                if ((!site && !upload) || tries >= ASKS_PER_STEP) {
+                  if (driver) tell(thread, found.id, driver, (page) => ({ ...undrawn(page), step: { tool, state: 'failed' } }))
+                  throw error
+                }
                 const since = Date.now()
-                if (upload) await uploadConsent(thread, upload, signal)
+                if (upload) await uploadConsent(thread, found.id, upload, signal)
                 else await consent(thread, site!, signal, { pane: found.id })
                 deadline += Date.now() - since
               }
             }
             const used = driver!
             // The page as the step left it (a screenshot's own, for that one).
+            const { moves } = used
             const still = await keep(thread, api.callId, 'still', outcome.still ?? await used.still())
             const crop = await keep(thread, api.callId, 'crop', outcome.crop)
+            // A screenshot's may be of a part, or all of the page: the picture before it still stands.
+            tell(thread, found.id, used, (page) => ({
+              ...(tool === TOOLS.screenshot ? page : undrawn(page)), step: { tool, state: 'done' },
+              ...(tool !== TOOLS.screenshot && still && used.moves === moves ? { preview: still } : {}),
+            }))
             const details: StepDetails = {
               pane: found.id, host: used.page.host, url: used.url, title: used.title, ...(used.page.unseen ? { unseen: true } : {}),
               ...(outcome.target ? { target: outcome.target } : {}), ...(crop ? { crop } : {}), ...(still ? { still } : {}),
@@ -280,7 +328,7 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
             description: 'Read the page in the Browser pane: its accessibility tree as lines (role, name, states), each element you can act on with a ref (e12) for the other browser_ tools. Capped at about 12k characters: a part cut off says how to read it (scope: its ref).',
             parameters: obj({ pane, scope: opt(str({ description: 'Read only under this ref.' })), full: opt(bool({ description: 'A larger cap, for a long page read whole.' })) }),
             async execute({ pane: asked, scope, full }, api, context) {
-              const { text: body, details } = await step(api, context?.abortSignal, asked, async (driver) => {
+              const { text: body, details } = await step(TOOLS.snapshot, api, context?.abortSignal, asked, async (driver) => {
                 const { text: read, count } = await driver.snapshot({ ...(scope ? { scope } : {}), ...(full ? { full } : {}) })
                 return { text: read, count }
               })
@@ -295,7 +343,7 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
               modifiers: opt(arr(oneOf(['Alt', 'Control', 'Meta', 'Shift'] as const))),
             }),
             async execute({ ref, pane: asked, double, button, modifiers }, api, context) {
-              const { text: body, details } = await step(api, context?.abortSignal, asked, (driver) => driver.click(ref, { ...(double ? { double } : {}), ...(button ? { button } : {}), ...(modifiers ? { modifiers: [...modifiers] } : {}) }))
+              const { text: body, details } = await step(TOOLS.click, api, context?.abortSignal, asked, (driver) => driver.click(ref, { ...(double ? { double } : {}), ...(button ? { button } : {}), ...(modifiers ? { modifiers: [...modifiers] } : {}) }))
               return { output: text(body), details }
             },
           }),
@@ -304,7 +352,7 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
             description: 'Type text into a field of the page (by its ref), replacing what it holds unless replace is false; submit presses Enter after. Never a password, one-time code or card number: those are the user\'s to type.',
             parameters: obj({ ref: str(), text: str(), pane, submit: opt(bool()), replace: opt(bool({ description: 'Default true.' })) }),
             async execute({ ref, text: typed, pane: asked, submit, replace }, api, context) {
-              const { text: body, details } = await step(api, context?.abortSignal, asked, (driver) => driver.type(ref, typed, { ...(submit ? { submit } : {}), ...(replace === false ? { replace } : {}) }))
+              const { text: body, details } = await step(TOOLS.type, api, context?.abortSignal, asked, (driver) => driver.type(ref, typed, { ...(submit ? { submit } : {}), ...(replace === false ? { replace } : {}) }))
               return { output: text(body), details }
             },
           }),
@@ -313,7 +361,7 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
             description: 'Press a key where the page has the focus: Enter, Tab, Escape, ArrowDown, Backspace, a character, with modifiers as Meta+A or Shift+Tab. Answers what changed.',
             parameters: obj({ key: str(), pane }),
             async execute({ key, pane: asked }, api, context) {
-              const { text: body, details } = await step(api, context?.abortSignal, asked, (driver) => driver.press(key))
+              const { text: body, details } = await step(TOOLS.press, api, context?.abortSignal, asked, (driver) => driver.press(key))
               return { output: text(body), details }
             },
           }),
@@ -332,14 +380,14 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
                 if (!url) throw new Error(`No Browser pane is open beside this thread: open one at a page with ${TOOLS.navigate} { url }.`)
                 const pane = await superego.dispatch('pane.open', { thread, kind: BROWSER, params: { url }, by: 'agent' }) as Pane
                 const signal = context?.abortSignal
-                const first = () => step(api, signal, pane.id, async (driver) => ({ text: `Opened ${url} in a Browser pane (${pane.id}). ${(await driver.snapshot()).text}` }), TOOLS.navigate)
+                const first = () => step(TOOLS.navigate, api, signal, pane.id, async (driver) => ({ text: `Opened ${url} in a Browser pane (${pane.id}). ${(await driver.snapshot()).text}` }))
                 const { text: body, details } = await first().catch((error: unknown) => {
                   if (error instanceof Error && /isn't open in a window|isn't showing/.test(error.message)) return waitShown(signal, first)
                   throw error
                 })
                 return { output: text(body), details }
               }
-              const { text: body, details } = await step(api, context?.abortSignal, asked, (driver) => driver.navigate({ ...(url ? { url } : {}), ...(back ? { back } : {}), ...(forward ? { forward } : {}), ...(reload ? { reload } : {}) }), TOOLS.navigate)
+              const { text: body, details } = await step(TOOLS.navigate, api, context?.abortSignal, asked, (driver) => driver.navigate({ ...(url ? { url } : {}), ...(back ? { back } : {}), ...(forward ? { forward } : {}), ...(reload ? { reload } : {}) }))
               return { output: text(body), details }
             },
           }),
@@ -349,7 +397,7 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
             parameters: obj({ ref: opt(str()), full: opt(bool()), pane }),
             async execute({ ref, full, pane: asked }, api, context) {
               let image: { data: string; mimeType: string } | undefined
-              const { text: body, details } = await step(api, context?.abortSignal, asked, async (driver) => {
+              const { text: body, details } = await step(TOOLS.screenshot, api, context?.abortSignal, asked, async (driver) => {
                 const shot = await driver.screenshot({ ...(ref ? { ref } : {}), ...(full ? { full } : {}) })
                 // As it is, it would be refused by the model, or of no use.
                 image = await superego.images.fit(shot, { maxWidth: 1600 })
@@ -364,7 +412,7 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
             description: 'Choose in a list of the page (a <select>, by its ref): values are its options\' values or labels, one unless it takes several. Answers what changed.',
             parameters: obj({ ref: str(), values: arr(str(), { minItems: 1 }), pane }),
             async execute({ ref, values, pane: asked }, api, context) {
-              const { text: body, details } = await step(api, context?.abortSignal, asked, (driver) => driver.select(ref, [...values]))
+              const { text: body, details } = await step(TOOLS.select, api, context?.abortSignal, asked, (driver) => driver.select(ref, [...values]))
               return { output: text(body), details }
             },
           }),
@@ -373,7 +421,7 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
             description: 'Move the pointer over an element of the page (by its ref), as the user would to show a menu or a tooltip. Answers what changed.',
             parameters: obj({ ref: str(), pane }),
             async execute({ ref, pane: asked }, api, context) {
-              const { text: body, details } = await step(api, context?.abortSignal, asked, (driver) => driver.hover(ref))
+              const { text: body, details } = await step(TOOLS.hover, api, context?.abortSignal, asked, (driver) => driver.hover(ref))
               return { output: text(body), details }
             },
           }),
@@ -384,7 +432,7 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
               ref: opt(str()), direction: opt(oneOf(['up', 'down', 'left', 'right'] as const)), amount: opt(num({ minimum: 1, maximum: 20_000 })), pane,
             }),
             async execute({ ref, direction, amount, pane: asked }, api, context) {
-              const { text: body, details } = await step(api, context?.abortSignal, asked, (driver) => driver.scroll({ ...(ref ? { ref } : {}), ...(direction ? { direction } : {}), ...(amount ? { amount } : {}) }))
+              const { text: body, details } = await step(TOOLS.scroll, api, context?.abortSignal, asked, (driver) => driver.scroll({ ...(ref ? { ref } : {}), ...(direction ? { direction } : {}), ...(amount ? { amount } : {}) }))
               return { output: text(body), details }
             },
           }),
@@ -398,7 +446,7 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
                 // An agent with no other way to read files (no coding tools, no agent of its own) doesn't send them anywhere.
                 if (!info.agent && info.without?.includes('coding-tools')) throw new DriveError('This thread\'s agent can\'t read files (its coding tools are off), so it doesn\'t put them into pages either. Leave out paths: the field is clicked so the user chooses.')
               }
-              const { text: body, details } = await step(api, context?.abortSignal, asked, (driver) => driver.upload(ref, [...paths ?? []]))
+              const { text: body, details } = await step(TOOLS.upload, api, context?.abortSignal, asked, (driver) => driver.upload(ref, [...paths ?? []]))
               return { output: text(body), details }
             },
           }),
@@ -407,7 +455,7 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
             description: 'Answer the question the page asks (a confirm or prompt dialog, which holds the page until answered): accept or dismiss, with text for a prompt. Alerts are accepted by themselves.',
             parameters: obj({ accept: bool(), text: opt(str({ description: 'A prompt\'s answer.' })), pane }),
             async execute({ accept, text: answer, pane: asked }, api, context) {
-              const { text: body, details } = await step(api, context?.abortSignal, asked, (driver) => driver.dialog(accept, answer))
+              const { text: body, details } = await step(TOOLS.dialog, api, context?.abortSignal, asked, (driver) => driver.dialog(accept, answer))
               return { output: text(body), details }
             },
           }),
@@ -420,7 +468,7 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
             }),
             async execute({ pane: asked, ...until }, api, context) {
               if (![until.text, until.gone, until.ref, until.url, until.load, until.time].some((v) => v !== undefined && v !== false)) throw new Error('Give something to wait for: text, gone, ref, url, load or time.')
-              const { text: body, details } = await step(api, context?.abortSignal, asked, (driver) => driver.wait(until), TOOLS.wait)
+              const { text: body, details } = await step(TOOLS.wait, api, context?.abortSignal, asked, (driver) => driver.wait(until))
               return { output: text(body), details }
             },
           }),
@@ -429,7 +477,7 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
             description: 'Read what the page logged to its console since you last read it (all: the newest 300 kept), at level or above. Messages of other sites\' frames aren\'t included.',
             parameters: obj({ level: opt(oneOf(['debug', 'log', 'info', 'warning', 'error'] as const)), all: opt(bool()), pane }),
             async execute({ level, all, pane: asked }, api, context) {
-              const { text: body, details } = await step(api, context?.abortSignal, asked, async (driver) => read(driver.readConsole({ ...(level ? { level } : {}), ...(all ? { all } : {}) })))
+              const { text: body, details } = await step(TOOLS.console, api, context?.abortSignal, asked, async (driver) => read(driver.readConsole({ ...(level ? { level } : {}), ...(all ? { all } : {}) })))
               return { output: text(body), details }
             },
           }),
@@ -438,7 +486,7 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
             description: 'Read the requests the page made since you last read them (all: the newest 300 kept): method, status, type, time, address; only failed ones, or those whose address has match. request: one by its number, with its headers (never cookies or credentials) and its response\'s body (capped).',
             parameters: obj({ failed: opt(bool()), match: opt(str()), all: opt(bool()), request: opt(num({ minimum: 1 })), pane }),
             async execute({ failed, match, all, request, pane: asked }, api, context) {
-              const { text: body, details } = await step(api, context?.abortSignal, asked, async (driver) => read(await driver.readNetwork({ ...(failed ? { failed } : {}), ...(match ? { match } : {}), ...(all ? { all } : {}), ...(request !== undefined ? { request } : {}) })))
+              const { text: body, details } = await step(TOOLS.network, api, context?.abortSignal, asked, async (driver) => read(await driver.readNetwork({ ...(failed ? { failed } : {}), ...(match ? { match } : {}), ...(all ? { all } : {}), ...(request !== undefined ? { request } : {}) })))
               return { output: text(body), details }
             },
           }),
@@ -447,7 +495,7 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
             description: 'Run JavaScript in the page\'s own world (its app\'s state, its globals): an expression, or a function body that returns; awaited if it\'s a promise. Answers its value as JSON (capped). It doesn\'t answer what changed: browser_snapshot for that. Only on a page on this computer or its network; refused on other sites (use the other browser_ tools there).',
             parameters: obj({ js: str({ minLength: 1 }), pane }),
             async execute({ js, pane: asked }, api, context) {
-              const { text: body, details } = await step(api, context?.abortSignal, asked, async (driver) => read(await driver.evaluate(js)))
+              const { text: body, details } = await step(TOOLS.eval, api, context?.abortSignal, asked, async (driver) => read(await driver.evaluate(js)))
               return { output: text(body), details }
             },
           }),
@@ -484,23 +532,45 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
       }
 
       superego.thread({
+        // Gone on: what was left before it is over.
+        turnStart: (thread) => state.clearLeft(thread.id, 'stopped', 'handedBack'),
         // The run is over: the page is the user's alone again.
-        turnEnd: (thread) => release(thread.id),
+        turnEnd: async ({ id }) => {
+          await release(id)
+          const panes = stepped.get(id) ?? []
+          stepped.delete(id)
+          if (await wasStopped(id)) await state.markStopped(id, panes)
+          else await state.clearLeft(id, 'handedBack')
+        },
         stopped: (thread) => release(thread.id),
         paneClosed: async (thread, closed) => {
           const driver = drivers.get(keyOf(thread.id, closed.id))
           drivers.delete(keyOf(thread.id, closed.id))
           await driver?.page.detach()
           publish(thread.id)
+          await state.clear(thread.id, closed.id)
         },
         // Runtime caches go; persisted `refused` stays with the thread's document so unarchiving keeps the denial.
         archived: async (thread) => {
           await release(thread.id)
           last.delete(thread.id)
           state.forget(thread.id)
-          await state.clearTaken(thread.id).catch((error: unknown) => console.error(`Clearing takeover state for archived thread ${thread.id}:`, error))
+          await state.clearLeft(thread.id, 'taken', 'wanted', 'handedBack', 'stopped')
         },
       })
+      superego.action(defineAction({
+        id: HAND_BACK, title: 'Hand the page back to the agent', runs: 'machine', expose: ['ui'],
+        // The user's alone, as their take-over is: never an extension's, nor an agent's command line.
+        consent: true,
+        params: obj({ thread: str(), pane: str() }),
+        async run({ thread, pane }): Promise<HandedBack> {
+          if (!(await superego.threads.get(thread)).panes?.some((p) => p.id === pane && p.kind === BROWSER)) throw new RpcError('not_found', 'That page is closed.')
+          await superego.pages.handBack(thread, pane)
+          // Where the agent hasn't taken it again already.
+          if (!drivers.has(keyOf(thread, pane))) await state.markHandedBack(thread, pane)
+          return { next: nextOf((await superego.threads.get(thread)).status) }
+        },
+      }))
       // A message from the user says go on: a page they took over is handed back (survives daemon restarts).
       superego.beforeSend(async ({ thread, by, from }) => {
         if (by || from) return
@@ -518,18 +588,15 @@ export function browserExtension({ stepLimit = STEP_LIMIT }: { stepLimit?: numbe
         try {
           await superego.pages.handBack(thread.id)
         } catch (error) {
+          // No app open to have it: nothing to use either, and handed back with a message once there is.
+          if (error instanceof RpcError && error.kind === 'no_page') return
           const message = error instanceof Error ? error.message : String(error)
           console.error(`Handing ${thread.id}'s page back:`, error)
           superego.threads.notice(thread.id, { text: `The page wasn't handed back to the agent: ${message}` })
             .catch((failed: unknown) => console.error(`Telling ${thread.id} its page wasn't handed back:`, failed))
           return
         }
-        await state.clearTaken(thread.id).catch((error: unknown) => {
-          const message = error instanceof Error ? error.message : String(error)
-          console.error(`Clearing takeover state for thread ${thread.id}:`, error)
-          superego.threads.notice(thread.id, { text: `Couldn't clear the page's takeover state: ${message}` })
-            .catch((failed: unknown) => console.error(`Telling ${thread.id} its takeover state wasn't cleared:`, failed))
-        })
+        await state.clearLeft(thread.id, 'taken', 'wanted')
       })
       superego.signal.addEventListener('abort', () => { for (const driver of drivers.values()) void driver.page.detach() })
       return async () => { await state.flush() }

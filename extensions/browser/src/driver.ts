@@ -92,8 +92,11 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 export class Driver {
   readonly page: DrivenPage
   readonly mac: boolean
+  readonly #onMoved: (() => void) | undefined
   url: string
   title: string
+  /** How many times the page has gone somewhere since the agent had it: a still from before shows another page. */
+  moves = 0
   /** The tree as last read: what the next action's changes are against. */
   #tree: Line[] | undefined
   /** Every ref the current document has given. */
@@ -123,8 +126,9 @@ export class Driver {
   /** Settled once it's started on the page (its domains enabled); rejected if it couldn't. */
   get ready(): Promise<void> { return this.#ready }
 
-  constructor(page: DrivenPage, options: { mac?: boolean } = {}) {
+  constructor(page: DrivenPage, options: { mac?: boolean; moved?(): void } = {}) {
     this.page = page
+    this.#onMoved = options.moved
     this.mac = options.mac ?? process.platform === 'darwin'
     this.url = page.page.url
     this.title = page.page.title
@@ -141,6 +145,11 @@ export class Driver {
     await this.page.send('DOM.getDocument', { depth: 0 })
   }
 
+  #moved() {
+    this.moves++
+    this.#onMoved?.()
+  }
+
   #listen() {
     const on = (method: string, listener: (params: Record<string, any>, from?: string) => void) => this.page.on(method, (params, from) => listener((params ?? {}) as Record<string, any>, from))
     /** Only the page's own (not a frame's run apart). */
@@ -148,6 +157,7 @@ export class Driver {
     page('Page.frameNavigated', ({ frame }) => {
       if (frame?.parentId) return
       this.url = frame?.url ?? this.url
+      this.#moved()
       this.#mainFrame = frame?.id ?? this.#mainFrame
       // A new document: its refs and the overlay's world went with the old one, and what the old one said.
       this.#refs.clear()
@@ -159,7 +169,10 @@ export class Driver {
       if (context?.auxData?.isDefault && context.auxData.frameId === this.#mainFrame) this.#pageWorld = context.id
     })
     page('Runtime.executionContextDestroyed', ({ executionContextId }) => { if (executionContextId === this.#pageWorld) this.#pageWorld = undefined })
-    page('Page.navigatedWithinDocument', ({ url }) => { if (typeof url === 'string') this.url = url })
+    page('Page.navigatedWithinDocument', ({ url }) => {
+      if (typeof url === 'string') this.url = url
+      this.#moved()
+    })
     page('Page.frameStartedLoading', () => { this.#loading = true })
     page('Page.frameStoppedLoading', () => { this.#loading = false; this.#networkAt = Date.now() })
     // A process's worlds go with its documents: the page's, or a frame's run apart (whose ids are its own).

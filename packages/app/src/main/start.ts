@@ -104,7 +104,7 @@ export function startApp(appConfig: AppConfig) {
   // What sites in Browser panes may use, as the user said (site-permissions.ts), and Settings' list of them to forget.
   const siteStore = fileStore(join(dataDir, 'browser-sites.json'))
   const agentStore = fileStore<AgentSites>(join(dataDir, 'browser-agent-sites.json'))
-  const sites = createSitePermissions<AskingView>({ store: siteStore, agentStore, asking: (view, ask) => view.asking(ask), changed: () => settings.invalidate() })
+  const sites = createSitePermissions<AskingView>({ store: siteStore, agentStore, asking: (view, ask) => view.asking(ask), changed: () => { settings.invalidate(); pages.sitesChanged() } })
   // The apps each site opens links in without asking (outside-apps.ts).
   const appStore = fileStore<SiteApps>(join(dataDir, 'browser-site-apps.json'))
   const apps = createOutsideApps<OpeningView>({

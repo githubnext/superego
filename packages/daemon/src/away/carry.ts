@@ -7,8 +7,8 @@ import { HOME } from './asked.ts'
 import { FIND_TIMEOUT, FOUND_RANK } from '../pages.ts'
 
 const DETACHED = PAGE_EVENTS.detached
-/** What ends a session, as the app tells it. */
-const ENDS = new Set<string>([DETACHED, PAGE_EVENTS.takenOver])
+/** What a session hears last, as the app tells it: taken over, it still hears the user hand the page back. */
+const ENDS = new Set<string>([DETACHED, PAGE_EVENTS.handedBack])
 
 /** Join two channels, each end's data handed on at the other's pace: read here is only what was written there. */
 export function pipe(a: Channel, b: Channel) {
@@ -89,8 +89,7 @@ export function createCarry(clients: Offering) {
         const site = answers.find((answer) => answer.site)?.site
         return { ...(site ? { site } : {}), allowed: answers.every((answer) => answer.allowed) }
       }
-      case 'allow': case 'upload': await Promise.all(some().map((app) => to(app))); return null
-      case 'handBack': await Promise.all(apps().map((app) => to(app))); return null
+      case 'allow': case 'upload': case 'handBack': await Promise.all(some().map((app) => to(app))); return null
       case 'capture': {
         const [app] = apps('page-capture')
         if (!app) throw none()

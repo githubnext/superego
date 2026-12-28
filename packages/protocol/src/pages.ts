@@ -52,8 +52,9 @@ export type PageFound = { page: 'shown' | 'drawn' | 'kept' | 'none' }
 /**
  * What a daemon asks of the page of a thread's pane, in the app that hosts it (`page.drive`). A `session` is the
  * daemon's name for one attachment: `attach` starts it (the page found by its thread and pane, on the machine of the
- * daemon asking), `send` passes a DevTools command to it, `detach` ends it. `handBack`: the user's take-over ends (a
- * message they sent to the thread says go on), for the thread's pane or all of its panes.
+ * daemon asking), `send` passes a DevTools command to it, `detach` ends it. `handBack`: the user's take-over ends (they
+ * handed it back, or a message they sent to the thread says go on), for the thread's pane or all of its panes: answered,
+ * the user has none of those here.
  *
  * A frame of another site runs in a process of its own (site isolation), with its own DevTools target: `frames` lists
  * those of the page (`PageFrame`), and `send`'s `frame` sends a command to one (its node ids, execution contexts and
@@ -124,7 +125,8 @@ export type PageEvent = { session: string; method: string; params?: Json; frame?
 
 /**
  * The app's own events on a session. `takenOver`: the user took the page (clicked or typed in it, used its toolbar, or
- * Take over), so every command is refused until they hand it back; `handedBack`: they did; `detached`: the session is
+ * Take over), so every command is refused until they hand it back; `handedBack`: they did (heard by the session they
+ * took it from, over already); `detached`: the session is
  * over (the pane closed, the page went somewhere else entirely, the app's window closed), `{ reason }`; `blocked`: the
  * page tried to go somewhere the agent may not take it, and didn't (`PageBlocked`); `seen` (`{ unseen }`): a window
  * came to show the page, or none does any more (`PageInfo.unseen`).

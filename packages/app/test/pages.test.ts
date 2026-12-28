@@ -4,7 +4,7 @@
 // typing into secret fields wherever the focus really is, none of the clipboard's keys, the page in the user's sight,
 // what the session hears of other sites, and the user's hand on the page winning over the agent's.
 import { describe, expect, it } from 'vitest'
-import { PAGE_EVENTS, RpcError, type PageDrive, type PageOpen, type PageEvent, type RpcPeer } from '@superegotools/protocol'
+import { PAGE_EVENTS, RpcError, type PageDrive, type PageSite, type PageOpen, type PageEvent, type RpcPeer } from '@superegotools/protocol'
 import { BODY_CAP, createPages, frameAddress, masked, toMachine, type PageAddresses, type PageHandle } from '../src/main/pages.ts'
 import { createPageDialogs } from '../src/main/page-dialogs.ts'
 import type { PageDialog, PageDialogAnswer, WebViewEvent } from '../src/shared/bridge.ts'
@@ -22,6 +22,7 @@ function setup(page = fakePage('http://localhost:5173/'), options: { shown?: () 
   const machine = options.machine ?? 'local'
   const told: WebViewEvent[] = []
   const heard: PageEvent[] = []
+  const access: PageSite[] = []
   // The page's dialogs, as its pane draws them; what each was answered.
   const replies: PageDialogAnswer[] = []
   const dialogs = createPageDialogs({ changed: () => handle.dialogChanged() })
@@ -33,7 +34,7 @@ function setup(page = fakePage('http://localhost:5173/'), options: { shown?: () 
   const handle: PageHandle = pages.add({
     contents: page as never, pane: { machine, thread: 't1', pane: 'p1' },
     placed: () => placed, shown: options.shown ?? (() => placed), windowed: () => options.windowed ?? true, unseen: (on) => { unseen.push(on) },
-    artifact: (url) => url.startsWith('superego-artifact:'), tell: (event) => told.push(event),
+    artifact: (url) => url.startsWith('superego-artifact:'), tell: (event) => told.push(event), access: (now) => access.push(now),
     dialog: () => dialogs.first(), answerDialog: (id, answer) => dialogs.answer(id, answer),
   })
   let handler: ((drive: PageDrive) => Promise<unknown>) | undefined
@@ -48,7 +49,7 @@ function setup(page = fakePage('http://localhost:5173/'), options: { shown?: () 
   const attach = (session = 's1') => drive({ op: 'attach', session, thread: 't1', pane: 'p1' })
   const send = (method: string, params?: Params, session = 's1') => drive({ op: 'send', session, method, ...(params ? { params } : {}) }) as Promise<any>
   const allow = (site: string, extra: { thread?: string } = {}) => drive({ op: 'allow', thread: extra.thread ?? 't1', site })
-  return { pages, page, handle, told, heard, drive, attach, send, allow, always, ask, replies, dialogs, unseen, changes: () => changes, unplace: () => { placed = false; handle.placedChanged() }, place: () => { placed = true; handle.placedChanged() }, close: () => closers.forEach((fn) => fn()) }
+  return { pages, page, handle, told, heard, access, drive, attach, send, allow, always, ask, replies, dialogs, unseen, changes: () => changes, unplace: () => { placed = false; handle.placedChanged() }, place: () => { placed = true; handle.placedChanged() }, close: () => closers.forEach((fn) => fn()) }
 }
 
 const kindOf = async (work: Promise<unknown>) => {
@@ -576,6 +577,54 @@ describe('who has the page', () => {
     app.handle.input('key')
     app.handle.input('toolbar')
     expect(app.told).toEqual([])
+  })
+
+  it('tells the daemon the user handed it back, from the pane or as the daemon asked, or closed it', async () => {
+    const app = setup()
+    await app.attach('s1')
+    app.handle.take()
+    app.handle.handBack()
+    expect(app.heard.slice(-2)).toEqual([{ session: 's1', method: PAGE_EVENTS.takenOver }, { session: 's1', method: PAGE_EVENTS.handedBack }])
+    // Nobody's: nothing more to tell.
+    app.handle.handBack()
+    expect(app.heard).toHaveLength(2)
+    await app.attach('s2')
+    app.handle.take()
+    // Another pane's, or another thread's: still the user's.
+    await app.drive({ op: 'handBack', thread: 't1', pane: 'p2' })
+    await app.drive({ op: 'handBack', thread: 't2', pane: 'p1' })
+    expect(await kindOf(app.attach('s3'))).toBe('taken_over')
+    await app.drive({ op: 'handBack', thread: 't1', pane: 'p1' })
+    expect(app.heard.at(-1)).toEqual({ session: 's2', method: PAGE_EVENTS.handedBack })
+    await app.attach('s3')
+    app.handle.take()
+    app.handle.close()
+    expect(app.heard.at(-1)).toMatchObject({ session: 's3', method: PAGE_EVENTS.detached })
+  })
+
+  it('tells the pane whether the agent may use the page as it goes elsewhere, and as what the user allowed changes', async () => {
+    const app = setup(fakePage(''))
+    expect(app.handle.access()).toEqual({ allowed: false })
+    app.page.go('https://github.com/mikker')
+    app.page.go('https://gist.github.com/x')
+    expect(app.access).toEqual([{ site: 'github.com', allowed: false }])
+    // Another thread's yes isn't this one's.
+    await app.allow('github.com', { thread: 't2' })
+    expect(app.access).toHaveLength(1)
+    await app.allow('github.com')
+    expect(app.access.at(-1)).toEqual({ site: 'github.com', allowed: true })
+    app.page.go('https://example.com/')
+    expect(app.access.at(-1)).toEqual({ site: 'example.com', allowed: false })
+    // Always, and forgotten in Settings.
+    app.always.add('local example.com')
+    app.pages.sitesChanged()
+    expect(app.access.at(-1)).toEqual({ site: 'example.com', allowed: true })
+    app.always.clear()
+    app.pages.sitesChanged()
+    expect(app.access.at(-1)).toEqual({ site: 'example.com', allowed: false })
+    app.page.go('http://localhost:5173/')
+    expect(app.access.at(-1)).toEqual({ allowed: true })
+    expect(app.handle.access()).toEqual({ allowed: true })
   })
 
   it('holds one attachment between the session and a still, and lets go once both have', async () => {

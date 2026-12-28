@@ -72,6 +72,33 @@ it('says there is no app to ask, with none here', async () => {
   await expect(pages.allow('t1', 'github.com')).rejects.toMatchObject({ kind: 'no_page' })
 })
 
+it('hands a page back once every app says so, and says when one did not, or none is here', async () => {
+  const { clients, heard } = apps(2)
+  await new Pages(clients).handBack('t1', 'p1')
+  expect(heard).toEqual([[{ op: 'handBack', thread: 't1', pane: 'p1' }], [{ op: 'handBack', thread: 't1', pane: 'p1' }]])
+  const app = (id: string, call: () => Promise<unknown>) => ({ info: { id, label: id, activeAt: 0 }, call })
+  const failing = new Pages({ offering: () => [app('mac', async () => null), app('mini', async () => { throw new Error('closed') })] } as unknown as Clients)
+  await expect(failing.handBack('t1', 'p1')).rejects.toThrow('closed')
+  await expect(new Pages({ offering: () => [] } as unknown as Clients).handBack('t1')).rejects.toMatchObject({ kind: 'no_page' })
+})
+
+it('ends the session as the user takes the page, its listeners hearing them hand it back, once, from that app alone', async () => {
+  const { clients, heard } = apps()
+  const pages = new Pages(clients)
+  const session = await pages.attach({ thread: 't1', pane: 'p1' })
+  const { session: id } = heard[0]!.find((d) => d.op === 'attach') as Extract<PageDrive, { op: 'attach' }>
+  let handed = 0
+  session.on(PAGE_EVENTS.handedBack, () => { handed++ })
+  pages.event('app0', { session: id, method: PAGE_EVENTS.takenOver })
+  expect(session.signal.reason).toMatchObject({ kind: 'taken_over' })
+  await expect(session.send('Page.reload')).rejects.toMatchObject({ kind: 'taken_over' })
+  pages.event('app1', { session: id, method: PAGE_EVENTS.handedBack })
+  expect(handed).toBe(0)
+  pages.event('app0', { session: id, method: PAGE_EVENTS.handedBack })
+  pages.event('app0', { session: id, method: PAGE_EVENTS.handedBack })
+  expect(handed).toBe(1)
+})
+
 it("opens a pane's page of another thread's folder (a lane's worktree) from that folder", async () => {
   const asked: PageDrive[] = []
   const host = { info: { id: 'mac', label: 'mac', activeAt: 1 }, async call(_method: string, drive: PageDrive) { asked.push(drive); return drive.op === 'find' ? { page: 'none' } : { url: 'x', title: 'Mock', unseen: true } } }

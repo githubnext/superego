@@ -6,12 +6,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { defineDaemonExtension } from '@superegotools/daemon'
-import { PROTOCOL_VERSION, RpcError, siteOf, type PageDrive, type Pane, type ThreadInfo } from '@superegotools/protocol'
+import { PROTOCOL_VERSION, type Pane, type ThreadInfo } from '@superegotools/protocol'
 import { callTool, say, testDaemon } from '@superegotools/sdk/testing'
 import browser, { browserExtension } from '../src/daemon.ts'
 import { ANSWER, ASKS, type SiteAsk } from '../src/shared.ts'
-
-type Result = { role?: string; isError?: boolean }
+import { fakeApp, results, type Result } from './fake-app.ts'
 
 it('tells the agent of Browser and opens it, at a page or a file, window or not, unless the machine has browser off', async () => {
   const open = callTool('pane_open', { kind: 'browser', params: { url: 'http://localhost:3000' } })
@@ -73,68 +72,6 @@ it('tells the agent it can use the page, and says why it cannot when no app show
   expect((await daemon.info(thread)).panes).toMatchObject([{ kind: 'browser', params: { url: 'http://localhost:5173' }, by: 'agent' }])
   await daemon.close()
 })
-
-/** An app on this computer that shows pages (`page.drive`): one page per pane, at `pages[pane]`, of the sites allowed. */
-async function fakeApp(daemon: Awaited<ReturnType<typeof testDaemon>>, options: { from?: string; files?: boolean; hang?: string } = {}) {
-  const { peer, close } = await daemon.connect()
-  await peer.call('hello', { client: 'superego-app', version: PROTOCOL_VERSION, features: ['pages'], ...(options.from ? { from: options.from } : {}) })
-  const allowed = new Map<string, Set<string>>()
-  const always = new Set<string>()
-  const taken = new Set<string>()
-  const drives: PageDrive[] = []
-  const urls = new Map<string, string>()
-  /** Files put into the page, and those the user let go there (by site), each once. */
-  const uploaded: string[][] = []
-  const uploads: string[] = []
-  const may = (thread: string, url: string) => { const site = siteOf(url); return !site || always.has(site) || Boolean(allowed.get(thread)?.has(site)) }
-  peer.handle('page.drive', async (drive: PageDrive) => {
-    drives.push(drive)
-    switch (drive.op) {
-      case 'site': { const site = siteOf(drive.url); return { ...(site ? { site } : {}), allowed: may(drive.thread, drive.url) } }
-      case 'allow':
-        allowed.set(drive.thread, new Set([...allowed.get(drive.thread) ?? [], drive.site]))
-        return null
-      case 'handBack':
-        taken.delete(drive.thread)
-        return null
-      case 'attach': {
-        if (taken.has(drive.thread)) throw new RpcError('taken_over', 'The user took over the page.')
-        const url = urls.get(drive.pane) ?? ''
-        if (!may(drive.thread, url)) throw new RpcError('site_not_allowed', `The page is on ${siteOf(url)}, which the user hasn't let the agent use in this thread.`, { data: { site: siteOf(url)! } })
-        return { url, title: 'Ledger' }
-      }
-      case 'upload': uploads.push(`${drive.site}\n${drive.files.join('\n')}`); return null
-      case 'frames': return []
-      case 'send': {
-        if (drive.method === options.hang) return new Promise(() => {})
-        if (options.files && drive.method === 'DOM.describeNode') return { node: { nodeName: 'INPUT', attributes: ['type', 'file'] } }
-        if (drive.method === 'DOM.setFileInputFiles') {
-          const files = (drive.params as { files: string[] }).files
-          const url = [...urls.values()].at(-1) ?? ''
-          const site = siteOf(url)
-          if (site) {
-            const index = uploads.indexOf(`${site}\n${files.join('\n')}`)
-            if (index < 0) throw new RpcError('upload_not_allowed', `Files go into a page on ${site} only once the user says so, each time.`, { data: { site, files } })
-            uploads.splice(index, 1)
-          }
-          uploaded.push(files)
-          return {}
-        }
-        if (drive.method === 'Accessibility.getFullAXTree') return { nodes: [{ nodeId: 'r', role: { value: 'RootWebArea' }, childIds: ['h'] }, { nodeId: 'h', parentId: 'r', role: { value: 'heading' }, name: { value: 'Issues' }, backendDOMNodeId: 4 }] }
-        if (drive.method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main', url: 'https://github.com/' } } }
-        if (drive.method === 'Page.createIsolatedWorld') return { executionContextId: 7 }
-        if (drive.method === 'Page.getLayoutMetrics') return { cssVisualViewport: { pageX: 0, pageY: 0, clientWidth: 800, clientHeight: 600 } }
-        if (drive.method === 'Page.captureScreenshot') throw new RpcError('not_allowed', 'No stills here.')
-        return {}
-      }
-      default: return null
-    }
-  })
-  return { peer, close, drives, urls, allowed, always, taken, uploaded }
-}
-
-const results = async (daemon: Awaited<ReturnType<typeof testDaemon>>, thread: string) =>
-  (JSON.parse(await daemon.transcript(thread)) as { model?: (Result & { content?: { text?: string }[] })[] }[]).flatMap((e) => e.model ?? []).filter((m) => m.role === 'toolResult')
 
 it("gives up on a navigation that doesn't settle in time, letting go of the page so the next step takes it anew", async () => {
   const daemon = await testDaemon({
@@ -280,7 +217,7 @@ it('asks the user each time before files go into a page on another site, naming 
   const asks = await daemon.watch<SiteAsk[]>(ASKS, { scope: thread.id })
   await daemon.call('thread.send', { thread: thread.id, text: 'attach it' })
   await asks.until((list) => list.length === 1, 'the ask')
-  expect(asks.value[0]).toMatchObject({ site: 'github.com', files: [real] })
+  expect(asks.value[0]).toMatchObject({ site: 'github.com', pane: pane.id, files: [real] })
   expect((await daemon.info(thread)).status).toMatchObject({ kind: 'permission', msg: 'Let the agent upload report.csv to github.com?' })
   // Files are allowed each time, never always.
   await expect(daemon.dispatch(ANSWER, { id: asks.value[0]!.id, answer: 'always' })).rejects.toMatchObject({ kind: 'invalid_params' })
@@ -444,7 +381,7 @@ it('preserves takeover across daemon restart: agent messages do not hand back, u
   const thread = await daemon.thread()
   const pane = await daemon.call<Pane>('pane.open', { thread: thread.id, kind: 'browser', params: { url: 'http://localhost:5173/' } })
   app.urls.set(pane.id, 'http://localhost:5173/')
-  app.taken.add(thread.id)
+  app.taken.set(pane.id, thread.id)
   await daemon.send(thread, 'check the page')
   expect((await results(daemon, thread.id))[0]).toMatchObject({ isError: true })
   expect((await results(daemon, thread.id))[0]!.content?.[0]?.text).toContain('The user took over the page.')
@@ -454,7 +391,7 @@ it('preserves takeover across daemon restart: agent messages do not hand back, u
   await daemon.restart({ model: [snapshot, say('Still taken.'), snapshot, say('Back in control.')] })
   app = await fakeApp(daemon)
   app.urls.set(pane.id, 'http://localhost:5173/')
-  app.taken.add(thread.id)
+  app.taken.set(pane.id, thread.id)
 
   // An agent-origin message (from another thread's shell) must NOT hand the page back.
   const agentClient = await daemon.connect()

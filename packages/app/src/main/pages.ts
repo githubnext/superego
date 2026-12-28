@@ -37,7 +37,9 @@
 // - Who has it: the agent while its session holds the page; the user from the moment they click or type in it (the
 //   session's own mouse events, at the point it sent them, don't count), use its toolbar or its keys (reload, back),
 //   or press Take over, until they hand it back (or send the thread a message, which the daemon passes on as
-//   `handBack`). Taking over ends the session: the agent hears it at once.
+//   `handBack`). Taking over ends the session: the agent hears it at once; its daemon hears them hand it back too.
+// - What the pane may say of it: whether the agent may use the page as it is now (`access`), told as it goes to another
+//   page, or what the user allowed changes (in the thread, or always: `sitesChanged`).
 //
 // - Frames run apart: a frame of another site runs in a process of its own (site isolation), a DevTools target of its
 //   own. While a session holds the page, each is attached to (`Target.setAutoAttach`, flat sessions on the one
@@ -114,6 +116,8 @@ export type HostedPage = {
   /** Whether a URL is one of the app's own HTML files' (an artifact's), which the agent may drive too. */
   artifact(url: string): boolean
   tell(event: WebViewEvent): void
+  /** Whether the agent may use the page where it is now, as that changes (`PageHandle.access`), for its pane to say. */
+  access?(access: PageSite): void
   /** The dialog its pane shows now, and the address of the frame that asked it. */
   dialog(): { dialog: PageDialog; url: string } | undefined
   /** Answer dialog `id`: false if it isn't waiting. */
@@ -135,6 +139,8 @@ export type PageHandle = {
   /** The user's Take over and Hand back, from the pane. */
   take(): void
   handBack(): void
+  /** The site the page is of now, and whether the agent may use it there: none allowed before it has loaded anything. */
+  access(): PageSite
   /** The dialog its pane shows changed (one opened, or was answered): the session hears it. */
   dialogChanged(): void
   /** The page asks to stay as it's left: whether it's left, as the agent has it (told so). */
@@ -207,12 +213,12 @@ type Pressed = { x: number; y: number; points: { x: number; y: number }[]; pendi
 /**
  * Who controls a hosted page now:
  * - `idle`: free (neither agent nor user takeover).
- * - `user`: the user took it over; theirs until they hand it back.
+ * - `user`: the user took it over (from `session`, which hears them hand it back); theirs until they do.
  * - `agent`: an agent session holds it, with its sight/reveal state, in-flight mouse press echo, and DevTools listener.
  */
 type Control =
   | { kind: 'idle' }
-  | { kind: 'user' }
+  | { kind: 'user'; session?: Session }
   | { kind: 'agent'; session: Session; unseen: boolean; unrevealed: boolean; pressed?: Pressed; offMessage: () => void }
 
 type Params = Record<string, unknown> | undefined
@@ -244,6 +250,8 @@ type CommandRule = {
 
 type Entry = HostedPage & {
   control: Control
+  /** Its `access` as last told, to tell only a change. */
+  toldAccess: string
   /** Holders of its DevTools attachment: the session, a still being taken. */
   holds: number
   /** Its frames run apart, attached to while a session holds it, by frame id; their attaching under way (those in them). */
@@ -350,9 +358,8 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
   /** Let go of `entry`'s session: what it drew in the page goes with it (AGENT_MARKS). */
   function letGo(entry: Entry, next: 'idle' | 'user' = 'idle') {
     if (entry.control.kind !== 'agent') return
-    const wasUnseen = entry.control.unseen
-    const off = entry.control.offMessage
-    entry.control = { kind: next }
+    const { session, unseen: wasUnseen, offMessage: off } = entry.control
+    entry.control = next === 'user' ? { kind: next, session } : { kind: next }
     if (wasUnseen) changed?.()
     entry.unseen(false)
     off()
@@ -394,7 +401,9 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
   }
   function handBack(entry: Entry) {
     if (entry.control.kind !== 'user') return
+    const { session } = entry.control
     entry.control = { kind: 'idle' }
+    session?.notify({ session: session.id, method: PAGE_EVENTS.handedBack })
     telling(entry)
   }
 
@@ -408,6 +417,23 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
   const localTo = (entry: Entry, url: string) => url === 'about:blank' || entry.artifact(url) || localFor(entry.pane.machine, url.startsWith('blob:') ? url.slice('blob:'.length) : url)
   /** The page's address as the rules judge it (`addressOf`): a blank page it went to itself is its maker's site. */
   const here = (entry: Entry) => addressOf(entry.contents.getURL(), (entry.contents.mainFrame as unknown as FrameLike | null)?.origin)
+  /** The site the page is of, and whether the agent may use it there. */
+  const accessOf = (entry: Entry): PageSite => {
+    const url = here(entry)
+    const site = siteOf(url)
+    return { ...(site ? { site } : {}), allowed: drivable(entry, url) }
+  }
+  /** Tell each page's pane whether the agent may use it now, where that changed. */
+  function tellAccess(entries: Iterable<Entry> = pages) {
+    for (const entry of entries) {
+      if (entry.contents.isDestroyed()) continue
+      const access = accessOf(entry)
+      const now = JSON.stringify(access)
+      if (entry.toldAccess === now) continue
+      entry.toldAccess = now
+      entry.access?.(access)
+    }
+  }
   /** Whether a frame at `url` may be: a local page's, or one its parent made (blank, `srcdoc`, `data:`) in one. */
   const frameOk = (entry: Entry, url: string, parentOk: boolean) => frameAllowed((at) => drivable(entry, at), url, parentOk)
   /** An address as the session may hear it: whole if it's a local page's, else only its origin. */
@@ -948,8 +974,9 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
 
     /** A page that can be driven: its pane's page in a window. */
     add(page: HostedPage): PageHandle {
-      const entry: Entry = { ...page, control: { kind: 'idle' }, holds: 0, targets: new Map(), attaching: new Set() }
+      const entry: Entry = { ...page, control: { kind: 'idle' }, toldAccess: '', holds: 0, targets: new Map(), attaching: new Set() }
       pages.add(entry)
+      page.contents.on('did-navigate', () => tellAccess([entry]))
       return {
         input(kind, at) {
           if (entry.control.kind !== 'agent') return
@@ -976,6 +1003,7 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
         },
         take: () => take(entry),
         handBack: () => handBack(entry),
+        access: () => accessOf(entry),
         dialogChanged() {
           if (entry.control.kind === 'agent') entry.control.session.notify({ session: entry.control.session.id, method: PAGE_EVENTS.dialog, params: { dialog: dialogInfo(entry) } as Json })
         },
@@ -987,7 +1015,10 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
         placedChanged: () => sight(entry),
         inUse: () => entry.control.kind === 'agent',
         close() {
+          const { control } = entry
           end(entry, PAGE_EVENTS.detached, { reason: 'The page closed.' })
+          // The user had it: theirs no more, so its daemon doesn't go on saying so.
+          if (control.kind === 'user') control.session?.notify({ session: control.session.id, method: PAGE_EVENTS.detached, params: { reason: 'The page closed.' } })
           pages.delete(entry)
         },
       }
@@ -998,6 +1029,9 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
 
     /** Open a page of no pane for a still (web-views.ts's way), for `capture`. */
     capturer(make: PageCapturer) { capturer = make },
+
+    /** What the user always lets the agent use (`AlwaysSites`) changed: each pane is told what it may use now. */
+    sitesChanged: () => tellAccess(),
 
     /**
      * The app quits: every session ends saying so, before its links close (which would say the daemon went, though it
@@ -1196,6 +1230,7 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
             if (!grantableSite(site)) throw new RpcError('invalid_params', `Not a site the agent can be let use: ${site}`)
             const key = threadKey(machine, drive.thread)
             grants.set(key, new Set([...grants.get(key) ?? [], site]))
+            tellAccess()
             return null
           }
           case 'upload': {

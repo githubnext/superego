@@ -16,6 +16,9 @@ export function fakePage(url: string, handlers: Record<string, Handler> = {}) {
     mainFrame: { url, origin: undefined as string | undefined, frames: [] as Frame[] },
     zoom: 1,
     getURL: () => contents.url,
+    on(event: string, fn: (...args: any[]) => void) { if (!listeners.has(event)) listeners.set(event, new Set()); listeners.get(event)!.add(fn) },
+    /** It goes to another page, by itself or the user. */
+    go(to: string) { contents.url = contents.mainFrame.url = to; for (const fn of listeners.get('did-navigate') ?? []) fn({}, to) },
     getTitle: () => 'Ledger',
     isDestroyed: () => false,
     getZoomFactor: () => contents.zoom,

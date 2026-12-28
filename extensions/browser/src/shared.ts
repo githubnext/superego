@@ -67,13 +67,14 @@ export type DrivingFact = { pane: string; host: string; unseen: boolean }
 
 /**
  * What the agent waits on, published in the thread's scope (oldest first): may it use a site's pages (`site`), asked
- * before its first step there in the thread, the page it would use at `url` (in `pane`, when it opened one there);
+ * before its first step there in the thread, the page it would use at `url`, in `pane` (`also`: other panes whose
+ * steps wait on the same answer);
  * or, with `files`, may it put these files (their paths on the thread's machine) into a page on `site`, asked each
  * time. Answered from any window or phone, by the user alone (`ANSWER`): Allow (this thread), Always allow, Don't
  * allow; for files, Allow or Don't allow. Not allowed, with the user's words (`message`) when they said why.
  */
 export const ASKS = 'browser.asks'
-export type SiteAsk = { id: string; thread: string; site: string; url?: string; pane?: string; files?: string[]; at: number }
+export type SiteAsk = { id: string; thread: string; site: string; url?: string; pane?: string; also?: string[]; files?: string[]; at: number }
 export const ANSWER = 'browser.answer'
 export const SITE_ANSWERS = ['allow', 'always', 'deny'] as const
 export type SiteAnswer = (typeof SITE_ANSWERS)[number]
@@ -89,7 +90,7 @@ export const uploadQuestion = (site: string, files: readonly string[]) => {
 export const askLine = (ask: Pick<SiteAsk, 'site' | 'files'>) => ask.files ? uploadQuestion(ask.site, ask.files) : askQuestion(ask.site)
 
 export const about = {
-  name: 'browser', version: '1.15.0', api: '^5.102', title: 'Browser', group: 'beside', description: 'Web pages and HTML files in a pane, which the agent can read and use.',
+  name: 'browser', version: '1.16.0', api: '^5.102', title: 'Browser', group: 'beside', description: 'Web pages and HTML files in a pane, which the agent can read and use.',
   panes: {
     // An address can carry what's secret (a token in its query): only an HTML file's path is told of an open one.
     // Its page is read and driven by the browser's own tools (the page's rules, the user's takeover), not pane_read.
