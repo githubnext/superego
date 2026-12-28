@@ -15,7 +15,7 @@ import { renameIn } from './renamed.ts'
 import { titleOf } from './names.ts'
 import type { InstalledHost } from './installed.ts'
 import type { ProfileHost } from './profile-host.ts'
-import { currentRef, findProfile, pinnedModel, whoseProfile, type ProfileRef } from './profiles.ts'
+import { currentRef, findProfile, whoseProfile, type ProfileRef } from './profiles.ts'
 import { lastRun, newsWalk, noteRecap, recapOf, startsRun } from './recap.ts'
 import { failureKind } from './request-budget.ts'
 import { pickModel, runCompletion, type Completion, type CompletionModelRequest, type CompletionRequest } from './complete.ts'
@@ -1112,8 +1112,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       if (ref) meta.profile = ref; else delete meta.profile
       if (kind === meta.agent) return
       if (kind) meta.agent = kind; else delete meta.agent
-      const model = loaded && pinnedModel(loaded)
-      if (model) meta.model = model; else delete meta.model
+      delete meta.model
       delete meta.thinking
     })
     if (was) letGoOf(was)

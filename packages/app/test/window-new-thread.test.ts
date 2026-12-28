@@ -960,3 +960,68 @@ it("offers every kind's models where a profile's agents aren't known (an older d
   expect(started[0]).toMatchObject({ model: 'claude-agent/sonnet' })
   expect(started[0]).not.toHaveProperty('profile')
 })
+
+it('keeps the picked model with a profile not loaded yet until it says what it runs on, then only where it fits', async () => {
+  localStorage.clear()
+  const catalog: ModelCatalog = {
+    models: [{ value: 'anthropic/claude-sonnet-4', label: 'Claude Sonnet 4', group: 'Anthropic', thinking: [] }],
+    agents: [
+      { kind: 'claude-agent', title: 'Claude Agent', description: 'Claude', profile: 'claude', models: [{ value: 'claude-agent/sonnet', label: 'Sonnet', thinking: [] }] },
+      { kind: 'other-agent', title: 'Other Agent', description: 'Other', profile: 'other', models: [{ value: 'other-agent/big', label: 'Big', thinking: [] }] },
+    ],
+    default: { model: 'anthropic/claude-sonnet-4', thinking: null },
+  }
+  const runsOn: Record<string, string[]> = { lead: ['superego', 'claude-agent'], coder: ['superego'] }
+  const machine = fakeMachine({
+    id: 'local',
+    features: [...FEATURES],
+    methods: {
+      'agent.models': () => catalog,
+      // As a machine lists profiles no thread has loaded since it started: what they run on isn't known.
+      'profile.list': () => Object.keys(runsOn).map((name) => ({ name, scope: 'user', dir: `/u/${name}`, allowed: true })),
+      'profile.default': () => ({ root: '/tmp/work', from: 'none', fallback: { from: 'none' } }),
+      'thread.resolve': ({ profile, model = 'anthropic/claude-sonnet-4' }: { profile?: string; model?: string }) => {
+        const agents = profile ? runsOn[profile]! : undefined
+        const kind = model.startsWith('claude-agent/') ? 'claude-agent' : 'superego'
+        if (agents && !agents.includes(kind)) {
+          return { profileFrom: 'explicit' as const, agentTitle: 'Superego', agents, modelFrom: 'explicit' as const, available: false, unavailable: { kind: 'invalid', message: `Not on ${kind}` } }
+        }
+        return {
+          ...(profile ? { profile: { name: profile, scope: 'user' as const, dir: `/u/${profile}` } } : {}), profileFrom: profile ? 'explicit' as const : 'none' as const,
+          ...(kind === 'claude-agent' ? { agent: kind } : {}), agentTitle: kind === 'claude-agent' ? 'Claude Agent' : 'Superego',
+          ...(agents ? { agents } : {}), model, modelFrom: 'explicit' as const, ...(agents && agents.length > 1 ? { flexibleRole: true as const } : {}), available: true,
+        }
+      },
+    },
+  })
+  ui = await mountUi({ window: true, machines: [machine] })
+  await ui.key('mod+n')
+  await ui.until(() => runs().startsWith('Superego'), 'resolved')
+  $('.new-thread__disclosure')!.click()
+  await ui.until(() => Boolean($('.new-thread select[aria-label="Profile"]')), 'Advanced open')
+  const openMenu = async () => {
+    $('.new-thread [aria-label="Model"]')!.click()
+    await ui!.until(() => $$('.model-picker__item').length > 0, 'model picker open')
+    return $$('.model-picker__item').map((el) => el.textContent)
+  }
+  const select = (value: string) => {
+    const el = $<HTMLSelectElement>('.new-thread select[aria-label="Profile"]')!
+    const view = el.ownerDocument.defaultView as unknown as typeof globalThis
+    el.value = value
+    el.dispatchEvent(new view.Event('change', { bubbles: true }))
+  }
+  await openMenu()
+  $$('.model-picker__item').find((el) => el.textContent === 'Sonnet')!.click()
+  await ui.until(() => runs().startsWith('Claude Agent'), 'Sonnet picked')
+
+  select('lead')
+  await ui.until(() => runs().startsWith('Lead on Claude Agent'), 'lead kept Sonnet')
+  expect(await openMenu()).toEqual(expect.arrayContaining(['Sonnet', 'Claude Sonnet 4']))
+  expect($$('.model-picker__item').map((el) => el.textContent)).not.toContain('Big')
+  await ui.key('escape')
+
+  select('coder')
+  await ui.until(() => runs().startsWith('Superego'), 'coder on its own agent')
+  expect(model()).toBe('Default · Claude Sonnet 4')
+  expect(await openMenu()).not.toContain('Sonnet')
+})

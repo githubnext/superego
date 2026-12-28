@@ -310,7 +310,7 @@ export function useStartHow({ machine, cwd, how, setHow, source, conversation = 
     ? resolution.profileFrom === 'kind'
     : Boolean(unresolved && !legacyRuns && legacyAgentModel)
   /** What an explicitly or folder-pinned profile runs on, where it's known. */
-  const pickedAgents = implicitKindProfile ? undefined : agentsOf(picked)
+  const pickedAgents = implicitKindProfile ? undefined : resolution?.agents ?? agentsOf(picked)
   /** Whether the resolved profile runs on several kinds of agent rather than one. */
   const isFlexible = resolution
     ? Boolean(resolution.flexibleRole)
@@ -320,6 +320,15 @@ export function useStartHow({ machine, cwd, how, setHow, source, conversation = 
   /** With only the folder's default for a profile, another kind's model starts on that kind's own instead: all are offered. */
   const byDefault = profile === null && (resolution ? resolution.profileFrom !== 'conversation' : !conversation)
   const modelsFrom = !pickedAgents || (byDefault && !pickedKind) ? 'all' as const : { only: pickedAgents }
+
+  // A profile picked before what it runs on was known kept the picked model: now it's resolved, only if it fits.
+  const unsettled = useRef(false)
+  useEffect(() => {
+    if (!resolution || !unsettled.current) return
+    unsettled.current = false
+    const fits = resolution.agents?.includes(agentOf(model)?.kind ?? NATIVE_AGENT) ?? resolution.available
+    if (!fits) setHow((was) => ({ ...was, model: null, thinking: null }))
+  }, [resolution])
 
   // Effective model, thinking levels, and default labels from `thread.resolve` (or legacy fallback on older daemons).
   const effectiveModelValue = resolution
@@ -405,17 +414,21 @@ export function useStartHow({ machine, cwd, how, setHow, source, conversation = 
     /** Pick a model: preserve flexible and explicit profiles; only legacy daemons without `thread.resolve` need an explicit kind profile. */
     pickModel(value: string | null) {
       const kind = agentOf(value)
+      unsettled.current = false
       setHow((was) => {
         const keepProfile = !resolveUnsupported || !kind || isFlexible || pickedKind === kind.kind || (was.profile !== null && was.profile !== NO_PROFILE)
         return { ...was, model: value, thinking: null, ...(!keepProfile ? { profile: kind.profile } : {}) }
       })
     },
-    /** Pick a profile: the picked model stays only where the profile runs on its kind of agent (not known, Superego's own). */
+    /** Pick a profile: the picked model stays only where the profile runs on its kind of agent, which one not loaded says as it resolves. */
     pickProfile(name: string | null) {
       const next = profileList?.find((p) => p.name === profileOf(name, fallback))
-      const agents = agentsOf(next) ?? [NATIVE_AGENT]
+      const known = agentsOf(next)
+      const wait = Boolean(model && !known && next?.allowed && !unresolved)
+      unsettled.current = wait
+      const agents = known ?? [NATIVE_AGENT]
       setHow((was) => {
-        const compatible = !was.model || agents.includes(agentOf(was.model)?.kind ?? NATIVE_AGENT)
+        const compatible = !was.model || wait || agents.includes(agentOf(was.model)?.kind ?? NATIVE_AGENT)
         return { ...was, profile: name, ...(!compatible ? { model: null, thinking: null } : {}) }
       })
     },

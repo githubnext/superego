@@ -280,13 +280,13 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
   }
   /**
    * Whose choice a thread's model is, as agentOf picks it: its own, an extension's (the Superego agent's), its profile's, else this
-   * machine's settings. None while its profile isn't loaded.
+   * machine's settings. A profile's `model` is for Superego's own agent alone. None while its profile isn't loaded.
    */
   function modelFromOf(id: string, meta: ThreadMeta): Pick<ThreadInfo, 'modelFrom'> {
     if (meta.model) return { modelFrom: 'thread' }
     const profile = later.profiles().loaded(meta)
     if (meta.profile && !profile) return {}
-    return { modelFrom: choiceAndWithout(id, meta, profile).choice?.model ? 'extension' : profile?.spec.model ? 'profile' : 'machine' }
+    return { modelFrom: choiceAndWithout(id, meta, profile).choice?.model ? 'extension' : !meta.agent && profile?.spec.model ? 'profile' : 'machine' }
   }
   /** What a thread goes without, with the profile it has loaded now (none: the built-ins' answer for no thread). */
   const withoutFor = (id?: string, meta?: ThreadMeta) => choiceAndWithout(id, meta, meta && later.profiles().loaded(meta)).without

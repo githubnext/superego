@@ -555,7 +555,7 @@ export type ProfileInfo = ProfileRef & {
   description?: string; allowed: boolean; extensions?: string[]; brings?: Record<string, string[]>; problems?: string[]
   /** The kind of agent its threads run on (an extension's: `claude-agent`), where it's one; unset, Superego's own or one of several. */
   agent?: string
-  /** What its threads may run on, `NATIVE_AGENT` and other kinds. Unset where it isn't known: not allowed, broken, or an older daemon's. */
+  /** What its threads may run on, `NATIVE_AGENT` and other kinds. Unset where it isn't known: not loaded as its files are now (`thread.resolve` loads it, and says), or an older daemon's. */
   agents?: string[]
 }
 
@@ -602,6 +602,8 @@ export type ThreadResolution = {
   modelFrom: 'explicit' | 'profile' | 'machine' | 'none'
   /** The effective thinking level, if any. */
   thinking?: string
+  /** What the profile may run on (`ProfileInfo.agents`), once it's loaded, whether or not it's available. */
+  agents?: string[]
   /** The resolved profile runs on several kinds of agent (`ProfileInfo.agents`), its model picking which. */
   flexibleRole?: true
   /** Whether a thread started with these inputs can run now. */

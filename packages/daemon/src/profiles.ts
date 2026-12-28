@@ -49,7 +49,7 @@ import { writeAtomic } from './write-atomic.ts'
 export type ProfileSpec = {
   /** What it's for, in a line: shown where it's picked. */
   description?: string
-  /** `provider/model` for its threads, unless a thread picks its own. */
+  /** `provider/model` for its threads on Superego's own agent, unless a thread picks its own. */
   model?: string
   /** Thinking level for its threads (`low`, `high`, …), unless a thread picks its own. */
   thinking?: string
@@ -179,7 +179,8 @@ const listedAgents = ({ agent = NATIVE_AGENT }: ProfileSpec) => [...new Set(type
 /**
  * What a profile's threads may run on, `extends` merged: the kinds its `agent` lists (`NATIVE_AGENT`, Superego's own).
  * Of several, a `model` settles which: the listed kind it's of (`claude-agent/opus`), else Superego's own where that's
- * listed. More than one left is a profile that runs on whichever a thread's model, or the machine's default, is of.
+ * listed. That's all it does for another kind: which of that kind's models it runs is said in the kind's own key.
+ * More than one left is a profile that runs on whichever a thread's model, or the machine's default, is of.
  */
 function agentsOf(spec: LoadedSpec): string[] {
   const listed = listedAgents(spec)
@@ -191,12 +192,6 @@ function agentsOf(spec: LoadedSpec): string[] {
 
 /** The one other kind of agent a profile runs on, if it's that: not Superego's own, nor one of several. */
 export const pinnedAgent = (agents: readonly string[]) => agents.length === 1 && agents[0] !== NATIVE_AGENT ? agents[0] : undefined
-
-/** The model a profile names of the kind of agent it runs on: any other (`provider/model`) is for Superego's own alone. */
-export function pinnedModel({ agents, spec: { model } }: Pick<LoadedProfile, 'agents' | 'spec'>): string | undefined {
-  const kind = pinnedAgent(agents)
-  return kind && model?.startsWith(`${kind}/`) ? model : undefined
-}
 
 /**
  * What a loaded profile brings, as profile.list tells it: its extensions by name, and what extensions' keys bring, by
@@ -703,24 +698,6 @@ async function specOf(ref: ProfileRef, guard?: (file: string) => void): Promise<
   return spec
 }
 
-/** The profile `spec` extends, if any. `below`: those that led to it, by what each extends. */
-function baseOf(ref: ProfileRef, spec: LoadedSpec, roots: UserRoot[], below: ProfileRef[]): ProfileRef | undefined {
-  if (!spec.extends) return undefined
-  const [scope, name] = spec.extends.split(':')
-  if ((scope !== 'user' && scope !== 'app') || !name) throw new RpcError('invalid', `extends: '${spec.extends}' — use 'user:<name>' or 'app:<name>'`)
-  const found = scope === 'app' ? appProfile(roots, name) : userProfile(roots, name)
-  if (!found) throw new RpcError('not_found', `No ${scope === 'app' ? "app's" : 'user'} profile ${name} to extend`)
-  // A chain that comes back round (`user:a` extends `user:b`, which extends `user:a`) is refused, spelled out.
-  const chain = [...below, ref]
-  const back = chain.findIndex((p) => same(p.dir, found.dir))
-  if (back >= 0) {
-    const named = (p: ProfileRef) => `${p.scope}:${p.name}`
-    throw new RpcError('invalid', chain.length === 1 ? `Profile ${ref.name} extends itself`
-      : `Profile ${chain[back]!.name} extends itself, through ${[...chain.slice(back), found].map(named).join(' → ')}`)
-  }
-  return found
-}
-
 /**
  * The files a profile lists in `extensions`, and those of what it extends, by their profile.ts alone (nothing of them
  * loaded or set up): which daemon halves its threads have before it loads. A project's profile not allowed as it is
@@ -737,21 +714,6 @@ export async function listedFiles(ref: ProfileRef, roots: UserRoot[], allowances
   const base = !name ? undefined : scope === 'app' ? appProfile(roots, name) : scope === 'user' ? userProfile(roots, name) : undefined
   if (base) for (const file of await listedFiles(base, roots, allowances, seen)) files.add(file)
   return files
-}
-
-/**
- * What a profile's threads may run on (`LoadedProfile.agents`), by its profile.ts and those of what it extends alone:
- * nothing of them set up. Unknown for a project's profile not allowed as it is now, which isn't read.
- */
-export async function readAgents(ref: ProfileRef, roots: UserRoot[], allowances: Allowances): Promise<string[] | undefined> {
-  const permission = await allowances.permission(ref, await hashProfile(ref.dir))
-  if (!permission) return undefined
-  const merged = async (at: ProfileRef, below: ProfileRef[], guard?: (file: string) => void): Promise<LoadedSpec> => {
-    const spec = await specOf(at, guard)
-    const base = baseOf(at, spec, roots, below)
-    return base ? { ...await merged(base, [...below, at]), ...spec } : spec
-  }
-  return agentsOf(await merged(ref, [], permission === true ? undefined : permission))
 }
 
 /** Load a profile (and what it extends) fresh from disk; refuses a project's profile that isn't allowed as it is now. */
@@ -777,8 +739,22 @@ export async function loadProfile(ref: ProfileRef, roots: UserRoot[], allowances
     try { problem = owned.check?.(value) } catch (error) { problem = `${key}: ${(error as Error).message}` }
     if (problem) throw new RpcError('invalid', `Profile ${ref.name}: ${problem}`)
   }
-  const extended = baseOf(ref, spec, roots, below)
-  const base = extended && await loadProfile(extended, roots, allowances, keys, [...below, ref])
+  let base: LoadedProfile | undefined
+  if (spec.extends) {
+    const [scope, name] = spec.extends.split(':')
+    if ((scope !== 'user' && scope !== 'app') || !name) throw new RpcError('invalid', `extends: '${spec.extends}' — use 'user:<name>' or 'app:<name>'`)
+    const found = scope === 'app' ? appProfile(roots, name) : userProfile(roots, name)
+    if (!found) throw new RpcError('not_found', `No ${scope === 'app' ? "app's" : 'user'} profile ${name} to extend`)
+    // A chain that comes back round (`user:a` extends `user:b`, which extends `user:a`) is refused, spelled out.
+    const chain = [...below, ref]
+    const back = chain.findIndex((p) => same(p.dir, found.dir))
+    if (back >= 0) {
+      const named = (p: ProfileRef) => `${p.scope}:${p.name}`
+      throw new RpcError('invalid', chain.length === 1 ? `Profile ${ref.name} extends itself`
+        : `Profile ${chain[back]!.name} extends itself, through ${[...chain.slice(back), found].map(named).join(' → ')}`)
+    }
+    base = await loadProfile(found, roots, allowances, keys, chain)
+  }
   const extensions: Extension[] = [...(base?.extensions ?? [])]
   const daemon: ProfileDaemonExtension[] = [...(base?.daemon ?? [])]
   const versions: Record<string, string> = { ...base?.versions, [ref.dir]: hash }
@@ -836,10 +812,15 @@ export async function loadProfile(ref: ProfileRef, roots: UserRoot[], allowances
     // Its own UI paths, relative to its folder; with what it extends', as served, in `ui`.
     ui: spec.ui,
   }
+  const agents = agentsOf(merged)
+  const kind = pinnedAgent(agents)
+  if (kind && spec.model?.startsWith(`${kind}/`)) {
+    problems.push(`model: ${spec.model} isn't applied: \`model\` is for Superego's own agent. Name it in ${kind}'s own key (claudeAgent: { model: 'sonnet' }, say)`)
+  }
   guard?.(join(ref.dir, 'profile.ts'))
   const withoutFrom = spec.without ? `${ref.scope}:${ref.name}` : base?.withoutFrom
   return {
-    ...ref, spec: merged, agents: agentsOf(merged), problems: [...base?.problems.map((p) => `${spec.extends}: ${p}`) ?? [], ...problems], extensions, daemon, ui, failedUi, hash, versions,
+    ...ref, spec: merged, agents, problems: [...base?.problems.map((p) => `${spec.extends}: ${p}`) ?? [], ...problems], extensions, daemon, ui, failedUi, hash, versions,
     ...(withoutFrom ? { withoutFrom } : {}),
   }
 }

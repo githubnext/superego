@@ -9,7 +9,7 @@ import { NATIVE_AGENT, nearestThinking, RpcError, type ProfileDefault, type Proj
 import type { AgentSettings } from './agent-settings.ts'
 import type { ExtensionHost } from './extension-host.ts'
 import type { ThreadMeta } from './host.ts'
-import { findDefault, findProfile, listProfiles, pinnedModel, type LoadedProfile, type ProfileRef, type UserRoot } from './profiles.ts'
+import { findDefault, findProfile, listProfiles, type LoadedProfile, type ProfileRef, type UserRoot } from './profiles.ts'
 
 export type RuntimeResolutionInput = {
   dir: string
@@ -240,9 +240,6 @@ async function resolveAgentKind(
     const offer = await offerOf(kind)
     const unavailable = offer ? (offer.menu ? offer.menu.unavailable : offer.unavailable) : `${extensions.kindTitle(kind)} isn't on here`
     if (unavailable) throw new RpcError('model_unavailable', unavailable, { hint: 'Pick another model with Set up models.' })
-    if (ownModel && offer?.menu && !offer.menu.models.some((m) => m.value === ownModel)) {
-      throw new RpcError('model_unavailable', `${extensions.kindTitle(kind)} doesn't offer ${ownModel} here`, { hint: 'Pick another model with Set up models.' })
-    }
   }
   return kind
 }
@@ -291,12 +288,12 @@ export async function resolveThreadRuntime(
     throw new RpcError('model_unavailable', kindDefault.unavailable, { hint: 'Pick another model with Set up models.' })
   }
 
-  const ownModel = given ?? (loaded && pinnedModel(loaded)) ?? kindDefault?.model
+  const ownModel = given ?? kindDefault?.model
   // When `kindDefault` resolved a model without `unavailable`, `agent.kindDefault()` already verified that kind's menu.
   const modelKind = given
     ? givenKind
-    : ownModel
-      ? kindPrefix(ownModel)
+    : kindDefault?.model
+      ? kindPrefix(kindDefault.model)
       : undefined
   if (ownModel && !modelKind && !deps.agent.catalog().models.some((m) => m.value === ownModel)) {
     throw new RpcError('invalid', `No model ${ownModel} here; sign in to its provider first`)
@@ -338,13 +335,21 @@ export async function predictThreadRuntime(
   deps: RuntimeResolutionDeps,
 ): Promise<ThreadResolution> {
   let resolved: ResolvedThreadRuntime
+  /** What its profile may run on, for what's refused too: another model is picked from those. */
+  let runsOn: { agents?: string[] } = {}
+  const profileOf = async (ref: ProfileRef) => {
+    const loaded = await deps.profiles.profileOf(ref)
+    runsOn = { agents: loaded.agents }
+    return loaded
+  }
   try {
-    resolved = await resolveThreadRuntime(input, deps, { createKindProfile: false })
+    resolved = await resolveThreadRuntime(input, { ...deps, profiles: { ...deps.profiles, profileOf } }, { createKindProfile: false })
   } catch (error) {
     if (!(error instanceof RpcError)) throw error
     return {
       profileFrom: input.profile?.trim() ? 'explicit' : input.conversation && !input.noProfile ? 'conversation' : 'none',
       agentTitle: deps.extensions.kindTitle(undefined),
+      ...runsOn,
       modelFrom: input.model ? 'explicit' : 'none',
       available: false,
       unavailable: { kind: error.kind, message: error.message, ...(error.hint ? { hint: error.hint } : {}) },
@@ -359,6 +364,7 @@ export async function predictThreadRuntime(
     profileFrom: resolved.profileFrom,
     ...(resolved.kind ? { agent: resolved.kind } : {}),
     agentTitle: deps.extensions.kindTitle(resolved.kind),
+    ...runsOn,
     ...(resolved.flexibleRole ? { flexibleRole: true as const } : {}),
   }
 
@@ -369,7 +375,7 @@ export async function predictThreadRuntime(
     return {
       ...base,
       ...(resolved.ownModel ? { model: resolved.ownModel } : {}),
-      modelFrom: input.model ? 'explicit' : resolved.kindDefault ? 'machine' : resolved.ownModel ? 'profile' : 'none',
+      modelFrom: input.model ? 'explicit' : resolved.kindDefault ? 'machine' : 'none',
       ...(thinking ? { thinking } : {}),
       available: true,
     }
