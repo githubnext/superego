@@ -34,6 +34,7 @@ function setup(page = fakePage('http://localhost:5173/'), options: { shown?: () 
   const handle: PageHandle = pages.add({
     contents: page as never, pane: { machine, thread: 't1', pane: 'p1' },
     placed: () => placed, shown: options.shown ?? (() => placed), windowed: () => options.windowed ?? true, unseen: (on) => { unseen.push(on) },
+    screenshot: (params) => page.debugger.sendCommand('Page.captureScreenshot', params),
     artifact: (url) => url.startsWith('superego-artifact:'), tell: (event) => told.push(event), access: (now) => access.push(now),
     dialog: () => dialogs.first(), answerDialog: (id, answer) => dialogs.answer(id, answer),
   })

@@ -63,7 +63,7 @@ function setup() {
     const record: (typeof opened)[number] = { url, page, unseen: [] }
     record.handle = pages.add({
       contents: page as never, pane, placed: () => false, shown: () => false, windowed: () => false, unseen: (on) => { record.unseen.push(on) },
-      artifact: () => false, tell: () => {}, dialog: () => undefined, answerDialog: () => false,
+      screenshot: (params) => page.debugger.sendCommand('Page.captureScreenshot', params), artifact: () => false, tell: () => {}, dialog: () => undefined, answerDialog: () => false,
     })
     opened.push(record)
   })

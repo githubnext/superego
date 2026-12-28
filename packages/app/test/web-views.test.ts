@@ -38,8 +38,25 @@ class FakeWebContents extends EventEmitter {
   setWindowOpenHandler(handler: (details: { url: string }) => unknown) { this.windowOpen = handler }
   setBackgroundThrottling() {}
   setAudioMuted() {}
-  enableDeviceEmulation() {}
-  disableDeviceEmulation() {}
+  /** The size it's laid out at: its view's, or the one emulated. */
+  size = { width: 0, height: 0 }
+  emulated: { width: number; height: number } | undefined
+  get laidOut() { return this.emulated ?? this.size }
+  enableDeviceEmulation({ viewSize }: { viewSize: { width: number; height: number } }) { this.emulated = viewSize }
+  disableDeviceEmulation() { this.emulated = undefined }
+  /** The screenshots under way, to answer, or to cut short as DevTools is let go of. */
+  readonly shots: { answer(): void; cut(): void }[] = []
+  readonly debugger = {
+    // As Chromium takes one of a clip: at its size, then back to the size it had, unemulated; cut short, not back.
+    sendCommand: (_method: string, { clip }: { clip?: { width: number; height: number } }) => new Promise((resolve, reject) => {
+      const { size } = this
+      if (clip) this.size = { width: clip.width, height: clip.height }
+      this.shots.push({
+        answer: () => { if (clip) { this.size = size; this.emulated = undefined } resolve({ data: 'AAAA' }) },
+        cut: () => reject(new Error('target closed while handling command')),
+      })
+    }),
+  }
   stop() { this.loading = false }
   close() { this.destroyed = true; if (focusedContents === this) focusedContents = undefined }
   loadURL(url: string) {
@@ -50,14 +67,20 @@ class FakeWebContents extends EventEmitter {
   send(channel: string, payload: unknown) { this.sent.push({ channel, payload }) }
 }
 
-class FakeWebContentsView {
+class FakeWebContentsView extends EventEmitter {
   readonly webContents = new FakeWebContents()
   bounds = { x: 0, y: 0, width: 0, height: 0 }
   visible = false
-  constructor() { createdViews.push(this) }
+  constructor() { super(); createdViews.push(this) }
   setVisible(v: boolean) { this.visible = v }
   setBackgroundColor() {}
-  setBounds(b: { x: number; y: number; width: number; height: number }) { this.bounds = b }
+  /** The page hears its size only as its view's changes. */
+  setBounds(b: { x: number; y: number; width: number; height: number }) {
+    const { width, height } = this.bounds
+    this.bounds = b
+    if (b.width !== width || b.height !== height) this.webContents.size = { width: b.width, height: b.height }
+    this.emit('bounds-changed')
+  }
   getBounds() { return this.bounds }
   setBorderRadius() {}
 }
@@ -654,8 +677,45 @@ describe('a page the agent drives', () => {
     const controls = () => createdViews.filter((v) => v.webContents.url.startsWith('data:') && !v.webContents.destroyed)
     const say = (view: FakeWebContentsView, ...args: unknown[]) => ipcOn.get(DRIVING_CONTROLS)!({ sender: view.webContents, senderFrame: view.webContents.mainFrame }, ...args)
     const ready = () => { const [view] = controls(); say(view!, 'ready'); say(view!, 'size', 263.6, 38); return view! }
-    return { windows, open, op, events, drive, controls, say, ready, did, access: (allowed: boolean) => hosted!.access!({ site: 'example.com', allowed }) }
+    const shoot = (clip?: { width: number; height: number }) => hosted!.screenshot(clip ? { clip: { x: 0, y: 0, scale: 1, ...clip } } : {})
+    return { windows, open, op, events, drive, shoot, controls, say, ready, did, access: (allowed: boolean) => hosted!.access!({ site: 'example.com', allowed }) }
   }
+
+  it('is laid out where its pane has it now, however a screenshot of it ends', async () => {
+    const { open, op, shoot } = setup()
+    open(0, 'v')
+    const contents = createdViews[0]!.webContents
+    const clip = { width: 50, height: 40 }
+    const placed = vi.spyOn(createdViews[0]!, 'setBounds')
+    op(0, 'v', 'place', rect, true)
+    // Nothing moved: nothing to put right, so the page hears no resize.
+    let shot = shoot(clip)
+    contents.shots[0]!.answer()
+    await expect(shot).resolves.toEqual({ data: 'AAAA' })
+    expect(placed).toHaveBeenCalledTimes(1)
+    // Its pane grew meanwhile, and another began as the first ended.
+    shot = shoot(clip)
+    op(0, 'v', 'place', { ...rect, height: 463 }, true)
+    contents.shots[1]!.answer()
+    const next = shoot(clip)
+    await shot
+    contents.shots[2]!.answer()
+    await next
+    expect(contents.laidOut).toEqual({ width: 600, height: 463 })
+    expect(createdViews[0]!.bounds).toEqual({ x: 100, y: 50, width: 600, height: 463 })
+    // Cut short, as the user takes the page.
+    shot = shoot(clip)
+    contents.shots[3]!.cut()
+    await expect(shot).rejects.toThrow('target closed')
+    expect(contents.laidOut).toEqual({ width: 600, height: 463 })
+    // At a set size.
+    op(0, 'v', 'place', { ...rect, layout: { width: 1200, height: 800 } }, true)
+    shot = shoot(clip)
+    contents.shots[4]!.answer()
+    await shot
+    expect(contents.laidOut).toEqual({ width: 1200, height: 800 })
+    expect(createdViews[0]!.listenerCount('bounds-changed')).toBe(0)
+  })
 
   it('has its controls above it, no larger than they are, only while it is shown and asks for them', () => {
     const { windows, open, op, drive, controls, ready } = setup()

@@ -115,6 +115,8 @@ export type HostedPage = {
    * session ends.
    */
   unseen(on: boolean): void
+  /** DevTools' screenshot of it, on the attachment held: the page stays at the size its window has it at. */
+  screenshot(params: Record<string, unknown>): Promise<unknown>
   /** Whether a URL is one of the app's own HTML files' (an artifact's), which the agent may drive too. */
   artifact(url: string): boolean
   tell(event: WebViewEvent): void
@@ -484,7 +486,8 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
       return await Promise.race([
-        target ? contents.debugger.sendCommand(method, params ?? {}, target.session) : contents.debugger.sendCommand(method, params ?? {}),
+        target ? contents.debugger.sendCommand(method, params ?? {}, target.session)
+          : method === 'Page.captureScreenshot' ? entry.screenshot(params ?? {}) : contents.debugger.sendCommand(method, params ?? {}),
         new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new RpcError('timeout', `The page didn't answer ${method} in ${COMMAND_TIMEOUT / 1000}s.`)), COMMAND_TIMEOUT) }),
       ])
     } catch (error) {

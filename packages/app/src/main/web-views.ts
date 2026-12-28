@@ -521,6 +521,7 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
           // Let go of in no window: kept a while, for the agent's next run or a window to show it, then closed.
           if (!on && entry.host.kind !== 'window') entry.closing = setTimeout(() => destroy(entry), UNSEEN_KEPT_MS)
         },
+        screenshot: (params) => screenshot(entry, params),
         artifact: (at) => at.toLowerCase().startsWith(`${ARTIFACT_SCHEME}:`), tell: (event) => tell(entry, event),
         access: (access) => tell(entry, { type: 'access', access }),
         dialog: () => entry.dialogs.first(),
@@ -1071,6 +1072,36 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
     if (next) contents.enableDeviceEmulation(next)
     else contents.disableDeviceEmulation()
   }
+  /**
+   * DevTools' screenshot of `view`'s page, which stays at the app's size. For a clip, Chromium sizes the page to it, then
+   * puts back the size it had as the screenshot began, unknown to its native view: a resize meanwhile is undone, a set
+   * size's emulation is dropped, and a screenshot cut short (its attachment let go of) puts nothing back.
+   */
+  async function screenshot(view: Held, params: Record<string, unknown>): Promise<unknown> {
+    const native = view.view, contents = native.webContents
+    const before = native.getBounds()
+    let resized = false
+    const moved = () => {
+      const { width, height } = native.getBounds()
+      if (width !== before.width || height !== before.height) resized = true
+    }
+    native.on('bounds-changed', moved)
+    let answered = false
+    try {
+      const shot = await contents.debugger.sendCommand('Page.captureScreenshot', params)
+      answered = true
+      return shot
+    } finally {
+      native.off('bounds-changed', moved)
+      if (!contents.isDestroyed() && (resized || !answered || view.emulated)) {
+        if (view.emulated) contents.enableDeviceEmulation(view.emulated)
+        // The view has the right bounds already, and passes on only a change of them.
+        const bounds = native.getBounds()
+        native.setBounds({ ...bounds, height: bounds.height + 1 })
+        native.setBounds(bounds)
+      }
+    }
+  }
   // A script of the window's in the page (a Browser pane's element picker): in a world of the app's own, so the page's
   // scripts neither see its globals nor change what it calls.
   ipcMain.handle(CHANNEL.viewRun, async (event, id: string, code: string) => {
@@ -1099,7 +1130,7 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
     try {
       pages.hold(contents)
       holding = true
-      const { data } = await contents.debugger.sendCommand('Page.captureScreenshot', { format: 'png', clip: { ...rect, scale: 1 } }) as { data: string }
+      const { data } = await screenshot(view, { format: 'png', clip: { ...rect, scale: 1 } }) as { data: string }
       return new Uint8Array(Buffer.from(data, 'base64'))
     } catch (error) {
       console.error(`A part of ${contents.getURL()}, by DevTools' screenshot:`, error)
