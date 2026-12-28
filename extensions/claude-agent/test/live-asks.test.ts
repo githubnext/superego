@@ -26,7 +26,7 @@ describe.skipIf(!claude)("a Claude Agent thread, on the user's claude against a 
       expect((await d.send(thread, 'Say hi')).status.state).toBe('done')
     }, 60_000)
 
-    it('after a restart, an approval that was waiting is interrupted: send again', async () => {
+    it('after a restart, says to send again, and that the call waiting for approval was not started', async () => {
       const d = await start({ profile: asking })
       const cwd = folder()
       const thread = await d.thread(undefined, { cwd })
@@ -37,8 +37,7 @@ describe.skipIf(!claude)("a Claude Agent thread, on the user's claude against a 
       expect(JSON.stringify(after.status)).toContain('Send again')
       expect(existsSync(join(cwd, 'restarted.txt'))).toBe(false)
       const [call] = await d.toolCalls(thread)
-      expect(call).toMatchObject({ id: approval.id, result: { isError: true } })
-      expect(call!.result!.text).toMatch(/^Interrupted: .*Send again/)
+      expect(call).toMatchObject({ id: approval.id, result: { isError: true, text: 'bash was not started: Superego stopped while it waited for your answer.' } })
       expect((await d.watch<Approval[]>(WAITING, { scope: thread.id })).value).toEqual([])
     }, 60_000)
 
