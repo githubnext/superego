@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Completion labels like `/skill:pr` no longer get cut off with an ellipsis when their description is long.
+- From the Lead board, give a lane you took over back to its lead.
 
 ## 0.23.0
 

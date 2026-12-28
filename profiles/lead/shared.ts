@@ -258,6 +258,8 @@ export type Board = {
   changes: Record<string, WorktreeChanges>
   /** What went wrong reading a lane (its worktree), by lane: said on its row. */
   problems: Record<string, string>
+  /** Lanes the user took over by writing to them directly, by key: offered "Give back to lead". */
+  taken?: string[]
   reports: Report[]
   /** Its lanes on other machines that reported done (by key, `merged` once landed here): their Proof flags'. */
   remoteReports?: Report[]

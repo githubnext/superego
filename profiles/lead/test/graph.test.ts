@@ -2,7 +2,7 @@
 // default, gates, scheduled lanes), where its row goes and on which track, and the wires drawn as Metro b2 draws them:
 // the mock's own plan, at the mock's own node positions, gives the mock's paths exactly.
 import { describe, expect, it } from 'vitest'
-import { graphOf, nodesOf, planOf, storedPlan, TRACKS, withReviews, type GraphInput, type LiveLane } from '../graph.ts'
+import { graphOf, nodesOf, planDone, planOf, storedPlan, TRACKS, withReviews, type GraphInput, type LiveLane } from '../graph.ts'
 import { layoutOf, MAIN_X, RING, wiresOf, type Placed } from '../metro.ts'
 import type { DrawnAsk, Known, LaneReview, Plan } from '../shared.ts'
 
@@ -488,5 +488,16 @@ describe('a lane bound to a review', () => {
     expect(withReviews({ waves: [{ lanes: [{ ref: '7' }, { ref: '8' }] }], at: 2 }, titled, { 7: 'Fix CI', 8: 'Fix CI' }).kept).toEqual([])
     // One: it does.
     expect(withReviews(planOf({ waves: [{ lanes: ['7'] }] }, 2, { 7: 'Fix CI' }), titled, { 7: 'Fix CI' }).kept).toEqual(['7'])
+  })
+
+  it('keeps a taken landed lane out of folded waves, hidden past, and finished plans', () => {
+    const p = plan([{ lanes: ['7', '8'] }])
+    const base = input({ plan: p, live: [
+      { id: '7', title: 'Lane A', state: 'ready', work: true, merged: true, taken: true },
+      { id: '8', title: 'Lane B', state: 'ready', work: true, merged: true },
+    ] })
+    expect(graphOf(base, { hidePast: true }).rows.map((r) => r.key)).toEqual(['lane:7', 'now'])
+    expect(graphOf(base).rows.some((r) => r.type === 'wave')).toBe(false)
+    expect(planDone(p, [...graphOf(base).nodes.values()])).toBe(false)
   })
 })

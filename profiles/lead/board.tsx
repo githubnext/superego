@@ -652,6 +652,7 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
     state: liveState(c, Boolean(waits[c.key]), Boolean(mine?.stalled[c.key])),
     work: lanes[c.key]?.work ?? reportOf.get(c.key)?.work ?? null,
     merged: lanes[c.key]?.merged ?? reportOf.get(c.key)?.merged ?? null,
+    ...(mine?.taken?.includes(c.key) ? { taken: true } : {}),
   }))
   const moreOpen = folded['more'] === false
   const [hidePast, setHidePast] = useState(false)
@@ -954,6 +955,8 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
     })
   }
 
+  const giveBack = (key: string) => dispatch('lead.giveBack', { id: thread.id, ...laneParams(key) }, on)
+
   /** Fold or unfold what folds (a landed wave, the lanes past the last track, Answered); else inspect the lane. */
   const toggle = (item: Item | undefined) => {
     if (!item) return
@@ -1070,7 +1073,7 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
   const { rowOf, dot, titleOf, renderNode } = nodeRows({
     machine, labels, now, board: mine, lanes, nodes: graph.nodes, held, recovery, flags: flagsByLane,
     cursor: at, opened, pending, failed, landing, col, nowBusy, beforeMerge,
-    childFor, askingOf, folds, question, setCursor, toggle, open, dropNote, quietStall, stopLane, archive, dismiss, land,
+    childFor, askingOf, folds, question, setCursor, toggle, open, dropNote, quietStall, stopLane, archive, dismiss, land, giveBack,
     openPane: (kind, params) => act('pane.open', { thread: thread.id, kind, params }),
   })
   const renderItem = (item: Item): ReactNode => (
@@ -1664,6 +1667,7 @@ export function leadBoard(options: BoardOptions = {}) {
         .lead-board__row.is-away .lead-board__title.is-link { color: var(--superego-muted); }
         .lead-board .lead-board__mark--away { color: var(--superego-faint); }
         .lead-board__inlinebtn.lead-board__land { color: var(--superego-accent); font-weight: 600; }
+        .lead-board__taken { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; font-size: var(--superego-text-sm); color: var(--superego-status-blocked-text); }
         .lead-board__flag { margin-top: 3px; }
         .lead-board__flagline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
         .lead-board__inlinebtn.is-primary { color: var(--superego-accent); font-weight: 600; }
