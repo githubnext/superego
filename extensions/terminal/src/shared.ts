@@ -15,8 +15,8 @@ export const READ_TOOL = 'terminal_read'
 /**
  * The channel a pane's terminal speaks on, opened with `{ thread, pane, cols, rows }`: the daemon sends a header line
  * (`<length> <cols> <rows>\n`: how much output it replays, and the size the terminal had), that much of what the
- * terminal printed before, then what it prints from then on, at the size asked for; the window sends keystrokes.
- * Opening it starts the shell if it isn't running.
+ * terminal printed before, then what it prints from then on, at the size asked for; the window sends what's typed (what
+ * a program asks its terminal, the daemon answers). Opening it starts the shell if it isn't running.
  */
 export const IO = 'terminal.io'
 /** Open a terminal pane beside a thread running a program, for the user (a window's only): `{ thread, command }`, its pane. */
@@ -29,7 +29,7 @@ export type TerminalStatus = Status & { app?: string }
 export type TerminalStatuses = Record<string, TerminalStatus>
 
 export const about = {
-  name: 'terminal', version: '1.4.0', api: '^5.94', title: 'Terminal', group: 'beside',
+  name: 'terminal', version: '1.5.0', api: '^5.94', title: 'Terminal', group: 'beside',
   description: 'A shell in a pane (⌃`), run by the machine so it outlives the window.',
   // What one shows is the user's: the agent is told it's there, nothing more; pane_read and pane_act never reach it (no
   // reveal: that would be keystrokes in the user's shell). terminal_read reads one the agent opened or the user mentions.

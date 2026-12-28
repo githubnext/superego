@@ -241,8 +241,6 @@ function TerminalPane({ machine, thread, pane }: PaneProps) {
       const opened = await openChannel(machine.id, IO, { thread: thread.id, pane: pane.id, cols: term.cols, rows: term.rows })
       if (disposed) { opened.close(); return }
       channel = opened
-      // Replayed output may hold a program's questions to the terminal (where's the cursor?): its answers then aren't
-      // for anyone, so nothing typed is sent until the replay is written.
       const framing = new Framing()
       let replaying = true
       const encoder = new TextEncoder()
@@ -259,7 +257,7 @@ function TerminalPane({ machine, thread, pane }: PaneProps) {
         if (replaying && framing.live) { replaying = false; fit.fit() }
         if (live.length) term.write(live)
       })
-      const typed = term.onData((text) => { if (!replaying) channel!.write(encoder.encode(text)) })
+      const typed = term.onData((text) => channel!.write(encoder.encode(text)))
       // Sized for the replay isn't the pane's size: only the pane's is the shell's.
       const resized = term.onResize(({ cols, rows }) => { if (!replaying) void call(machine.id, RESIZE, { thread: thread.id, pane: pane.id, cols, rows }).catch(() => {}) })
       cleanups.push(() => { typed.dispose(); resized.dispose() })

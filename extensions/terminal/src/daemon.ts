@@ -17,6 +17,7 @@ import { arr, int, obj, opt, str } from '@earendil-works/pi-schema'
 import { closingShell, defineAction, defineDaemonExtension } from '@superegotools/daemon'
 import { withoutOwnVariables } from '@superegotools/daemon/own-env'
 import { RpcError, type Pane } from '@superegotools/protocol'
+import { ownEmulator } from './emulator.ts'
 import { asJob, firstProcess, type Shell } from './launch.ts'
 import { spawnPty, Terminal, type Launch, type Spawn } from './pty.ts'
 import { shown, TOKEN, type Resume } from './resume.ts'
@@ -153,13 +154,14 @@ export function terminalExtension({ spawn = spawnPty, shell = userShell }: { spa
         const key = keyOf(thread, pane)
         const known = terminals.get(key)
         if (known) return known
-        const info = await superego.threads.get(thread)
+        const [info, emulator] = await Promise.all([superego.threads.get(thread), ownEmulator()])
         if (info.archived || archived.has(thread)) throw new RpcError('archived', 'This thread is archived')
         if (!info.panes?.some((p) => p.id === pane && p.kind === TERMINAL)) throw new RpcError('not_found', `No terminal pane ${pane} beside this thread`)
         // Made while that was asked: the first one made wins.
         if (terminals.has(key)) return terminals.get(key)!
         const terminal: Terminal = new Terminal({
           spawn,
+          screen: emulator.createTerminal(80, 24),
           launch: () => launch(key, info.cwd),
           onStatus: () => publish(thread),
           // `exit`: done with it, so its pane goes. Anything else stays to be read, and started again.

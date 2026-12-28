@@ -1,8 +1,33 @@
 diff --git a/dist/ghostty-web.js b/dist/ghostty-web.js
-index c105b2d8b5d900c6d554fdb51b10e6e9cf793ae6..511669c2cfa978d4a9a078d93ebb6dd86f111bfc 100644
+index c105b2d8b5d900c6d554fdb51b10e6e9cf793ae6..6914ae52455e4282af9cf6ae2184a0e445bae09c 100644
 --- a/dist/ghostty-web.js
 +++ b/dist/ghostty-web.js
-@@ -148,7 +148,7 @@ const z = class K {
+@@ -1,6 +1,8 @@
+ var l = /* @__PURE__ */ ((Q) => (Q[Q.CURSOR_KEY_APPLICATION = 0] = "CURSOR_KEY_APPLICATION", Q[Q.KEYPAD_KEY_APPLICATION = 1] = "KEYPAD_KEY_APPLICATION", Q[Q.IGNORE_KEYPAD_WITH_NUMLOCK = 2] = "IGNORE_KEYPAD_WITH_NUMLOCK", Q[Q.ALT_ESC_PREFIX = 3] = "ALT_ESC_PREFIX", Q[Q.MODIFY_OTHER_KEYS_STATE_2 = 4] = "MODIFY_OTHER_KEYS_STATE_2", Q[Q.KITTY_KEYBOARD_FLAGS = 5] = "KITTY_KEYBOARD_FLAGS", Q))(l || {}), b = /* @__PURE__ */ ((Q) => (Q[Q.RELEASE = 0] = "RELEASE", Q[Q.PRESS = 1] = "PRESS", Q[Q.REPEAT = 2] = "REPEAT", Q))(b || {}), o = /* @__PURE__ */ ((Q) => (Q[Q.UNIDENTIFIED = 0] = "UNIDENTIFIED", Q[Q.GRAVE = 1] = "GRAVE", Q[Q.BACKSLASH = 2] = "BACKSLASH", Q[Q.BRACKET_LEFT = 3] = "BRACKET_LEFT", Q[Q.BRACKET_RIGHT = 4] = "BRACKET_RIGHT", Q[Q.COMMA = 5] = "COMMA", Q[Q.ZERO = 6] = "ZERO", Q[Q.ONE = 7] = "ONE", Q[Q.TWO = 8] = "TWO", Q[Q.THREE = 9] = "THREE", Q[Q.FOUR = 10] = "FOUR", Q[Q.FIVE = 11] = "FIVE", Q[Q.SIX = 12] = "SIX", Q[Q.SEVEN = 13] = "SEVEN", Q[Q.EIGHT = 14] = "EIGHT", Q[Q.NINE = 15] = "NINE", Q[Q.EQUAL = 16] = "EQUAL", Q[Q.INTL_BACKSLASH = 17] = "INTL_BACKSLASH", Q[Q.INTL_RO = 18] = "INTL_RO", Q[Q.INTL_YEN = 19] = "INTL_YEN", Q[Q.A = 20] = "A", Q[Q.B = 21] = "B", Q[Q.C = 22] = "C", Q[Q.D = 23] = "D", Q[Q.E = 24] = "E", Q[Q.F = 25] = "F", Q[Q.G = 26] = "G", Q[Q.H = 27] = "H", Q[Q.I = 28] = "I", Q[Q.J = 29] = "J", Q[Q.K = 30] = "K", Q[Q.L = 31] = "L", Q[Q.M = 32] = "M", Q[Q.N = 33] = "N", Q[Q.O = 34] = "O", Q[Q.P = 35] = "P", Q[Q.Q = 36] = "Q", Q[Q.R = 37] = "R", Q[Q.S = 38] = "S", Q[Q.T = 39] = "T", Q[Q.U = 40] = "U", Q[Q.V = 41] = "V", Q[Q.W = 42] = "W", Q[Q.X = 43] = "X", Q[Q.Y = 44] = "Y", Q[Q.Z = 45] = "Z", Q[Q.MINUS = 46] = "MINUS", Q[Q.PERIOD = 47] = "PERIOD", Q[Q.QUOTE = 48] = "QUOTE", Q[Q.SEMICOLON = 49] = "SEMICOLON", Q[Q.SLASH = 50] = "SLASH", Q[Q.ALT_LEFT = 51] = "ALT_LEFT", Q[Q.ALT_RIGHT = 52] = "ALT_RIGHT", Q[Q.BACKSPACE = 53] = "BACKSPACE", Q[Q.CAPS_LOCK = 54] = "CAPS_LOCK", Q[Q.CONTEXT_MENU = 55] = "CONTEXT_MENU", Q[Q.CONTROL_LEFT = 56] = "CONTROL_LEFT", Q[Q.CONTROL_RIGHT = 57] = "CONTROL_RIGHT", Q[Q.ENTER = 58] = "ENTER", Q[Q.META_LEFT = 59] = "META_LEFT", Q[Q.META_RIGHT = 60] = "META_RIGHT", Q[Q.SHIFT_LEFT = 61] = "SHIFT_LEFT", Q[Q.SHIFT_RIGHT = 62] = "SHIFT_RIGHT", Q[Q.SPACE = 63] = "SPACE", Q[Q.TAB = 64] = "TAB", Q[Q.CONVERT = 65] = "CONVERT", Q[Q.KANA_MODE = 66] = "KANA_MODE", Q[Q.NON_CONVERT = 67] = "NON_CONVERT", Q[Q.DELETE = 68] = "DELETE", Q[Q.END = 69] = "END", Q[Q.HELP = 70] = "HELP", Q[Q.HOME = 71] = "HOME", Q[Q.INSERT = 72] = "INSERT", Q[Q.PAGE_DOWN = 73] = "PAGE_DOWN", Q[Q.PAGE_UP = 74] = "PAGE_UP", Q[Q.DOWN = 75] = "DOWN", Q[Q.LEFT = 76] = "LEFT", Q[Q.RIGHT = 77] = "RIGHT", Q[Q.UP = 78] = "UP", Q[Q.NUM_LOCK = 79] = "NUM_LOCK", Q[Q.KP_0 = 80] = "KP_0", Q[Q.KP_1 = 81] = "KP_1", Q[Q.KP_2 = 82] = "KP_2", Q[Q.KP_3 = 83] = "KP_3", Q[Q.KP_4 = 84] = "KP_4", Q[Q.KP_5 = 85] = "KP_5", Q[Q.KP_6 = 86] = "KP_6", Q[Q.KP_7 = 87] = "KP_7", Q[Q.KP_8 = 88] = "KP_8", Q[Q.KP_9 = 89] = "KP_9", Q[Q.KP_PLUS = 90] = "KP_PLUS", Q[Q.KP_BACKSPACE = 91] = "KP_BACKSPACE", Q[Q.KP_CLEAR = 92] = "KP_CLEAR", Q[Q.KP_CLEAR_ENTRY = 93] = "KP_CLEAR_ENTRY", Q[Q.KP_COMMA = 94] = "KP_COMMA", Q[Q.KP_PERIOD = 95] = "KP_PERIOD", Q[Q.KP_DIVIDE = 96] = "KP_DIVIDE", Q[Q.KP_ENTER = 97] = "KP_ENTER", Q[Q.KP_EQUAL = 98] = "KP_EQUAL", Q[Q.KP_MEMORY_ADD = 99] = "KP_MEMORY_ADD", Q[Q.KP_MEMORY_CLEAR = 100] = "KP_MEMORY_CLEAR", Q[Q.KP_MEMORY_RECALL = 101] = "KP_MEMORY_RECALL", Q[Q.KP_MEMORY_STORE = 102] = "KP_MEMORY_STORE", Q[Q.KP_MEMORY_SUBTRACT = 103] = "KP_MEMORY_SUBTRACT", Q[Q.KP_MULTIPLY = 104] = "KP_MULTIPLY", Q[Q.KP_PAREN_LEFT = 105] = "KP_PAREN_LEFT", Q[Q.KP_PAREN_RIGHT = 106] = "KP_PAREN_RIGHT", Q[Q.KP_MINUS = 107] = "KP_MINUS", Q[Q.KP_SEPARATOR = 108] = "KP_SEPARATOR", Q[Q.NUMPAD_UP = 109] = "NUMPAD_UP", Q[Q.NUMPAD_DOWN = 110] = "NUMPAD_DOWN", Q[Q.NUMPAD_RIGHT = 111] = "NUMPAD_RIGHT", Q[Q.NUMPAD_LEFT = 112] = "NUMPAD_LEFT", Q[Q.NUMPAD_BEGIN = 113] = "NUMPAD_BEGIN", Q[Q.NUMPAD_HOME = 114] = "NUMPAD_HOME", Q[Q.NUMPAD_END = 115] = "NUMPAD_END", Q[Q.NUMPAD_INSERT = 116] = "NUMPAD_INSERT", Q[Q.NUMPAD_DELETE = 117] = "NUMPAD_DELETE", Q[Q.NUMPAD_PAGE_UP = 118] = "NUMPAD_PAGE_UP", Q[Q.NUMPAD_PAGE_DOWN = 119] = "NUMPAD_PAGE_DOWN", Q[Q.ESCAPE = 120] = "ESCAPE", Q[Q.F1 = 121] = "F1", Q[Q.F2 = 122] = "F2", Q[Q.F3 = 123] = "F3", Q[Q.F4 = 124] = "F4", Q[Q.F5 = 125] = "F5", Q[Q.F6 = 126] = "F6", Q[Q.F7 = 127] = "F7", Q[Q.F8 = 128] = "F8", Q[Q.F9 = 129] = "F9", Q[Q.F10 = 130] = "F10", Q[Q.F11 = 131] = "F11", Q[Q.F12 = 132] = "F12", Q[Q.F13 = 133] = "F13", Q[Q.F14 = 134] = "F14", Q[Q.F15 = 135] = "F15", Q[Q.F16 = 136] = "F16", Q[Q.F17 = 137] = "F17", Q[Q.F18 = 138] = "F18", Q[Q.F19 = 139] = "F19", Q[Q.F20 = 140] = "F20", Q[Q.F21 = 141] = "F21", Q[Q.F22 = 142] = "F22", Q[Q.F23 = 143] = "F23", Q[Q.F24 = 144] = "F24", Q[Q.F25 = 145] = "F25", Q[Q.FN_LOCK = 146] = "FN_LOCK", Q[Q.PRINT_SCREEN = 147] = "PRINT_SCREEN", Q[Q.SCROLL_LOCK = 148] = "SCROLL_LOCK", Q[Q.PAUSE = 149] = "PAUSE", Q[Q.BROWSER_BACK = 150] = "BROWSER_BACK", Q[Q.BROWSER_FAVORITES = 151] = "BROWSER_FAVORITES", Q[Q.BROWSER_FORWARD = 152] = "BROWSER_FORWARD", Q[Q.BROWSER_HOME = 153] = "BROWSER_HOME", Q[Q.BROWSER_REFRESH = 154] = "BROWSER_REFRESH", Q[Q.BROWSER_SEARCH = 155] = "BROWSER_SEARCH", Q[Q.BROWSER_STOP = 156] = "BROWSER_STOP", Q[Q.EJECT = 157] = "EJECT", Q[Q.LAUNCH_APP_1 = 158] = "LAUNCH_APP_1", Q[Q.LAUNCH_APP_2 = 159] = "LAUNCH_APP_2", Q[Q.LAUNCH_MAIL = 160] = "LAUNCH_MAIL", Q[Q.MEDIA_PLAY_PAUSE = 161] = "MEDIA_PLAY_PAUSE", Q[Q.MEDIA_SELECT = 162] = "MEDIA_SELECT", Q[Q.MEDIA_STOP = 163] = "MEDIA_STOP", Q[Q.MEDIA_TRACK_NEXT = 164] = "MEDIA_TRACK_NEXT", Q[Q.MEDIA_TRACK_PREVIOUS = 165] = "MEDIA_TRACK_PREVIOUS", Q[Q.POWER = 166] = "POWER", Q[Q.SLEEP = 167] = "SLEEP", Q[Q.AUDIO_VOLUME_DOWN = 168] = "AUDIO_VOLUME_DOWN", Q[Q.AUDIO_VOLUME_MUTE = 169] = "AUDIO_VOLUME_MUTE", Q[Q.AUDIO_VOLUME_UP = 170] = "AUDIO_VOLUME_UP", Q[Q.WAKE_UP = 171] = "WAKE_UP", Q[Q.COPY = 172] = "COPY", Q[Q.CUT = 173] = "CUT", Q[Q.PASTE = 174] = "PASTE", Q))(o || {}), y = /* @__PURE__ */ ((Q) => (Q[Q.NONE = 0] = "NONE", Q[Q.SHIFT = 1] = "SHIFT", Q[Q.CTRL = 2] = "CTRL", Q[Q.ALT = 4] = "ALT", Q[Q.SUPER = 8] = "SUPER", Q[Q.CAPSLOCK = 16] = "CAPSLOCK", Q[Q.NUMLOCK = 32] = "NUMLOCK", Q))(y || {}), n = /* @__PURE__ */ ((Q) => (Q[Q.NONE = 0] = "NONE", Q[Q.PARTIAL = 1] = "PARTIAL", Q[Q.FULL = 2] = "FULL", Q))(n || {});
+ const d = 80;
+ var F = /* @__PURE__ */ ((Q) => (Q[Q.BOLD = 1] = "BOLD", Q[Q.ITALIC = 2] = "ITALIC", Q[Q.UNDERLINE = 4] = "UNDERLINE", Q[Q.STRIKETHROUGH = 8] = "STRIKETHROUGH", Q[Q.INVERSE = 16] = "INVERSE", Q[Q.INVISIBLE = 32] = "INVISIBLE", Q[Q.BLINK = 64] = "BLINK", Q[Q.FAINT = 128] = "FAINT", Q))(F || {});
++// In Node (Superego's daemon) there's no `self`, whose location load() resolves the module against: a data: URL, so any does.
++const self = globalThis;
+ class Y {
+   constructor(A) {
+     this.exports = A.exports, this.memory = this.exports.memory;
+@@ -54,13 +56,8 @@ class Y {
+       throw new Error(`Could not load WASM from path: ${A}`);
+     const g = await WebAssembly.compile(B), E = await WebAssembly.instantiate(g, {
+       env: {
+-        log: (C, I) => {
+-          const D = new Uint8Array(
+-            E.exports.memory.buffer,
+-            C,
+-            I
+-          );
+-          console.log("[ghostty-vt]", new TextDecoder().decode(D));
++        // Not logged: it quotes what the terminal printed, which is the user's.
++        log: () => {
+         }
+       }
+     });
+@@ -148,7 +145,7 @@ const z = class K {
      A === this._cols && B === this._rows || (this._cols = A, this._rows = B, this.exports.ghostty_terminal_resize(this.handle, A, B), this.invalidateBuffers(), this.initCellPool());
    }
    free() {
@@ -11,7 +36,7 @@ index c105b2d8b5d900c6d554fdb51b10e6e9cf793ae6..511669c2cfa978d4a9a078d93ebb6dd8
    }
    // ==========================================================================
    // RenderState API - The key performance optimization
-@@ -1401,6 +1401,16 @@ class $ {
+@@ -1401,6 +1398,16 @@ class $ {
      const I = A.getCursor(), D = A.getDimensions(), i = E ? E.getScrollbackLength() : 0;
      (U = A.needsFullRedraw) != null && U.call(A) && (B = !0), (this.canvas.width !== D.cols * this.metrics.width * this.devicePixelRatio || this.canvas.height !== D.rows * this.metrics.height * this.devicePixelRatio) && (this.resize(D.cols, D.rows), B = !0), g !== this.lastViewportY && (B = !0, this.lastViewportY = g);
      const s = I.x !== this.lastCursorPosition.x || I.y !== this.lastCursorPosition.y;
@@ -28,7 +53,7 @@ index c105b2d8b5d900c6d554fdb51b10e6e9cf793ae6..511669c2cfa978d4a9a078d93ebb6dd8
      if (s || this.cursorBlink) {
        if (!B && !A.isRowDirty(I.y)) {
          const t = A.getLine(I.y);
-@@ -1585,7 +1595,7 @@ class $ {
+@@ -1585,7 +1592,7 @@ class $ {
    // ==========================================================================
    startCursorBlink() {
      this.cursorBlinkInterval = window.setInterval(() => {
@@ -37,7 +62,7 @@ index c105b2d8b5d900c6d554fdb51b10e6e9cf793ae6..511669c2cfa978d4a9a078d93ebb6dd8
      }, 530);
    }
    stopCursorBlink() {
-@@ -1688,14 +1698,14 @@ class $ {
+@@ -1688,14 +1695,14 @@ class $ {
     * Set the currently hovered hyperlink ID for rendering underlines
     */
    setHoveredHyperlinkId(A) {
@@ -54,7 +79,7 @@ index c105b2d8b5d900c6d554fdb51b10e6e9cf793ae6..511669c2cfa978d4a9a078d93ebb6dd8
    }
    /**
     * Get character cell width (for coordinate conversion)
-@@ -1814,14 +1824,14 @@ const R = class r {
+@@ -1814,14 +1821,14 @@ const R = class r {
      if (A)
        for (let B = A.startRow; B <= A.endRow; B++)
          this.dirtySelectionRows.add(B);
@@ -72,7 +97,7 @@ index c105b2d8b5d900c6d554fdb51b10e6e9cf793ae6..511669c2cfa978d4a9a078d93ebb6dd8
    }
    /**
     * Select text at specific column and row with length
-@@ -1829,13 +1839,17 @@ const R = class r {
+@@ -1829,13 +1836,17 @@ const R = class r {
     */
    select(A, B, g) {
      const E = this.wasmTerm.getDimensions();
@@ -92,7 +117,7 @@ index c105b2d8b5d900c6d554fdb51b10e6e9cf793ae6..511669c2cfa978d4a9a078d93ebb6dd8
    }
    /**
     * Select entire lines from start to end
-@@ -1844,8 +1858,8 @@ const R = class r {
+@@ -1844,8 +1855,8 @@ const R = class r {
    selectLines(A, B) {
      const g = this.wasmTerm.getDimensions();
      A = Math.max(0, Math.min(A, g.rows - 1)), B = Math.max(0, Math.min(B, g.rows - 1)), A > B && ([A, B] = [B, A]);
@@ -103,7 +128,7 @@ index c105b2d8b5d900c6d554fdb51b10e6e9cf793ae6..511669c2cfa978d4a9a078d93ebb6dd8
    }
    /**
     * Get selection position as buffer range
-@@ -1901,7 +1915,7 @@ const R = class r {
+@@ -1901,7 +1912,7 @@ const R = class r {
     * Cleanup resources
     */
    dispose() {
@@ -112,7 +137,7 @@ index c105b2d8b5d900c6d554fdb51b10e6e9cf793ae6..511669c2cfa978d4a9a078d93ebb6dd8
    }
    // ==========================================================================
    // Private Methods
-@@ -1941,9 +1955,9 @@ const R = class r {
+@@ -1941,9 +1952,9 @@ const R = class r {
            this.selectionEnd = { col: i.col, absoluteRow: w }, this.requestRender();
          }
        }
@@ -124,7 +149,7 @@ index c105b2d8b5d900c6d554fdb51b10e6e9cf793ae6..511669c2cfa978d4a9a078d93ebb6dd8
        if (this.isSelecting) {
          this.isSelecting = !1, this.stopAutoScroll();
          const g = this.getSelection();
-@@ -2091,6 +2105,7 @@ const R = class r {
+@@ -2091,6 +2102,7 @@ const R = class r {
     * Request a render update (triggers selection overlay redraw)
     */
    requestRender() {
@@ -132,7 +157,7 @@ index c105b2d8b5d900c6d554fdb51b10e6e9cf793ae6..511669c2cfa978d4a9a078d93ebb6dd8
    }
  };
  R.AUTO_SCROLL_EDGE_SIZE = 30;
-@@ -2109,13 +2124,13 @@ class IA {
+@@ -2109,13 +2121,13 @@ class IA {
          return;
        const g = this.options.smoothScrollDuration ?? 100, E = this.targetViewportY - this.viewportY;
        if (Math.abs(E) < 0.01) {
@@ -148,7 +173,7 @@ index c105b2d8b5d900c6d554fdb51b10e6e9cf793ae6..511669c2cfa978d4a9a078d93ebb6dd8
      }, this.handleMouseMove = (g) => {
        if (!(!this.canvas || !this.renderer || !this.wasmTerm)) {
          if (this.isDraggingScrollbar) {
-@@ -2231,7 +2246,7 @@ class IA {
+@@ -2231,7 +2243,7 @@ class IA {
            break;
          case "cursorBlink":
          case "cursorStyle":
@@ -157,7 +182,7 @@ index c105b2d8b5d900c6d554fdb51b10e6e9cf793ae6..511669c2cfa978d4a9a078d93ebb6dd8
            break;
          case "theme":
            this.renderer && console.warn("ghostty-web: theme changes after open() are not yet fully supported");
-@@ -2335,14 +2350,14 @@ class IA {
+@@ -2335,14 +2347,14 @@ class IA {
        this.canvas.addEventListener("mousedown", (E) => {
          E.preventDefault(), g.focus();
        }), this.canvas.addEventListener("touchend", (E) => {
@@ -174,7 +199,7 @@ index c105b2d8b5d900c6d554fdb51b10e6e9cf793ae6..511669c2cfa978d4a9a078d93ebb6dd8
          this.ghostty,
          A,
          (E) => {
-@@ -2371,7 +2386,16 @@ class IA {
+@@ -2371,7 +2383,16 @@ class IA {
          E.preventDefault(), E.stopPropagation();
          const C = (I = E.clipboardData) == null ? void 0 : I.getData("text");
          C && this.paste(C);
@@ -192,7 +217,7 @@ index c105b2d8b5d900c6d554fdb51b10e6e9cf793ae6..511669c2cfa978d4a9a078d93ebb6dd8
      } catch (B) {
        throw this.isOpen = !1, this.cleanupComponents(), new Error(`Failed to open terminal: ${B}`);
      }
-@@ -2388,7 +2412,7 @@ class IA {
+@@ -2388,7 +2409,7 @@ class IA {
     */
    writeInternal(A, B) {
      var g;
@@ -201,7 +226,7 @@ index c105b2d8b5d900c6d554fdb51b10e6e9cf793ae6..511669c2cfa978d4a9a078d93ebb6dd8
    }
    /**
     * Write data with newline
-@@ -2431,7 +2455,7 @@ class IA {
+@@ -2431,7 +2452,7 @@ class IA {
     * Clear terminal screen
     */
    clear() {
@@ -210,7 +235,7 @@ index c105b2d8b5d900c6d554fdb51b10e6e9cf793ae6..511669c2cfa978d4a9a078d93ebb6dd8
    }
    /**
     * Reset terminal state
-@@ -2439,15 +2463,18 @@ class IA {
+@@ -2439,15 +2460,18 @@ class IA {
    reset() {
      this.assertOpen(), this.wasmTerm && this.wasmTerm.free();
      const A = this.buildWasmConfig();
@@ -232,7 +257,7 @@ index c105b2d8b5d900c6d554fdb51b10e6e9cf793ae6..511669c2cfa978d4a9a078d93ebb6dd8
      }, 0));
    }
    /**
-@@ -2573,7 +2600,7 @@ class IA {
+@@ -2573,7 +2597,7 @@ class IA {
      if (!this.wasmTerm)
        throw new Error("Terminal not open");
      const B = this.getScrollbackLength(), E = Math.max(0, Math.min(B, this.viewportY - A));
@@ -241,7 +266,7 @@ index c105b2d8b5d900c6d554fdb51b10e6e9cf793ae6..511669c2cfa978d4a9a078d93ebb6dd8
    }
    /**
     * Scroll viewport by a number of pages
-@@ -2587,13 +2614,13 @@ class IA {
+@@ -2587,13 +2611,13 @@ class IA {
     */
    scrollToTop() {
      const A = this.getScrollbackLength();
@@ -257,7 +282,7 @@ index c105b2d8b5d900c6d554fdb51b10e6e9cf793ae6..511669c2cfa978d4a9a078d93ebb6dd8
    }
    /**
     * Scroll viewport to a specific line in the buffer
-@@ -2601,7 +2628,7 @@ class IA {
+@@ -2601,7 +2625,7 @@ class IA {
     */
    scrollToLine(A) {
      const B = this.getScrollbackLength(), g = Math.max(0, Math.min(B, A));
@@ -266,7 +291,7 @@ index c105b2d8b5d900c6d554fdb51b10e6e9cf793ae6..511669c2cfa978d4a9a078d93ebb6dd8
    }
    /**
     * Smoothly scroll to a target viewport position
-@@ -2612,7 +2639,7 @@ class IA {
+@@ -2612,7 +2636,7 @@ class IA {
        return;
      const B = this.getScrollbackLength(), E = Math.max(0, Math.min(B, A));
      if ((this.options.smoothScrollDuration ?? 100) === 0) {
@@ -275,7 +300,7 @@ index c105b2d8b5d900c6d554fdb51b10e6e9cf793ae6..511669c2cfa978d4a9a078d93ebb6dd8
        return;
      }
      this.targetViewportY = E, !this.scrollAnimationFrame && (this.scrollAnimationStartTime = Date.now(), this.scrollAnimationStartY = this.viewportY, this.animateScroll());
-@@ -2635,17 +2662,24 @@ class IA {
+@@ -2635,17 +2659,24 @@ class IA {
    // Private Methods
    // ==========================================================================
    /**
@@ -307,7 +332,7 @@ index c105b2d8b5d900c6d554fdb51b10e6e9cf793ae6..511669c2cfa978d4a9a078d93ebb6dd8
    }
    /**
     * Get a line from native WASM scrollback buffer
-@@ -2665,7 +2699,7 @@ class IA {
+@@ -2665,7 +2696,7 @@ class IA {
     * Clean up components (called on dispose or error)
     */
    cleanupComponents() {
@@ -316,3 +341,36 @@ index c105b2d8b5d900c6d554fdb51b10e6e9cf793ae6..511669c2cfa978d4a9a078d93ebb6dd8
    }
    /**
     * Assert terminal is open (throw if not)
+@@ -2775,28 +2806,13 @@ class IA {
+     g();
+   }
+   /**
+-   * Process any pending terminal responses and emit them via onData.
+-   *
+-   * This handles escape sequences that require the terminal to send a response
+-   * back to the PTY, such as:
+-   * - DSR 6 (cursor position): Shell sends \x1b[6n, terminal responds with \x1b[row;colR
+-   * - DSR 5 (operating status): Shell sends \x1b[5n, terminal responds with \x1b[0n
+-   *
+-   * Without this, shells like nushell that rely on cursor position queries
+-   * will hang waiting for a response that never comes.
+-   *
+-   * Note: We loop to read all pending responses, not just one. This is important
+-   * when multiple queries are processed in a single write() call (e.g., when
+-   * buffered data is written all at once during terminal initialization).
++   * Drop what this terminal would answer to what was written. It's one of any number of views of a PTY, whose host
++   * answers for them all: onData is only what the user does here.
+    */
+   processTerminalResponses() {
+     if (this.wasmTerm)
+-      for (; ; ) {
+-        const A = this.wasmTerm.readResponse();
+-        if (A === null)
+-          break;
+-        this.dataEmitter.fire(A);
+-      }
++      for (; this.wasmTerm.readResponse() !== null; )
++        ;
+   }
+   /**
+    * Check for title changes in written data (OSC sequences)

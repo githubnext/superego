@@ -177,7 +177,7 @@ pnpmfileChecksum: sha256-IGR+5r5dDJ0xOYoO4D+qdoZ3wgkImwUFcoDr5EiGBLY=
 patchedDependencies:
   '@base-ui/react@1.9.0': ec1221bddf19669c1cd9088ce3d8f6c82b27911a68f118ba96d0a6d53ae3d568
   '@earendil-works/pi-durable@1.11.0': e17e597db87408f7c532c20e3ab3aedd05e630c4fdfc6f57490dbdd529508ec0
-  ghostty-web@0.4.0-next.3.gc7e37fb: 1452770c907d562d61dd50915e20dba008234026c7df11960cc767da1c665ca2
+  ghostty-web@0.4.0-next.3.gc7e37fb: d8a5959e9e69c76f274d0a2d0eccfa8a2f693df09109eaed307065e43ce868f5
   happy-dom@21.0.4: 073ba7570959a39dfbfa04a84dbbd1f05f61b2452b9bcad99ce7ecf307496907
 
 importers:
@@ -1137,7 +1137,7 @@ importers:
         version: link:../../packages/ui
       ghostty-web:
         specifier: 0.4.0-next.3.gc7e37fb
-        version: 0.4.0-next.3.gc7e37fb(patch_hash=1452770c907d562d61dd50915e20dba008234026c7df11960cc767da1c665ca2)
+        version: 0.4.0-next.3.gc7e37fb(patch_hash=d8a5959e9e69c76f274d0a2d0eccfa8a2f693df09109eaed307065e43ce868f5)
     devDependencies:
       '@superegotools/sdk':
         specifier: workspace:*
@@ -5866,7 +5866,7 @@ snapshots:
       dunder-proto: 1.0.1
       es-object-atoms: 1.1.2
 
-  ghostty-web@0.4.0-next.3.gc7e37fb(patch_hash=1452770c907d562d61dd50915e20dba008234026c7df11960cc767da1c665ca2): {}
+  ghostty-web@0.4.0-next.3.gc7e37fb(patch_hash=d8a5959e9e69c76f274d0a2d0eccfa8a2f693df09109eaed307065e43ce868f5): {}
 
   google-auth-library@10.9.1:
     dependencies:

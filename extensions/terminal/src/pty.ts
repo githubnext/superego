@@ -1,11 +1,14 @@
 // The PTY host: one shell per terminal pane, run by the daemon so it outlives the window (docs/design.md, principle 2). Each
 // keeps what it printed last (its scrollback), so a window that attaches again (a reload, another client, a browser)
 // sees it, and passes on what it prints to every window attached. A slow window slows the shell, as a real terminal's
-// screen does: past HIGH bytes unread by any, the PTY is paused until all are below LOW. Its programs may say how to bring
-// them back (OSC 7577: resume.ts), with the token each start of it hands its first process.
+// screen does: past HIGH bytes unread by any, the PTY is paused until all are below LOW. What a program asks its terminal
+// (where's the cursor? what are you?) is answered here, by an emulator of the PTY's own, once however many windows draw
+// it: they send only what's typed. Its programs may say how to bring them back (OSC 7577: resume.ts), with the token each
+// start of it hands its first process.
 import { createRequire } from 'node:module'
 import { RpcError } from '@superegotools/protocol'
 import type { IPty } from '@lydell/node-pty'
+import type { GhosttyTerminal } from 'ghostty-web'
 import { ProgramStatus, REPLY } from './osc.ts'
 import { newToken, ProgramResume, TOKEN, type Resume } from './resume.ts'
 
@@ -43,6 +46,8 @@ export type Reader = { write(bytes: Uint8Array): Promise<void> }
 export type Launch = { file: string; args: string[]; cwd: string; env: Record<string, string>; note?: string }
 
 export type TerminalOptions = {
+  /** Its screen, blank at 80×24 and drawn nowhere: what answers its programs. */
+  screen: GhosttyTerminal
   /** What it starts, asked each time it does. */
   launch(): Launch
   spawn: Spawn
@@ -60,6 +65,8 @@ export type TerminalOptions = {
 export class Terminal {
   readonly status = new ProgramStatus()
   #options: TerminalOptions
+  /** Gone once it failed. */
+  #screen: GhosttyTerminal | undefined
   #pty: IPty | undefined
   #chunks: Buffer[] = []
   #kept = 0
@@ -74,6 +81,7 @@ export class Terminal {
 
   constructor(options: TerminalOptions) {
     this.#options = options
+    this.#screen = options.screen
   }
 
   get running() { return Boolean(this.#pty) }
@@ -144,6 +152,7 @@ export class Terminal {
     rows = Math.max(1, Math.min(500, Math.floor(rows)))
     if (cols === this.#size.cols && rows === this.#size.rows) return
     this.#size = { cols, rows }
+    this.#onScreen((screen) => screen.resize(cols, rows))
     try { this.#pty?.resize(cols, rows) } catch { /* exiting */ }
   }
 
@@ -168,6 +177,19 @@ export class Terminal {
       pty.onExit(() => resolve())
       try { pty.kill('SIGHUP') } catch (error) { console.error('terminal: stopping shell:', error) }
     })
+  }
+
+  /** Change its screen, and send the shell what it answers. One that fails is said, and the terminal goes on without. */
+  #onScreen(change: (screen: GhosttyTerminal) => void) {
+    if (!this.#screen) return
+    try {
+      change(this.#screen)
+      for (let answer; (answer = this.#screen.readResponse()) !== null;) this.#pty?.write(answer)
+    } catch (error) {
+      this.#screen = undefined
+      console.error('terminal: its emulator failed:', error)
+      this.note(`Programs here get no answers from the terminal any more: ${error instanceof Error ? error.message : String(error)}`)
+    }
   }
 
   /** The shell printed `bytes`: kept, passed on, and read for reports (answering a program that asks about status). */
@@ -205,6 +227,7 @@ export class Terminal {
     this.#kept += bytes.length
     if (this.#kept > SCROLLBACK) this.#trim()
     for (const reader of this.#readers.keys()) this.#send(reader, bytes)
+    this.#onScreen((screen) => screen.write(bytes))
   }
 
   /** Down to the scrollback's size, from a line's start, so what's replayed starts cleanly. */
