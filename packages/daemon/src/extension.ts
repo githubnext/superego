@@ -708,7 +708,7 @@ export type DaemonApi = {
     onChange(listener: () => void): void
   }
   /**
-   * (API ^5.101) The tool calls parked on a signal of this extension's (`defineSignal`, named `<name>.<signal>`): a tool that waits for something
+   * (API ^5.102) The tool calls parked on a signal of this extension's (`defineSignal`, named `<name>.<signal>`): a tool that waits for something
    * outside it returns `{ kind: 'sleep', signals: [signal.key(…)], checkpoint }` rather than waiting in `execute`, and
    * runs again once `signal` wakes its call, `api.readSignal` having the value. Parked, a call and its answer outlive
    * the daemon: those from before a restart are listed from the start. `changed` hears each call's checkpoint as it

@@ -80,7 +80,7 @@ it does all of this, and the user sees and stops them.
 | `call(id, params)` | call another extension's method on this machine (`skills.list`); rejects if none has it |
 | `value(key, initial)` | a live value `<name>.<key>`: `get()`, `set(next)`, `update(fn)`. In memory. UI: `useValue(machine, key)` (null until published) |
 | `scopedValue(key, initial)` | a live value per scope: `get(scope)`, `set(scope, next)`, `update(scope, fn)`, `delete(scope)`, `scopes()`. UI: `useValue(machine, key, { scope })`, which hears only that scope. Use it for anything per thread. A scope is any non-empty string: a thread's id, or what several threads share, a folder (`thread.cwd`) or a project's id, so threads in one checkout watch one runner. Nothing forgets a scope for you: `delete` it when its last thread is done with it (an `archived` hook). In memory |
-| `parked(signal, changed)` | (API ^5.101) the tool calls parked on a signal of yours, `list()`, and `signal(call, value)` to wake one: see [Waiting on the user](#common-patterns) |
+| `parked(signal, changed)` | (API ^5.102) the tool calls parked on a signal of yours, `list()`, and `signal(call, value)` to wake one: see [Waiting on the user](#common-patterns) |
 | `view(id, { title, icon?, context, fits, default?, narrow?, order?, value \| method, about? })` | a view drawn from blocks, no UI code: see [Data-only views](window.md#data-only-views) |
 
 ### Threads
@@ -290,7 +290,7 @@ const where = defineTool({
 **Data for a pane:** the pane calls a method with the thread's id; the method returns JSON. Keep actions for changes.
 See [ui](ui.md).
 
-**Waiting on the user** (as `agent-ui` does; API ^5.101): the tool parks its call rather than waiting in `execute`, so
+**Waiting on the user** (as `agent-ui` does; API ^5.102): the tool parks its call rather than waiting in `execute`, so
 the question and its answer outlive a restart. Define the answer (`defineSignal({ name: '<name>.answered', version, schema })`);
 `execute` reads it (`api.readSignal(Answered, 'answer', context)`), and with none yet returns
 `{ kind: 'sleep', signals: [Answered.key('answer')], checkpoint: question }`. `superego.parked(Answered, changed)` lists

@@ -21,7 +21,7 @@ export type ParkedCalls<C, T> = {
 export type Parked = Awaited<ReturnType<typeof openParked>>
 
 /**
- * (API ^5.101) Whether the call a tool runs for can park: a call of Superego's own agent. One in another kind of
+ * (API ^5.102) Whether the call a tool runs for can park: a call of Superego's own agent. One in another kind of
  * agent's turn (Claude Agent's, Antigravity's) can't, and waits in `execute` instead.
  */
 export async function canPark(api: Pick<ToolExecutionApi, 'taskId' | 'getTask'>, context: Parameters<ToolExecutionApi['getTask']>[1]): Promise<boolean> {
