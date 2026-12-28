@@ -293,6 +293,54 @@ describe('a daemon restart', () => {
     expect(calls().filter((line) => line === 'hang')).toHaveLength(1)
   }, starting(3))
 
+  it('keeps what a restart cut off for the next message that is answered, past a /compact and turns that fail or are stopped', async () => {
+    await add('fx')
+    const t = await thread({ mcpServers: ['fx'] })
+    const cutOff = async (id: string) => {
+      const before = calls().length
+      await d.call('thread.send', { thread: t.id, text: `McpSteps ${JSON.stringify([step(id, 'hang', {}, { requirePermission: false })])}` })
+      await d.until(() => calls().length > before, 'the call to start')
+      await d.restart()
+      await d.idle(t.id)
+    }
+    /** How many calls it was told of with its last message. */
+    const cutOffTold = () => lastPrompt().join('\n').split('may or may not have taken effect').length - 1
+
+    await cutOff('one')
+    await say(t, '/compact keep the plan')
+    expect(lastPrompt()).toEqual(['/compact keep the plan'])
+    // Cut off again before it answered: both are said.
+    await cutOff('two')
+    expect(cutOffTold()).toBe(1)
+    // Stopped, or failed once it said something: not an answer.
+    await d.call('thread.send', { thread: t.id, text: 'McpWait' })
+    await d.until(async () => lastPrompt()[0] === 'McpWait', 'the turn to start')
+    expect(cutOffTold()).toBe(2)
+    await d.call('thread.stop', { thread: t.id })
+    await d.idle(t.id)
+    await d.send(t, 'Refuse')
+    expect((await d.info(t)).status.state).toBe('error')
+    expect(cutOffTold()).toBe(2)
+    await say(t, '/compact')
+    expect(cutOffTold()).toBe(0)
+
+    // Answered, and so told: once, across restarts and compactions.
+    await say(t, 'Say hi')
+    expect(lastPrompt()[0]).toBe('Say hi')
+    expect(cutOffTold()).toBe(2)
+    await say(t, 'Say hi')
+    expect(cutOffTold()).toBe(0)
+    await say(t, '/compact')
+    await d.restart()
+    await say(t, 'Say hi')
+    expect(cutOffTold()).toBe(0)
+    // One after that is said alone.
+    await cutOff('three')
+    await say(t, 'Say hi')
+    expect(cutOffTold()).toBe(1)
+    expect(calls().filter((line) => line === 'hang')).toHaveLength(3)
+  }, starting(6))
+
   it('says nothing ran of a call that waited for the user', async () => {
     await add('fx')
     const t = await thread({ mcpServers: ['fx'] })

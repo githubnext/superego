@@ -25,6 +25,7 @@
   "devDependencies": {
     "@superegotools/browser": "workspace:*",
     "@superegotools/github": "workspace:*",
+    "@superegotools/mcp-servers": "workspace:*",
     "@superegotools/processes": "workspace:*",
     "@superegotools/sdk": "workspace:*",
     "@superegotools/tasks": "workspace:*",

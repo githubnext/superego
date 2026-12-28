@@ -210,6 +210,7 @@ async function runTurn(userUuid) {
 
     let msgSeq = 1
     let callSeq = 1
+    const runningOn = []
     for (const step of turn.steps ?? []) {
       if (interrupted) break
       if (step.type === 'mcp_call') {
@@ -279,13 +280,23 @@ async function runTurn(userUuid) {
             content: [{ type: 'tool_use', id: toolUseId, name: step.toolName, input: step.input ?? {} }],
           },
         })
-        const perm = await controlRequest({
+        const asked = controlRequest({
           subtype: 'can_use_tool',
           tool_name: step.toolName,
           input: step.input ?? {},
           tool_use_id: toolUseId,
           ...(step.mcpServer ? { mcp_server: step.mcpServer } : {}),
         })
+        // Calls made together: each asks without waiting for the last, and runs on once allowed.
+        if (step.runsOn) {
+          runningOn.push(asked.then((perm) => {
+            report.permissions.push({ id: toolUseId, toolName: step.toolName, response: perm })
+            save()
+            return new Promise(() => {})
+          }))
+          continue
+        }
+        const perm = await asked
         report.permissions.push({ id: toolUseId, toolName: step.toolName, response: perm })
         save()
         send({
@@ -303,6 +314,7 @@ async function runTurn(userUuid) {
       }
     }
 
+    await Promise.all(runningOn)
     if (!interrupted) {
       if (turn.failAfterWork || scenario.failAfterWork) {
         send({

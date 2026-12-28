@@ -23,7 +23,7 @@ import type { Agent, EntryId, ToolSlot, UserInput } from '@earendil-works/pi-dur
 import { AssistantEntry, defineDoc, InboxDoc, LiveDoc, placeSteers, ToolResultEntry } from '@earendil-works/pi-durable'
 import type { ToolCall } from '@earendil-works/pi-ai'
 import type { ToolCallRecord } from '@superegotools/daemon'
-import { createTurnTask, createWriteQueue, deferred, failTurn, inputsSince, openOf, type ExternalTurnRuntime } from '@superegotools/daemon/agent-runner'
+import { askAboutCall, createTurnTask, createWriteQueue, deferred, failTurn, inputsSince, openOf, type ExternalTurnRuntime } from '@superegotools/daemon/agent-runner'
 import { offeredTools, runTool } from '@superegotools/daemon/agent-tools'
 import { approvalOf, askUserArgs, folderRules, questionsOf, resultOf } from './asks.ts'
 import { explain, missingResumeSession, NOT_INSTALLED, signedOut } from './claude.ts'
@@ -491,7 +491,7 @@ async function runAttempt({ runtime, host, context, thread, head, session, resum
     signal.throwIfAborted()
     if (toolName === 'AskUserQuestion') return askQuestions(input, options.toolUseID, signal)
     const approval = approvalOf(toolName, input, options, thread, runtime.now())
-    const answer = await host.ask(approval, signal)
+    const answer = await askAboutCall(runtime, approval.id, () => host.ask(approval, signal), context)
     if (answer.choice === 'always') await host.remember(cwd, folderRules(options.suggestions))
     return resultOf(approval, input, answer, options.suggestions)
   }

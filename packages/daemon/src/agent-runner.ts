@@ -104,14 +104,6 @@ export class Parallel {
   #limited() { return Math.max(1, Math.floor(this.#limit()) || 1) }
 }
 
-/** The entries since the last assistant message before `first` (since the last of all when `first` is unset). */
-export function entriesSince<Entry extends { id: EntryId; model?: readonly unknown[] }>(entries: readonly Entry[], first: EntryId | undefined): Entry[] {
-  const answered = entries.findLastIndex(
-    (e) => (first === undefined || e.id < first) && (e.model as Message[] | undefined)?.some((m) => m.role === 'assistant'),
-  )
-  return entries.slice(answered + 1)
-}
-
 /**
  * User inputs for this run: entries from `first` on (or since the last assistant message when `first` is unset), plus
  * any extension notices (`NOTE_ENTRY`) since the last assistant message, converted with `convert`.
@@ -121,7 +113,10 @@ export function inputsSince<Block>(
   first: EntryId | undefined,
   convert: (content: UserInput) => Block[],
 ): Block[] {
-  const since = entriesSince(entries, first).filter((e) => first === undefined || e.id >= first || e.kind === NOTE_ENTRY)
+  const answered = entries.findLastIndex(
+    (e) => (first === undefined || e.id < first) && (e.model as Message[] | undefined)?.some((m) => m.role === 'assistant'),
+  )
+  const since = entries.slice(answered + 1).filter((e) => first === undefined || e.id >= first || e.kind === NOTE_ENTRY)
   return since.flatMap((entry) => ((entry.model ?? []) as Message[]).flatMap((m) => m.role === 'user' ? convert(m.content) : []))
 }
 

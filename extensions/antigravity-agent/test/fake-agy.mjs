@@ -385,6 +385,9 @@ async function prompt(sessionId, blocks) {
     client.notify('notifications/cancelled', { requestId: call.id, reason: 'Session cancelled' })
     await call.promise.catch(() => {})
     return { stopReason: 'cancelled' }
+  } else if (text.startsWith('Refuse')) {
+    say('Let me see')
+    return { stopReason: 'refusal' }
   } else if (text.startsWith('Crash')) {
     console.error('boom: something broke')
     process.exit(3)

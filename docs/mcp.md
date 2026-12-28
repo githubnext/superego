@@ -106,7 +106,7 @@ Names: lower-case letters, digits and hyphens, up to 24, starting with a letter.
   sees its tools before it runs.
 - Three crashes within a minute mark it failed until you restart it or change its config.
 - A call cut off by a daemon restart isn't sent again: the model is told it may have taken effect (Antigravity,
-  with your next message), and the row says *Interrupted: may have run*.
+  with your next message, after any `/compact`), and the row says *Interrupted: may have run*.
 - Logs: `~/.superego/logs/mcp/<name>.log`, secrets hidden (Show log in Settings).
 - A command gets a clean environment (`HOME`, `PATH`, `SHELL`, `TERM`, `USER`, `LOGNAME`, then its `env` and secrets),
   not the daemon's. Its `PATH` is your login shell's ([Machines](machines.md#your-shells-environment)).

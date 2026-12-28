@@ -16,7 +16,7 @@ import type { Context } from '@earendil-works/chord/context'
 import { AssistantEntry, defineDoc, LiveDoc, ToolResultEntry, type Agent, type EntryId, type ToolSlot, type UserInput } from '@earendil-works/pi-durable'
 import type { AssistantMessage, Message, ToolCall } from '@earendil-works/pi-ai'
 import type { ToolCallRecord } from '@superegotools/daemon'
-import { askAboutCall, createTurnTask, createWriteQueue, deferred, entriesSince, failTurn, inputsSince, openOf, type ExternalTurnRuntime } from '@superegotools/daemon/agent-runner'
+import { askAboutCall, createTurnTask, createWriteQueue, deferred, failTurn, inputsSince, openOf, type ExternalTurnRuntime } from '@superegotools/daemon/agent-runner'
 import { splitToolName, type CallDetails } from '@superegotools/mcp-servers/shared'
 import type { Json } from '@superegotools/protocol'
 import { AcpError, AgyProcess, authRequired, ENDED, quotaRejectionOf, supportsPromptAppend, TIMED_OUT, type AgyProcesses, type ConfigOption, type ContentBlock, type InitializeResponse, type LoadedSession, type McpServerConfig, type PermissionOption, type PermissionOutcome, type PermissionRequest, type PromptResponse, type SessionResponse, type SessionUpdate, type ToolCallInfo } from './acp.ts'
@@ -31,9 +31,10 @@ import { appendedPrompt as renderAntigravityPrompt, forwardedName, forwardedServ
  * A thread's Antigravity session: its id, resumed by every turn after the first, and the context it belongs to (`head`,
  * the reset that began it: a thread started over starts a new session). Starts empty in a fork: a fork is the
  * thread's, not the session's. `servers`: what it was last told of the thread's MCP servers (`serversPrompt`), as its
- * system prompt is only read when it's made; nothing yet, or since it compacted, when unset.
+ * system prompt is only read when it's made; nothing yet, or since it compacted, when unset. `interrupted`: the last of
+ * the calls Superego stopped during that it was told of (`interruptedCalls`).
  */
-export type Session = { id?: string; head?: number | null; servers?: string }
+export type Session = { id?: string; head?: number | null; servers?: string; interrupted?: EntryId }
 export const SessionDoc = defineDoc<Session>({
   kind: 'antigravity-agent.session', version: 1, scope: 'conversation', history: 'latest', fork: 'initial',
   initial: () => ({}), checkpointWhen: () => true,
@@ -91,17 +92,12 @@ export function inputsOf(entries: readonly { id: EntryId; kind?: string; model?:
 }
 
 /**
- * The calls to the thread's MCP servers that Superego stopped during since Antigravity last said something: it went
- * with Superego, so its session has no result for them, only the transcript.
+ * The calls to the thread's MCP servers that Superego stopped during, after `told`: Antigravity went with Superego, so
+ * its session has no result for them, only the transcript.
  */
-function interruptedCalls(entries: readonly { id: EntryId; model?: readonly unknown[] }[], first: EntryId | undefined): ContentBlock[] {
-  const calls = entriesSince(entries, first).flatMap((entry) => ((entry.model ?? []) as Message[]).flatMap((m) =>
-    m.role === 'toolResult' && splitToolName(m.toolName) && (m.details as CallDetails | undefined)?.interrupted ? [contentText(m.content)] : []))
-  if (!calls.length) return []
-  return [{
-    type: 'text',
-    text: `<interrupted_calls>\nSuperego stopped during your last turn. These calls had no result yet, and weren't sent again:\n\n${calls.join('\n\n')}\n</interrupted_calls>`,
-  }]
+function interruptedCalls(entries: readonly { id: EntryId; model?: readonly unknown[] }[], told: EntryId | undefined): { id: EntryId; text: string }[] {
+  return entries.filter((entry) => told === undefined || entry.id > told).flatMap(({ id, model }) => ((model ?? []) as Message[]).flatMap((m) =>
+    m.role === 'toolResult' && splitToolName(m.toolName) && (m.details as CallDetails | undefined)?.interrupted ? [{ id, text: contentText(m.content) }] : []))
 }
 
 /** A user message's content (pi-ai's) as ACP's: its text, and its images. */
@@ -414,8 +410,15 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     runtime.snapshot(SessionDoc, conversationId, context),
     runtime.agent(context),
   ])
-  const first = live?.run?.first
-  const prompt = [...inputsOf(view.entries, first), ...interruptedCalls(view.entries, first)]
+  const prompt = inputsOf(view.entries, live?.run?.first)
+  // Antigravity's /compact may drop what it's told with it: that waits for the next message.
+  const compacts = prompt.some((block) => block.type === 'text' && /^\/compact\b/.test(block.text))
+  const interrupted = compacts ? [] : interruptedCalls(view.entries, session?.interrupted)
+  // After the user's own words, so a command of Antigravity's still starts the message.
+  if (interrupted.length) prompt.push({
+    type: 'text',
+    text: `<interrupted_calls>\nSuperego stopped during these calls. They had no result yet, and weren't sent again:\n\n${interrupted.map((call) => call.text).join('\n\n')}\n</interrupted_calls>`,
+  })
   if (!prompt.length) return failTurn(runtime, host, 'Nothing to send', context)
   const head = view.head?.id ?? null
   const resume = session?.id && session.head === head ? session.id : undefined
@@ -739,9 +742,6 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
 
   // ── The turn ─────────────────────────────────────────────────────────────────────────────────────────────────────
   const told = session?.id === sessionId ? session.servers : undefined
-  // Said after the user's own words, so a command of Antigravity's still starts the message. Not with its /compact,
-  // which may drop what it was told: that's said again after.
-  const compacts = prompt.some((block) => block.type === 'text' && /^\/compact\b/.test(block.text))
   if (servers && !compacts && servers !== (told ?? NO_SERVERS)) prompt.push({ type: 'text', text: servers })
   agy.attach(sessionId, { update, permission })
   const prompted = agy.client.prompt(sessionId, prompt)
@@ -816,5 +816,9 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     return failTurn(runtime, host, outcome.reason, context, await openOf(runtime, context))
   }
   const entryId = answer!
-  await runtime.commit(async () => ({ status: 'terminal', outcome: { status: 'completed', result: { entryId } } }), context)
+  await runtime.commit(async (tx) => {
+    // Told only as the turn completes: one that fails, is stopped or is cut off itself says them again.
+    if (interrupted.length) (await tx.doc(SessionDoc, conversationId)).interrupted = interrupted.at(-1)!.id
+    return { status: 'terminal', outcome: { status: 'completed', result: { entryId } } }
+  }, context)
 }

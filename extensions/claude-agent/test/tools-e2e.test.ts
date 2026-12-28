@@ -11,6 +11,7 @@ import { testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
 import agentUi from '@superegotools/agent-ui/daemon'
 import browser from '@superegotools/browser/daemon'
 import { ANSWER as BROWSER_ANSWER, ASKS as BROWSER_ASKS, type SiteAsk } from '@superegotools/browser/shared'
+import { mcpServersExtension } from '@superegotools/mcp-servers/daemon'
 import processes from '@superegotools/processes/daemon'
 import tasks from '@superegotools/tasks/daemon'
 import { claudeAgent } from '../src/daemon.ts'
@@ -22,6 +23,7 @@ type UiWaiting = { id: string; tool: string; question?: string }
 
 const FAKE_CLAUDE = fileURLToPath(new URL('./fake-claude.mjs', import.meta.url))
 const PROFILE = { 'profile.ts': 'export default { agent: "claude-agent" }\n' }
+const LINEAR = { command: process.execPath, args: [fileURLToPath(new URL('../../mcp-servers/test/fixture.ts', import.meta.url))] }
 
 type FakeReport = {
   argv: string[]
@@ -42,7 +44,7 @@ afterEach(async () => {
   while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true })
 })
 
-async function setup(scenario: object, { extensions = [agentUi, processes, browser, tasks], idleMs = 200 }: { extensions?: unknown[]; idleMs?: number } = {}) {
+async function setup(scenario: object, { extensions = [agentUi, processes, browser, tasks], idleMs = 200, profile = PROFILE }: { extensions?: unknown[]; idleMs?: number; profile?: Record<string, string> } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'claude-tools-e2e-'))
   dirs.push(dir)
   const scenarioPath = join(dir, 'scenario.json')
@@ -62,7 +64,7 @@ async function setup(scenario: object, { extensions = [agentUi, processes, brows
       }),
       ...extensions,
     ],
-    profile: PROFILE,
+    profile,
   } as Parameters<typeof testDaemon>[0])
   daemons.push(daemon)
   const report = () => JSON.parse(readFileSync(reportPath, 'utf8')) as FakeReport
@@ -188,6 +190,30 @@ describe('Claude Agent shared host tools e2e (fake Claude)', () => {
     } finally {
       app.close()
     }
+  })
+
+  it.each([
+    { answers: [], says: ['was not started', 'was not started'] },
+    { answers: ['first'], says: ['may or may not have', 'was not started'] },
+    { answers: ['second'], says: ['was not started', 'may or may not have'] },
+  ])('after a restart, tells calls that waited for the user from those allowed ($answers)', async ({ answers, says }) => {
+    const name = 'mcp__linear__create_issue'
+    const { daemon, report } = await setup({
+      steps: ['first', 'second'].map((id) => ({ type: 'can_use_tool', id, toolName: name, input: { title: id }, mcpServer: { name: 'linear', source: 'user' }, runsOn: true })),
+    }, {
+      extensions: [mcpServersExtension()],
+      profile: { 'profile.ts': `export default ${JSON.stringify({ agent: 'claude-agent', mcpServers: [{ linear: LINEAR }] })}\n` },
+    })
+    const thread = await daemon.thread()
+    const waiting = await daemon.watch<Approval[]>(CLAUDE_WAITING, { scope: thread.id })
+    await daemon.call('thread.send', { thread: thread.id, text: 'File two issues' })
+    await waiting.until((list) => list.length === 2, 'both approvals')
+    for (const id of answers) await daemon.dispatch(CLAUDE_ANSWER, { id, choice: 'allow' })
+    if (answers.length) await daemon.until(() => report().permissions.length === answers.length, 'the answer reaching Claude Code')
+    await daemon.restart()
+    await daemon.idle(thread.id)
+    const results = await transcriptToolResults(daemon, thread.id)
+    expect(results).toMatchObject(says.map((said) => ({ toolName: name, isError: true, content: [{ text: expect.stringContaining(said) }] })))
   })
 
   it('enforces browser site consent and never implicitly approves non-SDK MCP servers', async () => {

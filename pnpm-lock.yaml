@@ -560,6 +560,9 @@ importers:
       '@superegotools/github':
         specifier: workspace:*
         version: link:../github
+      '@superegotools/mcp-servers':
+        specifier: workspace:*
+        version: link:../mcp-servers
       '@superegotools/processes':
         specifier: workspace:*
         version: link:../processes

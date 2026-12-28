@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Antigravity threads can use their MCP servers: those their profile names in `mcpServers` or, without a profile, those switched on for such threads. Antigravity asks before using their tools as its mode says. The model button names any it didn't connect to, and a call cut off by a daemon restart says it may have run.
+- A Claude Agent call still waiting for your approval when the daemon restarts says it wasn't started, not that it may have run.
 - A Lead profile of your own that extends Superego's runs on Claude Agent and Antigravity too, as Lead does. Any profile can list the agents it runs on (`agent: ['superego', 'claude-agent']`), and with a profile picked, the model menu offers only their models.
 - Starting at a new cloud VM, a profile keeps the model you picked if it runs on that model's agent, and the model menu offers only what the profile runs on.
 - Changes by intent works beside Claude Agent and Antigravity threads with a Quick model set, names the model it will run, and says so up front when there isn't one.
