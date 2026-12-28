@@ -2,9 +2,8 @@
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 
-const SERVER = fileURLToPath(new URL('./fake-agy.mjs', import.meta.url))
+const SERVER = join(import.meta.dirname, 'fake-agy.mjs')
 
 export type FakeAgy = {
   dir: string

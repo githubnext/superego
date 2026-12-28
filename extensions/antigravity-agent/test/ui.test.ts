@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 // Antigravity Agent's UI half in a window: what Antigravity waits on, a permission at the end of the transcript
 // and answered from there; over the composer, the notice while a thread waits for agy to be signed in; Settings → Agents & Profiles → Antigravity over a real
 // daemon on a fake agy (signed in, signed out with a terminal to sign in, not installed); and agy on first-run setup.
@@ -107,8 +108,6 @@ it('preserves the approval, draft, and visible error when thread.send fails on a
     },
   )
   await ui!.type('.composer textarea', 'Use rg instead')
-  // ui.test.ts runs in node env (for fake.ts), so flush React's ChangeEventPlugin fallback before Enter.
-  await ui!.key('shift')
   await ui!.key('enter')
   await ui!.until(() => Boolean($('.thread .ask .ask__error') && $('.dock .answering__error')), 'the send error')
   expect(answered(machine)).toEqual([])
@@ -135,7 +134,6 @@ it('reports partial failure and avoids duplicate follow-ups when deny fails afte
     },
   )
   await ui!.type('.composer textarea', 'Use rg instead')
-  await ui!.key('shift')
   await ui!.key('enter')
   await ui!.until(() => Boolean($('.thread .ask .ask__error') && $('.dock .answering__error')), 'the partial failure error')
   expect(sentMessages(machine)).toHaveLength(1)

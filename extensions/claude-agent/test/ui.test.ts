@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 // Claude Agent's UI half in a window: over the composer, the notice when a thread's folder has Claude Code settings of
 // its own not allowed; what Claude Code waits on, permissions at the end of the transcript and answered from there; a subagent's steps under its Agent call.
 import { afterEach, expect, it } from 'vitest'
