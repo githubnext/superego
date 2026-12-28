@@ -4,7 +4,7 @@
 // every address back as the machine's, so the agent there sees its own localhost.
 import { createServer, type Server } from 'node:http'
 import { hostname, networkInterfaces } from 'node:os'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { Channels, PAGE_EVENTS, RpcError, RpcPeer, type PageDrive, type PageEvent, type PageInfo } from '@superegotools/protocol'
 import { serveConnection } from '@superegotools/daemon'
 import type { Link } from '@superegotools/client'
@@ -14,9 +14,16 @@ import { createPages, type PageHandle } from '../src/main/pages.ts'
 import type { MachineEntry, WebViewPane } from '../src/shared/bridge.ts'
 import { fakePage } from './fixtures/fake-page.ts'
 
+/** What this computer is called, by the test: its real name unless it says. */
+const called = vi.hoisted(() => ({ name: undefined as string | undefined }))
+vi.mock('node:os', async (original) => {
+  const os = await original<typeof import('node:os')>()
+  return { ...os, hostname: () => called.name ?? os.hostname() }
+})
+
 let server: Server | undefined
 let forwards: Forwards | undefined
-afterEach(() => { server?.close(); forwards?.close() })
+afterEach(() => { server?.close(); forwards?.close(); called.name = undefined })
 
 /** Two ends of an in-memory link. */
 function link() {
@@ -123,7 +130,9 @@ const ownNames = () => {
   return [name, name.endsWith('.local') ? name.slice(0, -6) : `${name}.local`, ...(address ? [address] : [])]
 }
 
-it("never lets another machine's thread reach this computer, however its address is spelt", async () => {
+// Its real name, and each kind a computer has: a bare one, Bonjour's, a router's domain, and one that reads as a site's.
+it.each([undefined, 'Mikkels-MBP', 'Mikkels-MBP.local', 'Mikkels-MBP.localdomain', 'mbp.example.com'])("never lets another machine's thread reach this computer, however its address is spelt (called %s)", async (name) => {
+  called.name = name
   const { pages, opened, heard, drive, kindOf } = setup()
   // The machine's dev server, reached through a forward: the page the agent has.
   server = createServer((_request, response) => response.writeHead(200).end('ok'))
@@ -143,10 +152,13 @@ it("never lets another machine's thread reach this computer, however its address
     expect(new URL(here).port, there).not.toBe('9')
   }
 
-  // This computer's own names and addresses are never the machine's: not used, not opened, not gone to.
+  // This computer's own names and addresses are never the machine's: not used, not opened, not gone to, nor a site to
+  // ask the user about; their yes to its domain, for its other hosts, doesn't reach this computer.
+  await drive({ op: 'allow', thread: 't1', site: 'example.com' })
+  expect(await drive({ op: 'site', thread: 't1', url: 'https://www.example.com/' })).toEqual({ site: 'example.com', allowed: true })
   for (const host of ownNames()) {
     const url = `http://${host}:9/`
-    expect(await drive({ op: 'site', thread: 't1', url }), url).toMatchObject({ allowed: false })
+    expect(await drive({ op: 'site', thread: 't1', url }), url).toEqual({ allowed: false })
     expect(await kindOf(drive({ op: 'send', session: 's1', method: 'Page.navigate', params: { url } })), url).toBe('not_allowed')
     expect(await kindOf(drive({ op: 'attach', session: `o-${host}`, thread: 't1', pane: `p-${host}`, open: { url } })), url).toBe('not_allowed')
   }
@@ -157,10 +169,17 @@ it("never lets another machine's thread reach this computer, however its address
   for (const here of ['http://localhost:9/', 'http://localhost.:9/', 'http://app.localhost:9/', 'http://127.0.0.2:9/', 'http://0.0.0.0:9/', 'http://[::ffff:7f00:1]:9/', 'http://[::]:9/', ...ownNames().map((h) => `http://${h}:9/`)]) {
     expect(handle.mayGo(here), here).toBe(false)
     await new Promise((resolve) => setTimeout(resolve, 5))
-    expect(heard.at(-1), here).toMatchObject({ method: PAGE_EVENTS.blocked })
+    expect(heard.at(-1), here).toMatchObject({ method: PAGE_EVENTS.blocked, params: { what: 'navigation' } })
+    expect(heard.at(-1)!.params, here).not.toHaveProperty('site')
     page.url = here
     expect(await kindOf(drive({ op: 'send', session: 's1', method: 'Accessibility.getFullAXTree', params: {} })), here).toBe('not_allowed')
     page.url = opened[0]!.url
+    // Nor in a frame of the machine's page.
+    page.mainFrame.frames = [{ url: here, frames: [] }]
+    page.handlers['DOM.getDocument'] = () => ({ root: { backendNodeId: 1, nodeName: '#document', frameId: 'main', children: [{ backendNodeId: 2, nodeName: 'IFRAME', frameId: 'framed' }] } })
+    page.handlers['DOM.getContentQuads'] = () => ({ quads: [[0, 0, 100, 0, 100, 100, 0, 100]] })
+    expect(await kindOf(drive({ op: 'send', session: 's1', method: 'Page.captureScreenshot', params: {} })), here).toBe('not_allowed')
+    page.mainFrame.frames = []
   }
   expect(pages.unseen()).toHaveLength(1)
 

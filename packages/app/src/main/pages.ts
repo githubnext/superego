@@ -287,21 +287,21 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
   const uploads = new Map<string, { site: string; files: string; until: number }[]>()
   const fileList = (files: readonly string[]) => [...files].sort().join('\n')
   /**
-   * Whether a page here at `url` is local to `machine` (the thread's): on this computer or its network for this
-   * computer's threads; for another machine's, its own `localhost` (forwarded here) or a network's, but never this
-   * computer itself (its loopback however spelt, its names, its addresses: `Forwards.back`'s rule), which isn't that
-   * machine's.
+   * Whether `url` here is this computer itself (its loopback however spelt, its names, its addresses: `Forwards.back`'s
+   * rule), not `machine`'s, another one: never its agent's to use, whether or not it reads as local or as a site.
    */
-  const localFor = (machine: string, url: string) => localPage(url) && (!addresses || addresses.back(machine, url) !== undefined)
+  const notTheirs = (machine: string, url: string) => addresses !== undefined && addresses.back(machine, url) === undefined
   /**
-   * `localFor` of an address as `machine` says it (`site`'s): its loopback, however spelt, is its own (forwarded here as
-   * it's used); anything else is said alike here and there.
+   * Whether a page here at `url` is local to `machine` (the thread's): on this computer or its network for this
+   * computer's threads; for another machine's, its own `localhost` (forwarded here) or a network's.
    */
-  const localThere = (machine: string, url: string) => localPage(url) && (loopbackOf(URL.parse(url)?.hostname ?? '') !== undefined || localFor(machine, url))
-  /** Why the agent of `machine`'s thread can't use a page here at `url`: this computer's own, not the machine's; else `refusal`'s. */
-  const notLocalTo = (machine: string, url: string) => localPage(url) && !localFor(machine, url)
-    ? new RpcError('not_allowed', `The page is at ${hostOf(url)} on the computer showing it, not on the thread's machine, so the agent can't use it.`, { hint: 'Go to the address on the thread\'s own machine (its localhost) instead.' })
-    : refusal(url, 'The page is')
+  const localFor = (machine: string, url: string) => localPage(url) && !notTheirs(machine, url)
+  /** Why the agent of `machine`'s thread can't use what's here at `url` (`what` it is): this computer's own, not the machine's; else `refusal`'s. */
+  const refusalFor = (machine: string, url: string | undefined, what: string) => url && notTheirs(machine, url)
+    ? new RpcError('not_allowed', `${what} at ${hostOf(url)} on the computer showing it, not on the thread's machine, so the agent can't use it.`, { hint: 'Go to the address on the thread\'s own machine (its localhost) instead.' })
+    : refusal(url, what)
+  /** The site to ask the user about for `url`: none for this computer's own, as their yes wouldn't make it `machine`'s. */
+  const siteToAsk = (machine: string, url: string) => notTheirs(machine, url) ? undefined : siteOf(url)
   /** Whether the user let the agent use the site of `url` in `machine`'s `thread`, or always. */
   const granted = (machine: string, thread: string, url: string) => {
     const site = siteOf(url)
@@ -312,7 +312,7 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
    * allowed; never this computer itself for another machine's (a site allowed or not).
    */
   const allowedIn = (machine: string, thread: string, url: string) =>
-    localFor(machine, url) || (granted(machine, thread, url) && (!addresses || addresses.back(machine, url) !== undefined))
+    !notTheirs(machine, url) && (localPage(url) || granted(machine, thread, url))
 
   /** Hold the page's one DevTools attachment (attaching it if nobody does). */
   function hold(contents: WebContents) {
@@ -412,14 +412,14 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
   const frameOk = (entry: Entry, url: string, parentOk: boolean) => frameAllowed((at) => drivable(entry, at), url, parentOk)
   /** An address as the session may hear it: whole if it's a local page's, else only its origin. */
   const said = (entry: Entry, url: string) => !url || frameOk(entry, url, true) ? url : originOf(url)
-  const notLocal = (url: string, entry?: Entry) => entry ? notLocalTo(entry.pane.machine, url) : refusal(url, 'The page is')
+  const notLocal = (url: string, entry: Entry) => refusalFor(entry.pane.machine, url, 'The page is')
   /**
    * A frame the agent may not use, said by its address; one whose address the page's process doesn't know (another
    * site's, run apart) by the only such frame's, if there's one, so the user can be asked about its site.
    */
-  const notLocalFrame = (url: string | undefined, what: string, entry?: Entry) => {
-    const foreign = entry && !url ? foreignFrames(entry) : []
-    return refusal(url || (foreign.length === 1 ? foreign[0] : undefined), `${what} a frame`)
+  const notLocalFrame = (url: string | undefined, what: string, entry: Entry) => {
+    const foreign = !url ? foreignFrames(entry) : []
+    return refusalFor(entry.pane.machine, url || (foreign.length === 1 ? foreign[0] : undefined), `${what} a frame`)
   }
 
   /**
@@ -579,7 +579,7 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
     if (rule.goes) await rule.goes(call)
     else if (!drivable(entry, here(entry))) throw notLocal(here(entry), entry)
     // A frame run apart: one of a site the agent may use, as the page must be.
-    if (target && !targetOk(entry, target)) throw refusal(target.url || undefined, 'That frame is')
+    if (target && !targetOk(entry, target)) throw refusalFor(entry.pane.machine, target.url || undefined, 'That frame is')
     let pageWorld = false
     if (PAGE_SCRIPT_COMMANDS.has(method)) {
       const world = await checkWorld(session, method, params, frame)
@@ -728,7 +728,7 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
         const { session, entry, params, frame } = call
         const to = session.requests.get(keyIn(frame, String(params?.requestId ?? '')))
         if (!to) throw new RpcError('not_allowed', 'No request of the page\'s by that id (or it was another site\'s).')
-        if (!frameOk(entry, to, true)) throw refusal(to, 'That request went to')
+        if (!frameOk(entry, to, true)) throw refusalFor(entry.pane.machine, to, 'That request went to')
         call.args = { requestId: params?.requestId }
       },
       answer: (_call, result) => capBody(result),
@@ -768,7 +768,7 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
     const page = method === 'Runtime.evaluate' && typeof context === 'number' ? session.contexts.get(keyIn(where, context)) : undefined
     if (page?.page && page.frameId) {
       const frame = (await framesOf(session.page)).get(page.frameId)
-      if (!frame?.ok) throw notLocalFrame(frame?.url, 'That world is in')
+      if (!frame?.ok) throw refusalFor(session.page.pane.machine, frame?.url, 'That world is in a frame')
       if (frame.target !== where) throw new RpcError('not_allowed', 'That world is in another process than the one the command went to.')
       if (!frame.local) {
         throw new RpcError('not_allowed', `Script runs in a page's own world only on pages on this computer or its network, not on ${siteOf(frame.url) ?? hostOf(frame.url)}: there it could read or fill in what the user types into a password field.`, {
@@ -938,7 +938,7 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
   /** Tell the session what the page tried and wasn't let. */
   function blocked(entry: Entry, what: PageBlocked['what'], url: string) {
     if (entry.control.kind !== 'agent') return
-    const site = what === 'navigation' ? siteOf(url) : undefined
+    const site = what === 'navigation' ? siteToAsk(entry.pane.machine, url) : undefined
     entry.control.session.notify({ session: entry.control.session.id, method: PAGE_EVENTS.blocked, params: { what, url: said(entry, url), ...(site ? { site } : {}) } satisfies PageBlocked })
   }
 
@@ -1036,7 +1036,7 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
         const url = open.url !== undefined ? await inward(open.url) : open.path !== undefined ? artifactUrl(machine, open.thread ?? thread, open.path) : 'about:blank'
         const partition: WebViewPartition = open.url === undefined && open.path !== undefined ? 'artifact' : 'browser'
         if (partition === 'browser' && url !== 'about:blank' && !allowedIn(machine, thread, url)) {
-          throw notLocalTo(machine, url)
+          throw refusalFor(machine, url, 'The page is')
         }
         await opener({ machine, thread, pane }, url, partition)
         return pageOf(thread, pane)
@@ -1055,7 +1055,7 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
         if (!/^https?:/i.test(String(asked ?? ''))) throw new RpcError('invalid_params', `Only a web page (http or https) can be captured, not ${String(asked)}.`)
         const url = await inward(String(asked))
         const ok = (at: string) => at === 'about:blank' || allowedIn(machine, thread, at)
-        if (!ok(url)) throw notLocalTo(machine, url)
+        if (!ok(url)) throw refusalFor(machine, url, 'The page is')
         const { contents, close } = capturer(machine, { width, height }, ok)
         try {
           // A page first: DevTools' emulation, asked of a view that has never loaded one, never answers.
@@ -1072,9 +1072,9 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
             new Promise((resolve) => setTimeout(resolve, Math.max(0, until - Date.now()))),
           ])
           const at = addressOf(contents.getURL(), (contents.mainFrame as unknown as FrameLike | null)?.origin)
-          if (!ok(at)) throw notLocalTo(machine, at)
+          if (!ok(at)) throw refusalFor(machine, at, 'The page is')
           const foreign = foreignIn(contents, ok)
-          if (foreign.length) throw refusal(foreign[0], 'The page shows a frame')
+          if (foreign.length) throw refusalFor(machine, foreign[0], 'The page shows a frame')
           const { data } = await cdp('Page.captureScreenshot', { format: 'png' }) as { data: string }
           return { data, mimeType: 'image/png', width: Math.round(width * scale), height: Math.round(height * scale), url: at }
         } finally {
@@ -1172,7 +1172,7 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
             const entry = session.page
             const shown = entry.dialog()
             if (!shown) throw new RpcError('no_dialog', 'No dialog is open on the page.')
-            if (!frameOk(entry, shown.url, true)) throw refusal(shown.url, 'That dialog is from a frame')
+            if (!frameOk(entry, shown.url, true)) throw refusalFor(machine, shown.url, 'That dialog is from a frame')
             if (drive.dialog !== undefined && drive.dialog !== shown.dialog.id) throw new RpcError('no_dialog', 'That dialog was answered already.')
             entry.answerDialog(shown.dialog.id, { accept: drive.accept === true, ...(typeof drive.value === 'string' ? { value: drive.value } : {}) })
             return null
@@ -1182,10 +1182,12 @@ export function createPages({ platform = process.platform, revealMs = REVEAL_MS,
             return null
           }
           case 'site': {
-            const site = siteOf(String(drive.url ?? ''))
-            // The machine's own address: its `localhost` is its own.
             const url = String(drive.url ?? '')
-            return { ...(site ? { site } : {}), allowed: localThere(machine, url) || granted(machine, drive.thread, url) } satisfies PageSite
+            const site = siteToAsk(machine, url)
+            // As the machine says it: its loopback, however spelt, is its own (forwarded here as it's used); anything
+            // else is said alike here and there.
+            const itsLoopback = localPage(url) && loopbackOf(URL.parse(url)?.hostname ?? '') !== undefined
+            return { ...(site ? { site } : {}), allowed: itsLoopback || allowedIn(machine, drive.thread, url) } satisfies PageSite
           }
           case 'allow': {
             // The user's answer to the daemon's ask (the thread's question), for that thread alone: a daemon's word
