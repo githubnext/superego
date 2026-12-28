@@ -1,7 +1,7 @@
 // The user's own Antigravity CLI, as an Antigravity thread runs it: their installed `agy` (never one Superego ships),
 // signed in with its own `agy acp --login`. Superego never reads, keeps or passes on a Google credential: whether it's
 // signed in is whether `agy models` can list the plan's models.
-import { execFile } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { access, constants } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
@@ -40,11 +40,84 @@ export async function findAgy(given?: string, loginEnv?: () => Promise<LoginEnv>
 
 /** How long a look at `agy` may take: `agy models` asks Google. */
 const CHECK_MS = 20_000
+/** Grace before escalating a cancelled or timed-out `agy` check subprocess from SIGTERM to SIGKILL. */
+const KILL_MS = 2_000
 
 /** What `file` prints, run with `args` in `env` (stdout, stderr), or why it failed. */
-function run(file: string, args: string[], env: Record<string, string>, timeout: number): Promise<{ stdout: string; stderr: string; error?: Error }> {
+function run(file: string, args: string[], env: Record<string, string>, timeout: number, signal?: AbortSignal, killMs = KILL_MS): Promise<{ stdout: string; stderr: string; error?: Error }> {
+  if (signal?.aborted) return Promise.resolve({ stdout: '', stderr: '', error: new Error('Aborted') })
   return new Promise((done) => {
-    execFile(file, args, { timeout, env }, (error, stdout, stderr) => done({ stdout: String(stdout ?? ''), stderr: String(stderr ?? ''), ...(error ? { error } : {}) }))
+    const detached = process.platform !== 'win32'
+    const child = spawn(file, args, { env, detached, stdio: ['ignore', 'pipe', 'pipe'] })
+    const out: Buffer[] = []
+    const err: Buffer[] = []
+    child.stdout?.on('data', (chunk: Buffer) => out.push(chunk))
+    child.stderr?.on('data', (chunk: Buffer) => err.push(chunk))
+
+    let settled = false
+    let timedOut = false
+    let aborted = false
+    let killTimer: ReturnType<typeof setTimeout> | undefined
+    let timeoutTimer: ReturnType<typeof setTimeout> | undefined
+
+    const send = (sig: NodeJS.Signals) => {
+      if (settled) return
+      if (detached && child.pid) {
+        try {
+          process.kill(-child.pid, sig)
+          return
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'ESRCH') return
+        }
+      }
+      child.kill(sig)
+    }
+    const escalate = () => {
+      if (settled || killTimer) return
+      killTimer = setTimeout(() => send('SIGKILL'), killMs)
+      killTimer.unref?.()
+    }
+    const finish = (error?: Error) => {
+      if (settled) return
+      settled = true
+      if (timeoutTimer) clearTimeout(timeoutTimer)
+      if (killTimer) clearTimeout(killTimer)
+      signal?.removeEventListener('abort', onAbort)
+      done({
+        stdout: Buffer.concat(out).toString('utf8'),
+        stderr: Buffer.concat(err).toString('utf8'),
+        ...(error ? { error } : {}),
+      })
+    }
+    const onAbort = () => {
+      aborted = true
+      send('SIGTERM')
+      escalate()
+    }
+
+    // Manage timeout and process-group teardown ourselves: `execFile`'s built-in timeout only invokes its callback
+    // after stdio closes, so a child (or grandchild) ignoring SIGTERM would hang before escalating to SIGKILL.
+    timeoutTimer = setTimeout(() => {
+      if (settled) return
+      timedOut = true
+      send('SIGTERM')
+      escalate()
+    }, timeout)
+    timeoutTimer.unref?.()
+    signal?.addEventListener('abort', onAbort, { once: true })
+
+    child.once('error', (error) => finish(error))
+    child.once('close', (code, sig) => {
+      if (timedOut) {
+        finish(Object.assign(new Error(`Command timed out: ${file} ${args.join(' ')}`), { killed: true }))
+      } else if (aborted) {
+        finish(Object.assign(new Error('Aborted'), { killed: true }))
+      } else if (code !== 0 || sig) {
+        finish(new Error(sig ? `Killed by ${sig}` : `Exited with code ${code}`))
+      } else {
+        finish()
+      }
+    })
   })
 }
 
@@ -55,8 +128,8 @@ export const signedOutSaid = (text: string) => /please sign in|not signed in|not
  * `agy` on this machine as a thread would run it: its version (`agy --version`), and whether it's signed in, with the
  * plan's models, as `agy models` lists them. Signed out, the models it last offered (`FALLBACK_MODELS`).
  */
-export async function checkAgy(file: string, env: Record<string, string> = agyEnv(), timeout = CHECK_MS): Promise<Omit<AgyInstalled, 'installed' | 'path'>> {
-  const [version, models] = await Promise.all([run(file, ['--version'], env, timeout), run(file, ['models'], env, timeout)])
+export async function checkAgy(file: string, env: Record<string, string> = agyEnv(), timeout = CHECK_MS, signal?: AbortSignal, killMs = KILL_MS): Promise<Omit<AgyInstalled, 'installed' | 'path'>> {
+  const [version, models] = await Promise.all([run(file, ['--version'], env, timeout, signal, killMs), run(file, ['models'], env, timeout, signal, killMs)])
   const number = /\d+\.\d+\.\d+\S*/.exec(version.stdout)?.[0]
   const said = `${models.stdout}\n${models.stderr}`
   const listed = parseModelsOutput(models.stdout)

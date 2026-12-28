@@ -29,6 +29,7 @@ const MODELS = [
 ]
 
 const [command, ...rest] = process.argv.slice(2)
+const VALID_MODES = new Set(['default', 'accept-edits', 'auto', 'plan'])
 log({ argv: [command, ...rest] })
 if (command === '--version') { console.log('1.5.25'); process.exit(0) }
 if (command === 'models') {
@@ -261,7 +262,7 @@ async function prompt(sessionId, blocks) {
           const answer = await ask('session/request_permission', {
             sessionId,
             toolCall: { sessionUpdate: 'tool_call', ...call, status: 'pending' },
-            options: [
+            options: step.permissionOptions ?? [
               { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
               { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
             ],
@@ -446,6 +447,9 @@ async function handle(message) {
       if (existsSync(join(dir, 'hang-set-config'))) return
       const config = loaded.get(params.sessionId)
       if (!config) return error({ code: -32602, message: 'No such session' })
+      if (params.configId === 'mode' && !VALID_MODES.has(params.value)) {
+        return error({ code: -32602, message: `Unsupported mode ${params.value}` })
+      }
       config[params.configId] = params.value
       update(params.sessionId, { sessionUpdate: 'config_option_update', configOptions: configOptions(config) })
       return reply({ configOptions: configOptions(config) })

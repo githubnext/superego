@@ -35,8 +35,11 @@ export const PROFILE_NAME = 'antigravity'
 /** A profile's choices for its Antigravity threads (`AntigravityAgentOptions`), its key in profiles. */
 export const PROFILE_KEY = 'antigravityAgent'
 
-/** Antigravity's modes (its `mode` config option), as `agy acp` offers them. */
-export const MODES = ['default', 'accept-edits', 'auto', 'plan'] as const
+/** Antigravity's ACP `mode` config option values, as `agy acp` offers them. */
+export const ACP_SESSION_MODES = ['default', 'accept-edits', 'auto', 'plan'] as const
+export type AcpSessionMode = (typeof ACP_SESSION_MODES)[number]
+/** Modes a profile or Settings may pick; `bypass-permissions` keeps ACP in `default` and answers permission requests with `allow_once`. */
+export const MODES = [...ACP_SESSION_MODES, 'bypass-permissions'] as const
 export type Mode = (typeof MODES)[number]
 /** The modes Settings offers as the machine's default, each as said there; `auto` unless the user picks another. */
 export const DEFAULT_MODES = [
@@ -44,6 +47,7 @@ export const DEFAULT_MODES = [
   { value: 'accept-edits', label: 'Accept edits', description: 'Edits files in the folder without asking; asks before commands.' },
   { value: 'auto', label: 'Auto', description: 'Makes edits and runs safe commands; asks before irreversible actions.' },
   { value: 'plan', label: 'Plan first', description: 'Plans carefully before doing anything.' },
+  { value: 'bypass-permissions', label: 'Allow all', description: 'Runs tools, edits, and commands without asking.' },
 ] as const satisfies readonly { value: Mode; label: string; description: string }[]
 
 /** Antigravity's thinking levels (its `thought_level` config option, and the suffixes `agy models` lists). */

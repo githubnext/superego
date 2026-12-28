@@ -808,4 +808,65 @@ describe('Antigravity Agent shared host tools e2e (fake-agy ACP/stdio)', () => {
     })
     expect(formatToolSignature(tool)).toBe('(images: [{ path?, url?, caption?, alt? }], layout?: "single"|"grid"|"carousel", title?)')
   })
+
+  it('auto-allows allow_once in bypass-permissions and prompts on allow_always-only for both Allow and Deny', async () => {
+    const { daemon, cwd, report } = await setup({ profile: profileOf({ antigravityAgent: { mode: 'bypass-permissions' } }) })
+    const thread = await daemon.thread(undefined, { cwd })
+    const waiting = await daemon.watch<Approval[]>(AGY_WAITING, { scope: thread.id })
+
+    const alwaysOnly = [
+      { optionId: 'always', name: 'Always allow', kind: 'allow_always' },
+      { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
+    ]
+    const steps = [
+      {
+        id: 'bypass_once',
+        name: 'pane_open',
+        acpName: 'mcp_superego_pane_open',
+        requirePermission: true,
+        arguments: { kind: 'editor', params: { path: 'auto.txt' } },
+      },
+      {
+        id: 'always_only_allow',
+        name: 'pane_open',
+        acpName: 'mcp_superego_pane_open',
+        requirePermission: true,
+        permissionOptions: alwaysOnly,
+        arguments: { kind: 'editor', params: { path: 'allowed.txt' } },
+      },
+      {
+        id: 'always_only_deny',
+        name: 'pane_open',
+        acpName: 'mcp_superego_pane_open',
+        requirePermission: true,
+        permissionOptions: alwaysOnly,
+        arguments: { kind: 'editor', params: { path: 'blocked.txt' } },
+      },
+    ]
+
+    await daemon.call('thread.send', { thread: thread.id, text: `McpSteps ${JSON.stringify(steps)}` })
+
+    // bypass_once auto-allowed; first prompt is always_only_allow, and choosing Allow executes it rather than cancelling.
+    const [allowPrompt] = await waiting.until((list) => list.some((a) => a.id === 'always_only_allow'), 'always-only allow prompt')
+    expect(allowPrompt!.id).toBe('always_only_allow')
+    await daemon.dispatch(AGY_ANSWER, { id: allowPrompt!.id, choice: 'allow' })
+
+    // Second prompt is always_only_deny, and choosing Deny skips execution.
+    const [denyPrompt] = await waiting.until((list) => list.some((a) => a.id === 'always_only_deny'), 'always-only deny prompt')
+    expect(denyPrompt!.id).toBe('always_only_deny')
+    await daemon.dispatch(AGY_ANSWER, { id: denyPrompt!.id, choice: 'deny' })
+
+    await daemon.idle(thread.id)
+
+    const rep = report()
+    expect(rep.results.find((r) => r.id === 'bypass_once')?.result?.isError).toBeFalsy()
+    expect(rep.results.find((r) => r.id === 'always_only_allow')?.result?.isError).toBeFalsy()
+    expect(rep.results.find((r) => r.id === 'always_only_deny')?.denied).toBe(true)
+
+    const info = (await daemon.call<ThreadInfo[]>('thread.list')).find((t) => t.id === thread.id)!
+    const paths = (info.panes ?? []).map((p) => (p.params as { path?: string } | undefined)?.path)
+    expect(paths).toContain('auto.txt')
+    expect(paths).toContain('allowed.txt')
+    expect(paths).not.toContain('blocked.txt')
+  })
 })
