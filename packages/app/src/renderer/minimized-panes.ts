@@ -7,7 +7,7 @@ import type { ThreadInfo } from '@superegotools/protocol'
 import type { WebViewPane } from '../shared/bridge.ts'
 import { createStore } from './local-state.ts'
 
-/** `asked`: the thread's `paneAsked` as it was minimized. */
+/** `asked`: the thread's `paneAsked` as last seen since it was minimized. */
 type Minimized = WebViewPane & { asked: number | undefined }
 type Threads = Readonly<Record<string, readonly ThreadInfo[] | undefined>>
 
@@ -34,7 +34,10 @@ export function settleMinimized(threads: Threads, open: (pane: WebViewPane) => b
   lists = threads
   for (const held of store.get()) {
     const thread = threadOf(held)
-    if (open(held) === false || (thread && thread.paneAsked !== held.asked && thread.pane === held.pane)) setMinimized(held, false)
+    const asked = thread && thread.paneAsked !== held.asked
+    if (open(held) === false || (asked && thread.pane === held.pane)) setMinimized(held, false)
+    // Another pane was: answered, or a window's own focus here later would pass for it.
+    else if (asked) held.asked = thread.paneAsked
   }
 }
 

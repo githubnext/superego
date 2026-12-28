@@ -20,7 +20,7 @@
 //
 // The pane takes the focus as other panes do (⌃Tab, a click on its tab or bar), and keeps it: Return passes it into the
 // page, as a click into the page does. The window's shortcuts (⌃Tab, ⌘W) still work from inside it, and take it out.
-import { createContext, useContext, useEffect, useImperativeHandle, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent, type Ref } from 'react'
+import { createContext, useCallback, useContext, useEffect, useImperativeHandle, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent, type Ref } from 'react'
 import { Button } from '@superegotools/ui'
 import { CONTROLS_CSS, CONTROLS_HTML, CONTROLS_ROOM, controlAt, sizeControls, type DrivingControl, type DrivingControlsLook } from '../shared/driving-controls.ts'
 import { watchTheme } from './appearance.ts'
@@ -254,6 +254,16 @@ function NativeWebView({ src, partition, revision, onEvent, onOpenWindow, onWait
   const [driven, setDriven] = useState(false)
   const controls = useRef<HTMLDivElement>(null)
   const controlFocused = useRef<DrivingControl>(undefined)
+  // Taken away with the keyboard in them, no blur is heard: the pane has it then, once React is done, unless it went
+  // elsewhere or the pane goes too.
+  const controlsRef = useCallback((el: HTMLDivElement) => {
+    controls.current = el
+    return () => {
+      controls.current = null
+      controlFocused.current = undefined
+      if (el.contains(document.activeElement)) queueMicrotask(() => { if (document.activeElement === document.body) host.current?.focus({ preventScroll: true }) })
+    }
+  }, [])
   const stopAgent = useRef(drivingControls?.onStop)
   stopAgent.current = drivingControls?.onStop
   const press = (control: DrivingControl | undefined) => {
@@ -384,7 +394,7 @@ function NativeWebView({ src, partition, revision, onEvent, onOpenWindow, onWait
       {driven && drivingControls && !elsewhere && (
         <>
           <style href="driving-controls" precedence="default">{CONTROLS_CSS}</style>
-          <div ref={controls} className="driving-controls web-view__controls" role="group" aria-label="Agent’s use of the page"
+          <div ref={controlsRef} className="driving-controls web-view__controls" role="group" aria-label="Agent’s use of the page"
             dangerouslySetInnerHTML={{ __html: CONTROLS_HTML }}
             onClick={(event) => {
               const control = controlAt(event.target)

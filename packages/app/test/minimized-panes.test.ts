@@ -61,6 +61,19 @@ describe('a pane minimized', () => {
     await ui.until(() => !isMinimized(at('c')), 'forgotten')
   })
 
+  it('stays so as another window goes to it after a command brought another pane forward, until one brings it', async () => {
+    const { ui, change, at } = await open()
+    minimizePane(at('b'))
+    await ui.until(() => columns().join() === 'thread,a,c', 'out of the row')
+    change({ pane: 'a', paneAsked: 1 })
+    await ui.settle()
+    change({ pane: 'b' })
+    await ui.settle()
+    expect(isMinimized(at('b'))).toBe(true)
+    change({ paneAsked: 2 })
+    await ui.until(() => columns().includes('b'), 'back in the row')
+  })
+
   it('works in a narrow window', async () => {
     const { ui, at } = await open(true)
     minimizePane(at('b'))
