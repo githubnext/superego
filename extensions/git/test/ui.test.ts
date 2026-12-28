@@ -17,14 +17,14 @@ const changesOf = (files: ChangedFile[]): Changes => ({
   additions: files.reduce((n, f) => n + f.additions, 0), deletions: files.reduce((n, f) => n + f.deletions, 0),
 })
 
-async function changes(files: ChangedFile[]) {
-  const machine = fakeMachine({ threads: [testThread({ id: 't1' })], extensions: ['git'], methods: {
-    [DIFF]: () => changesOf(files),
+async function changes(files: ChangedFile[], more: { untracked?: string[]; generated?: string[] } = {}) {
+  const machine = fakeMachine({ threads: [testThread({ id: 't1' })], extensions: [{ name: 'git', version: '2.6.0' }], methods: {
+    [DIFF]: () => ({ ...changesOf(files), ...more }),
     [PATCHES]: (params) => ({ patches: (params as { files: { path: string }[] }).files.map((f) => ({ patch: `@@ -1 +1 @@\n-${f.path}\n+${f.path}!` })) }),
   } })
   ui = await mountUi({ extensions: [git], machines: [machine] })
   const pane = await ui.render({ pane: { kind: CHANGES }, thread: 't1' })
-  await ui.until(() => pane.container.querySelectorAll('.diffs-file').length === files.length, 'a row for each file', 20_000)
+  await ui.until(() => pane.container.querySelectorAll('.diffs-file').length === files.length + (more.untracked?.length ?? 0), 'a row for each file', 20_000)
   return pane
 }
 const rows = () => [...document.querySelectorAll<HTMLElement>('.diffs-file')]
@@ -39,6 +39,18 @@ it('sizes the changes by their core files, and lists source first, then docs and
     ['src/fix.ts', true, ''], ['README.md', true, ''],
     ['src/a.test.ts', false, 'Test · Show diff'], ['pnpm-lock.yaml', false, 'Lockfile · Show diff'], ['dist/app.js', false, 'Generated · Show diff'],
   ])
+})
+
+it("lists files git doesn't track yet among the rest, after those it does, counted apart", async () => {
+  const pane = await changes([file('README.md', 1, 0), file('src/fix.ts', 3, 1)], { untracked: ['NOTES.md', 'src/api.ts', 'src/new.test.ts', 'src/new.ts'], generated: ['src/api.ts'] })
+  expect(rows()).toEqual([
+    ['src/fix.ts', true, ''], ['src/new.ts', true, ''], ['README.md', true, ''], ['NOTES.md', true, ''],
+    ['src/new.test.ts', false, 'Test · Show diff'], ['src/api.ts', false, 'Generated · Show diff'],
+  ])
+  // Not counted before they're read: no +0 −0.
+  const stats = [...document.querySelectorAll('.diffs-file')].map((r) => r.querySelector('.diffs-file__stat')?.textContent ?? '')
+  expect(stats).toEqual(['+3 −1', '', '+1 −0', '', '', ''])
+  expect(pane.find('.pane-header__note')!.textContent).toBe('2 files · +4 −1 · 4 untracked')
 })
 
 it("lists a unified diff's files in the same order in the kit's Diff", async () => {

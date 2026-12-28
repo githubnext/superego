@@ -14,15 +14,16 @@ export type FileChange = 'added' | 'removed' | 'modified' | 'renamed' | 'copied'
 /**
  * A changed file as listed, before its patch is fetched: its path (and `previous`, before a rename, when the list knows
  * it), how it changed, the lines it adds and removes, and whether the repository marks it generated
- * (`linguist-generated`).
+ * (`linguist-generated`). `uncounted`: its lines weren't counted as it was listed (that takes reading it); its patch says.
  */
-export type DiffEntry = { path: string; previous?: string; change: FileChange; additions: number; deletions: number; generated?: boolean }
+export type DiffEntry = { path: string; previous?: string; change: FileChange; additions: number; deletions: number; generated?: boolean; uncounted?: boolean }
 
 /**
  * A file's patch: its hunks only (from its first `@@`), without git's head. None when there's none to show (a binary
- * file, a rename without changes), or when it's too large to send (`tooLarge`). `previous`: its path before a rename.
+ * file, a rename without changes; `note` says which, where it's known), or when it's too large to send (`tooLarge`).
+ * `previous`: its path before a rename. `additions`: the lines an `uncounted` file adds.
  */
-export type DiffPatch = { patch?: string; previous?: string; tooLarge?: boolean }
+export type DiffPatch = { patch?: string; previous?: string; tooLarge?: boolean; note?: string; additions?: number }
 
 /** A file's patch as fetched, or why it couldn't be; `open`: shown or folded by the user (else as `folded` says). */
 export type FileState = { patch?: DiffPatch; stale?: boolean; loading?: boolean; error?: string; open?: boolean; version: number }
@@ -213,8 +214,15 @@ export class DiffFiles<F extends DiffEntry = DiffEntry> {
     this.states[index] = { ...was, ...next, version: was.version + 1 }
     this.emit({ kind: 'file', index })
   }
+  /** The lines a file adds and removes; undefined while nobody has counted them (`uncounted`, its patch not here). */
+  counts(index: number): Pick<DiffEntry, 'additions' | 'deletions'> | undefined {
+    const file = this.files[index]
+    if (!file?.uncounted) return file
+    const additions = this.state(index).patch?.additions
+    return additions === undefined ? undefined : { additions, deletions: 0 }
+  }
   /** Why a file's diff is folded until asked for (none: it shows). */
-  why(index: number) { const file = this.files[index]; return file && this.fold(file) }
+  why(index: number) { const file = this.files[index]; return file && this.fold({ ...file, ...this.counts(index) }) }
   /** Whether a file's diff shows: as the user left it, else unless it's folded until asked for. */
   open(index: number) { return this.state(index).open ?? !this.why(index) }
 
@@ -295,7 +303,7 @@ export class DiffFiles<F extends DiffEntry = DiffEntry> {
   }
 }
 
-const samePatch = (a: DiffPatch, b: DiffPatch) => a.patch === b.patch && a.previous === b.previous && a.tooLarge === b.tooLarge
+const samePatch = (a: DiffPatch, b: DiffPatch) => a.patch === b.patch && a.previous === b.previous && a.tooLarge === b.tooLarge && a.note === b.note && a.additions === b.additions
 
 /** A unified diff's text (`git diff`'s), split into its files: each listed, and its patch. */
 export function splitDiff(diff: string): { files: DiffEntry[]; patches: DiffPatch[] } {

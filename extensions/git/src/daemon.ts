@@ -1,14 +1,16 @@
 // git, daemon half: what changed in a thread's folder, by git, for the Changes pane. The files changed are listed whole
 // (`git diff --raw --numstat`: how each changed and its counts, no patch), with what .gitattributes marks generated; a
-// file's patch only as the pane scrolls to it (`git diff -- <path>`, a few files at a time); the whole diff only to
-// group it by intent (`git.intents`, By intent in the pane, when the user asks). And what `@changes:<base>` names, for
-// the agent (which changes, and how to read them).
+// file's patch only as the pane scrolls to it (`git diff -- <path>`, a few files at a time; the file itself, when git
+// doesn't track it yet: untracked.ts); the whole diff, only of what git tracks, only to group it by intent
+// (`git.intents`, By intent in the pane, when the user asks). And what `@changes:<base>` names, for the agent (which
+// changes, and how to read them).
 import { arr, bool, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
 import { defineDaemonExtension, intentGrouper } from '@superegotools/daemon'
 import { RpcError, type IntentsAnswer } from '@superegotools/protocol'
 import { gitIn, type Git } from './run.ts'
+import { NOT_UNTRACKED, untrackedIn, untrackedPatch } from './untracked.ts'
 import {
-  about, BASES, BASES_OF, DIFF, INTENTS, MAX_INTENTS_DIFF, MAX_PATCH, MENTION, PATCHES, type Base, type BaseChoice, type ChangedFile, type Changes, type FilePatch, type Patches,
+  about, BASES, BASES_OF, DIFF, INTENTS, MAX_INTENTS_DIFF, MAX_PATCH, MENTION, PATCHES, type AskedFile, type Base, type BaseChoice, type ChangedFile, type Changes, type FilePatch, type Patches,
 } from './shared.ts'
 
 /** How many files' patches are read at once. */
@@ -57,22 +59,26 @@ export async function changesIn(cwd: string, asked?: Base): Promise<Changes> {
   if (!found) return { repo: false }
   const { base, ref } = found.offered.find((o) => o.base === asked) ?? found.fallback
   const bases = found.offered.map(({ ref: _ref, ...choice }): BaseChoice => choice)
-  const [listed, untracked] = await Promise.all([
+  const [listed, others] = await Promise.all([
     git(['diff', ...(base === 'staged' ? ['--cached'] : []), '-z', '-M', '--raw', '--numstat', '--no-color', '--no-ext-diff', ref]),
-    base === 'staged' ? [] : git(['ls-files', '-z', '--others', '--exclude-standard']).then((out) => out.split('\0').filter(Boolean)),
+    base === 'staged' ? [] : untrackedIn(git),
   ])
   const files = readListing(listed)
-  if (files.length) {
-    const generated = await git(['check-attr', '-z', '--stdin', 'linguist-generated'], files.map((f) => f.path).join('\0') + '\0').then(readGenerated, (error: unknown) => {
+  // One taken out of the index (`git rm --cached`) is removed, as git's diff has it: one row for a path.
+  const tracked = new Set(files.map((f) => f.path))
+  const untracked = others.filter((path) => !tracked.has(path))
+  let marked = new Set<string>()
+  if (files.length || untracked.length) {
+    marked = await git(['check-attr', '-z', '--stdin', 'linguist-generated'], [...tracked, ...untracked].join('\0') + '\0').then(readGenerated, (error: unknown) => {
       // The files are listed all the same, none of them marked generated.
       console.error('git: reading which files are generated failed:', error)
       return new Set<string>()
     })
-    for (const file of files) if (generated.has(file.path)) file.generated = true
+    for (const file of files) if (marked.has(file.path)) file.generated = true
   }
   const additions = files.reduce((sum, f) => sum + f.additions, 0)
   const deletions = files.reduce((sum, f) => sum + f.deletions, 0)
-  return { repo: true, base, ref, files, additions, deletions, untracked, bases }
+  return { repo: true, base, ref, files, additions, deletions, untracked, generated: untracked.filter((path) => marked.has(path)), bases }
 }
 
 /**
@@ -156,9 +162,13 @@ export async function wholeDiffIn(cwd: string, asked?: Base): Promise<string> {
 }
 
 /** The patches of `files` of the changes from `base` against `ref`: each file's hunks, a few files read at once. */
-export async function patchesIn(cwd: string, base: Base, ref: string, files: { path: string; previous?: string }[]): Promise<Patches> {
+export async function patchesIn(cwd: string, base: Base, ref: string, files: AskedFile[]): Promise<Patches> {
   const git = gitIn(cwd)
-  const one = async ({ path, previous }: { path: string; previous?: string }): Promise<FilePatch> => {
+  // What's asked for as untracked, only where git says it is, now: never an ignored file, or one outside the repository.
+  const asked = base === 'staged' ? [] : files.flatMap((f) => f.untracked ? [f.path] : [])
+  const untracked = new Set(asked.length ? await untrackedIn(git, asked) : [])
+  const one = async ({ path, previous, untracked: isNew }: AskedFile): Promise<FilePatch> => {
+    if (isNew) return untracked.has(path) ? untrackedPatch(cwd, path) : { note: NOT_UNTRACKED }
     const was = previous && previous !== path ? { previous } : {}
     let out: string
     try {
@@ -227,7 +237,7 @@ export default defineDaemonExtension({
     })
     superego.method(PATCHES, async ({ thread, base, ref, files }) => patchesIn((await superego.threads.get(thread)).cwd, base, ref, files), {
       // `ref` is a commit (or the empty tree), by its id: never an option or a range.
-      params: obj({ thread: str(), base: oneOf(BASES), ref: str({ pattern: '^[0-9a-f]{40,64}$' }), files: arr(obj({ path: str({ minLength: 1 }), previous: opt(str({ minLength: 1 })) }), { maxItems: 50 }) }),
+      params: obj({ thread: str(), base: oneOf(BASES), ref: str({ pattern: '^[0-9a-f]{40,64}$' }), files: arr(obj({ path: str({ minLength: 1 }), previous: opt(str({ minLength: 1 })), untracked: opt(bool()) }), { maxItems: 50 }) }),
     })
     superego.method(BASES_OF, async ({ thread }): Promise<BaseChoice[]> => {
       const found = await offeredIn(gitIn((await superego.threads.get(thread)).cwd))

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Changes in a window over a real daemon and a real repository: the files listed with their counts, a patch fetched
-// only for the files shown (a lockfile folded until asked for), Open from a file's row and the files git doesn't track
-// yet, and the list looked at afresh as the thread moves on, keeping each file's place. Its header's @ puts the changes
+// only for the files shown (a lockfile folded until asked for), a file git doesn't track yet among them, Open from their
+// rows, and the list looked at afresh as the thread moves on, keeping each file's place. Its header's @ puts the changes
 // it shows in the composer, by their base (`@changes:staged`).
 import { execFileSync } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -37,13 +37,19 @@ it("lists a folder's changes, fetches the patches of the files shown, opens a fi
 
   ui = await mountUi({ extensions: [gitUi], machines: [daemon] })
   const pane = await ui.render({ pane: { kind: 'diff', id: 'changes' }, thread: thread.id })
-  await ui.until(() => $$('.diffs-file').length === 2, 'a row for each file', 20_000)
+  await ui.until(() => $$('.diffs-file').length === 3, 'a row for each file', 20_000)
   expect(pane.text()).toContain('Uncommitted')
-  expect(pane.text()).toContain('2 files · 1 new')
+  expect(pane.text()).toContain('2 files · +2 −1 · 1 untracked')
   expect(row('src/app.ts')!.textContent).toContain('+2 −1')
   // Only the file shown is fetched; the lockfile, listed after it, is folded until asked for.
   await ui.until(() => ui!.calls.some((c) => c.method === PATCHES), 'the shown file fetched')
-  expect(ui.calls.filter((c) => c.method === PATCHES).map((c) => c.params.files)).toEqual([[{ path: 'src/app.ts' }, { path: 'pnpm-lock.yaml' }]])
+  expect(ui.calls.filter((c) => c.method === PATCHES).map((c) => c.params.files)).toEqual([[{ path: 'src/app.ts' }, { path: 'notes.md', untracked: true }, { path: 'pnpm-lock.yaml' }]])
+  // The one git doesn't track yet: a row like the rest, after the source, counted once it's read.
+  await ui.until(() => row('notes.md')?.textContent?.includes('+1 −0') ?? false, 'the untracked file read', 20_000)
+  expect(row('notes.md')!.querySelector('.git-untracked-badge')!.textContent).toBe('Untracked')
+  expect(row('src/app.ts')!.querySelector('.git-untracked-badge')).toBeNull()
+  await ui.until(() => $$('diffs-container').some((d) => d.shadowRoot?.textContent?.includes('new')), 'its text drawn')
+  expect($('.git-untracked')).toBeNull()
   const lock = row('pnpm-lock.yaml')!
   expect(lock.textContent).toContain('Lockfile · Show diff')
   expect(lock.hasAttribute('data-open')).toBe(false)
@@ -51,11 +57,11 @@ it("lists a folder's changes, fetches the patches of the files shown, opens a fi
   lock.querySelector<HTMLButtonElement>('.diffs-file__show')!.click()
   await ui.until(() => row('pnpm-lock.yaml')?.hasAttribute('data-open') ?? false, 'the lockfile shown')
 
-  // Open, from a file's row and from the files not tracked yet: beside the thread.
+  // Open, from a file's row, tracked or not: beside the thread.
   const panes = async () => ((await daemon!.call<ThreadInfo[]>('thread.list')).find((t) => t.id === thread.id)!.panes ?? []) as Pane[]
   row('src/app.ts')!.querySelector<HTMLButtonElement>('.git-open')!.click()
   await ui.until(async () => (await panes()).some((p) => p.kind === 'editor' && (p.params as { path?: string })?.path === 'src/app.ts'), 'src/app.ts opened')
-  $$('.git-untracked__file').find((b) => b.textContent === 'notes.md')!.click()
+  row('notes.md')!.querySelector<HTMLButtonElement>('.git-open')!.click()
   await ui.until(async () => (await panes()).some((p) => (p.params as { path?: string })?.path === 'notes.md'), 'notes.md opened')
 
   // Committed meanwhile, and refreshed: the list looked at afresh, the file kept in its place, the lockfile still shown.
@@ -86,7 +92,7 @@ it("puts the changes the pane shows in the composer from its header's @, by thei
   await ui.until(() => box().value === 'Review @changes:staged ', 'the mention put in')
 })
 
-it("says why a button in the pane failed: a file it couldn't open", async () => {
+it("from a machine whose git can't read untracked files, names them under the diffs; says why one couldn't be opened", async () => {
   const changes = { repo: true, base: 'uncommitted', ref: 'abc', files: [], additions: 0, deletions: 0, untracked: ['notes.md'], bases: [{ base: 'uncommitted' }] }
   const machine = fakeMachine({ methods: { [DIFF]: () => changes, 'pane.open': () => { throw new Error('The thread is archived.') } } as never })
   ui = await mountUi({ extensions: [gitUi], machines: [machine] })

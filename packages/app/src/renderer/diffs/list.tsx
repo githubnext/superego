@@ -224,7 +224,7 @@ export default function DiffList<F extends DiffEntry, A>({ files, more, onMore, 
       const state = files.state(index)
       if (state.error) return { problem: `${path}'s diff didn't load: ${state.error}` }
       if (state.loading || !state.patch) return undefined
-      return state.patch.patch ? { patch: state.patch.patch } : { problem: state.patch.tooLarge ? `${path}'s diff is too large to show here.` : `${path} has no changes to its text to show (binary, or renamed only).` }
+      return state.patch.patch ? { patch: state.patch.patch } : { problem: state.patch.note ? `${path}'s diff can't be shown: ${state.patch.note}.` : state.patch.tooLarge ? `${path}'s diff is too large to show here.` : `${path} has no changes to its text to show (binary, or renamed only).` }
     }
     const now = files.open(index) ? settle() : undefined
     if (now) return resolve(now)
@@ -414,6 +414,7 @@ function FileRow<F extends DiffEntry>({ files, path, note, extra }: { files: Dif
   const open = files.open(index)
   const why = files.why(index)
   const patch = state.patch
+  const counts = files.counts(index)
   const previous = patch?.previous ?? file.previous
   const slash = file.path.lastIndexOf('/') + 1
   const said = patch && note?.(file, patch)
@@ -421,6 +422,7 @@ function FileRow<F extends DiffEntry>({ files, path, note, extra }: { files: Dif
     : state.loading && open && !patch ? <span>Loading…</span>
     : !open ? <button type="button" className="diffs-file__show" onClick={(e) => { e.stopPropagation(); files.toggle(index, true) }}>{why && state.open === undefined ? `${FOLDED_WORD[why]} · ` : ''}Show diff</button>
     : said !== undefined && said !== null ? said
+    : patch?.note ? <span title={patch.note}>{patch.note}</span>
     : patch?.tooLarge ? <span>Too large to show here</span>
     : patch && !patch.patch ? <span>{file.additions + file.deletions === 0 && file.change === 'renamed' ? 'Renamed, no changes' : 'Binary, or no changes to its text'}</span>
     : null
@@ -434,7 +436,7 @@ function FileRow<F extends DiffEntry>({ files, path, note, extra }: { files: Dif
       </span>
       <span className="diffs-file__note">{shown}</span>
       {extra?.(file)}
-      <span className="diffs-file__stat"><span className="stat--add">+{file.additions}</span> <span className="stat--del">−{file.deletions}</span></span>
+      {counts && <span className="diffs-file__stat"><span className="stat--add">+{counts.additions}</span> <span className="stat--del">−{counts.deletions}</span></span>}
     </div>
   )
 }

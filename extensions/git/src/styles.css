@@ -3,7 +3,11 @@
 /* In a file's row: open it beside the thread. */
 .git-open { flex: none; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--superego-muted); cursor: default; }
 .git-open:hover { background: var(--superego-fill); color: var(--superego-text); }
-/* Under the diffs (or alone): the files git doesn't track yet, each a link to open it beside. */
+/* In a file's row: git doesn't track it yet. */
+.git-untracked-badge { flex: none; padding: 0 5px; border-radius: var(--superego-radius-xs); background: var(--superego-fill); color: var(--superego-muted); font-size: var(--superego-text-xs); line-height: 16px; }
+/* Over the changes by intent: the untracked files, which a model isn't sent. */
+.git-left-out { flex: none; padding: 6px var(--superego-space-3); border-bottom: 1px solid var(--superego-border); font-size: var(--superego-text-sm); color: var(--superego-muted); }
+/* Under the diffs (or alone), from a machine whose git can't read them: the files git doesn't track yet, each a link to open it beside. */
 .git-untracked { padding: 8px var(--superego-space-3) 12px; font-size: var(--superego-text-sm); color: var(--superego-muted); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; overflow: auto; }
 .git-untracked__file { font: var(--superego-text-sm) var(--superego-mono); color: var(--superego-accent); background: none; border: 0; padding: 0; cursor: default; }
 /* The header's base picker: a small button saying what the changes are from, a caret for its menu. */

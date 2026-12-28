@@ -16,13 +16,14 @@ export type BaseChoice = { base: Base; branch?: string }
 /**
  * What changed in a thread's folder, from `base` (or the folder's own default: `branch` off the default branch,
  * `uncommitted` on it): the files changed (no patches: those are fetched apart, `PATCHES`, as they're looked at) and the
- * lines they add and remove in all, the commit it's against (`ref`), the files git doesn't track yet (but for `staged`),
- * and the bases the folder offers.
+ * lines they add and remove in all, the commit it's against (`ref`), the bases the folder offers, and the files git
+ * doesn't track yet (but for `staged`): by path alone, none of them read, so neither counted nor in the lines in all;
+ * `generated`, those of them .gitattributes marks `linguist-generated`.
  */
 export const DIFF = 'git.diff'
 export type Changes =
   | { repo: false }
-  | { repo: true; base: Base; ref: string; files: ChangedFile[]; additions: number; deletions: number; untracked: string[]; bases: BaseChoice[] }
+  | { repo: true; base: Base; ref: string; files: ChangedFile[]; additions: number; deletions: number; untracked: string[]; generated?: string[]; bases: BaseChoice[] }
 
 /**
  * A file changed, as listed: how (git's status letter, in words), the lines it adds and removes (none counted for a
@@ -36,13 +37,15 @@ export type ChangedFile = {
 /**
  * Reads: the patches of a few files of the changes from `base`, against `ref` (as `DIFF` answered): each file's hunks
  * (from its first `@@`, git's head left out), none for a binary file or one with no changes to its text, `tooLarge`
- * past `MAX_PATCH` characters.
+ * past `MAX_PATCH` characters. An `untracked` one's is all it holds, added, with how many lines (`additions`): read only
+ * if it's a regular file git still lists as untracked, else a `note` says why there's none.
  */
 export const PATCHES = 'git.patches'
-export type PatchesParams = { thread: string; base: Base; ref: string; files: { path: string; previous?: string }[] }
-export type FilePatch = { patch?: string; previous?: string; tooLarge?: boolean }
+export type PatchesParams = { thread: string; base: Base; ref: string; files: AskedFile[] }
+export type AskedFile = { path: string; previous?: string; untracked?: boolean }
+export type FilePatch = { patch?: string; previous?: string; tooLarge?: boolean; note?: string; additions?: number }
 export type Patches = { patches: FilePatch[] }
-/** Over this many characters, a file's patch isn't sent to the window. */
+/** Over this many characters, a file's patch isn't sent to the window (nor an untracked file over as many bytes read). */
 export const MAX_PATCH = 4_000_000
 /** The bases a thread's folder offers, `{ thread }`: `BaseChoice[]` (none, when it isn't a git repository). */
 export const BASES_OF = 'git.bases'
@@ -51,7 +54,8 @@ export const MENTION = 'changes'
 /**
  * The changes from `base` (as `DIFF` picks it), their whole diff grouped by intent (`intentGrouper`)
  * (`IntentsAnswer`): kept groupings answer at once; the model is asked only when the user says to (`group: true`), else
- * it's `ungrouped`. Past `MAX_INTENTS_DIFF` characters, the diff isn't grouped.
+ * it's `ungrouped`. Files git doesn't track yet aren't in it, so no model is sent them. Past `MAX_INTENTS_DIFF`
+ * characters, the diff isn't grouped.
  */
 export const INTENTS = 'git.intents'
 export type IntentsParams = { thread: string; base?: Base; group?: boolean }
@@ -81,7 +85,7 @@ export const REVEAL = obj({
 export type RevealArgs = Static<typeof REVEAL>
 
 export const about = {
-  name: 'git', version: '2.5.1', api: '^5.101', title: 'Git', group: 'beside', core: true, description: 'Changes (⌘⇧D): what changed in a thread\'s folder, in a pane.',
+  name: 'git', version: '2.6.0', api: '^5.101', title: 'Git', group: 'beside', core: true, description: 'Changes (⌘⇧D): what changed in a thread\'s folder, in a pane.',
   panes: {
     [CHANGES]: {
       about: `the changes in the working folder; optional { base: ${BASES.map((b) => `"${b}"`).join(' | ')} }`, shares: ['base'], key: ['base'],

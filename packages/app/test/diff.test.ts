@@ -174,6 +174,18 @@ it("fetches the patches of only the files seen and shown, a chunk at a time once
   }
 })
 
+it("counts a file the list didn't by its patch, folding it then if it's large", async () => {
+  const added: Record<string, DiffPatch> = { 'a.ts': { patch: '@@ -0,0 +1,2 @@\n+a\n+b', additions: 2 }, 'big.ts': { patch: '@@ -0,0 +1,900 @@', additions: 900 }, 'logo.png': { note: 'Binary file' } }
+  const files = new DiffFiles(async (_from, chunk) => chunk.map((f) => added[f.path]))
+  files.set([...Object.keys(added).map((path) => entry(path, { change: 'added', additions: 0, deletions: 0, uncounted: true })), entry('c.ts')], 'new')
+  expect([0, 1, 2, 3].map((i) => files.counts(i)?.additions)).toEqual([undefined, undefined, undefined, 1])
+  expect(files.open(1)).toBe(true)
+  files.retry(0)
+  await vi.waitFor(() => expect(files.state(0).patch).toBeDefined())
+  expect([0, 1, 2].map((i) => files.counts(i))).toEqual([{ additions: 2, deletions: 0 }, { additions: 900, deletions: 0 }, undefined])
+  expect([0, 1, 2].map((i) => files.why(i))).toEqual([undefined, 'large', undefined])
+})
+
 it('says what failed on the files it was for, to retry; drops what comes for a list given again since', async () => {
   let fail = true
   let release: () => void = () => {}

@@ -90,6 +90,15 @@ it('By intent, says what grouping does and spends nothing until Group by intent;
   expect(cards[0]!.querySelector('.intent-card__head')!.getAttribute('aria-expanded')).toBe('false')
 })
 
+it("says which files grouping leaves out: those git doesn't track yet", async () => {
+  const pane = await changesPane('cards', () => grouped, { view: 'intents' }, (machine) => {
+    const { call } = machine
+    machine.call = async (method, params) => method === DIFF ? { ...changes, untracked: ['notes.md'] } : call(method, params)
+  })
+  await ui!.until(() => Boolean(pane.find('.intent-card')), 'the cards drawn')
+  expect(pane.find('.git-left-out')?.textContent).toBe('1 untracked file left out: not grouped or sent to a model.')
+})
+
 it('shows a grouping kept for the diff at once, as the outline the setting says', async () => {
   const pane = await changesPane('outline', () => ({ ...grouped, cached: true }), { view: 'intents' })
   await ui!.until(() => Boolean(pane.find('.intent-outline')), 'the outline drawn')

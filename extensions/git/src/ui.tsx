@@ -4,7 +4,8 @@
 // says how much: its core files' +N −N, the tests, lockfiles and generated files counted apart (in its tooltip). Drawn by
 // the kit's `DiffFilesView` (loaded with @pierre/diffs only once shown): the files are listed whole, the tests, lockfiles
 // and generated files after the rest, each file's patch fetched only as it's scrolled to; those, and large diffs, folded
-// until asked for. Each file opens beside from its row; files git doesn't track yet are listed under them, to open too.
+// until asked for. Files git doesn't track yet are rows among them, marked, read (and counted) only as they're scrolled
+// to. Each file opens beside from its row.
 // Its header's @ (and `@changes:` in the composer) puts the changes in a message, by their base: `@changes:staged`.
 // With the `diff.intents` setting on, its header toggles By file ↔ By intent (kept in its params): the changes' whole
 // diff grouped by the thread's model, drawn as the setting says (cards, or an outline beside it), once the user says to
@@ -74,6 +75,9 @@ function useChangesSuggestion({ machine, thread }: { machine: MachineEntry; thre
   }
 }
 
+/** A file as the pane lists it: one of git's diff, or one git doesn't track yet, its lines counted as it's read. */
+type Row = ChangedFile & { untracked?: boolean; uncounted?: boolean }
+
 /** How many files' patches are asked for at once. */
 const CHUNK = 8
 /** Each look at a folder's changes: with a file's path, what its diff is cached by. */
@@ -96,17 +100,27 @@ function ChangesPane({ machine, thread, pane }: PaneProps) {
   const of = useRef<{ base: Base; ref: string } | undefined>(undefined)
   const shown = changes?.repo ? changes.base : undefined
   // A list for each base shown: looked at afresh as the thread moves on, each file keeping its place and patch.
-  const files = useMemo(() => new DiffFiles<ChangedFile>(async (_from, chunk) => {
+  const files = useMemo(() => new DiffFiles<Row>(async (_from, chunk) => {
     if (!of.current) return undefined
-    const params: PatchesParams = { thread: thread.id, ...of.current, files: chunk.map((f) => ({ path: f.path, ...(f.previous ? { previous: f.previous } : {}) })) }
+    const params: PatchesParams = { thread: thread.id, ...of.current, files: chunk.map((f) => ({ path: f.path, ...(f.previous ? { previous: f.previous } : {}), ...(f.untracked ? { untracked: true } : {}) })) }
     return (await call<Patches>(machine.id, PATCHES, params)).patches
   }, { chunk: CHUNK, missing: "git didn't give its diff", fold: foldedApart }), [machine.id, thread.id, shown]) // eslint-disable-line react-hooks/exhaustive-deps
+  // The files git doesn't track yet, among the rest; under them, by name, where the machine's git can't read them.
+  const inline = has(machine, 'ext:git@^2.6')
+  const untracked = changes?.repo ? changes.untracked : []
+  const rows = useMemo((): Row[] => {
+    if (!changes?.repo) return []
+    const generated = new Set(changes.generated)
+    return [...changes.files, ...(inline ? changes.untracked : []).map((path): Row => ({
+      path, change: 'added', additions: 0, deletions: 0, untracked: true, uncounted: true, ...(generated.has(path) ? { generated: true } : {}),
+    }))]
+  }, [changes, inline])
   useLayoutEffect(() => {
     if (!changes?.repo) return
     of.current = { base: changes.base, ref: changes.ref }
     // Its source first, then docs and config; its tests, lockfiles and generated files after those, folded.
-    files.set(coreFirst(changes.files), `${changes.ref}:${++looks}`)
-  }, [changes, files])
+    files.set(coreFirst(rows), `${changes.ref}:${++looks}`)
+  }, [changes, rows, files])
 
   const size = useMemo(() => diffSize(changes?.repo ? changes.files : []), [changes])
   const sized = changes?.repo && (changes.additions > 0 || changes.deletions > 0)
@@ -126,15 +140,15 @@ function ChangesPane({ machine, thread, pane }: PaneProps) {
     const kind = fileKind(registry, { machine: machine.id, thread }, path)
     if (kind) act('pane.open', { thread: thread.id, kind, params: { path } }, `open ${path}`)
   }, [registry, machine.id, thread, act])
-  const extra = useCallback((file: ChangedFile) => file.change === 'removed' ? null : (
+  const extra = useCallback((file: Row) => file.change === 'removed' ? null : <>
+    {file.untracked && <span className="git-untracked-badge">Untracked</span>}
     <button type="button" className="git-open" title={`Open ${file.path}`} aria-label={`Open ${file.path}`} onClick={(e) => { e.stopPropagation(); open(file.path) }}><FileTextIcon size={13} aria-hidden /></button>
-  ), [open])
-  const untracked = changes?.repo ? changes.untracked : []
-  const footer = useMemo(() => untracked.length ? (
+  </>, [open])
+  const footer = useMemo(() => untracked.length && !inline ? (
     <div className="git-untracked">New, not tracked yet: {untracked.map((path) => (
       <button key={path} type="button" className="git-untracked__file" onClick={() => open(path)}>{path}</button>
     ))}</div>
-  ) : undefined, [untracked, open])
+  ) : undefined, [untracked, inline, open])
 
   if (error) return <PaneMessage>{error.message}</PaneMessage>
   if (!changes) return <PaneMessage>Loading…</PaneMessage>
@@ -143,20 +157,25 @@ function ChangesPane({ machine, thread, pane }: PaneProps) {
   const update = (next: ChangesParams, what: string) => act('pane.update', { thread: thread.id, pane: pane.id, params: { ...params, ...next } satisfies ChangesParams }, what)
   const pick = (next: Base) => update({ base: next }, 'change what the changes are from')
   const show = (next: DiffView) => update({ view: next }, 'change how the changes show')
-  const list = changes.files.length
-    ? <DiffFilesView<ChangedFile> key={changes.base} files={files} extra={extra} footer={footer} scrollKey={changes.base} />
+  const byIntent = view === 'intents' && mode !== 'off' && changes.files.length > 0
+  const list = rows.length
+    ? <DiffFilesView<Row> key={changes.base} files={files} extra={extra} footer={footer} scrollKey={changes.base} />
     : footer ?? <PaneMessage>No changes.</PaneMessage>
   return (
     <div className="git-changes">
       <PaneHeader>
         <BasePicker bases={changes.bases} base={changes.base} onPick={pick} />
         {offered && <IntentToggle value={view} onChange={show} />}
-        <PaneNote>{count(changes.files.length, 'file')}{changes.untracked.length ? ` · ${changes.untracked.length.toLocaleString()} new` : ''}{sized && <> · <DiffSizeStat size={size} /></>}</PaneNote>
+        <PaneNote>
+          {(changes.files.length > 0 || !untracked.length) && count(changes.files.length, 'file')}{sized && <> · <DiffSizeStat size={size} /></>}
+          {untracked.length > 0 && `${changes.files.length ? ' · ' : ''}${untracked.length.toLocaleString()} untracked`}
+        </PaneNote>
         <PaneAction label="Refresh" icon={ArrowClockwiseIcon} shrink onClick={refetch} />
-        {changes.files.length > 0 && <DiffWrapToggle onError={setFailed} />}
+        {rows.length > 0 && <DiffWrapToggle onError={setFailed} />}
       </PaneHeader>
       {failed && <div className="git-failed superego-selectable" role="alert">{failed}</div>}
-      {view === 'intents' && mode !== 'off' && changes.files.length > 0
+      {byIntent && untracked.length > 0 && <div className="git-left-out">{count(untracked.length, 'untracked file')} left out: not grouped or sent to a model.</div>}
+      {byIntent
         ? <IntentDiff machine={machine.id} direction={mode} data={intents.data} error={intents.error} loading={intents.loading} grouping={intents.grouping} moved={intents.moved} model={thread.model} onGroup={intents.group}>{list}</IntentDiff>
         : list}
     </div>

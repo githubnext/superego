@@ -3,16 +3,16 @@
 // on. Then a folder of many changed files and a 20,000-line one (huge.ts): listed and a file's patch read, the daemon
 // answering all along.
 import { execFileSync } from 'node:child_process'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { ActionInfo, Pane, ThreadInfo } from '@superegotools/protocol'
 import { defineDaemonExtension, IntentCache } from '@superegotools/daemon'
 import type { IntentsAnswer } from '@superegotools/protocol'
 import { callTool, say, testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
 import git from '../src/daemon.ts'
 import { listsHuge } from './huge.ts'
-import { baseLabel, BASES_OF, changesLabel, DIFF, INTENTS, PATCHES, type Base, type BaseChoice, type Changes, type Patches } from '../src/shared.ts'
+import { baseLabel, BASES_OF, changesLabel, DIFF, INTENTS, MAX_PATCH, PATCHES, type Base, type BaseChoice, type Changes, type Patches } from '../src/shared.ts'
 
 /** What a thread's resolver of `@changes:` calls one, and says of a mention (the Mentions extension asks it so as a message is sent). */
 const asker = defineDaemonExtension({
@@ -87,6 +87,8 @@ describe("a thread's changes, by git, from the base asked for", () => {
     expect(await daemon.call<IntentsAnswer>(INTENTS, { thread: thread.id })).toEqual({ state: 'grouped', diff: branch, intents, model: 'anthropic/claude-haiku', cached: true })
     // Another base is another diff: nothing kept, and no model asked until the user says to group (the test's scripted
     // model then refusing a side call).
+    // The file git doesn't track yet isn't in what a model would be sent.
+    expect(branch).not.toContain('new.md')
     const staged = whole('--cached', at('HEAD'))
     expect(await daemon.call<IntentsAnswer>(INTENTS, { thread: thread.id, base: 'staged' })).toEqual({ state: 'ungrouped', diff: staged, model: `${thread.provider}/${thread.model}` })
     await expect(daemon.call(INTENTS, { thread: thread.id, base: 'staged', group: true })).rejects.toMatchObject({ kind: 'scripted' })
@@ -144,6 +146,68 @@ describe("a thread's changes, by git, from the base asked for", () => {
     expect(await daemon.call<Changes>(DIFF, { thread: plain.id })).toEqual({ repo: false })
     await expect(daemon.call(DIFF, { thread: thread.id, base: 'yesterday' })).rejects.toThrow()
   })
+})
+
+it('reads an untracked file only as asked, and only one git lists: its text added, or a note of why not', async () => {
+  const daemon = await testDaemon({ extensions: [git] })
+  const repo = join(daemon.dataDir, 'new')
+  await mkdir(join(repo, 'src'), { recursive: true })
+  await mkdir(join(repo, 'lib'))
+  const run = (...args: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args])
+  run('init', '-q', '-b', 'main')
+  await writeFile(join(repo, '.gitignore'), 'secret.env\n')
+  await writeFile(join(repo, '.gitattributes'), 'api.ts linguist-generated\n')
+  await writeFile(join(repo, 'a.md'), 'a\n')
+  await writeFile(join(repo, 'cached.md'), 'cached\n')
+  run('add', '.'); run('commit', '-qm', 'start')
+  await writeFile(join(repo, 'a.md'), 'b\n')
+  run('rm', '-q', '--cached', 'cached.md')
+  await writeFile(join(repo, 'secret.env'), 'KEY=1\n')
+  await writeFile(join(daemon.dataDir, 'outside.md'), 'outside\n')
+  await writeFile(join(repo, 'src', '[x]*.md'), 'one\r\ntwo')
+  await writeFile(join(repo, 'api.ts'), 'export {}\n')
+  await writeFile(join(repo, 'empty.md'), '')
+  await writeFile(join(repo, 'logo.png'), Buffer.from([137, 80, 0, 1]))
+  await writeFile(join(repo, 'huge.log'), 'x'.repeat(MAX_PATCH + 1))
+  await writeFile(join(repo, 'lines.log'), '\n'.repeat(MAX_PATCH - 1))
+  await writeFile(join(repo, 'locked.md'), 'locked\n', { mode: 0o000 })
+  await symlink(join(daemon.dataDir, 'outside.md'), join(repo, 'link.md'))
+  await writeFile(join(repo, 'gone.md'), 'gone\n')
+  await writeFile(join(repo, 'added.md'), 'added\n')
+  execFileSync('git', ['-C', join(repo, 'lib'), 'init', '-q'])
+  await writeFile(join(repo, 'lib', 'x.md'), 'x\n')
+  const thread = await daemon.thread(undefined, { cwd: repo })
+
+  // Listed by path alone, none of them read: the locked one says nothing yet.
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const got = await daemon.call<Changes>(DIFF, { thread: thread.id })
+  if (!got.repo) throw new Error('not a repository')
+  expect(got.files.map((f) => [f.path, f.change])).toEqual([['a.md', 'modified'], ['cached.md', 'removed']])
+  expect(got).toMatchObject({ additions: 1, deletions: 2, generated: ['api.ts'] })
+  expect(got.untracked).toEqual(['added.md', 'api.ts', 'empty.md', 'gone.md', 'huge.log', 'lib/', 'lines.log', 'link.md', 'locked.md', 'logo.png', 'src/[x]*.md'])
+  expect(error).not.toHaveBeenCalled()
+
+  // Changed since: one deleted, one added to the index.
+  await rm(join(repo, 'gone.md'))
+  run('add', 'added.md')
+  const ask = async (paths: string[], base: Base = 'uncommitted') => (await daemon.call<Patches>(PATCHES, {
+    thread: thread.id, base, ref: got.ref, files: [{ path: 'a.md' }, ...paths.map((path) => ({ path, untracked: true }))],
+  })).patches
+  const tracked = { patch: '@@ -1 +1 @@\n-a\n+b' }
+  const gone = { note: 'No longer an untracked file' }
+  expect(await ask(got.untracked)).toEqual([
+    tracked, gone, { patch: '@@ -0,0 +1,1 @@\n+export {}', additions: 1 }, { note: 'Empty file', additions: 0 }, gone, { tooLarge: true }, { note: 'A git repository of its own' },
+    { tooLarge: true }, { note: 'Symbolic link' }, { note: "Couldn't read it: permission denied" }, { note: 'Binary file' },
+    { patch: '@@ -0,0 +1,2 @@\n+one\r\n+two\n\\ No newline at end of file', additions: 2 },
+  ])
+  expect(error).toHaveBeenCalledWith('git: reading the untracked file locked.md failed:', expect.any(Error))
+  error.mockRestore()
+  // Never what git doesn't list: an ignored file, a tracked one, a folder, one by its full path or in another repository.
+  expect(await ask(['secret.env', 'a.md', 'src', join(repo, 'api.ts'), 'lib/x.md'])).toEqual([tracked, gone, gone, gone, gone, gone])
+  await expect(ask(['../outside.md'])).rejects.toThrow()
+  // Staged stays what's staged.
+  expect((await ask(['api.ts'], 'staged'))[1]).toEqual(gone)
+  await daemon.close()
 })
 
 /** The changes in `thread`'s folder from `base`, each file's patch read as the pane reads them. */

@@ -157,4 +157,10 @@ it("finds a place in a diff's hunks, says why not, steps from change to change, 
     '    2: @@ -10,2 +11,2 @@ function f() {',
     '- b.ts +1 −0 (added, folded: test): hunks not loaded (reveal { path } loads them)',
   ].join('\n'))
+  // Files the list didn't count: by their patches, once those are here, or what's said of one with none.
+  const uncounted = ['new.ts', 'later.ts', 'logo.png'].map((path) => ({ path, change: 'added' as const, additions: 0, deletions: 0, uncounted: true }))
+  const patches = [{ patch: '@@ -0,0 +1,1 @@\n+secret', additions: 1 }, undefined, { note: 'Binary file' }]
+  expect(diffRead({ pane: 'd1', files: uncounted, stateOf: (i) => ({ version: 1, ...(patches[i] ? { patch: patches[i] } : {}) }), folded: () => undefined, onScreen: [] }).split('\n').slice(2)).toEqual([
+    '- new.ts +1 −0 (added)', '    1: @@ -0,0 +1,1 @@', '- later.ts (added): hunks not loaded (reveal { path } loads them)', '- logo.png (added): Binary file',
+  ])
 })

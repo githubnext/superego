@@ -68,9 +68,10 @@ export function diffRead({ pane, files, stateOf, folded, onScreen }: {
   let size = lines.join('\n').length
   let told = 0
   for (const [i, file] of files.slice(0, READ_FILES).entries()) {
-    const patch = stateOf(i).patch?.patch
+    const { patch, note, additions } = stateOf(i).patch ?? {}
+    const added = file.uncounted ? additions : file.additions
     const why = folded(i)
-    const head = `- ${file.path} +${file.additions} −${file.deletions} (${file.change}${why ? `, folded: ${why}` : ''})${patch ? '' : ": hunks not loaded (reveal { path } loads them)"}`
+    const head = `- ${file.path}${added === undefined ? '' : ` +${added} −${file.deletions}`} (${file.change}${why ? `, folded: ${why}` : ''})${patch ? '' : note ? `: ${note}` : ": hunks not loaded (reveal { path } loads them)"}`
     const hunks = patch ? hunksOf(patch).map((h, n) => `    ${n + 1}: ${h.head.length > 120 ? `${h.head.slice(0, 119)}…` : h.head}`) : []
     const add = [head, ...hunks].join('\n')
     if (size + add.length > READ_CHARS) break
