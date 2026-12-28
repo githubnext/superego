@@ -3,7 +3,7 @@
 // first, else the app's (`preferProfile`).
 import { type Pane } from '@superegotools/protocol'
 import type { LinkHandler, LinkWhere, PaneKind, ToolRow, WorkPart, WorkRun } from './extension-api.ts'
-import { drawnIn, drawsFor, lookUp, preferProfile, scopeIsOn, scopeOf, seenIn, type On, type Owner, type Registry, type Where } from './registry.tsx'
+import { drawnIn, drawsFor, goesWith, lookUp, preferProfile, scopeIsOn, scopeOf, seenIn, versionMismatch, type On, type Owner, type Registry, type Where } from './registry.tsx'
 
 /** The composer's completion providers for `where`, in the order registered; for no thread yet, the app's on its machine. */
 export const completionsIn = (registry: Registry, where: On | undefined) => drawnIn(registry.completions, where)
@@ -306,10 +306,20 @@ export function paneKind(registry: Registry, kind: string, where: Where): PaneRe
 export const conversationPanes = (registry: Registry, where: Where): string[] =>
   [...drawnIn(registry.panes, where).filter((p) => p.conversation)].sort((a, b) => Number(Boolean(b.owner.profile)) - Number(Boolean(a.owner.profile))).map((p) => p.kind)
 
-/** A pane's title: its own, else its kind's. */
+/**
+ * Why nothing draws panes of `kind` for `where` though its thread has the extension that would: its machine runs that at
+ * a major this window doesn't speak.
+ */
+export function paneMismatch(registry: Registry, kind: string, where: Where) {
+  if (paneKind(registry, kind, where)) return undefined
+  const owner = registry.panes.find((p) => p.kind === kind && !p.owner.profile && goesWith(p.owner, where))?.owner
+  return owner && versionMismatch(registry, owner.extension, where.machine)
+}
+
+/** A pane's title: its own, else its kind's; its extension's where that can't draw it (`paneMismatch`). */
 export function paneTitle(registry: Registry, pane: Pane, where: Where): string {
   const named = paneKind(registry, pane.kind, where)?.title
-  return pane.title ?? (typeof named === 'function' ? named(pane) : named) ?? pane.kind
+  return pane.title ?? (typeof named === 'function' ? named(pane) : named) ?? paneMismatch(registry, pane.kind, where)?.title ?? pane.kind
 }
 
 /**
@@ -334,11 +344,11 @@ const firstPaneKind = (registry: Registry, where: Where, takes: (kind: PaneKind)
   lookUp(registry.panes, where, takes)?.kind
 
 /**
- * The panes a thread shows: all it has open but those of a kind only an extension that doesn't draw for it draws (it
- * goes without it, or its machine runs another major). They're kept with the thread, and show again once it draws.
+ * The panes a thread shows: all it has open but those of a kind only an extension it goes without draws. They're kept
+ * with the thread, and show again once it has it. One its machine runs at another major keeps its place, to say so.
  */
 export function shownPanes(registry: Registry, where: Where): Pane[] {
-  const gone = (kind: string) => !paneKind(registry, kind, where) && registry.panes.some((p) => p.kind === kind && !p.owner.profile && !drawsFor(p.owner, where))
+  const gone = (kind: string) => !paneKind(registry, kind, where) && !paneMismatch(registry, kind, where) && registry.panes.some((p) => p.kind === kind && !p.owner.profile)
   return (where.thread.panes ?? []).filter((pane) => !gone(pane.kind))
 }
 

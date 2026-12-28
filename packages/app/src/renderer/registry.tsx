@@ -6,7 +6,7 @@
 // (profile-style.ts). Where a profile lives says how far its UI reaches: a project's profile's mention sources are its
 // project's (`Owner.project`), seen in that project's threads only. An extension the user installed on a machine (`Owner.installed`) is the app's, as a bundled one is.
 import { createContext, useContext, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
-import { contractProblem, EXTENSION_API, newerSatisfies, satisfies, Lifetime, mentionKindProblem, paneKindAbout, parseVersion, UNVERSIONED } from '@superegotools/protocol'
+import { compareVersion, contractProblem, EXTENSION_API, newerSatisfies, satisfies, Lifetime, mentionKindProblem, paneKindAbout, parseVersion, UNVERSIONED } from '@superegotools/protocol'
 import type { AppConfig, DataViewInfo, DeclaredSection, ExtensionAbout, ExtensionManifest, ProfileRef, SettingsSnapshot, ThreadInfo } from '@superegotools/protocol'
 import { createWindowRouter, type WindowAction, type WindowContext, type WindowRouter } from './actions.tsx'
 import { watched } from './client.ts'
@@ -77,6 +77,17 @@ export const speaks = (version: string | undefined, there: ExtensionManifest | u
 const major = (version: string) => {
   const [major = 0, minor = 0] = parseVersion(version) ?? []
   return major > 0 ? `${major}` : `0.${minor}`
+}
+/**
+ * The app's extension `name` where `machine` runs it at a major its UI half doesn't speak (`speaks`): each side's version,
+ * and the older side, the one to update. None where they speak.
+ */
+export function versionMismatch({ extensions, machineExtensions }: Pick<Registry, 'extensions' | 'machineExtensions'>, name: string, machine: string) {
+  const here = extensions.find((e) => e.name === name)
+  const there = machineExtensions[machine]?.find((e) => e.name === name)
+  if (!here || !there || speaks(here.version, there)) return undefined
+  const versions = { window: here.version ?? UNVERSIONED, machine: there.version ?? UNVERSIONED }
+  return { name, title: here.title ?? name, versions, update: compareVersion(versions.window, versions.machine) < 0 ? 'window' as const : 'machine' as const }
 }
 export type Owned<T> = T & { owner: Owner }
 
@@ -253,6 +264,10 @@ export function createRegistry(app: AppConfig, extensions: UiExtension[], core: 
     setMachineExtensions(machine, extensions) {
       if (JSON.stringify(registry.machineExtensions[machine] ?? []) === JSON.stringify(extensions)) return
       registry.machineExtensions = { ...registry.machineExtensions, [machine]: extensions }
+      for (const { name } of extensions) {
+        const found = versionMismatch(registry, name, machine)
+        if (found) console.warn(`${machine} runs ${found.title} ${found.versions.machine}, this window ${found.versions.window}: its UI isn’t drawn there. Update ${found.update === 'window' ? 'this window' : 'the machine'}.`)
+      }
       registry.version++
       for (const listener of listeners) listener()
     },
@@ -797,8 +812,12 @@ export const drawnIn = <T,>(list: Owned<T>[], where: On | undefined) =>
  * for another machine's threads (that machine's own draws there). One whose daemon half here owns the machine draws there,
  * though the machine hasn't got it.
  */
-export const drawsFor = (owner: Owner, { machine, thread }: { machine: string; thread?: ThreadInfo | undefined }) =>
-  Boolean(owner.owns?.(machine)) || !(owner.installed && !scopeIsOn(owner.installed, machine)) && !(owner.optional && thread?.without?.includes(owner.extension)) && owner.speaks?.(machine) !== false
+export const drawsFor = (owner: Owner, where: { machine: string; thread?: ThreadInfo | undefined }) =>
+  Boolean(owner.owns?.(where.machine)) || goesWith(owner, where) && owner.speaks?.(where.machine) !== false
+
+/** Whether a thread on `machine` has an app's extension, at whatever version: it doesn't go without it, nor is it another machine's. */
+export const goesWith = (owner: Owner, { machine, thread }: { machine: string; thread?: ThreadInfo | undefined }) =>
+  !(owner.installed && !scopeIsOn(owner.installed, machine)) && !(owner.optional && thread?.without?.includes(owner.extension))
 
 /**
  * The mention sources the composer has on `machine`, in `thread` (none: a thread yet to start): its profile's and its

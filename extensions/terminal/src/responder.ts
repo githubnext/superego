@@ -1,7 +1,7 @@
 // What answers the programs of one PTY (where's the cursor? what are you?): an emulator of its own that reads all they
-// print, in a worker thread (responder-worker.ts). Ghostty's can loop for good on ordinary output (a `reset`, then a
-// resize): no exception to catch, so it never runs on the daemon's thread. One that stops taking what it's given, or
-// fails, is ended and said.
+// print, in a worker thread (responder-worker.ts). Ghostty's can loop for good on ordinary output, then
+// a resize (OSC 8 links: coder/ghostty-web#240; a `reset`): no exception to catch, so it never runs on the daemon's
+// thread. One that stops taking what it's given, or fails, is ended and said.
 import { Worker } from 'node:worker_threads'
 
 /** How long it may take nothing, with something waiting, before it's given up on (ms). */

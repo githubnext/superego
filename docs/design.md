@@ -106,7 +106,8 @@ client agrees.
    `@lydell/node-pty`'s N-API prebuilds, which load in Electron as Node and in plain Node alike); the window draws them
    with ghostty-web (Ghostty's emulator as WebAssembly), the same on desktop and web. The daemon runs that emulator on
    each PTY too, in a worker thread of its own, and alone answers what programs ask of their terminal: any number of
-   windows may draw one. Never on the daemon's own thread: ordinary output can loop it for good.
+   windows may draw one. Never on the daemon's own thread: ordinary output, then a resize, can loop it for good
+   (OSC 8 links, say: coder/ghostty-web#240).
 4. **Chord:** delta ops only (`applyImmutable` in the window), not its facet/plugin system.
 5. **Base UI** for the kit's overlays: portals, positioning, focus and Escape done right, instead of hand-rolled. Only
    `packages/ui` depends on it: its components (`Dialog`, `Switch`, `Slider`, …) wrap Base UI's parts, and the parts

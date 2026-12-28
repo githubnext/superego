@@ -721,7 +721,7 @@ export type UiApi = {
  * A UI half: what the extension is (`ExtensionAbout`, the same as its daemon half's: spread one declaration into both),
  * and its setup. An optional extension's UI draws nothing for a thread that goes without it (`ThreadInfo.without`),
  * and its actions aren't offered while one is shown. Nor does any UI half for a thread on a machine that runs its
- * extension at another major than its own `version` (see `speaks`).
+ * extension at another major than its own `version` (see `speaks`): a pane of it open there says so instead.
  */
 export type UiExtension = ExtensionAbout & {
   /** Set it up. May return a cleanup, run first at teardown: when its profile's UI reloads or is revoked. */

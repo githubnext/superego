@@ -201,7 +201,7 @@ Ranges: `^1.2`, `~1.2`, `>=1.2 <3`, `1.2` (1.2.x), `*`, joined with `||`.
 
 The window checks the major: it draws a UI half for a machine's threads (slots, views, panes, tool rows, entries,
 links, completions, window actions, its settings section) only where that machine runs the extension at the UI half's
-own major (below 1.0, its minor). A machine that doesn't announce it (off there, or a UI-only extension) doesn't stop
+own major (below 1.0, its minor). A pane of it open there says both versions and which side to update. A machine that doesn't announce it (off there, or a UI-only extension) doesn't stop
 it. So a UI half checks `has` only for a minor it relies on (`@^1.<minor>`), or where it draws without a thread.
 
 Windows declare their extensions to each machine (`extension.declare`), so a UI-only one is listed there (the app's

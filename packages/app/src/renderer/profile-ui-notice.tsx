@@ -14,6 +14,7 @@ import { Diagnose } from './diagnose.tsx'
 import { Markdown } from './Markdown.tsx'
 import { usePaneScroll } from './pane-scroll.ts'
 import { declineUi, dismissRevokedUi, reopenUi, usePendingUis, useProfileSource, useRevokedUi, refreshProfileUi, useUnloadedUis, type PendingUi, type UnloadedUi } from './profile-ui.ts'
+import { paneMismatch } from './lookups.ts'
 import { profileScope, projectOfProfile, useRegistry } from './registry.tsx'
 import { APP } from '../shared/app-settings.ts'
 
@@ -151,7 +152,8 @@ export function PaneLoadError({ scope, machine, thread, kind }: Pick<PaneProps, 
 }
 
 /**
- * A pane whose kind nothing here registers. Where UI waiting to be allowed bears on the thread (its profile's, the
+ * A pane whose kind nothing here draws. Where its machine runs its extension at another major (`paneMismatch`), it says
+ * both versions and which side to update. Where UI waiting to be allowed bears on the thread (its profile's, the
  * machine's installed extensions'), the kind may be one of theirs: said, with each to allow right there.
  */
 export function MissingPane({ machine, thread, kind }: { machine: MachineEntry; thread: ThreadInfo; kind: string }) {
@@ -169,6 +171,20 @@ export function MissingPane({ machine, thread, kind }: { machine: MachineEntry; 
     if (problems?.length) issues.push({ machine: machine.id, profile: thread.profile, problems })
   }
   const [error, setError] = useState<string>()
+  const mismatch = paneMismatch(registry, kind, { machine: machine.id, thread })
+  if (mismatch) {
+    const { name, title, versions, update } = mismatch
+    const versionsApart = `${machine.label} runs ${title} ${versions.machine}, this window ${versions.window}.`
+    return (
+      <div className="pane-empty missing-pane" role="status">
+        <div className="superego-selectable">
+          {versionsApart} {update === 'window' ? 'Update this window to use this pane.'
+            : `${machine.remote ? `Update ${registry.app.name} on ${machine.label}` : `Restart ${registry.app.name}’s daemon`} to use this pane. This ends any shells running there.`}
+        </div>
+        <Diagnose machine={machine} thread={thread} kind={kind} extension={name} update={update === 'window'} problem={versionsApart} />
+      </div>
+    )
+  }
   // Where it was left is kept by its machine (pane-resume.tsx) for when what draws it is here: nothing of it is lost.
   if (!pending.length && !issues.length) return <div className="pane-empty missing-pane">
     <div>No pane of kind “{kind}” here{thread.profile ? '' : ' (a profile may add it)'}. Where it was left is kept for when it’s back.</div>

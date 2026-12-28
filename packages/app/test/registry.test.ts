@@ -10,7 +10,7 @@ import { defineUiExtension, type UiExtension } from '../src/renderer/extension-a
 import { createRegistry, extensionCommands, parentScopeOf, profileScope, seenIn, speaks } from '../src/renderer/registry.tsx'
 import type { MachineEntry } from '../src/shared/bridge.ts'
 import { childSees } from '../src/renderer/placement.tsx'
-import { entryView, paneKind, fileKind, settingsView, shownPanes, toolView, urlKind } from '../src/renderer/lookups.ts'
+import { entryView, paneKind, fileKind, paneTitle, settingsView, shownPanes, toolView, urlKind } from '../src/renderer/lookups.ts'
 
 const app = defineApp({ name: 'superego', id: 'superego' })
 const profile = { scope: 'user' as const, name: 'default', dir: '/home/me/.superego/profiles/default' }
@@ -322,7 +322,7 @@ describe('versions', () => {
   const Page = () => null
   // A required extension's UI half at 2.x: one a thread can't go without, gated by its version alone.
   const git = defineUiExtension({
-    name: 'git', version: '2.1.0', required: true,
+    name: 'git', title: 'Git', version: '2.1.0', required: true,
     setup(superego) {
       superego.slot('composer.above', Card)
       superego.tool('git_log', Card)
@@ -344,18 +344,26 @@ describe('versions', () => {
       expect(seenIn(registry.slots['composer.above'], on(machine))).toHaveLength(1)
       expect(shownPanes(registry, on(machine)).map((p) => p.id)).toEqual(['a'])
     }
-    // Another major (one that says none is 0.0.0): none of it, its open panes kept for when it speaks.
+    // Another major (one that says none is 0.0.0): none of it, but its open panes keep their place, to say why.
     for (const machine of ['old', 'bare']) {
       expect(toolView(registry, 'git_log', on(machine))).toBeUndefined()
       expect(seenIn(registry.slots['composer.above'], on(machine))).toHaveLength(0)
       expect(paneKind(registry, 'diff', on(machine))).toBeUndefined()
-      expect(shownPanes(registry, on(machine))).toEqual([])
+      expect(shownPanes(registry, on(machine)).map((p) => p.id)).toEqual(['a'])
+      expect(paneTitle(registry, panes[0]!, on(machine))).toBe('Git')
     }
     // The machine updated: it draws there now, and the registry says it changed.
     const before = registry.version
     registry.setMachineExtensions('old', [{ name: 'git', version: '2.3.0' }])
     expect(registry.version).toBeGreaterThan(before)
     expect(toolView(registry, 'git_log', on('old'))).toBe(Card)
+  })
+
+  it("keeps hidden the panes of an extension the thread goes without, whatever version its machine runs", () => {
+    const registry = createRegistry(app, [{ ...git, required: false }], () => {})
+    registry.setMachineExtensions('old', [{ name: 'git', version: '1.4.0' }])
+    const { machine, thread: at } = on('old')
+    expect(shownPanes(registry, { machine, thread: { ...at, without: ['git'] } })).toEqual([])
   })
 
   it("doesn't offer its actions while a thread on a machine it doesn't speak with is shown", () => {
