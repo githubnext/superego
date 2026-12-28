@@ -42,6 +42,9 @@ function agentsOf(p: ProfileInfo | undefined): readonly string[] | undefined {
   return p && shipsWithApp(p) && p.name === 'lead' ? [NATIVE_AGENT, 'claude-agent', 'antigravity-agent'] : undefined
 }
 
+/** Why a thread couldn't start on the machine asked, its profile fine: not signed in there, or not allowed yet. */
+const NOT_HERE = new Set(['model_unavailable', 'no_model', 'profile_not_allowed'])
+
 type Failure = { kind?: string; message: string; hint?: string }
 
 type ClaudeStatus = { installed?: boolean; loggedIn?: boolean; how?: string; source?: string; plan?: string }
@@ -121,8 +124,8 @@ export function billingSourceOf({
  * What `how` means on `machine`, in `cwd`, and picking each: `setHow` keeps the picks. Uses the daemon's `thread.resolve`
  * as the single source of truth for effective runner, profile, model, thinking, and availability, falling back only when
  * connected to an older daemon without `thread.resolve`. `place`: started there, from this machine's `cwd`; the models are
- * the ones there'll be, as it says, and there's nothing to resolve them against until it's up. A machine at rest says
- * its models from its copy, and the rest once it's up.
+ * the ones there'll be, as it says, and there's nothing to resolve them against until it's up, but what the profile runs
+ * on is this machine's to say. A machine at rest says its models from its copy, and the rest once it's up.
  */
 export function useStartHow({ machine, cwd, how, setHow, source, conversation = false, place, onError, onModels, onProfiles }: {
   machine: MachineEntry | undefined; cwd: string; how: StartHow; setHow(update: (was: StartHow) => StartHow): void; source: string
@@ -218,8 +221,11 @@ export function useStartHow({ machine, cwd, how, setHow, source, conversation = 
 
   const { profile, model, thinking } = how
   const trimmedCwd = cwd.trim()
-  const resolveParams: ThreadResolveParams = {
-    ...(trimmedCwd ? { cwd: trimmedCwd } : {}),
+  const at = trimmedCwd ? { cwd: trimmedCwd } : {}
+  /** The profile a thread at a place would run, for this machine to say what it runs on: not with the place's models, which may not be here. */
+  const placeProfile = place && profileOf(profile, fallback)
+  const resolveParams: ThreadResolveParams = place ? { ...at, ...profileParams(placeProfile ?? null) } : {
+    ...at,
     ...profileParams(profile),
     ...(model ? { model } : {}),
     ...(thinking ? { thinking } : {}),
@@ -228,13 +234,14 @@ export function useStartHow({ machine, cwd, how, setHow, source, conversation = 
   const resolveKey = JSON.stringify([machine?.id ?? null, resolveParams])
   /** Nothing to ask how it'd start: worked out here from its models and profiles, as with an older daemon. */
   const unresolved = resolveUnsupported || Boolean(place) || (machine !== undefined && !up)
+  const asks = up && !resolveUnsupported && (!place || Boolean(placeProfile))
   const resolveSeq = useRef(0)
   const lastResolveCwd = useRef(trimmedCwd)
 
   // Ask the daemon's `thread.resolve` to predict the effective profile, runner, model, thinking, and availability.
   // Debounce only when the folder path itself is being edited; pick changes resolve immediately.
   useEffect(() => {
-    if (!machine || unresolved) return
+    if (!machine || !asks) return setResolveError(undefined)
     let live = true
     const cwdChanged = lastResolveCwd.current !== trimmedCwd
     lastResolveCwd.current = trimmedCwd
@@ -244,8 +251,12 @@ export function useStartHow({ machine, cwd, how, setHow, source, conversation = 
       dispatch('thread.resolve', resolveParams, { machine: machine.id, source }).then(
         (answer) => {
           if (!live || seq !== resolveSeq.current) return
-          setResolveError(undefined)
-          setResolved({ key: resolveKey, value: answer as ThreadResolution })
+          const value = answer as ThreadResolution
+          // Whether it could start here says nothing of a place, but a profile that didn't load does.
+          const failed = place && !value.agents && value.unavailable && !NOT_HERE.has(value.unavailable.kind) ? value.unavailable : undefined
+          if (failed) console.error(`Asking what the ${placeProfile} profile runs on failed`, failed)
+          setResolveError(failed)
+          setResolved({ key: resolveKey, value })
         },
         (error: Error & { kind?: string }) => {
           if (!live || seq !== resolveSeq.current) return
@@ -262,10 +273,11 @@ export function useStartHow({ machine, cwd, how, setHow, source, conversation = 
       )
     }, wait)
     return () => { live = false; clearTimeout(timer) }
-  }, [machine?.id, resolveKey, unresolved, nonce, catalog, projectsKey])
+  }, [start, resolveKey, asks, nonce, catalog, projectsKey])
 
   // Only expose a resolution that matches the current inputs so stale results never leak across rapid changes.
-  const resolution = !unresolved && resolved?.key === resolveKey ? resolved.value : undefined
+  const answer = asks && resolved?.key === resolveKey ? resolved.value : undefined
+  const resolution = place ? undefined : answer
   const resolving = Boolean(machine && !unresolved && !resolution && !resolveError)
   const unavailable = resolution && !resolution.available ? resolution.unavailable : undefined
   /** True when the daemon resolved the current picks as unable to start (excluding project profile consent). */
@@ -281,6 +293,7 @@ export function useStartHow({ machine, cwd, how, setHow, source, conversation = 
   const modelsFailed = catalog && !('models' in catalog) ? catalog : undefined
   const profilesFailed = profiles && !Array.isArray(profiles) ? profiles : undefined
   const agentOf = (value: string | null) => value ? models?.agents?.find((a) => a.models.some((m) => m.value === value)) : undefined
+  const kindOf = (value: string | null) => agentOf(value)?.kind ?? NATIVE_AGENT
   const found = Array.isArray(profiles) ? profiles : undefined
 
   // Older-daemon fallback (also a place's, and a machine's at rest: `unresolved`).
@@ -310,7 +323,7 @@ export function useStartHow({ machine, cwd, how, setHow, source, conversation = 
     ? resolution.profileFrom === 'kind'
     : Boolean(unresolved && !legacyRuns && legacyAgentModel)
   /** What an explicitly or folder-pinned profile runs on, where it's known. */
-  const pickedAgents = implicitKindProfile ? undefined : resolution?.agents ?? agentsOf(picked)
+  const pickedAgents = implicitKindProfile ? undefined : answer?.agents ?? agentsOf(picked)
   /** Whether the resolved profile runs on several kinds of agent rather than one. */
   const isFlexible = resolution
     ? Boolean(resolution.flexibleRole)
@@ -321,20 +334,21 @@ export function useStartHow({ machine, cwd, how, setHow, source, conversation = 
   const byDefault = profile === null && (resolution ? resolution.profileFrom !== 'conversation' : !conversation)
   const modelsFrom = !pickedAgents || (byDefault && !pickedKind) ? 'all' as const : { only: pickedAgents }
 
-  // A profile picked before what it runs on was known kept the picked model: now it's resolved, only if it fits.
+  // A profile picked before what it runs on was known kept the picked model: once it's known, only if it fits.
   const unsettled = useRef(false)
   useEffect(() => {
-    if (!resolution || !unsettled.current) return
+    if (!models || !pickedAgents || !unsettled.current) return
     unsettled.current = false
-    const fits = resolution.agents?.includes(agentOf(model)?.kind ?? NATIVE_AGENT) ?? resolution.available
-    if (!fits) setHow((was) => ({ ...was, model: null, thinking: null }))
-  }, [resolution])
+    if (!pickedAgents.includes(kindOf(model))) setHow((was) => ({ ...was, model: null, thinking: null }))
+  })
 
   // Effective model, thinking levels, and default labels from `thread.resolve` (or legacy fallback on older daemons).
+  const machineDefaultFound = findCatalogModel(models, models?.default.model)
+  const defaultFits = !pickedAgents || pickedAgents.includes(machineDefaultFound?.agent?.kind ?? NATIVE_AGENT)
   const effectiveModelValue = resolution
     ? (resolution.available ? resolution.model : undefined)
     : unresolved
-      ? (model ?? models?.default.model)
+      ? (model ?? (defaultFits ? models?.default.model : undefined))
       : (model ?? undefined)
   const effectiveFound = findCatalogModel(models, effectiveModelValue)
   const effectiveModelLabel = effectiveFound?.entry.label ?? effectiveModelValue
@@ -349,11 +363,10 @@ export function useStartHow({ machine, cwd, how, setHow, source, conversation = 
             : (models?.models.find((m) => m.value === (model ?? models?.default.model))?.thinking ?? []))
       : (effectiveFound?.entry.thinking ?? [])
 
-  const machineDefaultFound = findCatalogModel(models, models?.default.model)
   const defaultName = resolution
     ? (model === null
         ? (resolution.available ? effectiveModelLabel : undefined)
-        : (machineDefaultFound && (!pickedAgents || pickedAgents.includes(machineDefaultFound.agent?.kind ?? NATIVE_AGENT)) ? machineDefaultFound.entry.label : undefined))
+        : (defaultFits ? machineDefaultFound?.entry.label : undefined))
     : unresolved
       ? (machineDefaultFound && (pickedKind ? machineDefaultFound.agent?.kind === pickedKind : !legacyDefaultKind || (model === null && !legacyRuns))
           ? machineDefaultFound.entry.label
@@ -373,9 +386,9 @@ export function useStartHow({ machine, cwd, how, setHow, source, conversation = 
         : 'Default'
 
   const billingSource = place ? effectiveFound?.agent?.description ?? effectiveFound?.entry.group : billingSourceOf({ resolution, catalog: models, providers, claudeStatus })
-  /** What will run it at a place, which nothing resolves: the kind its model is of, else this app's own. */
+  /** What will run it at a place, which nothing resolves: the kind its model is of, else the profile's, else this app's own. */
   const app = useApp()
-  const placeRunner = place && models ? effectiveFound?.agent?.title ?? `${app.name}'s own agent` : undefined
+  const placeRunner = place && models ? (effectiveFound?.agent ?? models.agents?.find((a) => a.kind === pickedKind))?.title ?? `${app.name}'s own agent` : undefined
 
   return {
     how,
@@ -420,15 +433,13 @@ export function useStartHow({ machine, cwd, how, setHow, source, conversation = 
         return { ...was, model: value, thinking: null, ...(!keepProfile ? { profile: kind.profile } : {}) }
       })
     },
-    /** Pick a profile: the picked model stays only where the profile runs on its kind of agent, which one not loaded says as it resolves. */
+    /** Pick a profile: the picked model stays only where the profile runs on its kind of agent, if need be once that's known. */
     pickProfile(name: string | null) {
-      const next = profileList?.find((p) => p.name === profileOf(name, fallback))
-      const known = agentsOf(next)
-      const wait = Boolean(model && !known && next?.allowed && !unresolved)
-      unsettled.current = wait
-      const agents = known ?? [NATIVE_AGENT]
+      const named = profileOf(name, fallback)
+      const agents = !models ? undefined : named ? agentsOf(profileList?.find((p) => p.name === named)) : [NATIVE_AGENT]
+      unsettled.current = !agents
       setHow((was) => {
-        const compatible = !was.model || wait || agents.includes(agentOf(was.model)?.kind ?? NATIVE_AGENT)
+        const compatible = !was.model || !agents || agents.includes(kindOf(was.model))
         return { ...was, profile: name, ...(!compatible ? { model: null, thinking: null } : {}) }
       })
     },

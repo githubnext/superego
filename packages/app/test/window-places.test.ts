@@ -208,3 +208,97 @@ it('starts at a place from New thread, what it starts from where the folder was'
   await ui!.until(() => asked(here.calls, 'thread.start').length === 1, 'started')
   expect(asked(here.calls, 'thread.start')[0]).toEqual({ cwd: '/dev/farm', place: place.id, prompt: 'Fix the wheel', requestId: expect.any(String) })
 })
+
+const SONNET = 'claude-agent/sonnet'
+/** The models at a place Claude Code is signed in at too. */
+const AGENTS = { ...MODELS, agents: [{ kind: 'claude-agent', title: 'Claude Agent', description: 'Claude', profile: 'claude', models: [{ value: SONNET, label: 'Sonnet', thinking: [] }] }] }
+const within = (selector: string) => $(`.new-thread ${selector}`)
+const shownModel = () => within('[aria-label="Model"]')?.textContent
+const pickProfile = async (value: string) => {
+  const el = within('select[aria-label="Profile"]') as HTMLSelectElement
+  el.value = value
+  el.dispatchEvent(new (el.ownerDocument.defaultView as unknown as typeof globalThis).Event('change', { bubbles: true }))
+  await ui!.settle()
+}
+const offered = async () => {
+  within('[aria-label="Model"]')!.click()
+  await ui!.until(() => $$('.model-picker__item').length > 0, 'the models')
+  const items = $$('.model-picker__item').map((el) => el.textContent)
+  await ui!.key('escape')
+  return items
+}
+/** New thread at the place, Sonnet picked there: `resolve` is this computer's thread.resolve, its profiles all listed as not loaded. */
+async function atPlace(resolve: (params: any) => unknown, fallback?: string) {
+  const here = await drafting({ methods: {
+    'place.describe': () => ({ note: 'main', models: { catalog: AGENTS, from: 'machine' } }),
+    'profile.list': () => ['child', 'coder', 'spare'].map((name) => ({ name, scope: 'user', dir: `/u/${name}`, allowed: true })),
+    'profile.default': () => ({ root: '/dev/farm', from: fallback ? 'user' : 'none', ...(fallback ? { profile: fallback } : {}), fallback: { from: 'none' } }),
+    'thread.resolve': resolve,
+  } })
+  await ui!.key('mod+n')
+  await ui!.until(() => Boolean($('.new-thread__machines')), 'New thread')
+  await ui!.window!.click('New cloud VM · Cubicle')
+  await ui!.until(() => within('.new-thread__path')?.textContent === 'main', 'the place')
+  if (!within('select[aria-label="Profile"]')) within('.new-thread__disclosure')!.click()
+  await ui!.until(() => Boolean(within('select[aria-label="Profile"] option[value="coder"]')), 'the profiles')
+  within('[aria-label="Model"]')!.click()
+  await ui!.until(() => $$('.model-picker__item').some((el) => el.textContent === 'Sonnet'), 'Sonnet offered')
+  $$('.model-picker__item').find((el) => el.textContent === 'Sonnet')!.click()
+  await ui!.until(() => shownModel() === 'Claude Agent · Sonnet', 'Sonnet picked')
+  here.calls.length = 0
+  return here
+}
+const RUNS_ON: Record<string, string[]> = { child: ['superego', 'claude-agent'], coder: ['superego'], spare: ['superego'] }
+
+it('asks this computer what the profile picked for a place runs on: the model picked stays where it fits, and only what fits is offered', async () => {
+  // Refused as it'd start here (nothing signed in): what the profile runs on holds there all the same.
+  const here = await atPlace(({ profile }) => ({ profileFrom: 'explicit', agentTitle: 'Superego', agents: RUNS_ON[profile], modelFrom: 'none', available: false, unavailable: { kind: 'model_unavailable', message: 'Not signed in here' } }))
+  await pickProfile('child')
+  expect(shownModel()).toBe('Claude Agent · Sonnet')
+  expect(await offered()).toContain('Sonnet')
+  expect($('.new-thread__error')).toBeNull()
+  // Without the place's model, which may not be here; and no other profile.
+  expect(asked(here.calls, 'thread.resolve')).toEqual([{ cwd: '/dev/farm', profile: 'child' }])
+
+  await pickProfile('coder')
+  await ui!.until(() => shownModel() === 'Default · Claude Opus 5.6', 'its own agent’s default')
+  expect(await offered()).not.toContain('Sonnet')
+  expect(asked(here.calls, 'thread.resolve').map((params) => params.profile)).toEqual(['child', 'coder'])
+  await ui!.type('.new-thread textarea', 'Fix the wheel')
+  await ui!.key('mod+enter')
+  await ui!.until(() => asked(here.calls, 'thread.start').length === 1, 'started')
+  expect(asked(here.calls, 'thread.start')[0]).toEqual({ cwd: '/dev/farm', place: place.id, profile: 'coder', prompt: 'Fix the wheel', requestId: expect.any(String) })
+})
+
+it('offers only the default profile’s models at a place where that’s another kind of agent’s', async () => {
+  await atPlace(() => ({ profileFrom: 'explicit', agentTitle: 'Claude Agent', agents: ['claude-agent'], modelFrom: 'none', available: true }), 'child')
+  await ui!.until(() => within('.start-summary')?.textContent?.includes('Claude Agent') === true, 'what runs it')
+  expect(await offered()).not.toContain('Claude Opus 5.6')
+})
+
+it.each([
+  ['an older daemon without thread.resolve', () => { throw Object.assign(new Error('No action'), { kind: 'not_found' }) }],
+  ['an older daemon that doesn’t say what profiles run on', () => ({ profileFrom: 'explicit', agentTitle: 'Superego', modelFrom: 'none', available: false, unavailable: { kind: 'no_model', message: 'No model' } })],
+  ['a project’s profile not allowed yet', () => ({ profileFrom: 'none', agentTitle: 'Superego', modelFrom: 'none', available: false, unavailable: { kind: 'profile_not_allowed', message: 'Allow it first' } })],
+])('keeps the model picked for a place where what the profile runs on isn’t known: %s', async (_, resolve) => {
+  const here = await atPlace(resolve)
+  await pickProfile('child')
+  await ui!.until(() => asked(here.calls, 'thread.resolve').length === 1, 'asked')
+  await ui!.settle()
+  expect(shownModel()).toBe('Claude Agent · Sonnet')
+  expect($('.new-thread__problem')).toBeNull()
+  await ui!.type('.new-thread textarea', 'Fix the wheel')
+  await ui!.key('mod+enter')
+  await ui!.until(() => asked(here.calls, 'thread.start').length === 1, 'started')
+  expect(asked(here.calls, 'thread.start')[0]).toMatchObject({ profile: 'child', model: SONNET, place: place.id })
+})
+
+it('says why a profile picked for a place couldn’t be loaded, the model picked kept', async () => {
+  await atPlace(() => ({ profileFrom: 'explicit', agentTitle: 'Superego', modelFrom: 'none', available: false, unavailable: { kind: 'invalid', message: 'Profile child didn’t load in 15s' } }))
+  await pickProfile('child')
+  await ui!.until(() => $('.new-thread__problem')?.textContent?.includes('Profile child didn’t load in 15s') === true, 'why')
+  expect(shownModel()).toBe('Claude Agent · Sonnet')
+  // Gone with the profile it was about.
+  await pickProfile('/none')
+  await ui!.until(() => !$('.new-thread__problem'), 'nothing to say')
+})

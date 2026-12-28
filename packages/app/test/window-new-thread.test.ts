@@ -1025,3 +1025,40 @@ it('keeps the picked model with a profile not loaded yet until it says what it r
   expect(model()).toBe('Default · Claude Sonnet 4')
   expect(await openMenu()).not.toContain('Sonnet')
 })
+
+it.each([
+  ['without thread.resolve', undefined],
+  ['whose thread.resolve doesn’t say what a profile runs on', () => ({ profileFrom: 'explicit', agentTitle: 'Superego', modelFrom: 'explicit', available: false, unavailable: { kind: 'invalid', message: 'The coder profile runs on Superego' } })],
+])('keeps the picked model with a profile an older daemon can’t say the agents of (%s)', async (_, resolve) => {
+  localStorage.clear()
+  const machine = fakeMachine({
+    id: 'local',
+    features: [...FEATURES],
+    methods: {
+      'agent.models': () => ({
+        models: [{ value: 'anthropic/claude-sonnet-4', label: 'Claude Sonnet 4', group: 'Anthropic', thinking: [] }],
+        agents: [{ kind: 'claude-agent', title: 'Claude Agent', description: 'Claude', profile: 'claude', models: [{ value: 'claude-agent/sonnet', label: 'Sonnet', thinking: [] }] }],
+        default: { model: 'claude-agent/sonnet', thinking: null },
+      }),
+      'profile.list': () => [{ name: 'claude', scope: 'user', dir: '/u/claude', allowed: true, agent: 'claude-agent' }, { name: 'coder', scope: 'user', dir: '/u/coder', allowed: true }],
+      'profile.default': () => ({ root: '/tmp/work', from: 'none', fallback: { from: 'none' } }),
+      ...(resolve ? { 'thread.resolve': resolve } : {}),
+    },
+  })
+  ui = await mountUi({ window: true, machines: [machine] })
+  await ui.key('mod+n')
+  await ui.until(() => model() !== '' && model() !== 'Loading…', 'the models')
+  $('.new-thread [aria-label="Model"]')!.click()
+  await ui.until(() => $$('.model-picker__item').some((el) => el.textContent === 'Sonnet'), 'Sonnet offered')
+  $$('.model-picker__item').find((el) => el.textContent === 'Sonnet')!.click()
+  if (!$('.new-thread select[aria-label="Profile"]')) $('.new-thread__disclosure')!.click()
+  await ui.until(() => Boolean($('.new-thread select[aria-label="Profile"]')), 'Advanced open')
+  const el = $<HTMLSelectElement>('.new-thread select[aria-label="Profile"]')!
+  el.value = 'coder'
+  el.dispatchEvent(new (el.ownerDocument.defaultView as unknown as typeof globalThis).Event('change', { bubbles: true }))
+  await ui.until(() => $<HTMLSelectElement>('.new-thread select[aria-label="Profile"]')!.value === 'coder', 'coder picked')
+  // What it would refuse is said, not quietly changed.
+  if (resolve) await ui.until(() => $('.new-thread__error')?.textContent?.includes('The coder profile runs on Superego') === true, 'why it can’t start')
+  await ui.settle()
+  expect(model()).toBe('Claude Agent · Sonnet')
+})
