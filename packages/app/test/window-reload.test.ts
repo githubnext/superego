@@ -1,7 +1,9 @@
 // `/reload` in a thread's composer, in the window drawn whole over a real daemon: the thread's profile loaded again on its
 // machine (`profile.reload`, as `superego extension reload` asks), its UI half loaded again in the window, and the box
 // saying so; a profile that doesn't load says why under the box. In Node, not happy-dom: there the daemon can't import the
-// profile from its temporary folder.
+// profile from its temporary folder. A DOM is there before React loads all the same (dom-now.ts, so first), or it
+// wouldn't hear what's typed.
+import '../../sdk/src/runner/dom-now.ts'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'

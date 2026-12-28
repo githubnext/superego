@@ -46,6 +46,12 @@ const actEnvironment = (on: boolean) => { (globalThis as { IS_REACT_ACT_ENVIRONM
 function enterAct() { if (acting++ === 0) actEnvironment(true) }
 function leaveAct() { if (--acting === 0) actEnvironment(false) }
 
+/**
+ * Whether React loaded with a DOM there (it's imported above). Without, it takes the browser for one with no `input`
+ * events: what's typed is only read at the next key, and gone if the field is drawn again first.
+ */
+const hearsTyping = typeof document !== 'undefined'
+
 /** A machine the window talks to: how it answers, and what it says. */
 export type TestMachine = {
   id: string
@@ -372,7 +378,8 @@ export type TestWindow = {
   key(keys: string): Promise<void>
   /**
    * Type `text` into the field `selector` matches (in the whole page), as a person would: focused, its value set, an input
-   * event. React hears it only in a DOM that was there as it loaded: `superego extension test` loads it with one; plain vitest, with `// @vitest-environment happy-dom`.
+   * event. React hears it only in a DOM that was there as it loaded, and this throws without: `superego extension test`
+   * loads it with one; plain vitest, with `// @vitest-environment happy-dom`.
    */
   type(selector: string, text: string): Promise<void>
   /**
@@ -625,6 +632,7 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
       await settle()
     },
     async type(selector, text) {
+      if (!hearsTyping) throw new Error("React loaded without a DOM, so it can't hear typing: run this test file with `// @vitest-environment happy-dom`")
       const field = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)
       if (!field) throw new Error(`No field ${selector} to type into`)
       await inAct(async () => {
