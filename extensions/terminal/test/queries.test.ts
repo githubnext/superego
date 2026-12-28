@@ -5,13 +5,10 @@
 // reaches the shell.
 import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, beforeAll, expect, it, vi } from 'vitest'
-import type { IPty } from '@lydell/node-pty'
-import type { GhosttyTerminal } from 'ghostty-web'
+import { afterEach, beforeAll, it } from 'vitest'
 import type { Pane } from '@superegotools/protocol'
 import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superegotools/sdk/testing'
 import { terminalExtension } from '../src/daemon.ts'
-import { Terminal } from '../src/pty.ts'
 import terminal from '../src/ui.tsx'
 import { stubCanvas } from './canvas.ts'
 
@@ -101,22 +98,4 @@ it('answers with no window attached', async () => {
   await two.shows('ready')
   two.type('x')
   await two.shows('ready\nx')
-})
-
-it('goes on without answers when its emulator fails, and says so', () => {
-  const said = vi.spyOn(console, 'error').mockImplementation(() => {})
-  let print = (_text: string) => {}
-  const pty = { pid: 1, onData: (on: typeof print) => { print = on }, onExit() {}, write: vi.fn() }
-  const terminal = new Terminal({
-    screen: { write() { throw new Error('unreachable') } } as unknown as GhosttyTerminal,
-    launch: () => ({ file: 'sh', args: [], cwd: '/', env: {} }),
-    spawn: () => pty as unknown as IPty,
-    onStatus() {}, onExit() {},
-  })
-  terminal.start()
-  print('one ')
-  print('two')
-  expect(terminal.printed).toMatch(/^one .*Programs here get no answers from the terminal any more: unreachable.*\r\n.*two$/s)
-  expect(said).toHaveBeenCalledOnce()
-  said.mockRestore()
 })

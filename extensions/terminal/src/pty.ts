@@ -2,14 +2,14 @@
 // keeps what it printed last (its scrollback), so a window that attaches again (a reload, another client, a browser)
 // sees it, and passes on what it prints to every window attached. A slow window slows the shell, as a real terminal's
 // screen does: past HIGH bytes unread by any, the PTY is paused until all are below LOW. What a program asks its terminal
-// (where's the cursor? what are you?) is answered here, by an emulator of the PTY's own, once however many windows draw
-// it: they send only what's typed. Its programs may say how to bring them back (OSC 7577: resume.ts), with the token each
-// start of it hands its first process.
+// (where's the cursor? what are you?) is answered from here, once however many windows draw it (they send only what's
+// typed), by the PTY's own responder: started with it, a reader of all it prints, ended with it (responder.ts). Its
+// programs may say how to bring them back (OSC 7577: resume.ts), with the token each start of it hands its first process.
 import { createRequire } from 'node:module'
 import { RpcError } from '@superegotools/protocol'
 import type { IPty } from '@lydell/node-pty'
-import type { GhosttyTerminal } from 'ghostty-web'
 import { ProgramStatus, REPLY } from './osc.ts'
+import type { Answering, Respond } from './responder.ts'
 import { newToken, ProgramResume, TOKEN, type Resume } from './resume.ts'
 
 /** How much of what a terminal printed is kept for windows that attach later. */
@@ -39,18 +39,18 @@ export function nodePty(): NodePty {
 export const spawnPty: Spawn = (file, args, { cwd, cols, rows, env }) =>
   nodePty().spawn(file, args, { name: 'xterm-256color', cwd, cols, rows, env })
 
-/** A window attached to a terminal: what it's sent goes on its channel. */
+/** What reads a terminal: a window attached to it (on its channel), or its responder. */
 export type Reader = { write(bytes: Uint8Array): Promise<void> }
 
 /** What a terminal starts: its program (a shell) and its arguments, where and with what; `note`: said as it starts, dim. */
 export type Launch = { file: string; args: string[]; cwd: string; env: Record<string, string>; note?: string }
 
 export type TerminalOptions = {
-  /** Its screen, blank at 80×24 and drawn nowhere: what answers its programs. */
-  screen: GhosttyTerminal
   /** What it starts, asked each time it does. */
   launch(): Launch
   spawn: Spawn
+  /** Has a PTY's programs answered. */
+  respond: Respond
   /** What its programs report (OSC 7501) changed. */
   onStatus(): void
   /** Its shell exited, saying `code`. */
@@ -65,12 +65,12 @@ export type TerminalOptions = {
 export class Terminal {
   readonly status = new ProgramStatus()
   #options: TerminalOptions
-  /** Gone once it failed. */
-  #screen: GhosttyTerminal | undefined
   #pty: IPty | undefined
+  /** What answers its programs: the PTY's, gone with it or once it failed. */
+  #responder: Answering | undefined
   #chunks: Buffer[] = []
   #kept = 0
-  /** Each attached window, and how much it was sent that it hasn't taken yet. */
+  /** Each attached window and the responder, and how much it was sent that it hasn't taken yet. */
   #readers = new Map<Reader, number>()
   #paused = false
   #size = { cols: 80, rows: 24 }
@@ -81,7 +81,6 @@ export class Terminal {
 
   constructor(options: TerminalOptions) {
     this.#options = options
-    this.#screen = options.screen
   }
 
   get running() { return Boolean(this.#pty) }
@@ -106,11 +105,13 @@ export class Terminal {
     }
     this.#pty = pty
     this.#paused = false
+    this.#respond(pty)
     this.#resume = token ? new ProgramResume({ token, root: pty.pid }) : undefined
     pty.onData((text) => this.#printed(Buffer.from(text, 'utf8')))
     pty.onExit(({ exitCode, signal }) => {
       if (this.#pty !== pty) return
       this.#pty = undefined
+      this.#stopResponding()
       if (this.status.reset()) this.#options.onStatus()
       this.#sweep(false)
       // Ended by the daemon (stopping, or its pane closed): what would bring its programs back is the daemon's to keep.
@@ -152,7 +153,7 @@ export class Terminal {
     rows = Math.max(1, Math.min(500, Math.floor(rows)))
     if (cols === this.#size.cols && rows === this.#size.rows) return
     this.#size = { cols, rows }
-    this.#onScreen((screen) => screen.resize(cols, rows))
+    this.#responder?.resize(cols, rows)
     try { this.#pty?.resize(cols, rows) } catch { /* exiting */ }
   }
 
@@ -168,9 +169,12 @@ export class Terminal {
   kill() {
     this.#killed = true
     this.#sweep(false)
+    // Now, not as the shell exits: it may ignore the hangup. Nothing it prints is waited for, so none holds up its exit.
+    this.#readers.clear()
+    this.#stopResponding()
+    this.#flow()
     const pty = this.#pty
     this.#pty = undefined
-    this.#readers.clear()
     if (!pty) return Promise.resolve()
     // Register before signalling, including for a synchronous exit.
     return new Promise<void>(resolve => {
@@ -179,17 +183,27 @@ export class Terminal {
     })
   }
 
-  /** Change its screen, and send the shell what it answers. One that fails is said, and the terminal goes on without. */
-  #onScreen(change: (screen: GhosttyTerminal) => void) {
-    if (!this.#screen) return
-    try {
-      change(this.#screen)
-      for (let answer; (answer = this.#screen.readResponse()) !== null;) this.#pty?.write(answer)
-    } catch (error) {
-      this.#screen = undefined
-      console.error('terminal: its emulator failed:', error)
-      this.note(`Programs here get no answers from the terminal any more: ${error instanceof Error ? error.message : String(error)}`)
+  /** Have `pty`'s programs answered, from a screen that shows what the windows' do. */
+  #respond(pty: IPty) {
+    const failed = (error: Error) => {
+      this.#stopResponding()
+      console.error('terminal: what answers its programs failed:', error)
+      this.note(`Programs here get no answers from the terminal until its shell starts again: ${error.message}`)
     }
+    try {
+      this.#responder = this.#options.respond({
+        ...this.#size, shown: Buffer.concat(this.#chunks), onAnswer: (answer) => pty.write(answer), onFail: failed,
+      })
+      this.#readers.set(this.#responder, 0)
+    } catch (error) { failed(error as Error) }
+  }
+
+  #stopResponding() {
+    if (!this.#responder) return
+    void this.#responder.close()
+    this.#readers.delete(this.#responder)
+    this.#responder = undefined
+    this.#flow()
   }
 
   /** The shell printed `bytes`: kept, passed on, and read for reports (answering a program that asks about status). */
@@ -227,7 +241,6 @@ export class Terminal {
     this.#kept += bytes.length
     if (this.#kept > SCROLLBACK) this.#trim()
     for (const reader of this.#readers.keys()) this.#send(reader, bytes)
-    this.#onScreen((screen) => screen.write(bytes))
   }
 
   /** Down to the scrollback's size, from a line's start, so what's replayed starts cleanly. */
@@ -250,7 +263,7 @@ export class Terminal {
     )
   }
 
-  /** Pause the shell while a window is far behind; go on once every one has caught up. */
+  /** Pause the shell while a reader is far behind; go on once every one has caught up. */
   #flow() {
     const behind = Math.max(0, ...this.#readers.values())
     if (!this.#paused && behind > HIGH) { this.#paused = true; this.#pty?.pause() }

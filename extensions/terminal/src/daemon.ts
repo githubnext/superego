@@ -17,9 +17,9 @@ import { arr, int, obj, opt, str } from '@earendil-works/pi-schema'
 import { closingShell, defineAction, defineDaemonExtension } from '@superegotools/daemon'
 import { withoutOwnVariables } from '@superegotools/daemon/own-env'
 import { RpcError, type Pane } from '@superegotools/protocol'
-import { ownEmulator } from './emulator.ts'
 import { asJob, firstProcess, type Shell } from './launch.ts'
 import { spawnPty, Terminal, type Launch, type Spawn } from './pty.ts'
+import { startResponder, type Respond } from './responder.ts'
 import { shown, TOKEN, type Resume } from './resume.ts'
 import { framed, lastLines } from './plain.ts'
 import { about, IO, MENTION, READ_TOOL, RESIZE, RUN, STATUS, TERMINAL, titleOf, type TerminalStatuses } from './shared.ts'
@@ -63,8 +63,8 @@ export function terminalMentions(text: string): string[] {
 /** Which of each thread's terminals the user pointed the agent at, by thread: their panes' ids. */
 type Pointed = Record<string, string[]>
 
-/** The daemon half; `spawn` and `shell` are for tests. */
-export function terminalExtension({ spawn = spawnPty, shell = userShell }: { spawn?: Spawn; shell?: () => Shell } = {}) {
+/** The daemon half; `spawn`, `respond` and `shell` are for tests. */
+export function terminalExtension({ spawn = spawnPty, respond = startResponder, shell = userShell }: { spawn?: Spawn; respond?: Respond; shell?: () => Shell } = {}) {
   return defineDaemonExtension({
     ...about,
     setup(superego) {
@@ -154,14 +154,15 @@ export function terminalExtension({ spawn = spawnPty, shell = userShell }: { spa
         const key = keyOf(thread, pane)
         const known = terminals.get(key)
         if (known) return known
-        const [info, emulator] = await Promise.all([superego.threads.get(thread), ownEmulator()])
+        const info = await superego.threads.get(thread)
+        // Nothing awaited from here until it's in `terminals`, where its pane closing finds it.
         if (info.archived || archived.has(thread)) throw new RpcError('archived', 'This thread is archived')
         if (!info.panes?.some((p) => p.id === pane && p.kind === TERMINAL)) throw new RpcError('not_found', `No terminal pane ${pane} beside this thread`)
         // Made while that was asked: the first one made wins.
         if (terminals.has(key)) return terminals.get(key)!
         const terminal: Terminal = new Terminal({
           spawn,
-          screen: emulator.createTerminal(80, 24),
+          respond,
           launch: () => launch(key, info.cwd),
           onStatus: () => publish(thread),
           // `exit`: done with it, so its pane goes. Anything else stays to be read, and started again.

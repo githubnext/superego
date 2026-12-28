@@ -20,6 +20,8 @@ export function superegoConfig(root: string) {
   const entries: Record<string, string> = existsSync(cli) ? { cli, 'author-test': authorTest(root) } : {}
   // The worker the daemon fits images for the model in (pi-durable's): beside the bundle, where it looks for it.
   entries['node-worker'] = resolve(dirname(imagesOf(root).resolve('@earendil-works/pi-durable/images/node')), 'node-worker.js')
+  // The one that answers a terminal's programs, there too.
+  entries['responder-worker'] = createRequire(resolve(root, 'package.json')).resolve('@superegotools/terminal/responder-worker')
   // Which build of the main process and preload a window runs beside (see main-build.ts).
   const stamp = buildStamp()
   return defineConfig({
