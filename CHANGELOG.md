@@ -2,47 +2,34 @@
 
 ## Unreleased
 
-- On the desktop, a link that opens a new window in a Browser pane opens in a new Browser pane beside it, not in your browser. Extensions choose what their pages' new windows do (`WebView`'s `onOpenWindow`, API 5.102).
-- Lead uses text alone for board questions when a diagram wouldn’t help.
-- In threads on Superego’s own agent, a question it asked you, and the answer you gave, are kept if Superego restarts or crashes: it isn’t asked again. In Claude Agent and Antigravity threads a restart still ends the turn that asked. Extensions’ tools can wait this way too (`superego.parked`, API 5.102).
-- Changes and a pull request's Files can list their files by folder: Folders, in the bar. In a wide pane it stays beside the diffs, as you last left it; in a narrower one it opens over them and closes once you pick a file.
-- Changes no longer jumps back to where you left it if you've gone somewhere else while that file's diff was still loading.
-- Antigravity threads can use their MCP servers: those their profile names in `mcpServers` or, without a profile, those switched on for such threads. Antigravity asks before using their tools as its mode says. The model button names any it didn't connect to, and a call cut off by a daemon restart says it may have run.
-- A Claude Agent call still waiting for your approval when the daemon restarts says it wasn't started, not that it may have run.
-- A Lead profile of your own that extends Superego's runs on Claude Agent and Antigravity too, as Lead does. Any profile can list the agents it runs on (`agent: ['superego', 'claude-agent']`), and with a profile picked, the model menu offers only their models.
-- Starting at a new cloud VM, a profile keeps the model you picked if it runs on that model's agent, and the model menu offers only what the profile runs on.
-- Changes by intent works beside Claude Agent and Antigravity threads with a Quick model set, names the model it will run, and says so up front when there isn't one.
-- Extensions can ask which model `complete` would use with `completeModel` (API 5.101).
-- OpenCode Go works as the Quick model and in model tests, and models that always think have room left to answer.
-- When prompt suggestions can't be made, the thread says why above the composer.
-- When a process runs several servers (Laravel beside Vite), pick which one Open in Browser opens in the Processes pane. Agents can set it as they start one, with `url`.
-- Changes shows new files git doesn't track yet as diffs among the rest, marked Untracked, instead of only naming them. They're read as you scroll to them, and never sent to a model by grouping by intent.
-- In a thread in a subfolder of a repository, Changes lists only that folder's changes, and their diffs and Open work.
-- Changes marks a removed file that's still on disk, untracked, and opens it.
-- Changes lists source files before docs and config, so a changelog or package.json no longer comes ahead of the code.
-- Skills in a project's `.agents/skills` now work in its threads: agents see them, and `$` and `/` complete them in the composer. The nearest folder's skill wins over one of the same name in `~/.agents/skills`.
-- Right-click a thread in the collapsed sidebar for the same menu as in the open one: Pin, Snooze, Archive and the rest.
-- The Terminal pane opens fish right away, instead of after 10 seconds with a warning about Primary Device Attributes. A terminal open in two windows no longer types a program’s answer twice.
-- A pane that a machine and this window run different versions of no longer disappears: it says both versions and which side to update. The Terminal pane needs the new version on both sides. Updating a machine restarts its daemon, which ends the shells in its terminals.
-- Scroll up even a little while an agent streams and the thread stays where you put it. Scroll back to the bottom, or send a message, to follow again.
-- Scrolled up in a thread, what you're reading stays put as pictures load above it. On iPhone and iPad this needs iOS 27.
-- Antigravity shows a Superego tool it ran without reporting it right away, not only once the turn ends.
-- Lead's board no longer closes itself just after a Lead starts its first lane.
-- In iPad portrait, scrolling panes and Thread start nearly full width and scroll together unless you pin Thread.
-- Canvas has a movable touch toolbar, Pencil drawing and an optional review stepper beside zoom.
-- Hold a pane tab to drag it on touchscreens. In a scrolling row you can move Thread too, unless it’s pinned.
-- On iPhone and iPad, compare the smaller Parakeet Ultra Q4_K_M with Q8_0 in Dictation Lab.
-- Dictation Lab restores audio settings after recording and stops transcription when you cancel, close the lab or switch apps.
-- On iPhone and iPad, open Dictation Lab from the app icon or Addresses to compare on-device models on one recording.
-- Failed panes show when this window needs an update and can prepare a diagnosis request for Superego.
-- Lead now asks for smoke results when a lane reports that smoke tests passed, even if it names a specific smoke area.
-- Lead follows your project's checks instead of requiring a full run before every push, and alerts you when CI fails.
-- Lead no longer blocks landing just because a lane describes a check it changed or says it skipped.
-- iPad and desktop windows show the full UI from 744 points wide. The sidebar starts collapsed to icons from 744 to 1199. Narrower windows use phone cards. New desktop windows open 1280 points wide.
-- On a phone, Settings → Remote & Access no longer runs off the screen sideways: a long address is cut short and long errors wrap.
-- The iOS app runs on iPad, in any orientation and in Split View, Slide Over and Stage Manager.
-- Agents are told which panes are open only with messages you send from a window, and no longer with each message about the Lead board, which is always open.
-- On a phone, a thread's title shows which other machine it's on, by the same two-letter badge as the sidebar; a project's conversation too.
+## 0.23.0
+
+**Terminal needs an update on both ends.** Save your work in open shells before updating a remote machine. Restarting its daemon ends those shells.
+
+### Core
+
+- **Project skills.** Put skills in `.agents/skills` to make them available to agents and in the composer with `$` or `/`. The nearest skill with a matching name wins.
+- **Profiles across agents.** Use the same profile with multiple agents, including your own Lead profiles. The model picker shows compatible models and keeps your choice when starting a cloud VM.
+- **Tablet layout.** Get the full workspace from 744 points wide, with the sidebar collapsed to icons until 1200. On touchscreens, hold a tab to move it.
+- On phones, remote threads show the sidebar’s two-letter machine badge beside the title.
+- Scroll up while an agent writes and the thread stays put, even as images load above you (requires iOS 27 on iPhone and iPad). Scroll to the bottom or send a message to follow again.
+- Right-click a thread in the collapsed sidebar to pin, snooze or archive it.
+- OpenCode Go works as a Quick model. If prompt suggestions fail, the composer tells you why.
+- A pane that can’t open because its versions differ tells you which machine or window to update.
+
+### Extensions
+
+- **Changes.** Browse files by folder in Changes and pull requests. Review untracked files as diffs, see source files first and limit the list to the thread’s subfolder.
+- Group changes by intent in Claude Agent and Antigravity threads using your Quick model.
+- **Agent UI.** On Superego’s own agent, questions and answers survive a restart or crash. You won’t be asked twice.
+- **Browser.** On desktop, links that would open a new window open in a new Browser pane in the same thread.
+- **Antigravity.** Use MCP servers from your profile or settings and see tool calls as they happen.
+- Claude Agent and Antigravity tell you which interrupted calls may have run. Claude Agent distinguishes calls still waiting for approval.
+- **Lead.** Board questions can be text only. Lead follows your project’s checks before pushing and alerts you if CI fails.
+- **Processes.** When a process starts several servers, choose which one opens in Browser.
+- **Canvas.** Move the touch toolbar, draw with Pencil and step through items in Review.
+- Terminal starts fish without a long pause and no longer sends duplicate replies when open in two windows.
+- **API note.** 5.100 adds `quiet` panes, 5.101 adds `completeModel`, and 5.102 adds durable tool waits (`parked`, `defineSignal`, `canPark`) and `WebView.onOpenWindow`.
 
 ## 0.22.0
 
