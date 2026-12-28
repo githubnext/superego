@@ -10,9 +10,9 @@
 // The blocks are described once, in a prompt section the tools' descriptions point to.
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { defineExtension, defineSignal, defineTool, section, ToolTask, type ToolExecutionApi, type ToolPark } from '@earendil-works/pi-durable'
+import { defineExtension, defineSignal, defineTool, section, type ToolExecutionApi, type ToolPark } from '@earendil-works/pi-durable'
 import { arr, bool, map, obj, opt, str, union, unknown, unsafe } from '@earendil-works/pi-schema'
-import { defineAction, defineDaemonExtension } from '@superegotools/daemon'
+import { canPark, defineAction, defineDaemonExtension } from '@superegotools/daemon'
 import { answerOf, BLOCKS_GUIDE, blocksParameter, checkBlocks, decisionName, RpcError, type BlocksUse, type Decision, type Reply, type Value } from '@superegotools/protocol'
 import {
   about, ANSWER, ASK, ASK_USER, GUIDE_SECTION, KIND, OPEN, PANES, SHOW, UPDATE, WAITING,
@@ -84,10 +84,10 @@ export default defineDaemonExtension({
     /** The calls that wait, each parked with what it asked: kept with its run, as its answer is, so over restarts. */
     const parked = superego.parked<Waiting, Answer>(ANSWERED, ({ thread }) => publish(thread))
     /** Those of another kind of agent's turn (Claude Agent's), which can't park: held here, for as long as the turn. */
-    const held = new Map<string, { entry: Waiting; resolve(answer: Answer): void }>()
+    const held = new Set<{ entry: Waiting; resolve(answer: Answer): void }>()
 
     const publish = (thread: string) => {
-      const list = [...parked.list().map((call) => call.checkpoint), ...[...held.values()].map((h) => h.entry)].filter((w) => w.thread === thread)
+      const list = [...parked.list().map((call) => call.checkpoint), ...[...held].map((h) => h.entry)].filter((w) => w.thread === thread)
       if (list.length) waiting.set(thread, list)
       else waiting.delete(thread)
       superego.invalidate()
@@ -98,21 +98,23 @@ export default defineDaemonExtension({
     async function hold(entry: Waiting, signal: AbortSignal | undefined): Promise<Answer> {
       // Stopped before it was asked (while its details were kept): withdrawn at once, never published.
       if (signal?.aborted) throw new Error('The question was withdrawn')
+      const holding = { entry, resolve: (_: Answer) => {} }
       try {
         return await new Promise<Answer>((resolve, reject) => {
-          held.set(entry.id, { entry, resolve })
+          holding.resolve = resolve
           signal?.addEventListener('abort', () => reject(new Error('The question was withdrawn')), { once: true })
+          held.add(holding)
           publish(entry.thread)
         })
       } finally {
-        held.delete(entry.id)
+        held.delete(holding)
         publish(entry.thread)
       }
     }
 
     /** The answer to what a call asks, or, not answered yet, the park its tool returns to wait for it. */
     async function ask(entry: Waiting, api: ToolExecutionApi, context: Parameters<ToolExecutionApi['getTask']>[1]): Promise<Answer | ToolPark> {
-      if ((await api.getTask(api.taskId, context))?.kind !== ToolTask.definition.name) return hold(entry, context.abortSignal)
+      if (!await canPark(api, context)) return hold(entry, context.abortSignal)
       const answered = await api.readSignal(ANSWERED, KEY, context)
       return answered?.kind === 'value' ? answered.value : { kind: 'sleep', signals: [ANSWERED.key(KEY)], checkpoint: entry }
     }
@@ -126,29 +128,30 @@ export default defineDaemonExtension({
     superego.action(defineAction({
       id: ANSWER, title: 'Answer what the agent is waiting on', runs: 'machine', expose: ['ui', 'cli'],
       // `from`: where it was answered, when not in its thread (a lead's board): kept with the answer, and said there.
-      params: obj({ id: str(), text: opt(str()), values: opt(unknown()), button: opt(str()), from: opt(obj({ where: str({ minLength: 1 }) })) }),
-      async run({ id, text, values, button, from }) {
+      // `thread`: whose question it is; ids are the models' own, so two threads may wait on the same one.
+      params: obj({ id: str(), thread: opt(str()), text: opt(str()), values: opt(unknown()), button: opt(str()), from: opt(obj({ where: str({ minLength: 1 }) })) }),
+      async run({ id, thread, text, values, button, from }) {
         const gone = () => new RpcError('not_found', 'That question is no longer waiting')
-        const call = parked.list().find((c) => c.checkpoint.id === id)
-        const holding = held.get(id)
-        const asked = call?.checkpoint ?? holding?.entry
+        const matches = [...parked.list().map((call) => ({ entry: call.checkpoint, call })), ...held].filter(({ entry }) => entry.id === id && (thread === undefined || entry.thread === thread))
+        const asked = matches[0]
         if (!asked) throw gone()
+        if (matches.some(({ entry }) => entry.thread !== asked.entry.thread)) throw new RpcError('invalid', `More than one thread waits on a question ${id}: say which (thread)`)
         const words = text?.trim()
         if (text !== undefined && !words) throw new RpcError('invalid', 'An answer in words needs some words')
-        if (asked.tool === ASK_USER && words === undefined) throw new RpcError('invalid', 'A question is answered in words (text)')
+        if (asked.entry.tool === ASK_USER && words === undefined) throw new RpcError('invalid', 'A question is answered in words (text)')
         if (values !== undefined && (typeof values !== 'object' || values === null || Array.isArray(values))) throw new RpcError('invalid', 'values must be an object')
         const answer: Answer = {
           reply: { values: (values ?? {}) as Record<string, Value>, ...(button ? { button } : {}), ...(words !== undefined ? { text: words } : {}) },
           ...(from ? { from: { where: from.where } } : {}),
         }
         // Taken once, so a second answer at the same moment (another window) is told it's no longer waiting.
-        if (call) {
-          const taken = await parked.signal(call, answer)
+        if ('call' in asked) {
+          const taken = await parked.signal(asked.call, answer)
           if (taken === 'invalid') throw new RpcError('invalid', 'That answer can’t be kept')
           if (taken !== 'delivered') throw gone()
-        } else if (holding) {
-          held.delete(id)
-          holding.resolve(answer)
+        } else {
+          held.delete(asked)
+          asked.resolve(answer)
         }
         return null
       },
@@ -157,17 +160,21 @@ export default defineDaemonExtension({
     // ── A question that asks for a standing choice: its answer kept as the user's decision (the Decisions extension's;
     // without it, the answer comes all the same, and says it wasn't kept) ─────────────────────────────────────────────────
     async function kept(thread: string, { id, question }: QuestionDetails, answer: string, { replaces }: Keep, from: From | undefined, signal: AbortSignal | undefined): Promise<{ id?: string; said: string }> {
+      // As the daemon stops, Decisions may be gone before this call is: that's not how it ends. Cut off with the daemon,
+      // the call takes the answer in again once it's back.
+      const stopping = async () => {
+        if (!superego.signal.aborted || !signal) return
+        if (!signal.aborted) await once(signal, 'abort')
+        signal.throwIfAborted()
+      }
+      await stopping()
       if (!superego.extensions().some((e) => e.name === 'decisions' && e.on)) return { said: 'It isn’t kept as a decision: Decisions isn’t running here.' }
       try {
         const d = await superego.dispatch('decisions.keep', { thread, call: id, question, answer, on: from ? 'board' : 'thread', ...(replaces ? { replaces } : {}) }) as Decision
         const over = replaces && !d.replaces?.length ? ` Nothing stands where ${replaces} was, so it replaces nothing.` : ''
         return { id: d.id, said: `(kept as ${decisionName(d) ?? 'a decision'})${over}` }
       } catch (error) {
-        // Failed as the daemon stops: not how it ends. Cut off with it, the call takes the answer in again once it's back.
-        if (superego.signal.aborted && signal) {
-          if (!signal.aborted) await once(signal, 'abort')
-          signal.throwIfAborted()
-        }
+        await stopping()
         superego.problem(`Keeping an answer as a decision failed: ${error instanceof Error ? error.message : String(error)}`)
         return { said: `It isn't kept as a decision: ${error instanceof Error ? error.message : String(error)}` }
       }

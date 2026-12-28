@@ -3,7 +3,7 @@
 // composer a line about the one it answers. One whose answer would replace a decision says which.
 // Answered, each stays there as its call's row (transcript.tsx).
 import { useDispatch, useMethod, useValue, type AnsweredFrom, type Ask, type MachineEntry } from '@superegotools/app/ui'
-import { decisionName, decisionWords, standingFor, type Decision, type Reply, type ThreadInfo } from '@superegotools/protocol'
+import { compareVersion, decisionName, decisionWords, standingFor, type Decision, type Reply, type ThreadInfo } from '@superegotools/protocol'
 import { answerOf, partsOf } from './question.ts'
 import { about, ANSWER, ASK_USER, WAITING, type Waiting as Entry } from './shared.ts'
 
@@ -28,8 +28,10 @@ export function useAgentAsks({ machine, thread }: Here): Ask[] {
     return over ? [{ type: 'markdown', text: `Your answer replaces ${escaped(decisionWords(over)).replace(`${decisionName(over)}:`, `[${decisionName(over)}](decision:${over.id}):`)}` }] : []
   }
   // `from`: where it was answered, when not here (a lead's board), kept with the answer.
+  // Its thread said to a machine that takes it (agent-ui 1.6).
+  const mine = compareVersion(machine.extensions?.find((e) => e.name === about.name)?.version ?? '', '1.6.0') >= 0 ? { thread: thread.id } : {}
   const answer = (id: string, reply: Partial<Reply>, from?: AnsweredFrom) =>
-    dispatch(ANSWER, { id, ...reply, ...(from ? { from } : {}) }, { machine: machine.id, source: about.name })
+    dispatch(ANSWER, { id, ...mine, ...reply, ...(from ? { from } : {}) }, { machine: machine.id, source: about.name })
   return waiting.map((entry): Ask => {
     if (entry.tool === ASK_USER) {
       // What leads up to it (Markdown) the face; the question itself (its last paragraph) the title. One that ends in a

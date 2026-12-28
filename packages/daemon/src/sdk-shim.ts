@@ -3,7 +3,7 @@
 /* eslint-disable */
 const sdk = (globalThis as { __superegoSdk?: Record<string, never> }).__superegoSdk ?? {}
 const get = (key: string) => (...args: unknown[]) => (sdk[key] as unknown as (...a: unknown[]) => unknown)(...args)
-export const defineProfile = get('defineProfile'), defineExtension = get('defineExtension'), defineSignal = get('defineSignal'), defineTool = get('defineTool')
+export const defineProfile = get('defineProfile'), defineExtension = get('defineExtension'), defineSignal = get('defineSignal'), canPark = get('canPark'), defineTool = get('defineTool')
 export const section = get('section'), hook = get('hook'), wrapTool = get('wrapTool'), wrapSection = get('wrapSection')
 export const defineDaemonExtension = get('defineDaemonExtension'), defineAction = get('defineAction'), spawnGroup = get('spawnGroup'), adoptGroup = get('adoptGroup')
 export const processTable = (sdk as Record<string, unknown>).processTable

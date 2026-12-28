@@ -22,6 +22,7 @@ import { pickModel, runCompletion, type Completion, type CompletionModelRequest,
 import { resolveThreadModelChange } from './runtime-resolution.ts'
 import { replayAnswers } from './replay.ts'
 import { archivedOf, archiveInfoOf, catalogEntryOf, createThreadArchive, archiveStale, isArchived, upgradeArchive } from './thread-archive.ts'
+import { createKeptTools } from './kept-tools.ts'
 import { createThreadGate } from './thread-gate.ts'
 import { createThreadInbox, inputOrigin, originOf } from './thread-inbox.ts'
 import { createThreadHooks } from './thread-hooks.ts'
@@ -118,6 +119,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
   })
   const { input, reserved, making, write } = gate
   const requests = createThreadRequests({ harness })
+  const configureAgent = createKeptTools(harness, host.registry)
   const resume = input(async (_id, m: Mounted) => m.conversation.submit({ type: 'continue' }, context))
   /** The transcript watches open on each thread, to end when it's cleared (clients then watch again). */
   const transcriptWatches = new Map<string, Set<() => unknown>>()
@@ -785,7 +787,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
       }
       throw new RpcError('no_model', 'No model is available', { hint: 'Sign in to a provider in Settings.' })
     }
-    await m.conversation.configure({ ...(runner ? { runner, model: null, thinkingLevel: null } : { model, thinkingLevel: thinkingLevel ?? null, runner: null }), ...rest }, context)
+    await configureAgent(m.conversation.id, { ...(runner ? { runner, model: null, thinkingLevel: null } : { model, thinkingLevel: thinkingLevel ?? null, runner: null }), ...rest })
     if (!runner && !m.live?.run) await loadFromStart(id, m)
   }
 

@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
-import { createSession, defineExtension, defineTool, ToolTask } from '@earendil-works/pi-durable'
+import { createSession, defineExtension, defineTool, ToolTask, wrapTool } from '@earendil-works/pi-durable'
 import { SqliteStorage } from '@earendil-works/pi-durable/storage/sqlite'
 import { openNodeSqliteDatabase } from '@earendil-works/pi-durable/storage/sqlite/node'
 import { obj, str } from '@earendil-works/pi-schema'
@@ -252,6 +252,98 @@ it('keeps a decision’s answer though the daemon stops as it is being kept: the
   await daemon.restart({ model: [say('Blue it is.')] })
   await daemon.waitFor(thread, (info) => info.status.state === 'done', 'the run to end')
   expect((await toolResults(thread.id)).map((r) => r.content![0]!.text)).toEqual(['The user answered: blue (kept as D7)'])
+})
+
+it('keeps a decision’s answer that is taken in only once Decisions is torn down, as the daemon stops', async () => {
+  const decisions = defineDaemonExtension({
+    name: 'decisions',
+    setup(superego) { superego.action(defineAction({ id: 'decisions.keep', title: 'Keep', expose: [], run: () => ({ id: 'd', number: 7, by: 'user' }) })) },
+  })
+  let woken = 0
+  // The call, woken, reads its answer only as every extension goes, and the runs are yet to be stopped.
+  const late = defineDaemonExtension({
+    name: 'late',
+    setup(superego) {
+      superego.agent(defineExtension({ name: 'late', wraps: [wrapTool({ name: 'ask_user' } as Parameters<typeof wrapTool>[0], (base) => ({
+        ...base,
+        async execute(args, api, context) {
+          const readSignal: typeof api.readSignal = async (...asked) => {
+            const answer = await api.readSignal(...asked)
+            if (answer && ++woken === 1) await new Promise((resolve) => superego.signal.addEventListener('abort', resolve, { once: true }))
+            return answer
+          }
+          return base.execute(args, { ...api, readSignal }, context)
+        },
+      }))] }))
+    },
+  })
+  daemon = await testDaemon({ extensions: [agentUi, decisions, late], model: [callTool('ask_user', { question: 'Which colour?', decision: true }, 'q')] })
+  const thread = await daemon.thread('ask me')
+  await daemon.dispatch(ANSWER, { id: 'q', text: 'blue' })
+  await daemon.until(() => woken === 1, 'the call to wake')
+  // Each thread's watch is let go of before the runs are stopped: with many, there's time between.
+  for (let i = 0; i < 40; i++) await daemon.thread()
+  await daemon.restart({ model: [say('Blue it is.')] })
+  await daemon.waitFor(thread, (info) => info.status.state === 'done', 'the run to end')
+  expect((await toolResults(thread.id)).map((r) => r.content![0]!.text)).toEqual(['The user answered: blue (kept as D7)'])
+})
+
+/** A tool that has its round's calls run one by one. */
+const inTurn = defineDaemonExtension({
+  name: 'in-turn',
+  setup(superego) {
+    superego.agent(defineExtension({ name: 'in-turn', tools: [defineTool({
+      name: 'in_turn', description: 'In turn', parameters: obj({}), executionMode: 'sequential', execute: async () => ({ output: [{ type: 'text', text: 'done' }] }),
+    })] }))
+  },
+})
+const turn = (on: boolean) => daemon!.call('settings.set', { key: 'extensions.agent-ui', value: on })
+
+it('finishes a question though Agent UI was turned off, and a message sent, as it waited: nothing else of it runs', async () => {
+  daemon = await testDaemon({
+    extensions: [agentUi, inTurn],
+    model: [callTools({ name: 'ask_user', id: 'q', args: { question: 'Which colour?' } }, { name: 'show_ui', id: 's', args: { blocks: BLOCKS } }, { name: 'in_turn', id: 'i' })],
+  })
+  const thread = await daemon.thread('ask me')
+  await turn(false)
+  await daemon.call('thread.send', { thread: thread.id, text: 'and hurry' })
+  // Sent again, and over a restart: kept as long as it waits.
+  await daemon.call('thread.send', { thread: thread.id, text: 'please' })
+  await daemon.restart({ model: [callTool('ask_user', { question: 'And now?' }, 'again'), say('Red it is.'), say('Yes.')] })
+  await daemon.dispatch(ANSWER, { id: 'q', text: 'red' })
+  await daemon.waitFor(thread, (info) => info.status.state === 'done', 'the run to end')
+  expect((await daemon.toolCalls(thread)).map((c) => [c.id, c.result!.isError, c.result!.text])).toEqual([
+    ['q', false, 'The user answered: red'],
+    ['s', true, expect.stringContaining('show_ui is no longer available in this thread')],
+    ['i', false, 'done'],
+    ['again', true, expect.stringContaining('ask_user is not available')],
+  ])
+})
+
+it('finishes a question though Agent UI was off for a message as it waited, and is on again', async () => {
+  daemon = await testDaemon({ extensions: [agentUi], model: [callTool('ask_user', { question: 'Which colour?' }, 'q'), say('Red it is.'), callTool('ask_user', { question: 'And now?' }, 'again')] })
+  const thread = await daemon.thread('ask me')
+  await turn(false)
+  await daemon.call('thread.send', { thread: thread.id, text: 'and hurry', whenBusy: 'steer' })
+  await turn(true)
+  expect(await statusOf(thread.id)).toMatchObject({ state: 'blocked', msg: 'Which colour?' })
+  await daemon.dispatch(ANSWER, { id: 'q', text: 'red' })
+  await daemon.waitFor(thread, (info) => info.status.state === 'done', 'the run to end')
+  expect((await toolResults(thread.id)).map((r) => r.content![0]!.text)).toEqual(['The user answered: red'])
+  // Its tools are all there again with the next message.
+  await daemon.send(thread, 'ask again')
+  expect(await statusOf(thread.id)).toMatchObject({ state: 'blocked', msg: 'And now?' })
+})
+
+it('answers the thread meant where two wait on calls of one id, and none when it isn’t said', async () => {
+  daemon = await testDaemon({ extensions: [agentUi], model: [callTool('ask_user', { question: 'One?' }, 'q'), callTool('ask_user', { question: 'Two?' }, 'q'), say('Thanks.')] })
+  const one = await daemon.thread('ask me')
+  const two = await daemon.thread('ask me')
+  await expect(daemon.dispatch(ANSWER, { id: 'q', text: 'yes' })).rejects.toMatchObject({ kind: 'invalid', message: expect.stringContaining('say which') })
+  await daemon.dispatch(ANSWER, { id: 'q', thread: two.id, text: 'yes' })
+  await daemon.waitFor(two, (info) => info.status.state === 'done', 'the second to end')
+  expect(await statusOf(one.id)).toMatchObject({ state: 'blocked', msg: 'One?' })
+  await expect(daemon.dispatch(ANSWER, { id: 'q', thread: two.id, text: 'yes' })).rejects.toMatchObject({ kind: 'not_found' })
 })
 
 it('withdraws a question from before a restart when its thread is stopped', async () => {

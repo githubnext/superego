@@ -961,6 +961,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
       },
       parked<C extends Json, T>(signal: SignalToken<T>, changed: (checkpoint: C) => void): ParkedCalls<C, T> {
         life.live(`the calls parked on ${signal.name}`)
+        named(extension.name, signal.name)
         undo(later.parked().onChange(signal, life.guard(`calls parked on ${signal.name}`, (call) => {
           try { changed(call.checkpoint as C) } catch (error) { reportProblem(extension.name, `parked's listener failed: ${error instanceof Error ? error.message : String(error)}`) }
         })), 'a watch of parked calls')

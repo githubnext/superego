@@ -291,14 +291,15 @@ const where = defineTool({
 See [ui](ui.md).
 
 **Waiting on the user** (as `agent-ui` does; API ^5.101): the tool parks its call rather than waiting in `execute`, so
-the question and its answer outlive a restart. Define the answer (`defineSignal({ name, version, schema })`); `execute`
-reads it (`api.readSignal(Answered, 'answer', context)`), and with none yet returns
+the question and its answer outlive a restart. Define the answer (`defineSignal({ name: '<name>.answered', version, schema })`);
+`execute` reads it (`api.readSignal(Answered, 'answer', context)`), and with none yet returns
 `{ kind: 'sleep', signals: [Answered.key('answer')], checkpoint: question }`. `superego.parked(Answered, changed)` lists
 the calls that wait (`list()`, each `checkpoint` what it parked with; those from before a restart too): publish them as a
 live value as `setup` runs and on each `changed`, contribute `status` so the thread shows blocked, and have an action
 (`<name>.answer`) wake one with `signal(call, value)`, which answers `delivered` once and `duplicate` or `closed` to a
-later one. Mark the tool `replay: 'safe'`: it runs again with the answer. A tool Claude Agent or Antigravity runs can't
-park (its task isn't pi-durable's `ToolTask`).
+later one. Mark the tool `replay: 'safe'`: it runs again with the answer. In a Claude Agent or Antigravity thread a call
+can't park (`await canPark(api, context)` is false): wait in `execute` there, a resolver in a `Map`, as long as the turn
+lasts.
 
 ## Mentions
 

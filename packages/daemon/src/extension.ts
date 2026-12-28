@@ -708,12 +708,12 @@ export type DaemonApi = {
     onChange(listener: () => void): void
   }
   /**
-   * (API ^5.101) The tool calls parked on a signal of this extension's (`defineSignal`): a tool that waits for something
+   * (API ^5.101) The tool calls parked on a signal of this extension's (`defineSignal`, named `<name>.<signal>`): a tool that waits for something
    * outside it returns `{ kind: 'sleep', signals: [signal.key(…)], checkpoint }` rather than waiting in `execute`, and
    * runs again once `signal` wakes its call, `api.readSignal` having the value. Parked, a call and its answer outlive
    * the daemon: those from before a restart are listed from the start. `changed` hears each call's checkpoint as it
-   * parks and as it stops waiting (answered, or its run stopped). Only a tool a thread's own agent calls can park: one
-   * run in another kind of agent's turn (Claude Agent's) can't.
+   * parks and as it stops waiting (answered, or its run stopped). A call in another kind of agent's turn (Claude
+   * Agent's) can't park: `canPark` tells.
    */
   parked<C extends Json, T>(signal: SignalToken<T>, changed: (checkpoint: C) => void): ParkedCalls<C, T>
   /** Say a thread needs the user (it shows as blocked) while `contribute` returns something for it. */
