@@ -38,7 +38,9 @@ many servers it has, and opens a list of each one's state and why any were left 
 puts a notice over the message box. Edits apply from the next turn.
 
 [Antigravity](claude-agent.md#antigravity) threads get their servers by the same rules, and Antigravity asks before their
-tools as its mode says. Claude Agent threads don't get them: Claude Code uses its own.
+tools as its mode says. It's told in the conversation how each server stands and what it says of itself, and again when
+that changes. The model button says which ones Antigravity didn't connect to, with Reconnect. Claude Agent threads don't
+get them: Claude Code uses its own.
 
 Each call is a row in the transcript (*Called Linear · create_issue*), with its arguments and result.
 
@@ -103,8 +105,8 @@ Names: lower-case letters, digits and hyphens, up to 24, starting with a letter.
 - Starts when a thread that has it starts a turn; stops after 10 minutes unused. Its tool list is cached, so the model
   sees its tools before it runs.
 - Three crashes within a minute mark it failed until you restart it or change its config.
-- A call cut off by a daemon restart isn't sent again: the model is told it may have taken effect, and the row says
-  *Interrupted: may have run*.
+- A call cut off by a daemon restart isn't sent again: the model is told it may have taken effect (Antigravity,
+  with your next message), and the row says *Interrupted: may have run*.
 - Logs: `~/.superego/logs/mcp/<name>.log`, secrets hidden (Show log in Settings).
 - A command gets a clean environment (`HOME`, `PATH`, `SHELL`, `TERM`, `USER`, `LOGNAME`, then its `env` and secrets),
   not the daemon's. Its `PATH` is your login shell's ([Machines](machines.md#your-shells-environment)).

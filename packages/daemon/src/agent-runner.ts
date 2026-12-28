@@ -7,10 +7,13 @@ import {
   defineTask,
   LiveDoc,
   ToolResultEntry,
+  ToolTask,
   type EntryId,
   type EntryRecord,
   type LiveState,
   type TaskRuntime,
+  type ToolExecutionResult,
+  type ToolHooks,
   type UserInput,
 } from '@earendil-works/pi-durable'
 import { NOTE_ENTRY, RpcError, type Json } from '@superegotools/protocol'
@@ -101,6 +104,14 @@ export class Parallel {
   #limited() { return Math.max(1, Math.floor(this.#limit()) || 1) }
 }
 
+/** The entries since the last assistant message before `first` (since the last of all when `first` is unset). */
+export function entriesSince<Entry extends { id: EntryId; model?: readonly unknown[] }>(entries: readonly Entry[], first: EntryId | undefined): Entry[] {
+  const answered = entries.findLastIndex(
+    (e) => (first === undefined || e.id < first) && (e.model as Message[] | undefined)?.some((m) => m.role === 'assistant'),
+  )
+  return entries.slice(answered + 1)
+}
+
 /**
  * User inputs for this run: entries from `first` on (or since the last assistant message when `first` is unset), plus
  * any extension notices (`NOTE_ENTRY`) since the last assistant message, converted with `convert`.
@@ -110,10 +121,7 @@ export function inputsSince<Block>(
   first: EntryId | undefined,
   convert: (content: UserInput) => Block[],
 ): Block[] {
-  const answered = entries.findLastIndex(
-    (e) => (first === undefined || e.id < first) && (e.model as Message[] | undefined)?.some((m) => m.role === 'assistant'),
-  )
-  const since = entries.slice(answered + 1).filter((e) => first === undefined || e.id >= first || e.kind === NOTE_ENTRY)
+  const since = entriesSince(entries, first).filter((e) => first === undefined || e.id >= first || e.kind === NOTE_ENTRY)
   return since.flatMap((entry) => ((entry.model ?? []) as Message[]).flatMap((m) => m.role === 'user' ? convert(m.content) : []))
 }
 
@@ -197,6 +205,70 @@ export async function failTurn(
   if (open) tellClosed(host, runtime, open, message)
 }
 
+const askedMemo = (callId: string) => `asked:${callId}`
+const allowedMemo = (callId: string) => `allowed:${callId}`
+
+/** Ask the user about a call, noting durably that it waits, and that it may run before it does: a restart tells the two apart. */
+export async function askAboutCall<Answer extends ApprovalAnswer>(
+  runtime: ExternalTurnRuntime,
+  callId: string,
+  ask: () => Promise<Answer>,
+  context: Context,
+): Promise<Answer> {
+  await runtime.memo(askedMemo(callId), true, context)
+  const answer = await ask()
+  if (answer.choice !== 'deny') await runtime.memo(allowedMemo(callId), true, context)
+  return answer
+}
+
+/**
+ * End a turn the daemon stopped during, and its open calls. The CLI's calls have no `ToolTask` of their own, so their
+ * results go through its `afterTool` hooks here, as pi's own interrupted calls' do: extensions say what being cut off
+ * means for their tools, and `toolCalls` hears of each.
+ */
+async function endInterrupted(runtime: ExternalTurnRuntime, context: Context) {
+  const open = await openOf(runtime, context)
+  const hooks = (await runtime.agent(context)).extensions.flatMap((extension) => extension.hooks ?? [])
+    .filter((hook) => hook.task === ToolTask.definition.name).map((hook) => hook.handlers as Partial<ToolHooks>)
+  const ended: { id: string; name: string; result: ToolExecutionResult }[] = []
+  for (const [id, { name, arguments: args }] of open) {
+    const waited = await runtime.memo(askedMemo(id), context) && !await runtime.memo(allowedMemo(id), context)
+    let result: ToolExecutionResult = {
+      isError: true,
+      diagnostics: [waited
+        ? { severity: 'error', code: 'abandoned', message: `${name} was not started: Superego stopped while it waited for your answer.` }
+        : { severity: 'error', code: 'interrupted', message: INTERRUPTED }],
+    }
+    for (const hook of hooks) {
+      try {
+        result = await hook.afterTool?.({ type: 'toolCall', id, name, arguments: args }, result, runtime, context) ?? result
+      } catch (error) {
+        if (runtime.signal.aborted) throw error
+        runtime.report(error)
+      }
+    }
+    ended.push({ id, name, result })
+  }
+  await runtime.commit(async (tx) => {
+    for (const { id, name, result } of ended) {
+      const diagnostics = [...result.diagnostics ?? []]
+      await tx.appendEntry(ToolResultEntry, runtime.conversationId, {
+        data: { diagnostics },
+        model: [{
+          role: 'toolResult',
+          toolCallId: id,
+          toolName: name,
+          content: [...result.output ?? [], ...diagnostics.map((d) => ({ type: 'text' as const, text: d.message }))],
+          ...(result.details !== undefined ? { details: result.details } : {}),
+          isError: result.isError ?? false,
+          timestamp: runtime.now(),
+        }],
+      })
+    }
+    return { status: 'terminal', outcome: { status: 'failed', error: { message: INTERRUPTED } } }
+  }, context)
+}
+
 /**
  * Serialized commit queue for a turn: every write lands in order, one at a time, so a deferred partial never lands
  * after the entry that replaced it.
@@ -242,9 +314,7 @@ export function createTurnTask<Host extends ExternalTurnHostBase>(
       run: async (_task, runtime, context) => {
         // The daemon stopped during this turn (a crash, or a clean stop), and its CLI with it: what it did is kept,
         // the rest isn't replayed. Known by the memo the turn leaves as it starts.
-        if (await runtime.memo<boolean>('ran', context)) {
-          return failTurn(runtime, host, INTERRUPTED, context, await openOf(runtime, context))
-        }
+        if (await runtime.memo<boolean>('ran', context)) return endInterrupted(runtime, context)
         // Its place among the turns running at once first: a restart while it waits for one just waits again.
         const thread = host.threadOf(runtime.conversationId) ?? String(runtime.conversationId)
         const release = await host.place(thread, runtime.signal)

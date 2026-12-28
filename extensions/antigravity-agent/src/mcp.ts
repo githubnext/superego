@@ -245,7 +245,7 @@ export class ThreadMcpTransport {
   #server: Server
   #state: TransportState
   #nextTurn = 0
-  #onHealth: ((event: McpBridgeEvent) => void) | undefined
+  readonly #onHealth: ((event: McpBridgeEvent) => void) | undefined
 
   private constructor(
     thread: string,
@@ -302,15 +302,15 @@ export class ThreadMcpTransport {
     const v = this.#state.verification
     return v.kind === 'verified' ? { count: v.count, at: v.at } : undefined
   }
-  /** Last `tools/list` error observed on this transport, if any. */
+  /** Why it isn't verified, once known: its last `tools/list` failed, or never came (`settle`). */
   get lastError() {
     const v = this.#state.verification
     return v.kind === 'error' ? v.error : undefined
   }
 
-  /** Update the health listener (used across reused turns on the same process). */
-  setHealthListener(onHealth: ((event: McpBridgeEvent) => void) | undefined) {
-    this.#onHealth = onHealth
+  /** A turn ended on it: a client that never asked for its tools by now didn't connect (`lastError`), until it does. */
+  settle() {
+    if (this.#state.verification.kind === 'unverified') this.#state.verification = { kind: 'error', error: 'tools/list was not called' }
   }
 
   /**

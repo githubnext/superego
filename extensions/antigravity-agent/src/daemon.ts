@@ -64,6 +64,15 @@ function antigravityCapabilities(threadId: string | undefined, health: BridgeHea
       : { id: 'host-tools', label: 'Superego tools', status: 'supported' }
   return [
     hostTools,
+    ...(health?.missed && threadId ? [{
+      id: 'mcp-servers',
+      label: 'MCP servers',
+      status: 'offline',
+      extension: 'mcp-servers',
+      reason: `Antigravity didn't connect to ${health.missed.join(', ')}.`,
+      remedy: 'Reconnect to try again on your next message.',
+      action: { label: 'Reconnect tools', kind: 'action', action: RECONNECT, params: { thread: threadId } },
+    } satisfies AgentCapability] : []),
     {
       id: 'fork',
       label: 'Thread fork',
@@ -174,13 +183,13 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
         },
       }))
       superego.action(defineAction({
-        id: RECONNECT, title: 'Reconnect Superego tools', runs: 'machine', expose: ['ui', 'cli'],
-        description: "Close an Antigravity thread's idle agy process (or recycle it after the current turn) so Superego's MCP tools reconnect cleanly on the next message without re-sending anything.",
+        id: RECONNECT, title: 'Reconnect Antigravity tools', runs: 'machine', expose: ['ui', 'cli'],
+        description: "Close an Antigravity thread's idle agy process (or recycle it after the current turn) so Superego's tools and the thread's MCP servers reconnect cleanly on the next message without re-sending anything.",
         params: obj({ thread: str() }),
         run({ thread }) {
           processes.recycle(thread)
           const prev = bridgeHealth.get(thread)
-          if (prev?.state === 'unhealthy') {
+          if (prev?.state === 'unhealthy' || prev?.missed) {
             bridgeHealth.set(thread, { state: 'connecting', offered: prev.offered, at: Date.now() } as BridgeHealth & Json)
             superego.invalidate()
           }
@@ -304,7 +313,7 @@ export function antigravityAgent({ executable, env = () => agyEnv(), idleMs = ID
           bridgeHealth: (thread, health) => {
             const prev = bridgeHealth.get(thread)
             bridgeHealth.set(thread, health as BridgeHealth & Json)
-            if (prev?.state !== health.state || prev?.error !== health.error) superego.invalidate()
+            if (prev?.state !== health.state || prev?.error !== health.error || prev?.missed?.join() !== health.missed?.join()) superego.invalidate()
           },
         }),
       })

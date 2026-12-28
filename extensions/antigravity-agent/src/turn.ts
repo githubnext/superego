@@ -14,24 +14,26 @@
 // - "Authentication required" leaves the thread waiting for `agy` to be signed in (the host's).
 import type { Context } from '@earendil-works/chord/context'
 import { AssistantEntry, defineDoc, LiveDoc, ToolResultEntry, type Agent, type EntryId, type ToolSlot, type UserInput } from '@earendil-works/pi-durable'
-import type { AssistantMessage, ToolCall } from '@earendil-works/pi-ai'
+import type { AssistantMessage, Message, ToolCall } from '@earendil-works/pi-ai'
 import type { ToolCallRecord } from '@superegotools/daemon'
-import { createTurnTask, createWriteQueue, deferred, failTurn, inputsSince, openOf, type ExternalTurnRuntime } from '@superegotools/daemon/agent-runner'
+import { askAboutCall, createTurnTask, createWriteQueue, deferred, entriesSince, failTurn, inputsSince, openOf, type ExternalTurnRuntime } from '@superegotools/daemon/agent-runner'
+import { splitToolName, type CallDetails } from '@superegotools/mcp-servers/shared'
 import type { Json } from '@superegotools/protocol'
 import { AcpError, AgyProcess, authRequired, ENDED, quotaRejectionOf, supportsPromptAppend, TIMED_OUT, type AgyProcesses, type ConfigOption, type ContentBlock, type InitializeResponse, type LoadedSession, type McpServerConfig, type PermissionOption, type PermissionOutcome, type PermissionRequest, type PromptResponse, type SessionResponse, type SessionUpdate, type ToolCallInfo } from './acp.ts'
 import { NOT_INSTALLED } from './agy.ts'
 import { McpCallTracker } from './call-tracker.ts'
-import { ThreadMcpTransport, type McpBridgeEvent, type McpToolProvider, type McpTurnBinding } from './mcp.ts'
+import { ThreadMcpTransport, type McpToolProvider, type McpTurnBinding } from './mcp.ts'
 import { appendChunk, assistantMessage, contentText, toolCall, toolResultMessage, unwrapMcpCall } from './messages.ts'
 import { MCP_SERVER_NAME, SESSION_RECOVERY_KIND, SIGN_IN, type AntigravityAgentOptions, type Answer, type Approval, type ApprovalMcp, type BridgeHealth, type Kept, type Mode, type QuotaRejection } from './shared.ts'
-import { appendedPrompt as renderAntigravityPrompt, forwardedServers, forwardedToolProvider, normalizeSuperegoToolName, offeredTools, runTool, SECTIONS, superegoToolProvider, type ToolRun } from './tools.ts'
+import { appendedPrompt as renderAntigravityPrompt, forwardedName, forwardedServers, forwardedToolProvider, NO_SERVERS, normalizeSuperegoToolName, offeredTools, runTool, SECTIONS, serversPrompt, superegoToolProvider, type ToolRun } from './tools.ts'
 
 /**
  * A thread's Antigravity session: its id, resumed by every turn after the first, and the context it belongs to (`head`,
  * the reset that began it: a thread started over starts a new session). Starts empty in a fork: a fork is the
- * thread's, not the session's.
+ * thread's, not the session's. `servers`: what it was last told of the thread's MCP servers (`serversPrompt`), as its
+ * system prompt is only read when it's made; nothing yet, or since it compacted, when unset.
  */
-export type Session = { id?: string; head?: number | null }
+export type Session = { id?: string; head?: number | null; servers?: string }
 export const SessionDoc = defineDoc<Session>({
   kind: 'antigravity-agent.session', version: 1, scope: 'conversation', history: 'latest', fork: 'initial',
   initial: () => ({}), checkpointWhen: () => true,
@@ -86,6 +88,20 @@ const STOP_MS = 2000
  */
 export function inputsOf(entries: readonly { id: EntryId; kind?: string; model?: readonly unknown[] }[], first: EntryId | undefined): ContentBlock[] {
   return inputsSince(entries, first, contentFor)
+}
+
+/**
+ * The calls to the thread's MCP servers that Superego stopped during since Antigravity last said something: it went
+ * with Superego, so its session has no result for them, only the transcript.
+ */
+function interruptedCalls(entries: readonly { id: EntryId; model?: readonly unknown[] }[], first: EntryId | undefined): ContentBlock[] {
+  const calls = entriesSince(entries, first).flatMap((entry) => ((entry.model ?? []) as Message[]).flatMap((m) =>
+    m.role === 'toolResult' && splitToolName(m.toolName) && (m.details as CallDetails | undefined)?.interrupted ? [contentText(m.content)] : []))
+  if (!calls.length) return []
+  return [{
+    type: 'text',
+    text: `<interrupted_calls>\nSuperego stopped during your last turn. These calls had no result yet, and weren't sent again:\n\n${calls.join('\n\n')}\n</interrupted_calls>`,
+  }]
 }
 
 /** A user message's content (pi-ai's) as ACP's: its text, and its images. */
@@ -264,8 +280,7 @@ type SessionSetupContext = {
   tools: ReturnType<typeof offeredTools>
   /** What the thread's MCP servers offer this turn, by name: Superego's own tools, and each server forwarded. */
   providers: ReadonlyMap<string, McpToolProvider>
-  takeProcess: () => Promise<{ process: AgyProcess; reused: boolean }>
-  syncReusedHealth: (agy: AgyProcess, reused: boolean) => void
+  takeProcess: () => Promise<AgyProcess>
   reportHealth: (health: BridgeHealth) => void
 }
 
@@ -274,13 +289,12 @@ type SessionSetupContext = {
  * failures, then asking the user Retry vs Start fresh), commit `SessionDoc`, and apply model/effort/mode options.
  */
 async function acquireSession(
-  initial: { agy: AgyProcess; reused: boolean },
+  initial: AgyProcess,
   setup: SessionSetupContext,
 ): Promise<{ open: LoadedSession; agy: AgyProcess; unbindMcp: () => void }> {
-  const { runtime, host, agent, context, thread, cwd, head, session, resume, choices, tools, providers, takeProcess, syncReusedHealth, reportHealth } = setup
+  const { runtime, host, agent, context, thread, cwd, head, session, resume, choices, tools, providers, takeProcess, reportHealth } = setup
   const conversationId = runtime.conversationId
-  let agy = initial.agy
-  let reused = initial.reused
+  let agy = initial
   let bindings: McpTurnBinding[] = []
   const unbindMcp = () => { for (const binding of bindings.splice(0)) binding.unbind() }
   const bindMcp = () => {
@@ -295,8 +309,7 @@ async function acquireSession(
   }
   const ensureCleanProcess = async () => {
     if (!agy.closed) return
-    ;({ process: agy, reused } = await withAbort(takeProcess(), runtime.signal))
-    syncReusedHealth(agy, reused)
+    agy = await withAbort(takeProcess(), runtime.signal)
     bindMcp()
   }
 
@@ -358,7 +371,9 @@ async function acquireSession(
       const id = open.id
       await runtime.commit(async (tx) => {
         runtime.signal.throwIfAborted()
-        Object.assign(await tx.doc(SessionDoc, conversationId), { id, head } satisfies Session)
+        const doc = await tx.doc(SessionDoc, conversationId)
+        Object.assign(doc, { id, head } satisfies Session)
+        delete doc.servers
         return undefined
       }, context)
     }
@@ -399,7 +414,8 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     runtime.snapshot(SessionDoc, conversationId, context),
     runtime.agent(context),
   ])
-  const prompt = inputsOf(view.entries, live?.run?.first)
+  const first = live?.run?.first
+  const prompt = [...inputsOf(view.entries, first), ...interruptedCalls(view.entries, first)]
   if (!prompt.length) return failTurn(runtime, host, 'Nothing to send', context)
   const head = view.head?.id ?? null
   const resume = session?.id && session.head === head ? session.id : undefined
@@ -407,7 +423,8 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   const cwd = agent.cwd ?? process.cwd()
   const args = choices.sandbox ? ['--sandbox'] : []
   const tools = offeredTools(agent)
-  const servers = forwardedServers(agent)
+  const forwarded = forwardedServers(agent)
+  const servers = await serversPrompt(runtime, agent, context)
 
   const { write, show, drain } = createWriteQueue(runtime, conversationId, context)
 
@@ -452,17 +469,23 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     ? await host.mcpTools({ thread, runtime, agent, context })
     : (tools.length ? superegoToolProvider(tools, runHostTool) : undefined)
   const providers = new Map<string, McpToolProvider>(provider ? [[MCP_SERVER_NAME, provider]] : [])
-  for (const [name, offered] of servers) providers.set(name, forwardedToolProvider(offered, runHostTool))
+  for (const [name, offered] of forwarded) providers.set(name, forwardedToolProvider(offered, runHostTool))
 
   const reportHealth = (health: BridgeHealth) => {
     host.bridgeHealth?.(thread, health)
   }
-  const onBridgeEvent = (event: McpBridgeEvent) => {
-    if (event.kind === 'verified') {
-      reportHealth({ state: 'healthy', offered: tools.length || event.count, verified: event.count, at: event.at })
-    } else {
-      reportHealth({ state: 'unhealthy', offered: tools.length, error: event.error, at: event.at })
-    }
+  /** How a process's bridges stand, all of them each time: one that connects says nothing of the others. */
+  const reportBridges = (mcps: readonly ThreadMcpTransport[], at: number) => {
+    const own = mcps.find((mcp) => mcp.name === MCP_SERVER_NAME)
+    const missed = mcps.filter((mcp) => mcp !== own && mcp.lastError).map((mcp) => forwardedName(mcp.name))
+    reportHealth({
+      ...(!own ? { state: 'unconfigured', offered: 0 }
+        : own.verified ? { state: 'healthy', offered: tools.length || own.verified.count, verified: own.verified.count }
+          : own.lastError ? { state: 'unhealthy', offered: tools.length, error: `Antigravity didn't connect to Superego's tools (${own.lastError})` }
+            : { state: 'connecting', offered: tools.length }),
+      ...(missed.length ? { missed } : {}),
+      at,
+    })
   }
 
   const key = JSON.stringify({
@@ -473,15 +496,15 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     mcp: Boolean(provider),
     tools: host.mcpTools ? undefined : tools.map((t) => t.name),
     // Whole, as Antigravity reads them only as it connects: a server's tools may change what they take, not only which.
-    servers: [...servers].map(([name, offered]) => [name, offered.map((t) => [t.name, t.description, t.parameters])]),
+    servers: [...forwarded].map(([name, offered]) => [name, offered.map((t) => [t.name, t.description, t.parameters])]),
   })
   const takeProcess = async () => {
-    const taken = await host.processes.take(thread, key, async (onClosed) => {
+    const { process: taken } = await host.processes.take(thread, key, async (onClosed) => {
       const mcps: ThreadMcpTransport[] = []
-      if (provider) reportHealth({ state: 'connecting', offered: tools.length, at: runtime.now() })
+      reportHealth({ ...(provider ? { state: 'connecting', offered: tools.length } : { state: 'unconfigured', offered: 0 }), at: runtime.now() })
       try {
         for (const name of providers.keys()) {
-          mcps.push(await ThreadMcpTransport.start({ thread, name, version: host.version, ...(name === MCP_SERVER_NAME ? { onHealth: onBridgeEvent } : {}) }))
+          mcps.push(await ThreadMcpTransport.start({ thread, name, version: host.version, onHealth: ({ at }) => reportBridges(mcps, at) }))
         }
         return new AgyProcess({
           thread, key, executable, args, cwd, env: host.env(thread), version: host.version,
@@ -494,44 +517,26 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
       }
     })
     if (runtime.signal.aborted) {
-      taken.process.close()
+      taken.close()
       runtime.signal.throwIfAborted()
     }
     return taken
   }
 
-  if (!provider) reportHealth({ state: 'unconfigured', offered: 0, at: runtime.now() })
-
   let agy: AgyProcess
-  let reused: boolean
   try {
-    ;({ process: agy, reused } = await withAbort(takeProcess(), runtime.signal))
+    agy = await withAbort(takeProcess(), runtime.signal)
   } catch (error) {
     if (runtime.signal.aborted) runtime.signal.throwIfAborted()
     return failTurn(runtime, host, `Antigravity couldn't start the turn: ${error instanceof Error ? error.message : String(error)}`, context)
   }
 
-  const syncReusedHealth = (proc: AgyProcess, isReused: boolean) => {
-    if (!provider || !proc.mcp) return
-    proc.mcp.setHealthListener(onBridgeEvent)
-    if (isReused) {
-      if (proc.mcp.verified) {
-        reportHealth({ state: 'healthy', offered: tools.length || proc.mcp.verified.count, verified: proc.mcp.verified.count, at: proc.mcp.verified.at })
-      } else if (proc.mcp.lastError) {
-        reportHealth({ state: 'unhealthy', offered: tools.length, error: proc.mcp.lastError, at: runtime.now() })
-      } else {
-        reportHealth({ state: 'connecting', offered: tools.length, at: runtime.now() })
-      }
-    }
-  }
-  syncReusedHealth(agy, reused)
-
   let open: LoadedSession
   let unbindMcp: () => void
   try {
-    ;({ open, agy, unbindMcp } = await acquireSession({ agy, reused }, {
+    ;({ open, agy, unbindMcp } = await acquireSession(agy, {
       runtime, host, agent, context, thread, cwd, head, session, resume, choices, tools, providers,
-      takeProcess, syncReusedHealth, reportHealth,
+      takeProcess, reportHealth,
     }))
   } catch (wrapped) {
     if (runtime.signal.aborted) runtime.signal.throwIfAborted()
@@ -714,7 +719,8 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     await seen.catch(() => {})
     try {
       const merged = tracker.infoOf(request.toolCall.toolCallId) ?? request.toolCall
-      const answer = await host.ask(approvalOf({ ...request, toolCall: merged }, thread, runtime.now()), runtime.signal)
+      const approval = approvalOf({ ...request, toolCall: merged }, thread, runtime.now())
+      const answer = await askAboutCall(runtime, approval.id, () => host.ask(approval, runtime.signal), context)
       const option = optionFor(request.options, answer)
       if (!option) console.error(`Antigravity: no option of ${request.options.map((o) => o.kind).join(', ')} answers ${answer.choice}`)
       return option ? { outcome: { outcome: 'selected', optionId: option.optionId } } : CANCELLED
@@ -732,6 +738,11 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   }
 
   // ── The turn ─────────────────────────────────────────────────────────────────────────────────────────────────────
+  const told = session?.id === sessionId ? session.servers : undefined
+  // Said after the user's own words, so a command of Antigravity's still starts the message. Not with its /compact,
+  // which may drop what it was told: that's said again after.
+  const compacts = prompt.some((block) => block.type === 'text' && /^\/compact\b/.test(block.text))
+  if (servers && !compacts && servers !== (told ?? NO_SERVERS)) prompt.push({ type: 'text', text: servers })
   agy.attach(sessionId, { update, permission })
   const prompted = agy.client.prompt(sessionId, prompt)
   // Stop: Antigravity is asked to end its turn; one that doesn't, goes.
@@ -762,17 +773,20 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   runtime.signal.throwIfAborted()
   await updates
   if (timer) { clearTimeout(timer); timer = undefined }
-  const missed = agy.mcps.filter((mcp) => !mcp.verified).map((mcp) => mcp.name)
+  for (const mcp of agy.mcps) mcp.settle()
+  const missed = agy.mcps.filter((mcp) => mcp.lastError).map((mcp) => mcp.name)
   if (missed.length) {
-    const own = missed.includes(MCP_SERVER_NAME)
     console.error(`Antigravity: thread ${thread}'s agy didn't connect to ${missed.join(', ')}`)
-    reportHealth({
-      state: 'unhealthy',
-      offered: tools.length,
-      error: own
-        ? agy.mcp?.lastError ?? "Antigravity didn't connect to Superego's tools (tools/list was not called)"
-        : `Antigravity didn't connect to the thread's MCP servers ${missed.join(', ')} (tools/list was not called)`,
-      at: runtime.now(),
+    reportBridges(agy.mcps, runtime.now())
+  }
+  // Told once it answered: a message that failed is no telling.
+  const knows = compacts ? undefined : servers ?? told
+  if (promptError === undefined && knows !== told) {
+    await write(async (tx) => {
+      const doc = await tx.doc(SessionDoc, conversationId)
+      if (knows === undefined) delete doc.servers
+      else doc.servers = knows
+      return undefined
     })
   }
   const outcome = classifyAntigravityOutcome({ promptError, broke, response, stderr: agy.stderr, now: runtime.now() })

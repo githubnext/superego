@@ -113,12 +113,12 @@ function spawnMcpClient(cfg) {
 
 async function connectMcp(sessionId, mcpServers) {
   closeSessionMcp(sessionId)
-  // `skip-mcp` there: it connects to none, or not to the server it names.
+  // `skip-mcp` there: it connects to none, or not to the servers it names.
   const skip = existsSync(join(dir, 'skip-mcp')) ? readFileSync(join(dir, 'skip-mcp'), 'utf8').trim() : undefined
   if (skip === '') return
   const map = new Map()
   mcpClients.set(sessionId, map)
-  for (const cfg of (mcpServers ?? []).filter((s) => s.name !== skip)) {
+  for (const cfg of (mcpServers ?? []).filter((s) => !skip?.split(' ').includes(s.name))) {
     const client = spawnMcpClient(cfg)
     map.set(cfg.name, client)
     await client.request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'fake-agy', version: '1.5.25' } }).promise

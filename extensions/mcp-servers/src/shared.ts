@@ -61,6 +61,9 @@ export type ServerAuth =
  */
 export type ProfileServers = (string | Record<string, ProfileServer>)[]
 
+/** The prompt section saying which servers a thread has, how each stands and what it says of itself. */
+export const PROMPT_SECTION = 'mcp-servers'
+
 /** This extension's key in profiles. */
 export const PROFILE_KEY = 'mcpServers'
 
