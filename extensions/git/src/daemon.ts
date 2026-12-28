@@ -3,7 +3,8 @@
 // file's patch only as the pane scrolls to it (`git diff -- <path>`, a few files at a time; the file itself, when git
 // doesn't track it yet: untracked.ts); the whole diff, only of what git tracks, only to group it by intent
 // (`git.intents`, By intent in the pane, when the user asks). And what `@changes:<base>` names, for the agent (which
-// changes, and how to read them).
+// changes, and how to read them). All of it is of the thread's folder alone, by paths from there, though the repository
+// is wider: as git lists what it doesn't track, and as a path opens beside the thread.
 import { arr, bool, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
 import { defineDaemonExtension, intentGrouper } from '@superegotools/daemon'
 import { RpcError, type IntentsAnswer } from '@superegotools/protocol'
@@ -12,6 +13,13 @@ import { NOT_UNTRACKED, untrackedIn, untrackedPatch } from './untracked.ts'
 import {
   about, BASES, BASES_OF, DIFF, INTENTS, MAX_INTENTS_DIFF, MAX_PATCH, MENTION, PATCHES, type AskedFile, type Base, type BaseChoice, type ChangedFile, type Changes, type FilePatch, type Patches,
 } from './shared.ts'
+
+/**
+ * `git diff` as everything here asks for it: the changes from `ref` (of the index, for `staged`) in git's folder, by
+ * paths from there. A rename across the folder's edge is a file added or removed in it.
+ */
+const diffArgs = (base: Base, ref: string, ...more: string[]) =>
+  ['diff', '--relative', ...(base === 'staged' ? ['--cached'] : []), '-M', '--no-color', '--no-ext-diff', ...more, ref]
 
 /** How many files' patches are read at once. */
 const AT_ONCE = 4
@@ -60,11 +68,14 @@ export async function changesIn(cwd: string, asked?: Base): Promise<Changes> {
   const { base, ref } = found.offered.find((o) => o.base === asked) ?? found.fallback
   const bases = found.offered.map(({ ref: _ref, ...choice }): BaseChoice => choice)
   const [listed, others] = await Promise.all([
-    git(['diff', ...(base === 'staged' ? ['--cached'] : []), '-z', '-M', '--raw', '--numstat', '--no-color', '--no-ext-diff', ref]),
+    git(diffArgs(base, ref, '-z', '--raw', '--numstat')),
     base === 'staged' ? [] : untrackedIn(git),
   ])
   const files = readListing(listed)
-  // One taken out of the index (`git rm --cached`) is removed, as git's diff has it: one row for a path.
+  // One out of the index with a file still there (`git rm --cached`, or made again since) is removed, as git's diff has
+  // it, and says so: one row for a path.
+  const there = new Set(others)
+  for (const file of files) if (file.change === 'removed' && there.has(file.path)) file.onDisk = true
   const tracked = new Set(files.map((f) => f.path))
   const untracked = others.filter((path) => !tracked.has(path))
   let marked = new Set<string>()
@@ -92,9 +103,9 @@ export async function changesMention(cwd: string, base: string): Promise<string 
   const q = (command: string) => `\`${command}\``
   const untracked = ` and ${q('git ls-files --others --exclude-standard')} for the files not tracked yet`
   switch (choice.base) {
-    case 'staged': return `the staged changes in this thread's folder (the index against HEAD). Read them with ${q('git diff --cached')} there.`
-    case 'uncommitted': return `the uncommitted changes in this thread's folder (the working tree against HEAD). Read them with ${q(`git diff ${found.head ? 'HEAD' : choice.ref}`)} there,${untracked}.`
-    default: return `the changes in this thread's folder since it left ${choice.branch} (the working tree against their merge base, ${choice.ref.slice(0, 12)}). Read them with ${q(`git diff ${choice.ref}`)} there,${untracked}.`
+    case 'staged': return `the staged changes in this thread's folder (the index against HEAD). Read them with ${q('git diff --relative --cached')} there.`
+    case 'uncommitted': return `the uncommitted changes in this thread's folder (the working tree against HEAD). Read them with ${q(`git diff --relative ${found.head ? 'HEAD' : choice.ref}`)} there,${untracked}.`
+    default: return `the changes in this thread's folder since it left ${choice.branch} (the working tree against their merge base, ${choice.ref.slice(0, 12)}). Read them with ${q(`git diff --relative ${choice.ref}`)} there,${untracked}.`
   }
 }
 
@@ -152,7 +163,7 @@ export async function wholeDiffIn(cwd: string, asked?: Base): Promise<string> {
   const { base, ref } = found.offered.find((o) => o.base === asked) ?? found.fallback
   let diff: string
   try {
-    diff = await git(['diff', ...(base === 'staged' ? ['--cached'] : []), '-M', '--no-color', '--no-ext-diff', ref])
+    diff = await git(diffArgs(base, ref))
   } catch (error) {
     if ((error as { code?: unknown }).code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') throw new RpcError('invalid', 'These changes are too large to group by intent')
     throw error
@@ -164,7 +175,7 @@ export async function wholeDiffIn(cwd: string, asked?: Base): Promise<string> {
 /** The patches of `files` of the changes from `base` against `ref`: each file's hunks, a few files read at once. */
 export async function patchesIn(cwd: string, base: Base, ref: string, files: AskedFile[]): Promise<Patches> {
   const git = gitIn(cwd)
-  // What's asked for as untracked, only where git says it is, now: never an ignored file, or one outside the repository.
+  // What's asked for as untracked, only where git says it is, now: never an ignored file, or one outside the folder.
   const asked = base === 'staged' ? [] : files.flatMap((f) => f.untracked ? [f.path] : [])
   const untracked = new Set(asked.length ? await untrackedIn(git, asked) : [])
   const one = async ({ path, previous, untracked: isNew }: AskedFile): Promise<FilePatch> => {
@@ -172,7 +183,7 @@ export async function patchesIn(cwd: string, base: Base, ref: string, files: Ask
     const was = previous && previous !== path ? { previous } : {}
     let out: string
     try {
-      out = await git(['diff', ...(base === 'staged' ? ['--cached'] : []), '-M', '--no-color', '--no-ext-diff', ref, '--', ...(previous && previous !== path ? [previous] : []), path])
+      out = await git([...diffArgs(base, ref), '--', ...(previous && previous !== path ? [previous] : []), path])
     } catch (error) {
       if ((error as { code?: unknown }).code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return { ...was, tooLarge: true }
       throw error

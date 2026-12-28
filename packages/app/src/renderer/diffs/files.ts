@@ -137,7 +137,7 @@ const SETTLE = 150
  * A list of changed files and their patches as fetched so far. Told which files' rows are on screen (`seen`), it
  * fetches the patches of those to be shown, `chunk` files at a time, `atOnce` chunks at once; told to open one, that
  * one's now. A list given again (`set`: the same changes, looked at afresh) keeps what each file had by its path, its
- * patch shown until it's fetched again as it's seen.
+ * patch (and the count it gave, where the list has none) shown until it's fetched again as it's seen, folded or not.
  */
 export class DiffFiles<F extends DiffEntry = DiffEntry> {
   files: F[] = []
@@ -229,15 +229,21 @@ export class DiffFiles<F extends DiffEntry = DiffEntry> {
   /** The files whose rows are on screen now, in the list's order. */
   onScreen(): string[] { return this.files.flatMap((f) => this.shown.has(f.path) ? [f.path] : []) }
 
-  /** A file's row is on screen (or not anymore): its patch fetched once scrolling rests there, if it's to show. */
+  /** A file's row is on screen (or not anymore): its patch fetched once scrolling rests there, if the row needs it. */
   seen(path: string, on: boolean) {
     if (on) this.shown.add(path); else this.shown.delete(path)
     if (on && this.needs(this.indexOf(path))) this.soon()
   }
+  /**
+   * Whether a file's patch is to be fetched: its row draws from one (its diff; folded, the count the last one gave), and
+   * has none or a stale one.
+   */
   private needs(index: number) {
-    if (index < 0 || this.files[index] === undefined) return false
+    const file = this.files[index]
+    if (!file) return false
     const s = this.state(index)
-    return this.open(index) && (!s.patch || Boolean(s.stale)) && !s.loading && !s.error
+    const draws = this.open(index) || Boolean(file.uncounted && s.patch)
+    return draws && (!s.patch || Boolean(s.stale)) && !s.loading && !s.error
   }
   private soon() {
     clearTimeout(this.timer)
@@ -298,7 +304,8 @@ export class DiffFiles<F extends DiffEntry = DiffEntry> {
       for (const i of indexes) this.change(i, { loading: false, error: error instanceof Error ? error.message : String(error) })
     } finally {
       this.fetching.delete(id)
-      if (!this.closed && generation === this.generation) this.pump(asked)
+      // The list given again meanwhile, too: what it wants may have waited for this one to end.
+      if (!this.closed) this.pump(asked)
     }
   }
 }

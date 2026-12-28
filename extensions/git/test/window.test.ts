@@ -46,8 +46,8 @@ it("lists a folder's changes, fetches the patches of the files shown, opens a fi
   expect(ui.calls.filter((c) => c.method === PATCHES).map((c) => c.params.files)).toEqual([[{ path: 'src/app.ts' }, { path: 'notes.md', untracked: true }, { path: 'pnpm-lock.yaml' }]])
   // The one git doesn't track yet: a row like the rest, after the source, counted once it's read.
   await ui.until(() => row('notes.md')?.textContent?.includes('+1 −0') ?? false, 'the untracked file read', 20_000)
-  expect(row('notes.md')!.querySelector('.git-untracked-badge')!.textContent).toBe('Untracked')
-  expect(row('src/app.ts')!.querySelector('.git-untracked-badge')).toBeNull()
+  expect(row('notes.md')!.querySelector('.git-badge')!.textContent).toBe('Untracked')
+  expect(row('src/app.ts')!.querySelector('.git-badge')).toBeNull()
   await ui.until(() => $$('diffs-container').some((d) => d.shadowRoot?.textContent?.includes('new')), 'its text drawn')
   expect($('.git-untracked')).toBeNull()
   const lock = row('pnpm-lock.yaml')!
@@ -70,6 +70,40 @@ it("lists a folder's changes, fetches the patches of the files shown, opens a fi
   await pane.click('Refresh')
   await ui.until(() => row('src/app.ts')?.textContent?.includes('+1 −0') ?? false, 'the list again')
   expect(row('pnpm-lock.yaml')!.hasAttribute('data-open')).toBe(true)
+})
+
+it('on Refresh, counts an untracked file again though it was folded for being large; opens a removed one still on disk', { timeout: 60_000 }, async () => {
+  daemon = await testDaemon({ extensions: [git] })
+  const repo = join(daemon.dataDir, 'repo')
+  await mkdir(repo)
+  const run = (...args: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args])
+  run('init', '-q', '-b', 'main')
+  await writeFile(join(repo, 'again.ts'), 'was\n')
+  await writeFile(join(repo, 'gone.ts'), 'gone\n')
+  run('add', '.'); run('commit', '-qm', 'start')
+  run('rm', '-q', 'again.ts', 'gone.ts')
+  await writeFile(join(repo, 'again.ts'), 'private\n')
+  await writeFile(join(repo, 'big.ts'), 'line\n'.repeat(900))
+  const thread = await daemon.thread(undefined, { cwd: repo })
+  ui = await mountUi({ extensions: [gitUi], machines: [daemon] })
+  const pane = await ui.render({ pane: { kind: 'diff', id: 'changes' }, thread: thread.id })
+  await ui.until(() => row('big.ts')?.textContent?.includes('+900 −0') ?? false, 'the large one counted', 20_000)
+  expect(row('big.ts')!.textContent).toContain('Large diff · Show diff')
+
+  // The listing says the same as before: only its patch tells.
+  await writeFile(join(repo, 'big.ts'), 'line\n'.repeat(10))
+  await pane.click('Refresh')
+  await ui.until(() => row('big.ts')?.textContent?.includes('+10 −0') ?? false, 'counted again')
+  expect(row('big.ts')!.hasAttribute('data-open')).toBe(true)
+  expect(row('big.ts')!.textContent).not.toContain('Large diff')
+
+  expect(row('gone.ts')!.querySelector('.git-open, .git-badge')).toBeNull()
+  expect($$('.diffs-file').length).toBe(3)
+  expect(row('again.ts')!.querySelector('.git-badge')!.textContent).toBe('Still on disk')
+  expect(row('again.ts')!.textContent).toContain('+0 −1')
+  row('again.ts')!.querySelector<HTMLButtonElement>('.git-open')!.click()
+  const panes = async () => ((await daemon!.call<ThreadInfo[]>('thread.list')).find((t) => t.id === thread.id)!.panes ?? []) as Pane[]
+  await ui.until(async () => (await panes()).some((p) => p.kind === 'editor' && (p.params as { path?: string })?.path === 'again.ts'), 'again.ts opened')
 })
 
 it("puts the changes the pane shows in the composer from its header's @, by their base", async () => {

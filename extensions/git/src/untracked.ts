@@ -11,9 +11,12 @@ const BINARY_SNIFF = 8_000
 /** Said of one that's gone, or tracked or ignored, since it was listed. */
 export const NOT_UNTRACKED = 'No longer an untracked file'
 
-/** The files git doesn't track in its folder, or those of `paths`; a repository of its own inside it as its folder (`lib/`). */
+/**
+ * The files git doesn't track in its folder, or those of `paths` in it (`../` gets git out of it); a repository of its
+ * own inside it as its folder (`lib/`).
+ */
 export const untrackedIn = async (git: Git, paths: string[] = []) =>
-  (await git(['ls-files', '-z', '--others', '--exclude-standard', '--', ...paths])).split('\0').filter(Boolean)
+  (await git(['ls-files', '-z', '--others', '--exclude-standard', '--', ...paths])).split('\0').filter((path) => path && !path.startsWith('../'))
 
 /** All that the untracked file at `path` (as `untrackedIn` gives it) holds, added; or a note of why there's none to show. */
 export async function untrackedPatch(cwd: string, path: string): Promise<FilePatch> {

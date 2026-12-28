@@ -128,10 +128,10 @@ describe("a thread's changes, by git, from the base asked for", () => {
     expect(bases.map(changesLabel)).toEqual(['Uncommitted changes', 'Staged changes', 'Changes since main', 'Changes since origin/feature'])
     const said = (id: string) => daemon.call<string>('asker.changes', { thread: thread.id, id })
     const untracked = 'and `git ls-files --others --exclude-standard` for the files not tracked yet.'
-    expect(await said('staged')).toBe("diff: the staged changes in this thread's folder (the index against HEAD). Read them with `git diff --cached` there.")
-    expect(await said('uncommitted')).toBe(`diff: the uncommitted changes in this thread's folder (the working tree against HEAD). Read them with \`git diff HEAD\` there, ${untracked}`)
+    expect(await said('staged')).toBe("diff: the staged changes in this thread's folder (the index against HEAD). Read them with `git diff --relative --cached` there.")
+    expect(await said('uncommitted')).toBe(`diff: the uncommitted changes in this thread's folder (the working tree against HEAD). Read them with \`git diff --relative HEAD\` there, ${untracked}`)
     const main = at('main')
-    expect(await said('branch')).toBe(`diff: the changes in this thread's folder since it left main (the working tree against their merge base, ${main.slice(0, 12)}). Read them with \`git diff ${main}\` there, ${untracked}`)
+    expect(await said('branch')).toBe(`diff: the changes in this thread's folder since it left main (the working tree against their merge base, ${main.slice(0, 12)}). Read them with \`git diff --relative ${main}\` there, ${untracked}`)
     expect(await said('upstream')).toContain('since it left origin/feature')
     expect(await said('yesterday')).toBe('diff: nothing')
     const plain = await daemon.thread()
@@ -207,6 +207,90 @@ it('reads an untracked file only as asked, and only one git lists: its text adde
   await expect(ask(['../outside.md'])).rejects.toThrow()
   // Staged stays what's staged.
   expect((await ask(['api.ts'], 'staged'))[1]).toEqual(gone)
+  await daemon.close()
+})
+
+it("in a folder of a repository, lists, reads and groups only that folder's changes, all by their paths from it", async () => {
+  const daemon = await testDaemon({ extensions: [git, asker] })
+  const repo = join(daemon.dataDir, 'mono')
+  await mkdir(join(repo, 'web', 'src'), { recursive: true })
+  await mkdir(join(repo, 'website'))
+  const run = (...args: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args])
+  run('init', '-q', '-b', 'main')
+  const lines = (name: string) => Array.from({ length: 20 }, (_, i) => `${name} ${i}\n`).join('')
+  await writeFile(join(repo, 'README.md'), 'root\n')
+  await writeFile(join(repo, 'website', 'a.md'), 'beside\n')
+  await writeFile(join(repo, 'web', 'app.ts'), 'app\n')
+  await writeFile(join(repo, 'web', 'gen.ts'), 'gen\n')
+  await writeFile(join(repo, 'web', '.gitattributes'), 'gen.ts linguist-generated\n')
+  await writeFile(join(repo, 'moves-in.md'), lines('in'))
+  await writeFile(join(repo, 'web', 'moves-out.md'), lines('out'))
+  await writeFile(join(repo, 'web', 'moves.md'), lines('within'))
+  run('add', '.'); run('commit', '-qm', 'start')
+  await writeFile(join(repo, 'README.md'), 'root, changed\n')
+  await writeFile(join(repo, 'website', 'a.md'), 'beside, changed\n')
+  await writeFile(join(repo, 'outside.md'), 'outside\n')
+  await writeFile(join(repo, 'web', 'README.md'), 'new here\n')
+  await writeFile(join(repo, 'web', 'app.ts'), 'app, changed\n')
+  await writeFile(join(repo, 'web', 'gen.ts'), 'gen, changed\n')
+  run('mv', 'moves-in.md', 'web/moves-in.md')
+  run('mv', 'web/moves-out.md', 'moves-out.md')
+  run('mv', 'web/moves.md', 'web/src/moved.md')
+  const thread = await daemon.thread(undefined, { cwd: join(repo, 'web') })
+
+  // The root's README.md isn't this folder's: the new one here is listed. A rename across its edge is a file added or
+  // removed here; within it, a rename.
+  const got = await read(daemon, thread.id)
+  expect(got.untracked).toEqual(['README.md'])
+  expect(got.files).toEqual([
+    { path: 'app.ts', change: 'modified', additions: 1, deletions: 1 },
+    { path: 'gen.ts', change: 'modified', additions: 1, deletions: 1, generated: true },
+    { path: 'moves-in.md', change: 'added', additions: 20, deletions: 0 },
+    { path: 'moves-out.md', change: 'removed', additions: 0, deletions: 20 },
+    { path: 'src/moved.md', previous: 'moves.md', change: 'renamed', additions: 0, deletions: 0 },
+  ])
+  expect(got).toMatchObject({ additions: 22, deletions: 22 })
+  expect(got.patches.map((p) => p.patch?.split('\n')[1] ?? p)).toEqual(['-app', '-gen', '+in 0', '-out 0', { previous: 'moves.md' }])
+  const staged = await read(daemon, thread.id, 'staged')
+  expect(staged.files.map((f) => f.path)).toEqual(['moves-in.md', 'moves-out.md', 'src/moved.md'])
+
+  // What's read stays the folder's too, whatever is asked for.
+  const { patches } = await daemon.call<Patches>(PATCHES, { thread: thread.id, base: got.base, ref: got.ref, files: [
+    { path: 'README.md', untracked: true }, { path: '../outside.md', untracked: true }, { path: '../README.md' },
+  ] })
+  expect(patches).toEqual([{ patch: '@@ -0,0 +1,1 @@\n+new here', additions: 1 }, { note: 'No longer an untracked file' }, {}])
+
+  // By intent, and as `@changes:` has the agent read them: the same files by the same paths.
+  const intents = await daemon.call<IntentsAnswer>(INTENTS, { thread: thread.id })
+  expect([...intents.diff.matchAll(/^diff --git .* b\/(.*)$/gm)].map((m) => m[1])).toEqual(got.files.map((f) => f.path))
+  expect(await daemon.call<string>('asker.changes', { thread: thread.id, id: 'uncommitted' })).toContain('`git diff --relative HEAD`')
+  await daemon.close()
+})
+
+it('says a removed file is still on disk, git not tracking it: one row, its diff the removal, nothing of what it holds now', async () => {
+  const daemon = await testDaemon({ extensions: [git] })
+  const repo = join(daemon.dataDir, 'again')
+  await mkdir(repo)
+  const run = (...args: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args])
+  run('init', '-q', '-b', 'main')
+  await writeFile(join(repo, 'again.md'), 'was\n')
+  await writeFile(join(repo, 'gone.md'), 'gone\n')
+  run('add', '.'); run('commit', '-qm', 'start')
+  run('rm', '-q', 'again.md', 'gone.md')
+  await writeFile(join(repo, 'again.md'), 'private\n')
+  const thread = await daemon.thread(undefined, { cwd: repo })
+  const got = await read(daemon, thread.id)
+  expect(got.untracked).toEqual([])
+  expect(got.files).toEqual([
+    { path: 'again.md', change: 'removed', additions: 0, deletions: 1, onDisk: true },
+    { path: 'gone.md', change: 'removed', additions: 0, deletions: 1 },
+  ])
+  expect(got.patches).toEqual([{ patch: '@@ -1 +0,0 @@\n-was' }, { patch: '@@ -1 +0,0 @@\n-gone' }])
+  expect((await daemon.call<IntentsAnswer>(INTENTS, { thread: thread.id })).diff).not.toContain('private')
+  // Staged is the index alone.
+  const staged = await read(daemon, thread.id, 'staged')
+  expect(staged.files.map((f) => f.onDisk)).toEqual([undefined, undefined])
+  expect(staged.patches).toEqual(got.patches)
   await daemon.close()
 })
 

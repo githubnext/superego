@@ -10,6 +10,8 @@
 - When prompt suggestions can't be made, the thread says why above the composer.
 - When a process runs several servers (Laravel beside Vite), pick which one Open in Browser opens in the Processes pane. Agents can set it as they start one, with `url`.
 - Changes shows new files git doesn't track yet as diffs among the rest, marked Untracked, instead of only naming them. They're read as you scroll to them, and never sent to a model by grouping by intent.
+- In a thread in a subfolder of a repository, Changes lists only that folder's changes, and their diffs and Open work.
+- Changes marks a removed file that's still on disk, untracked, and opens it.
 - Changes lists source files before docs and config, so a changelog or package.json no longer comes ahead of the code.
 - Skills in a project's `.agents/skills` now work in its threads: agents see them, and `$` and `/` complete them in the composer. The nearest folder's skill wins over one of the same name in `~/.agents/skills`.
 - Right-click a thread in the collapsed sidebar for the same menu as in the open one: Pin, Snooze, Archive and the rest.

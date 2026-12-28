@@ -14,8 +14,8 @@ export type Base = (typeof BASES)[number]
 export type BaseChoice = { base: Base; branch?: string }
 
 /**
- * What changed in a thread's folder, from `base` (or the folder's own default: `branch` off the default branch,
- * `uncommitted` on it): the files changed (no patches: those are fetched apart, `PATCHES`, as they're looked at) and the
+ * What changed in a thread's folder (not in the rest of its repository; every path is from that folder), from `base` (or
+ * the folder's own default: `branch` off the default branch, `uncommitted` on it): the files changed (no patches: those are fetched apart, `PATCHES`, as they're looked at) and the
  * lines they add and remove in all, the commit it's against (`ref`), the bases the folder offers, and the files git
  * doesn't track yet (but for `staged`): by path alone, none of them read, so neither counted nor in the lines in all;
  * `generated`, those of them .gitattributes marks `linguist-generated`.
@@ -27,10 +27,11 @@ export type Changes =
 
 /**
  * A file changed, as listed: how (git's status letter, in words), the lines it adds and removes (none counted for a
- * binary file), its path before a rename, and whether .gitattributes marks it `linguist-generated`.
+ * binary file), its path before a rename, and whether .gitattributes marks it `linguist-generated`. `onDisk`: removed, yet
+ * a file git doesn't track is there (kept, or made again since): never read here, only opened.
  */
 export type ChangedFile = {
-  path: string; previous?: string; additions: number; deletions: number; binary?: boolean; generated?: boolean
+  path: string; previous?: string; additions: number; deletions: number; binary?: boolean; generated?: boolean; onDisk?: boolean
   change: 'added' | 'removed' | 'modified' | 'renamed' | 'copied' | 'changed'
 }
 
@@ -85,7 +86,7 @@ export const REVEAL = obj({
 export type RevealArgs = Static<typeof REVEAL>
 
 export const about = {
-  name: 'git', version: '2.6.0', api: '^5.101', title: 'Git', group: 'beside', core: true, description: 'Changes (⌘⇧D): what changed in a thread\'s folder, in a pane.',
+  name: 'git', version: '2.6.1', api: '^5.101', title: 'Git', group: 'beside', core: true, description: 'Changes (⌘⇧D): what changed in a thread\'s folder, in a pane.',
   panes: {
     [CHANGES]: {
       about: `the changes in the working folder; optional { base: ${BASES.map((b) => `"${b}"`).join(' | ')} }`, shares: ['base'], key: ['base'],

@@ -140,8 +140,8 @@ function ChangesPane({ machine, thread, pane }: PaneProps) {
     const kind = fileKind(registry, { machine: machine.id, thread }, path)
     if (kind) act('pane.open', { thread: thread.id, kind, params: { path } }, `open ${path}`)
   }, [registry, machine.id, thread, act])
-  const extra = useCallback((file: Row) => file.change === 'removed' ? null : <>
-    {file.untracked && <span className="git-untracked-badge">Untracked</span>}
+  const extra = useCallback((file: Row) => file.change === 'removed' && !file.onDisk ? null : <>
+    {(file.untracked || file.onDisk) && <span className="git-badge">{file.untracked ? 'Untracked' : 'Still on disk'}</span>}
     <button type="button" className="git-open" title={`Open ${file.path}`} aria-label={`Open ${file.path}`} onClick={(e) => { e.stopPropagation(); open(file.path) }}><FileTextIcon size={13} aria-hidden /></button>
   </>, [open])
   const footer = useMemo(() => untracked.length && !inline ? (

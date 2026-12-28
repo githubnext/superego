@@ -186,6 +186,65 @@ it("counts a file the list didn't by its patch, folding it then if it's large", 
   expect([0, 1, 2].map((i) => files.why(i))).toEqual([undefined, 'large', undefined])
 })
 
+it('reads again, once on screen, a folded file whose count came from its patch; the count it had, and folded, until then', async () => {
+  vi.useFakeTimers()
+  try {
+    const lines: Record<string, number> = { 'log.txt': 900, 'notes.txt': 3 }
+    let asked = 0
+    const files = new DiffFiles(async (_from, chunk) => { asked++; return chunk.map((f): DiffPatch => ({ patch: `@@ -0,0 +1,${lines[f.path]} @@`, additions: lines[f.path]! })) }, { chunk: 1 })
+    const look = () => files.set([...Object.keys(lines).map((path) => entry(path, { change: 'added', additions: 0, deletions: 0, uncounted: true })), entry('big.ts', { additions: 900 })], 'new')
+    const added = () => [0, 1].map((i) => files.counts(i)?.additions)
+    look()
+    for (const f of files.files) files.seen(f.path, true)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(added()).toEqual([900, 3])
+    files.toggle(1, false)
+    expect([0, 1, 2].map((i) => files.open(i))).toEqual([false, false, false])
+    // Large, folded by itself; and one the user folded. The one the list counted has nothing to read while folded.
+    expect(asked).toBe(2)
+    Object.assign(lines, { 'log.txt': 10, 'notes.txt': 4 })
+    look()
+    expect(added()).toEqual([900, 3])
+    await vi.advanceTimersByTimeAsync(200)
+    expect(added()).toEqual([10, 4])
+    expect([files.why(0), files.open(0), files.open(1)]).toEqual([undefined, true, false])
+    expect(asked).toBe(4)
+    // Off screen, not until it's scrolled to; then once.
+    files.seen('notes.txt', false)
+    lines['notes.txt'] = 5
+    look()
+    await vi.advanceTimersByTimeAsync(200)
+    expect([added(), asked]).toEqual([[10, 4], 5])
+    files.seen('notes.txt', true)
+    await vi.advanceTimersByTimeAsync(200)
+    expect([added(), asked]).toEqual([[10, 5], 6])
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('fetches for a list given again while the one before still fetches: as soon as that one ends', async () => {
+  vi.useFakeTimers()
+  try {
+    const answers: (() => void)[] = []
+    const files = new DiffFiles(async (_from, chunk) => { await new Promise<void>((done) => answers.push(done)); return chunk.map((f) => ({ patch: f.path })) }, { atOnce: 1 })
+    files.set([entry('a')], 'one')
+    files.seen('a', true)
+    await vi.advanceTimersByTimeAsync(200)
+    files.set([entry('a')], 'two')
+    await vi.advanceTimersByTimeAsync(200)
+    expect(answers).toHaveLength(1)
+    answers[0]!()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(answers).toHaveLength(2)
+    answers[1]!()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(files.state(0)).toMatchObject({ patch: { patch: 'a' }, loading: false })
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it('says what failed on the files it was for, to retry; drops what comes for a list given again since', async () => {
   let fail = true
   let release: () => void = () => {}
