@@ -4,7 +4,7 @@ import type { ExtensionAbout } from '@superegotools/protocol'
 
 export const about = { name: 'skills', version: '2.0.0', api: '^5', title: 'Skills', group: 'agent', description: 'Know the shared skills, use them when they fit, and send one by naming it.' } satisfies ExtensionAbout
 
-/** The skills a message can name on a machine, for completing `$name` as it's typed. */
+/** The skills a message can name in a folder (`cwd`) on a machine, for completing `$name` as it's typed. */
 export const LIST = 'skills.list'
 
 /** The skills on a machine to browse: a data view, and the method that feeds it. */

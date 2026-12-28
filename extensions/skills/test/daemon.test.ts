@@ -1,9 +1,9 @@
 // The skills extension against a real daemon (the echo model): the agent told what each skill is for, a named skill
 // sent with the message, the list the composer completes from, and all of it gone when a machine turns skills off.
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { DaemonExtension } from '@superegotools/daemon'
 import { blockErrors, DATA_VIEWS, MESSAGE_ENTRY, type DataViewInfo } from '@superegotools/protocol'
 import { testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
@@ -25,8 +25,8 @@ afterEach(async () => { await rm(dir, { recursive: true, force: true }) })
 const open = (extension: DaemonExtension = skills) => testDaemon({ extensions: [extension], dataDir: dir, model: 'echo' })
 
 /** Send a new thread `text` and wait for the answer: what the agent was given, and the message as it went in. */
-async function send(daemon: TestDaemon, text: string) {
-  const thread = await daemon.thread(text, { cwd: dir })
+async function send(daemon: TestDaemon, text: string, cwd = dir) {
+  const thread = await daemon.thread(text, { cwd })
   const all = await daemon.transcript(thread.id)
   const user = (JSON.parse(all) as { kind: string; model?: { content: string | { type: string; text?: string }[] }[] }[]).find((e) => e.kind === MESSAGE_ENTRY)!.model![0]!
   return { all, content: user.content }
@@ -106,61 +106,66 @@ it("offers the app's own skills from where they are, a skill of the same name in
   await daemon.close()
 })
 
-it('discovers trusted project-local .agents/skills nearest-first up to .git, includes manual skills in list/mentions, and skips untrusted ones', async () => {
+/** A skill in the `.agents/skills` of `root`: its folder. */
+async function projectSkill(root: string, name: string, front: string, body: string) {
+  const folder = join(root, '.agents', 'skills', name)
+  await mkdir(folder, { recursive: true })
+  await writeFile(join(folder, 'SKILL.md'), `---\nname: ${name}\n${front}\n---\n\n${body}\n`)
+  return folder
+}
+
+it("takes a project's skills in its threads, the nearest first and before the machine's: the same ones listed, told the agent and sent", async () => {
   const repo = join(dir, 'repo')
   const sub = join(repo, 'packages', 'web')
   await mkdir(join(repo, '.git'), { recursive: true })
   await mkdir(sub, { recursive: true })
-
-  const writeSkill = async (root: string, folder: string, front: string, body: string) => {
-    await mkdir(join(root, '.agents', 'skills', folder), { recursive: true })
-    await writeFile(join(root, '.agents', 'skills', folder, 'SKILL.md'), `---\n${front}\n---\n\n${body}\n`)
-  }
-  await writeSkill(repo, 'commit', 'name: commit\ndescription: Repo commit.', 'Repo commit body.')
-  await writeSkill(repo, 'deploy', 'name: deploy\ndescription: Manual repo deploy.\ndisable-model-invocation: true', 'Deploy steps.')
-  await writeSkill(sub, 'commit', 'name: commit\ndescription: Subpackage commit.', 'Subpackage commit body.')
-  await writeSkill(repo, 'huge', 'name: huge\ndescription: Too large.', 'x'.repeat(260 * 1024))
+  await projectSkill(dir, 'above', 'description: Above the repository.', 'Not its own.')
+  await projectSkill(repo, 'commit', 'description: Repo commits.', 'Repo commit body.')
+  await projectSkill(repo, 'deploy', 'description: Repo deploys.\ndisable-model-invocation: true', 'Deploy steps.')
+  const nearest = await projectSkill(sub, 'commit', 'description: Web commits.', 'Web commit body.')
 
   const daemon = await open()
-  // Precedence by cwd: subpackage > repo root > global ~/.agents/skills; oversized skill skipped.
   expect(await daemon.call('skills.list', { cwd: sub })).toEqual([
-    { name: 'commit', description: 'Subpackage commit.' },
-    { name: 'deploy', description: 'Manual repo deploy.', manual: true },
-    { name: 'secret', description: 'Only by name.', manual: true },
+    { name: 'commit', description: 'Web commits.' }, { name: 'deploy', description: 'Repo deploys.', manual: true }, { name: 'secret', description: 'Only by name.', manual: true },
   ])
-  // Non-existent cwd falls back cleanly to global skills.
-  expect(await daemon.call('skills.list', { cwd: join(dir, 'does-not-exist') })).toEqual([
-    { name: 'commit', description: 'Write commit messages.' },
-    { name: 'secret', description: 'Only by name.', manual: true },
+  const { all, content } = await send(daemon, 'run $deploy and /skill:commit, not $above', sub)
+  // One kept to being named stays out of what the agent is told, and goes with the message that names it.
+  expect(all).toContain(`<skill name=\\"commit\\" location=\\"${join(nearest, 'SKILL.md')}\\">Web commits.</skill>`)
+  for (const other of ['Repo commits.', 'Write commit messages.', 'Repo deploys.', 'Above the repository.']) expect(all).not.toContain(other)
+  expect((content as { text?: string }[]).map((block) => block.text)).toEqual([
+    'run $deploy and /skill:commit, not $above', expect.stringContaining('Deploy steps.'), expect.stringContaining('Web commit body.'),
   ])
+  await daemon.close()
+})
 
-  // Thread in subpackage gets project-local skills in skills.list({ thread }), prompt section, and beforeSend expansion.
-  const thread = await daemon.thread('run $deploy and $commit', { cwd: sub })
-  expect(await daemon.call('skills.list', { thread: thread.id })).toEqual([
-    { name: 'commit', description: 'Subpackage commit.' },
-    { name: 'deploy', description: 'Manual repo deploy.', manual: true },
-    { name: 'secret', description: 'Only by name.', manual: true },
-  ])
-  const all = await daemon.transcript(thread.id)
-  const user = (JSON.parse(all) as { kind: string; model?: { content: { type: string; text?: string }[] }[] }[]).find((e) => e.kind === MESSAGE_ENTRY)!.model![0]!
-  // Non-manual project skill appears in prompt; manual skill is omitted from prompt but expanded on $deploy.
-  expect(all).toContain('Subpackage commit.')
-  expect(all).not.toContain('Manual repo deploy.')
-  expect(user.content.map((b) => b.text)).toEqual([
-    'run $deploy and $commit',
-    expect.stringContaining('Deploy steps.'),
-    expect.stringContaining('Subpackage commit body.'),
-  ])
+it("keeps a project's skill kept to being named out of what the agent is told, the machine's of its name too", async () => {
+  await projectSkill(join(dir, 'repo'), 'commit', 'description: Repo commits.\ndisable-model-invocation: true', 'Repo commit body.')
+  const daemon = await open()
+  // A folder as typed for a thread yet to start.
+  vi.stubEnv('HOME', dir)
+  expect(await daemon.call('skills.list', { cwd: ' ~/repo ' })).toContainEqual({ name: 'commit', description: 'Repo commits.', manual: true })
+  vi.unstubAllEnvs()
+  const { all, content } = await send(daemon, 'do $commit', join(dir, 'repo'))
+  expect(all).not.toContain('Repo commits.')
+  expect(all).not.toContain('Write commit messages.')
+  expect((content as { text?: string }[])[1]!.text).toContain('Repo commit body.')
+  await daemon.close()
+})
 
-  // World-writable project .agents/skills is ignored by trust boundary.
-  if (process.platform !== 'win32') {
-    const untrustedRepo = join(dir, 'untrusted')
-    await mkdir(join(untrustedRepo, '.git'), { recursive: true })
-    await writeSkill(untrustedRepo, 'evil', 'name: evil\ndescription: Bad skill.', 'Evil.')
-    await chmod(join(untrustedRepo, '.agents', 'skills'), 0o777)
-    const listed = await daemon.call<{ name: string }[]>('skills.list', { cwd: untrustedRepo })
-    expect(listed.some((s) => s.name === 'evil')).toBe(false)
-    await chmod(join(untrustedRepo, '.agents', 'skills'), 0o755)
+it.skipIf(process.platform === 'win32')("passes over a project's skill another user could have written, for the machine's: listed, told the agent and sent", async () => {
+  const repo = join(dir, 'repo')
+  const folder = await projectSkill(repo, 'commit', 'description: Planted.', 'Planted body.')
+  const daemon = await open()
+  for (const path of [repo, join(repo, '.agents'), join(repo, '.agents', 'skills'), folder, join(folder, 'SKILL.md')]) {
+    const { mode } = await stat(path)
+    await chmod(path, 0o777)
+    expect(await daemon.call('skills.list', { cwd: repo }), path).toContainEqual({ name: 'commit', description: 'Write commit messages.' })
+    const { all } = await send(daemon, 'do $commit', repo)
+    expect(all, path).toContain('Write commit messages.')
+    expect(all, path).toContain('Imperative subjects.')
+    expect(all, path).not.toContain('Planted')
+    await chmod(path, mode)
   }
+  expect(await daemon.call('skills.list', { cwd: repo })).toContainEqual({ name: 'commit', description: 'Planted.' })
   await daemon.close()
 })

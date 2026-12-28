@@ -87,7 +87,7 @@ Extensions & MCP) or per profile (`without`).
 | `links` | `⌃O`: the links in the thread (UI) |
 | `mermaid` | ```` ```mermaid ```` blocks drawn as diagrams, by Pele, in threads and rendered files (UI) |
 | `mentions` | `@` in the composer names another thread, a file, or an extension's thing (`composer.mention`) |
-| `skills` | skills from `~/.agents/skills`: in the prompt, `$name` in the composer, a view listing them |
+| `skills` | skills from `~/.agents/skills` and the project's `.agents/skills`: in the prompt, `$name` in the composer, a view listing them |
 | `suggestions` | after each answer, what you might send next |
 | `artifacts` | `publish_artifact` adds an item under Artifacts in the thread header. It should appear beside its thread. |
 | `schedules-page` | View schedules across connected machines, pause or resume them and open their threads. Requires the shipped `schedules` extension on each machine you want to manage. |

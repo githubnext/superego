@@ -1,9 +1,11 @@
-// skills, daemon half: the skills in the folder agents share (see skills.ts), and the app's own (its `superego` skill).
+// skills, daemon half: the skills of a thread's project and of the folder agents share (see skills.ts), and the app's
+// own (its `superego` skill).
 // The agent is told what each is for in a prompt section; a message that names one (`$commit`, `/skill:commit`)
 // carries its instructions, through a send transform; the composer completes names from `skills.list`; and a data
 // view (`skills.view`) lists them to browse.
 import { defineExtension, section } from '@earendil-works/pi-durable'
 import { defineDaemonExtension, type DaemonExtension } from '@superegotools/daemon'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { BLOCK_LIMITS, obj, opt, str, type Block, type ListItem } from '@superegotools/protocol'
 import { about, LIST, VIEW, type SkillInfo } from './shared.ts'
@@ -12,7 +14,7 @@ import { listSkills, mentionedSkills, skillBlock, skillsPrompt } from './skills.
 export type SkillsOptions = {
   /**
    * Skills the app brings, each a skill's folder (with its SKILL.md): offered where they are, so they're always the
-   * installed app's own. A skill of the same name in the agents' folder is offered instead.
+   * installed app's own. A skill of the same name in the project or the agents' folder is offered instead.
    */
   own?: string[]
 }
@@ -31,15 +33,10 @@ export function skillsExtension({ own = [] }: SkillsOptions = {}): DaemonExtensi
         if (!named.length) return
         return [...content, ...await Promise.all(named.map(async (skill) => ({ type: 'text' as const, text: await skillBlock(skill) })))]
       })
-      superego.method(
-        LIST,
-        async (params?: { thread?: string; cwd?: string }): Promise<SkillInfo[]> => {
-          const cwd = (params?.thread ? (await superego.threads.get(params.thread).catch(() => undefined))?.cwd : undefined) ?? params?.cwd
-          return (await skills(cwd)).map(({ name, description, manual }) => ({ name, description, ...(manual ? { manual: true as const } : {}) }))
-        },
-        { params: obj({ thread: opt(str()), cwd: opt(str()) }) },
-      )
-      // The skills to browse, drawn by the window from data: offered beside the thread, placed by the user.
+      // For work in `cwd`, as typed (`~/dev/x`); the machine's alone without it.
+      superego.method(LIST, async ({ cwd }): Promise<SkillInfo[]> => (await skills(cwd?.trim().replace(/^~(?=\/|$)/, homedir())))
+        .map(({ name, description, manual }) => ({ name, description, ...(manual ? { manual: true as const } : {}) })), { params: obj({ cwd: opt(str()) }) })
+      // The machine's skills to browse, drawn by the window from data: offered beside the thread, placed by the user.
       superego.method(VIEW, async (): Promise<Block[]> => {
         const all = await skills()
         if (!all.length) return [{ type: 'markdown', text: `No skills in ${dir} yet.` }]

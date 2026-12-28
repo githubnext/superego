@@ -51,20 +51,24 @@ it('offers the commands and the skills a `/` names in one menu, a skill taken to
   expect((await daemon.call<ThreadInfo[]>('thread.list', {})).map((t) => t.id)).toEqual([thread.id])
 })
 
-it('populates project-local skills (including disable-model-invocation: true) in / and $ composer pickers', async () => {
+it("offers the skills of the thread's project, one kept to being named and one added since too", async () => {
   const repo = join(dir, 'repo')
-  await mkdir(join(repo, '.git'), { recursive: true })
-  await mkdir(join(repo, '.agents', 'skills', 'release-check'), { recursive: true })
-  await writeFile(
-    join(repo, '.agents', 'skills', 'release-check', 'SKILL.md'),
-    '---\nname: release-check\ndescription: Run release checks.\ndisable-model-invocation: true\n---\n\nCheck release.\n',
-  )
+  const add = async (name: string, front = '') => {
+    await mkdir(join(repo, '.agents', 'skills', name), { recursive: true })
+    await writeFile(join(repo, '.agents', 'skills', name, 'SKILL.md'), `---\nname: ${name}\ndescription: The project's ${name}.\n${front}---\n\nDo it.\n`)
+  }
+  await add('release-check', 'disable-model-invocation: true\n')
   const thread = await daemon.thread(undefined, { cwd: repo, title: 'Repo' })
   ui = await mountUi({ window: true, extensions: [skillsUi], machines: [daemon], select: { thread: thread.id } })
-  await ui.until(() => $('.thread__title')?.textContent === 'Repo', 'the repo thread shown')
+  await ui.until(() => $('.thread__title')?.textContent === 'Repo', 'the thread shown')
 
   await ui.type('.composer textarea', '/rel')
-  await ui.until(() => offered().includes('/skill:release-check'), 'project manual skill in / picker')
+  await ui.until(() => offered().join() === '/skill:release-check', 'by a slash')
+  await ui.type('.composer textarea', '$')
+  await ui.until(() => offered().join() === '$clean-copy,$commit,$release-check', "the project's with the machine's")
+  await add('release-notes')
+  await ui.type('.composer textarea', '')
+  await ui.type('.composer textarea', '$')
   await ui.type('.composer textarea', '$rel')
-  await ui.until(() => offered().includes('$release-check'), 'project manual skill in $ picker')
+  await ui.until(() => offered().join() === '$release-check,$release-notes', 'the one added since')
 })

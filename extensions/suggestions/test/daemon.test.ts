@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { MESSAGE_ENTRY } from '@superegotools/protocol'
+import { MESSAGE_ENTRY, type ThreadInfo } from '@superegotools/protocol'
 import { testDaemon } from '@superegotools/sdk/testing'
 import skills from '@superegotools/skills/daemon'
 import suggestions from '../src/daemon.ts'
@@ -48,6 +48,25 @@ it('suggests one of the machine\'s skills as the composer names it, which sent r
   const sent = entries.at(-1)!.model![0]!.content as { text?: string }[]
   expect(sent[0]!.text).toBe('$commit the date fix')
   expect(sent[1]!.text).toMatch(/^<skill name="commit" [^]*Imperative subjects\./)
+  await daemon.close()
+  await rm(dir, { recursive: true, force: true })
+})
+
+it("suggests a skill of the thread's project, not one kept to being named, nor any in a thread without skills", async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'superego-suggestions-'))
+  for (const [name, front] of [['ship', ''], ['deploy', 'disable-model-invocation: true\n']]) {
+    await mkdir(join(dir, 'repo', '.agents', 'skills', name!), { recursive: true })
+    await writeFile(join(dir, 'repo', '.agents', 'skills', name!, 'SKILL.md'), `---\nname: ${name}\ndescription: The project's ${name}.\n${front}---\n\nDo it.\n`)
+  }
+  const daemon = await testDaemon({ extensions: [skills, suggestions], dataDir: dir, model: 'echo' })
+  const suggested = async (without: string[]) => {
+    const thread = await daemon.dispatch<ThreadInfo>('thread.start', { cwd: join(dir, 'repo'), without })
+    const next = await daemon.watch<Suggested | null>(NEXT, { scope: thread.id })
+    await daemon.send(thread.id, '["/ship it", "/deploy it", "Run the tests"]')
+    return (await next.until((value) => value !== null, 'the suggestions'))!.prompts
+  }
+  expect(await suggested([])).toEqual([{ text: '$ship it', skill: { name: 'ship', description: "The project's ship." } }, { text: 'Run the tests' }])
+  expect(await suggested(['skills'])).toEqual([{ text: 'Run the tests' }])
   await daemon.close()
   await rm(dir, { recursive: true, force: true })
 })

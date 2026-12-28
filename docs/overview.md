@@ -162,11 +162,14 @@ and Remote & Access (web access, who's connected, the machine's name, storage). 
 
 ## Skills and AGENTS.md
 
-- **Skills** are the folders in `~/.agents/skills` on the thread's machine, each with a `SKILL.md`. The agent sees each
-  one's name and description and reads it when it fits. `$name` in a message sends it along;
-  `disable-model-invocation: true` in its front matter makes it `$name`-only.
+- **Skills** are the folders in `~/.agents/skills` on the thread's machine, and in `.agents/skills` from the thread's
+  folder up to the project's top, each with a `SKILL.md`. Of two with one name, the nearest to the thread's folder wins,
+  and a project's wins over the machine's. The agent sees each one's name and description and reads it when it fits.
+  `$name` in a message sends it along; `disable-model-invocation: true` in its front matter makes it `$name`-only.
 - **AGENTS.md**: `~/.agents/AGENTS.md`, and every `AGENTS.md` from the project's top down to the thread's folder, are
-  standing instructions. One another user on the machine could have written is skipped.
+  standing instructions.
+
+A project's skill or `AGENTS.md` that another user on the machine could have written is skipped.
 
 Turn either off for a profile (`without: ['skills', 'agents-md']`) or a machine (Settings → Extensions & MCP).
 
