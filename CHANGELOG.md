@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Changes now orders source files ahead of config files and docs (followed by tests, lockfiles, and generated files) and counts config and docs apart in change size breakdowns.
 - Antigravity shows a Superego tool it ran without reporting it right away, not only once the turn ends.
 - Lead's board no longer closes itself just after a Lead starts its first lane.
 - In iPad portrait, scrolling panes and Thread start nearly full width and scroll together unless you pin Thread.

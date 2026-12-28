@@ -3,8 +3,8 @@
 // to fetch a few files' patches; `DiffFiles` asks for the patches of only the files on screen that are to show, once
 // scrolling rests on them (or one is asked for), and keeps what came. Drawing it is the lazily loaded list.tsx's, by way
 // of `DiffFilesView` (view.tsx). Lockfiles, generated files and large diffs are folded until asked for. What a change
-// amounts to is its core files': tests, lockfiles and generated files (`diffKind`) are counted apart (`diffSize`), and
-// where a pane says so (Changes, the kit's `Diff`) listed after the rest, folded (`coreFirst`, `foldedApart`).
+// amounts to is its core files': config, docs, tests, lockfiles and generated files (`diffKind`) are counted apart
+// (`diffSize`), and where a pane says so (Changes, the kit's `Diff`) listed after the rest (`coreFirst`, `foldedApart`).
 // No React and no @pierre/diffs here: what's loaded with the window stays small.
 
 /** How a file changed. */
@@ -40,8 +40,8 @@ export type PatchFetcher<F extends DiffEntry> = (from: number, files: F[], asked
 export const LARGE_DIFF = 800
 
 // ── What a change amounts to ─────────────────────────────────────────────────────────────────────────────────────────
-/** What a changed file is: the change itself (`core`), or what comes with it: a test, a lockfile, a generated file. */
-export type DiffKind = 'core' | 'test' | 'lockfile' | 'generated'
+/** What a changed file is: the change itself (`core`), or what comes with it: config, docs, tests, lockfiles, generated files. */
+export type DiffKind = 'core' | 'config' | 'doc' | 'test' | 'lockfile' | 'generated'
 
 /** Lockfiles, by name: what a package manager writes. */
 const LOCKFILE = /(^|\/)(pnpm-lock\.yaml|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|bun\.lockb?|Cargo\.lock|Gemfile\.lock|composer\.lock|poetry\.lock|Pipfile\.lock|uv\.lock|go\.sum|flake\.lock|mix\.lock|pubspec\.lock|Podfile\.lock|packages\.lock\.json|[^/]*\.lock)$/
@@ -49,39 +49,51 @@ const LOCKFILE = /(^|\/)(pnpm-lock\.yaml|package-lock\.json|npm-shrinkwrap\.json
 const GENERATED = /\.min\.[^/]+$|[.-]bundle\.js$|\.(js|mjs|cjs|css)\.map$|\.generated\.[^/]+$|\.snap$|(^|\/)(__snapshots__|dist)\//
 /** Tests: `*.test.*` and `*.spec.*`, what's in a `test/`, `tests/` or `__tests__/` folder, Go's and Python's by name. */
 const TEST = /\.(test|spec)\.[^/]+$|(^|\/)(__tests__|tests?)\/|_test\.go$|(^|\/)test_[^/]*\.py$|_test\.py$|_spec\.rb$/
+/** Docs: markdown/reST, `doc/` or `docs/` folders, and standard repository prose files. */
+const DOC = /(^|\/)docs?\/|\.(md|mdx|rst)$|(^|\/)(README|CHANGELOG|LICENSE|CONTRIBUTING|SECURITY)(\.[^/]+)?$/i
+/** Config: dotfiles/dotdirs, package/build manifests, and `*.config.*` files. */
+const CONFIG = /(^|\/)\.|(^|\/)(package\.json|[jt]sconfig(\.[^/]+)?\.json|pnpm-workspace\.yaml|turbo\.json|biome\.jsonc?|Cargo\.toml|pyproject\.toml|go\.mod|Makefile|Dockerfile(\.[^/]+)*|docker-compose(\.[^/]+)?\.ya?ml|CODEOWNERS)$|\.config\.[^/]+$/i
 
 /** What a file is, by its path; `generated`: marked so otherwise (a .gitattributes' `linguist-generated`). */
 export function diffKind(path: string, generated = false): DiffKind {
   if (LOCKFILE.test(path)) return 'lockfile'
   if (generated || GENERATED.test(path)) return 'generated'
   if (TEST.test(path)) return 'test'
+  if (DOC.test(path)) return 'doc'
+  if (CONFIG.test(path)) return 'config'
   return 'core'
 }
 
 /** How many files, adding and removing how many lines. */
 export type DiffCount = { files: number; additions: number; deletions: number }
-/** A change's size, kind by kind: its core files' apart from the tests, lockfiles and generated files that come with it. */
+/** A change's size, kind by kind: its core files' apart from the config, docs, tests, lockfiles and generated files that come with it. */
 export type DiffSize = Record<DiffKind, DiffCount>
 /** The kinds counted apart from the core, in the order they're named (and listed, after the core). */
-export const SECONDARY = ['test', 'lockfile', 'generated'] as const satisfies readonly DiffKind[]
+export const SECONDARY = ['config', 'doc', 'test', 'lockfile', 'generated'] as const satisfies readonly DiffKind[]
 
 const none = (): DiffCount => ({ files: 0, additions: 0, deletions: 0 })
 const plus = (a: DiffCount, b: DiffCount): DiffCount => ({ files: a.files + b.files, additions: a.additions + b.additions, deletions: a.deletions + b.deletions })
 
 /** The size of a change of `files`, each counted as its kind (`diffKind`). */
 export function diffSize(files: Iterable<Pick<DiffEntry, 'path' | 'additions' | 'deletions' | 'generated'>>): DiffSize {
-  const size: DiffSize = { core: none(), test: none(), lockfile: none(), generated: none() }
+  const size: DiffSize = { core: none(), config: none(), doc: none(), test: none(), lockfile: none(), generated: none() }
   for (const file of files) {
     const kind = diffKind(file.path, file.generated)
     size[kind] = plus(size[kind], { files: 1, additions: file.additions, deletions: file.deletions })
   }
   return size
 }
-/** What the tests, lockfiles and generated files of a change add up to. */
+/** What the secondary files of a change add up to. */
 export const secondary = (size: DiffSize) => SECONDARY.reduce((sum, kind) => plus(sum, size[kind]), none())
 
 const signed = ({ additions, deletions }: DiffCount) => `+${additions.toLocaleString('en-US')} −${deletions.toLocaleString('en-US')}`
-const NOUN: Record<(typeof SECONDARY)[number], [string, string]> = { test: ['test file', 'test files'], lockfile: ['lockfile', 'lockfiles'], generated: ['generated file', 'generated files'] }
+const NOUN: Record<(typeof SECONDARY)[number], [string, string]> = {
+  config: ['config file', 'config files'],
+  doc: ['doc', 'docs'],
+  test: ['test file', 'test files'],
+  lockfile: ['lockfile', 'lockfiles'],
+  generated: ['generated file', 'generated files'],
+}
 
 /**
  * A change's size in words, its core first: "Core changes: +84 −19 · Excluded: 4 test files (+610 −42), 1 lockfile
@@ -94,7 +106,7 @@ export function describeSize(size: DiffSize): string | undefined {
   return size.core.additions || size.core.deletions ? `Core changes: ${signed(size.core)} · Excluded: ${parts}` : `No core changes, only ${parts}`
 }
 
-/** `files` with their tests, lockfiles and generated files after the rest, in that order, each kind's own order kept. */
+/** `files` ordered core first, then config, docs, tests, lockfiles and generated files, each kind's own order kept. */
 export function coreFirst<F extends Pick<DiffEntry, 'path' | 'generated'>>(files: readonly F[]): F[] {
   const order: readonly DiffKind[] = ['core', ...SECONDARY]
   const kinds = files.map((f) => order.indexOf(diffKind(f.path, f.generated)))

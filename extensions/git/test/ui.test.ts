@@ -28,13 +28,13 @@ async function changes(files: ChangedFile[]) {
 const rows = () => [...document.querySelectorAll<HTMLElement>('.diffs-file')]
   .map((r) => [r.querySelector('.diffs-file__path')!.getAttribute('title'), r.hasAttribute('data-open'), r.querySelector('.diffs-file__show')?.textContent ?? ''])
 
-it('sizes the changes by their core files, and lists the tests, lockfiles and generated files after them, folded', async () => {
-  const pane = await changes([file('src/a.test.ts', 6, 2), file('pnpm-lock.yaml', 12, 3), file('src/fix.ts', 3, 1), file('dist/app.js', 2, 2), file('README.md', 1, 0)])
+it('sizes the changes by their core files, and lists config, docs, tests, lockfiles and generated files after them', async () => {
+  const pane = await changes([file('CHANGELOG.md', 1, 0), file('src/a.test.ts', 6, 2), file('package.json', 2, 1), file('pnpm-lock.yaml', 12, 3), file('src/fix.ts', 3, 1), file('dist/app.js', 2, 2)])
   const stat = pane.find('.pane-header__note .diff-size')!
-  expect(stat.textContent).toBe('+4 −1')
-  expect(stat.getAttribute('aria-label')).toBe('Core changes: +4 −1 · Excluded: 1 test file (+6 −2), 1 lockfile (+12 −3), 1 generated file (+2 −2)')
+  expect(stat.textContent).toBe('+3 −1')
+  expect(stat.getAttribute('aria-label')).toBe('Core changes: +3 −1 · Excluded: 1 config file (+2 −1), 1 doc (+1 −0), 1 test file (+6 −2), 1 lockfile (+12 −3), 1 generated file (+2 −2)')
   expect(rows()).toEqual([
-    ['src/fix.ts', true, ''], ['README.md', true, ''],
+    ['src/fix.ts', true, ''], ['package.json', true, ''], ['CHANGELOG.md', true, ''],
     ['src/a.test.ts', false, 'Test · Show diff'], ['pnpm-lock.yaml', false, 'Lockfile · Show diff'], ['dist/app.js', false, 'Generated · Show diff'],
   ])
 })

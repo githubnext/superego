@@ -72,44 +72,63 @@ it("folds lockfiles, generated files and large diffs until they're asked for, bu
   expect(foldedApart({ path: 'src/app.test.ts', additions: 1, deletions: 0 })).toBe('test')
   expect(foldedApart({ path: 'yarn.lock', additions: 1, deletions: 0 })).toBe('lockfile')
   expect(foldedApart({ path: 'src/app.ts', additions: 1, deletions: 0 })).toBeUndefined()
+  expect(foldedApart({ path: 'package.json', additions: 1, deletions: 0 })).toBeUndefined()
+  expect(foldedApart({ path: 'CHANGELOG.md', additions: 1, deletions: 0 })).toBeUndefined()
   const apart = new DiffFiles(async () => undefined, { fold: foldedApart })
   apart.set([{ path: 'src/a.ts', change: 'modified', additions: 1, deletions: 0 }, { path: 'src/a.test.ts', change: 'modified', additions: 1, deletions: 0 }], 'apart')
   expect([apart.open(0), apart.why(1), apart.open(1)]).toEqual([true, 'test', false])
 })
 
-it('tells the change itself from the tests, lockfiles and generated files that come with it, by path', () => {
+it('tells the change itself from the config, docs, tests, lockfiles and generated files that come with it, by path', () => {
   const lockfiles = ['pnpm-lock.yaml', 'web/package-lock.json', 'yarn.lock', 'bun.lock', 'bun.lockb', 'Cargo.lock', 'Gemfile.lock', 'poetry.lock', 'go.sum', 'flake.lock']
   for (const p of lockfiles) expect([p, diffKind(p)]).toEqual([p, 'lockfile'])
   for (const p of ['public/app.min.js', 'vendor/x.min.css', 'dist/index.js', 'packages/a/dist/b.d.ts', 'src/api.generated.ts', 'test/__snapshots__/x.ts.snap', 'out/app.js.map', 'app-bundle.js']) {
     expect([p, diffKind(p)]).toEqual([p, 'generated'])
   }
-  for (const p of ['src/app.test.ts', 'src/app.spec.tsx', 'src/__tests__/app.ts', 'test/helpers.ts', 'packages/cli/tests/run.ts', 'pkg/x_test.go', 'tests_py/test_parse.py', 'lib/parse_test.py', 'app/models/user_spec.rb']) {
+  for (const p of ['src/app.test.ts', 'src/app.spec.tsx', 'src/__tests__/app.ts', 'test/helpers.ts', 'packages/cli/tests/run.ts', 'pkg/x_test.go', 'tests_py/test_parse.py', 'lib/parse_test.py', 'app/models/user_spec.rb', 'app/test/clips/README.md']) {
     expect([p, diffKind(p)]).toEqual([p, 'test'])
   }
-  for (const p of ['src/app.ts', 'src/lock.ts', 'src/testing.ts', 'src/contest/x.ts', 'docs/spec.md', 'distill/x.ts', 'src/minimal.ts', 'README.md', 'src/test-utils.ts']) {
+  for (const p of ['README.md', 'CHANGELOG.md', 'LICENSE', 'docs/spec.md', 'docs/sitemap.xml', 'packages/cli/skill/ui.md']) {
+    expect([p, diffKind(p)]).toEqual([p, 'doc'])
+  }
+  for (const p of ['package.json', 'packages/app/tsconfig.json', 'app/electron.vite.config.ts', '.github/workflows/ci.yml', '.gitignore', '.env.example', 'Dockerfile.site', 'Makefile']) {
+    expect([p, diffKind(p)]).toEqual([p, 'config'])
+  }
+  for (const p of ['src/app.ts', 'src/config.ts', 'src/lock.ts', 'src/testing.ts', 'src/contest/x.ts', 'distill/x.ts', 'src/minimal.ts', 'src/test-utils.ts', 'src/locales/en.json', 'src/schema/openapi.yaml']) {
     expect([p, diffKind(p)]).toEqual([p, 'core'])
   }
   // Marked generated otherwise (a .gitattributes), whatever its name; a lockfile is one still.
   expect(diffKind('src/schema.ts', true)).toBe('generated')
   expect(diffKind('pnpm-lock.yaml', true)).toBe('lockfile')
-  // Listed apart: the core first, then tests, lockfiles and generated files, each kind in its own order.
-  const listed = ['dist/a.js', 'src/b.test.ts', 'src/a.ts', 'yarn.lock', 'src/a.test.ts', 'README.md'].map((path) => ({ path }))
-  expect(coreFirst(listed).map((f) => f.path)).toEqual(['src/a.ts', 'README.md', 'src/b.test.ts', 'src/a.test.ts', 'yarn.lock', 'dist/a.js'])
+  // Listed apart: core first, then config, docs, tests, lockfiles and generated files, each kind in its own order.
+  const listed = ['CHANGELOG.md', 'dist/a.js', 'src/b.test.ts', 'package.json', 'src/a.ts', '.github/workflows/ci.yml', 'yarn.lock', 'src/a.test.ts', 'README.md'].map((path) => ({ path }))
+  expect(coreFirst(listed).map((f) => f.path)).toEqual([
+    'src/a.ts',
+    'package.json', '.github/workflows/ci.yml',
+    'CHANGELOG.md', 'README.md',
+    'src/b.test.ts', 'src/a.test.ts',
+    'yarn.lock',
+    'dist/a.js',
+  ])
 })
 
 it("sizes a change by its core files, the rest counted apart and said in words", () => {
   const size = diffSize([
     { path: 'src/fix.ts', additions: 80, deletions: 19 },
     { path: 'src/other.ts', additions: 4, deletions: 0 },
+    { path: 'package.json', additions: 2, deletions: 1 },
+    { path: 'CHANGELOG.md', additions: 1, deletions: 0 },
     ...[1, 2, 3, 4].map((n) => ({ path: `src/a${n}.test.ts`, additions: n === 1 ? 607 : 1, deletions: n === 1 ? 39 : 1 })),
     { path: 'pnpm-lock.yaml', additions: 1240, deletions: 310 },
   ])
   expect(size.core).toEqual({ files: 2, additions: 84, deletions: 19 })
+  expect(size.config).toEqual({ files: 1, additions: 2, deletions: 1 })
+  expect(size.doc).toEqual({ files: 1, additions: 1, deletions: 0 })
   expect(size.test).toEqual({ files: 4, additions: 610, deletions: 42 })
   expect(size.lockfile).toEqual({ files: 1, additions: 1240, deletions: 310 })
   expect(size.generated).toEqual({ files: 0, additions: 0, deletions: 0 })
-  expect(secondary(size)).toEqual({ files: 5, additions: 1850, deletions: 352 })
-  expect(describeSize(size)).toBe('Core changes: +84 −19 · Excluded: 4 test files (+610 −42), 1 lockfile (+1,240 −310)')
+  expect(secondary(size)).toEqual({ files: 7, additions: 1853, deletions: 353 })
+  expect(describeSize(size)).toBe('Core changes: +84 −19 · Excluded: 1 config file (+2 −1), 1 doc (+1 −0), 4 test files (+610 −42), 1 lockfile (+1,240 −310)')
   // Nothing apart: its +N −N says it all.
   expect(describeSize(diffSize([{ path: 'src/fix.ts', additions: 1, deletions: 1 }]))).toBeUndefined()
   // Nothing but tests and generated files: said so, not "Core changes: +0 −0".
