@@ -59,3 +59,35 @@ it('answers a Lead’s from when its questions were the project’s records by D
   await w.until(() => calls.length === 2, 'dismissed')
   expect(calls[1]).toEqual({ method: 'lead.dismiss', params: { id: '1', decision: 'bb22' } })
 }, 20_000)
+
+it('offers to clear decisions only where its machine’s Decisions can: an older one’s alone leave nothing to clear', async () => {
+  const profile = { scope: 'app', name: 'lead', dir: '/lead' } as const
+  const thread = testThread({ id: '1', title: 'Lead', profile, project: { root: '/w', name: 'Farm', id: 'farm' } } as never)
+  const decision = { id: 'one', number: 1, state: 'decided', choice: 'Seeds are free', about: [], by: 'agent', at: 1, rev: 1, words: 1 }
+  const itemsOn = async (version: string) => {
+    const machine = fakeMachine({
+      threads: [thread], extensions: [{ name: 'lead', version: '1.0.0' }, { name: 'decisions', version }],
+      values: { [BOARD]: { 1: { ...EMPTY_BOARD, plan: { at: 1, waves: [{ lanes: [{ ref: 'A' }] }] } } } as never, 'decisions.records': { farm: [decision] } as never }, methods: { 'lead.lanes': () => [] },
+    })
+    w = await mountUi({ window: true, machines: [machine], profile: { ref: profile as never, extensions: [leadBoard({})] }, select: { thread: '1' } })
+    await w.dispatch('pane.open', { thread: '1', kind: PANE }).catch(() => undefined)
+    const pane = await w.render({ pane: { kind: PANE }, thread: '1' })
+    const more = () => document.querySelector<HTMLElement>('.lead-board__more')
+    await w.until(() => Boolean(more()), 'the menu')
+    more()!.click()
+    const items = () => [...document.querySelectorAll('[role="menuitem"]')].map((e) => e.textContent)
+    await w.until(() => items().length > 0, 'its items')
+    // Its plan cleared, decisions are all that's left.
+    const found = items()
+    machine.setValue(BOARD, EMPTY_BOARD as never, '1')
+    await w.settle()
+    pane.find('.lead-board')!.focus()
+    await w.key('shift+x')
+    const cleared = machine.calls.some((c) => c.method === 'action.run' && (c.params as { id: string }).id === 'lead.clear')
+    await w.unmount()
+    w = undefined
+    return { found, cleared }
+  }
+  expect(await itemsOn('1.0.0')).toEqual({ found: ['Clear landed', 'Clear board', 'Pushing and keys…'], cleared: false })
+  expect(await itemsOn('1.1.0')).toEqual({ found: ['Clear landed', 'Clear board', 'Clear decisions…', 'Pushing and keys…'], cleared: true })
+}, 20_000)

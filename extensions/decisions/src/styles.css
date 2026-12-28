@@ -50,3 +50,10 @@
 .decisions-board .decision.is-new .decision__choice { font-weight: 650; }
 .decisions-icon { display: inline-grid; place-items: center; }
 .decisions-icon svg { width: 100%; height: 100%; }
+
+/* Which decisions Clear decisions… is about. */
+.decisions-clear summary { cursor: default; font-weight: 500; border-radius: var(--superego-radius-sm); }
+.decisions-clear ul { margin: var(--superego-space-1) 0 0; padding: 0; list-style: none; max-height: 30vh; overflow-y: auto; text-align: start; }
+.decisions-clear li { padding: 3px 0; overflow-wrap: anywhere; }
+.decisions-clear b { font: var(--superego-text-xs) var(--superego-mono); }
+.decisions-clear i { margin-left: var(--superego-space-1); font-style: normal; color: var(--superego-link); }

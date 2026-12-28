@@ -298,6 +298,8 @@ it('tells whoever made one of each change on its row, the second too', async () 
   await daemon.dispatch(ACTIONS.change, { id: 'D2', text: words })
   await daemon.until(async () => (await daemon.transcript(lane)).includes('The user changed D2'), 'told again')
   expect(await daemon.transcript(lane)).toContain(words)
+  // By that message alone: not said again as what changed.
+  expect(await changesSaid(lane)).toEqual([])
 })
 
 it('says a number it doesn’t have isn’t one, rather than nothing', async () => {
@@ -450,3 +452,54 @@ it('clears those the user confirmed for good, in their project alone: new thread
   await thread(cwd, 'Again')
   expect((await records(project)).map((d) => [d.number, d.state])).toEqual([[1, 'changed'], [2, 'changed'], [3, 'decided']])
 })
+
+/** What a thread's messages said changed, each once. */
+const changesSaid = async (id: ThreadInfo) => [...(await daemon.transcript(id)).matchAll(/<decisions_changed>\\n(.*?)\\n<\/decisions_changed>/g)].map((m) => m[1]!)
+const clearAll = async (scope: string) => daemon.dispatch(ACTIONS.clear, { scope, confirmed: (await records(scope)).filter((d) => d.state === 'decided').map(({ id, words }) => ({ id, words })) })
+
+it('says what no longer stands to each thread that came to know it after it started: its maker, whoever heard of it, and whoever asked the user; once', async () => {
+  const { cwd, project } = await up([say('Up.'), callTool('decide', BOT), say('Done.'), say('Asked.'), ...Array.from({ length: 9 }, () => say('Ok.'))])
+  // Each running before there was anything to tell it.
+  const lead = await thread(cwd, 'Start', 'Lead')
+  const lane = await daemon.call<ThreadInfo>('thread.start', { cwd, parent: lead.id, title: 'GitHub', prompt: 'Go' })
+  await daemon.idle(lane)
+  await daemon.until(async () => (await daemon.transcript(lead)).includes('They stand.'), 'the lead told it stands')
+  await daemon.idle(lead)
+  const asker = await thread(cwd, 'Start', 'Asker')
+  await api.dispatch(ACTIONS.keep, { thread: asker.id, call: 'c', question: 'Keep it?', answer: 'Yes' })
+  await daemon.send(asker, 'It was kept')
+  await clearAll(project)
+  for (const one of [lead, lane, asker]) { await daemon.send(one, 'And now?'); await daemon.send(one, 'And again?') }
+  expect(await changesSaid(lead)).toEqual([`D1 no longer stands (it was “${BOT.choice}”)`])
+  expect(await changesSaid(lane)).toEqual([`D1 no longer stands (it was “${BOT.choice}”)`])
+  // Told D1 as it started, and its own answer since.
+  expect(await changesSaid(asker)).toEqual([`D1 no longer stands (it was “${BOT.choice}”)\\nD2 no longer stands (it was “Yes”)`])
+  // Nothing was set to work by the clearing alone.
+  expect((await daemon.transcript(lane)).split('"role":"user"').length - 1).toBe(3)
+}, 30_000)
+
+it('says it too to threads from before what they came to know was kept, over a restart, and not what a thread did itself', async () => {
+  let stored!: ReturnType<DaemonApi['state']>
+  const watched = { ...decisions, setup: (superego: DaemonApi) => decisions.setup!({ ...superego, state: () => stored = superego.state() } as DaemonApi) }
+  daemon = await testDaemon({ extensions: [watched, agentUi, other], model: [say('Up.'), callTool('decide', BOT), say('Done.'), say('Ok.'), say('Ok.')] })
+  const cwd = join(daemon.dataDir, 'shop')
+  mkdirSync(cwd)
+  const { id: project } = await daemon.dispatch<{ id: string }>('project.create', { path: cwd, name: 'Shop' })
+  const lead = await thread(cwd, 'Start', 'Lead')
+  const lane = await daemon.call<ThreadInfo>('thread.start', { cwd, parent: lead.id, title: 'GitHub', prompt: 'Go' })
+  await daemon.until(async () => (await daemon.transcript(lead)).includes('They stand.'), 'told')
+  await daemon.idle(lead)
+  // As an earlier daemon left them: each knowing only what it was told as it started.
+  for (const { id } of [lead, lane]) await stored.set(id, { list: '', ids: {} })
+  await daemon.restart({ model: [
+    say('Ok.'), say('Ok.'), callTool('decide', OFF), callTool('decision_fix', { id: 'D2', take_back: 'Too small.' }), say('Done.'), say('Ok.'),
+  ] })
+  await clearAll(project)
+  await daemon.send(lead, 'And now?')
+  await daemon.send(lane, 'And now?')
+  expect(await changesSaid(lead)).toHaveLength(1)
+  expect(await changesSaid(lane)).toHaveLength(1)
+  await daemon.send(lane, 'One more')
+  await daemon.send(lane, 'And now?')
+  expect(await changesSaid(lane)).toHaveLength(1)
+}, 30_000)

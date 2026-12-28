@@ -2,7 +2,7 @@
 // its tasks, a card of its own (`decisions-lane`); Lead's board, its Direction section (`decisions-board`), and the lead's
 // thread beside it (`decisions-thread`); one on the board pointed at with Change… (`decisions-change`) and, sent, folded
 // under what stands (`decisions-changed`); then the board's menu, the board cleared from it, its decisions opened, and
-// Clear decisions… asked and done (`decisions-menu`, `-cleared`, `-cleared-open`, `-clear`, `-retired`). Light and dark, into $SUPEREGO_SHOWCASE_OUT. With SUPEREGO_MOCKUP (the
+// Clear decisions… asked and done (`decisions-menu`, `-cleared`, `-cleared-open`, `-clear`, `-clear-which`, `-retired`). Light and dark, into $SUPEREGO_SHOWCASE_OUT. With SUPEREGO_MOCKUP (the
 // mockup's path), those it has are also put beside it (`beside-…`). The turns are test/showcase/decisions.mjs's.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -113,6 +113,8 @@ await openApp({ name: 'decisions', timeout: 300_000 }, async (t) => {
   await pick('Clear decisions…')
   await until(`Boolean(document.querySelector('[role="alertdialog"]'))`, 'asked')
   await both('decisions-clear')
+  await run(`document.querySelector('.decisions-clear summary').click()`)
+  await both('decisions-clear-which')
   await run(`document.querySelector('[role="alertdialog"] .superego-alert__actions button:last-child').click()`)
   await until(`!document.querySelector('[role="alertdialog"]') && !document.querySelector('.decisions-board__away')`, 'none standing', 30_000)
   await both('decisions-retired')

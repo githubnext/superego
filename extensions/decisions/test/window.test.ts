@@ -174,7 +174,7 @@ it('folds those cleared off this board to a line, closed each time it’s opened
 })
 
 it('asks before it clears, saying how many and where; Cancel and Escape clear nothing; confirmed, just those asked about, or says why not', async () => {
-  const all = [made('one', { seen: 1 }), made('two', { seen: 1, clearedFrom: ['1'] }), made('old', { state: 'changed' })]
+  const all = [made('one', { seen: 1 }), made('two', { clearedFrom: ['1'] }), made('old', { state: 'changed' })]
   let refuse = true
   const { w, ran, machine } = await open(all, { methods: {
     'decisions.scope': () => 'shop', 'decisions.all': () => all as never,
@@ -184,6 +184,11 @@ it('asks before it clears, saying how many and where; Cancel and Escape clear no
   const ask = async () => { await w.dispatch(ACTIONS.askClear, { machine: machine.entry.id, thread: '1' }); await w.until(() => Boolean(dialog()), 'asked') }
   await ask()
   expect(dialog()!.textContent).toContain('Clear 2 decisions in Shop?')
+  expect(dialog()!.textContent).toContain('Threads here are told with their next message')
+  // Which, the one folded away too, once asked.
+  const which = dialog()!.querySelector('details')!
+  expect(which.open).toBe(false)
+  expect(texts(which, 'li')).toEqual(['D2 Choice twonew', 'D1 Choice one'])
   // From the keyboard, Enter is Cancel.
   await w.until(() => document.activeElement?.textContent === 'Cancel', 'Cancel focused')
   await w.window!.click('Cancel')
@@ -202,5 +207,5 @@ it('asks before it clears, saying how many and where; Cancel and Escape clear no
   refuse = false
   await w.window!.click('Clear 2 decisions')
   await w.until(() => !dialog(), 'cleared')
-  expect(ran(ACTIONS.clear).at(-1)).toEqual({ scope: 'shop', confirmed: [{ id: 'one', words: 1 }, { id: 'two', words: 1 }] })
+  expect(ran(ACTIONS.clear).at(-1)).toEqual({ scope: 'shop', confirmed: [{ id: 'two', words: 1 }, { id: 'one', words: 1 }] })
 })

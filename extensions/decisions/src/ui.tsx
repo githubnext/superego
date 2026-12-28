@@ -77,19 +77,24 @@ function OnBoard({ machine, thread }: SlotProps['board.section']) {
 }
 
 /** What's to be cleared, as it stood when the user asked: `where`, whose they are. */
-type Clearing = { machine: string; scope: string; where: string; confirmed: { id: string; words: number }[] }
+type Clearing = { machine: string; scope: string; where: string; decisions: { id: string; words: number; name: string; said: string; fresh: boolean }[] }
 
 /** Asked before a project's decisions are cleared: just those that stood as it opened. */
 function ConfirmClear({ asked }: { asked: Store<Clearing | null> }) {
   const clearing = asked.use()
   const dispatch = useDispatch()
   if (!clearing) return null
-  const { machine, where, ...given } = clearing
-  const what = given.confirmed.length === 1 ? '1 decision' : `${given.confirmed.length} decisions`
+  const { machine, scope, where, decisions } = clearing
+  const what = decisions.length === 1 ? '1 decision' : `${decisions.length} decisions`
   return (
     <ConfirmDialog tone="danger" title={`Clear ${what} in ${where}?`} confirmLabel={`Clear ${what}`}
-      description="Agents stop following them. You can still read them on the board, but not bring them back."
-      onConfirm={async () => { await dispatch(ACTIONS.clear, given, { machine }) }} onClose={() => asked.set(null)} />
+      description="Threads here are told with their next message, and may follow them until then. Lanes on other machines keep what they were told. You can still read them on the board, but not bring them back."
+      onConfirm={async () => { await dispatch(ACTIONS.clear, { scope, confirmed: decisions.map(({ id, words }) => ({ id, words })) }, { machine }) }} onClose={() => asked.set(null)}>
+      <details className="decisions-clear">
+        <summary>Show {what}</summary>
+        <ul>{decisions.map((d) => <li key={d.id}><b>{d.name}</b> {d.said}{d.fresh && <i>new</i>}</li>)}</ul>
+      </details>
+    </ConfirmDialog>
   )
 }
 
@@ -110,13 +115,14 @@ export default defineUiExtension({
       id: ACTIONS.askClear, title: 'Clear decisions…', params: obj({ machine: str(), thread: str() }),
       async run({ machine, thread }, { machines, threadOf }) {
         const [scope, all] = await Promise.all([call<string>(machine, 'decisions.scope', { thread }), call<Decision[]>(machine, 'decisions.all', { thread })])
-        const confirmed = all.filter((d) => d.state === 'decided').map(({ id, words }) => ({ id, words }))
+        const decisions = all.filter((d) => d.state === 'decided').sort(newestFirst)
+          .map((d) => ({ id: d.id, words: d.words, name: decisionName(d) ?? '', said: d.answer ? `${d.choice} → ${d.answer.text}` : d.choice, fresh: isNew(d) }))
         const project = threadOf({ machine, thread })?.project
         const where = project?.id ? project.name : 'this conversation'
-        if (!confirmed.length) throw new Error(`No decisions stand in ${where}`)
+        if (!decisions.length) throw new Error(`No decisions stand in ${where}`)
         // Each machine keeps its own.
         const on = machines.length > 1 ? ` on ${machines.find((m) => m.id === machine)?.label ?? machine}` : ''
-        asked.set({ machine, scope, where: where + on, confirmed })
+        asked.set({ machine, scope, where: where + on, decisions })
       },
     }))
 

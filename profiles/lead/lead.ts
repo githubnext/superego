@@ -537,7 +537,15 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         const live = lanes.filter((t) => running(t, at)).map((t) => t.id)
         const { known } = boards.get(leadId)
         const asked = await asks.of(leadId)
-        const decisions = hasDecisions(superego) ? await superego.dispatch('decisions.clearFrom', { thread: leadId }) as number : 0
+        let decisions = 0
+        let problem: string | undefined
+        // The rest is cleared all the same: said in the thread, which stays as the board closes.
+        try { if (hasDecisions(superego)) decisions = await superego.dispatch('decisions.clearFrom', { thread: leadId }) as number } catch (error) {
+          problem = `The project's decisions are still in view on the board: clearing them from it failed: ${message(error)}`
+          console.error(`lead: ${leadId}: ${problem}`)
+          await superego.threads.notice(leadId, { text: problem, failed: true, agent: false })
+            .catch((e: unknown) => superego.problem(`Saying clearing a board failed failed: ${message(e)}`))
+        }
         const off = await asks.clear(leadId, () => true)
         let cleared = { reports: 0, asks: off, plan: false, decisions }
         await keep(leadId, ({ plan, ...s }) => {
@@ -550,7 +558,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
           return { ...s, reports, reviews, ...(last ? { last } : {}) }
         })
         await settle(leadId)
-        return cleared
+        return { ...cleared, ...(problem ? { problem } : {}) }
       }
       /** Its reports, here and there. */
       const allReports = (s: State) => [...(s.reports ?? []), ...(remoteReportsOf(s).remoteReports ?? [])]

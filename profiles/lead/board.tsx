@@ -528,9 +528,11 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
   const held = mine?.held ?? {}
   const queued = mine?.queued ?? []
   // The project's decisions that stand, by Decisions' own records: its section draws them, the board's menu clears them.
-  const { data: ofConversation } = useMethod<string>(machine.id, 'decisions.scope', { thread: thread.id }, { enabled: !thread.project.id && machine.state === 'connected' && has(machine, 'ext:decisions') })
+  // None on a machine whose Decisions can't yet clear them (before 1.1).
+  const clears = machine.state === 'connected' && has(machine, 'ext:decisions@^1.1')
+  const { data: ofConversation } = useMethod<string>(machine.id, 'decisions.scope', { thread: thread.id }, { enabled: !thread.project.id && clears })
   const scope = thread.project.id ?? ofConversation
-  const standing = (useValue<Decision[]>(scope ? machine : undefined, 'decisions.records', { scope: scope ?? '' }) ?? []).filter((d) => d.state === 'decided')
+  const standing = (useValue<Decision[]>(clears && scope ? machine : undefined, 'decisions.records', { scope: scope ?? '' }) ?? []).filter((d) => d.state === 'decided')
   const [now, setNow] = useState(Date.now())
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 20_000); return () => clearInterval(t) }, [])
   // Landed from the board (Land): its lane read again, its branch now merged.
@@ -1123,7 +1125,7 @@ function BoardPane({ machine, thread, later, fold }: PaneProps & { later: Later;
   const clearMenu = <>
     <Menu.Item disabled={!landedNodes.length} onClick={clearLanded} title="Remove completed lanes and their reports (x)">Clear landed</Menu.Item>
     <Menu.Item disabled={!clearable} onClick={clear} title="The plan, reports and answered questions, and decisions from view (X)">Clear board</Menu.Item>
-    <Menu.Item disabled={!standing.length} onClick={() => act('decisions.askClear', { machine: machine.id, thread: thread.id })}>Clear decisions…</Menu.Item>
+    {clears && <Menu.Item disabled={!standing.length} onClick={() => act('decisions.askClear', { machine: machine.id, thread: thread.id })}>Clear decisions…</Menu.Item>}
     <Menu.Item onClick={() => setHelp(true)} title="What Lead may push without asking, and the board's keys (?)">Pushing and keys…</Menu.Item>
   </>
   const nowRow = graph.rows.find((r) => r.type === 'now')!

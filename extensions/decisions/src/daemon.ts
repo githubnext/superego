@@ -28,10 +28,11 @@ const message = (error: unknown) => error instanceof Error ? error.message : Str
 const text = (value: string) => ({ output: [{ type: 'text' as const, text: value }] })
 const sentence = (value: string) => value.trim().replace(/\s+/g, ' ')
 /**
- * What a thread was told stands as it first ran, kept with it so its prompt stays as it was; and since, each it knows of
- * and which wording. `next`: what the message under `request` tells it (`said`), true once that very message is in.
+ * What a thread was told stands as it first ran (`list`), kept with it so its prompt stays as it was; and `ids`, each it
+ * knows of by now and which wording: told then or since, or its own. `next`: what the message under `request` tells it
+ * (`said`), true once that very message is in.
  */
-type Told = { list: string; ids: Record<string, number>; next?: { request: string; said: string; ids: Record<string, number> } }
+type Told = { list?: string; ids: Record<string, number>; next?: { request: string; said: string; ids: Record<string, number> } }
 /** Whatever refuses, as a clean error for who asked. */
 const refused = (error: unknown): never => { throw error instanceof Refused ? new RpcError('invalid', error.message) : error }
 
@@ -133,6 +134,7 @@ export default defineDaemonExtension({
           await ownOrRefuse(thread, d, taken ? 'take it back' : 'reword it')
           if (!taken && !choice && !instead && !why) throw new Error('Nothing to change: give new words, or `take_back`.')
           await store.edit(scope, (t) => taken ? records.takeBack(t, d.id, taken) : records.fix(t, d.id, { ...(choice ? { choice } : {}), ...(instead ? { instead } : {}), ...(why ? { why } : {}) }))
+          await learn(thread.id, taken ? { gone: [d.id] } : { now: [await recordOf(scope, d.id)] })
           return { ...text(taken ? `${nameOf(d)} is taken back.` : `${nameOf(d)} is reworded.`), details: { scope, id: d.id } }
         },
       }),
@@ -140,19 +142,42 @@ export default defineDaemonExtension({
 
     // ── What a new thread is told ─────────────────────────────────────────────────────────────────────────────────────
     const told = superego.state<Told>()
-    const reading = new Map<string, Promise<Told>>()
+    let telling: Promise<unknown> = Promise.resolve()
+    /** One at a time: what a thread learns as a message is worked out for it isn't lost, nor missed by it. */
+    function inTurn<T>(work: () => Promise<T>): Promise<T> {
+      const run = telling.then(work)
+      telling = run.catch(() => undefined)
+      return run
+    }
+    /**
+     * What a thread knows from here on besides what it was told as it first ran: `now`, each as it's worded, which it's
+     * been given; `made`, where it doesn't know them already; `gone`, those it knows no longer stand. So it's told as one
+     * of them changes, however it came to know it. Never fails what taught it: said.
+     */
+    function learn(thread: string, { now = [], made = [], gone = [] }: { now?: readonly Decision[]; made?: readonly Decision[]; gone?: readonly string[] }): Promise<void> {
+      const learned = (known: Record<string, number>) => {
+        const ids = { ...known }
+        for (const d of made) ids[d.id] ??= d.words
+        for (const d of now) ids[d.id] = Math.max(ids[d.id] ?? 0, d.words)
+        for (const id of gone) delete ids[id]
+        return ids
+      }
+      return inTurn(() => told.update(thread, (was) => ({ ...was, ids: learned(was?.ids ?? {}), ...(was?.next ? { next: { ...was.next, ids: learned(was.next.ids) } } : {}) })))
+        .catch((error: unknown) => { if (!superego.signal.aborted) superego.problem(`Keeping what a thread knows of the decisions failed: ${message(error)}`) })
+    }
+    const reading = new Map<string, Promise<string>>()
     /** Read once, as the thread first runs. */
-    const toldOf = (id: string): Promise<Told> => {
+    const toldOf = (id: string): Promise<string> => {
       let now = reading.get(id)
       if (!now) {
         now = (async () => {
           const kept = await told.get(id)
-          if (kept) return kept
+          if (kept?.list !== undefined) return kept.list
           await opened
           const stands = standing(await store.all(await store.scopeOf(await superego.threads.get(id))))
-          const fresh: Told = { list: stands.map((d) => `- ${lineOf(d)}`).join('\n'), ids: Object.fromEntries(stands.map((d) => [d.id, d.words])) }
-          await told.set(id, fresh)
-          return fresh
+          const list = stands.map((d) => `- ${lineOf(d)}`).join('\n')
+          await inTurn(() => told.update(id, (was) => ({ ...was, list, ids: { ...was?.ids, ...Object.fromEntries(stands.map((d) => [d.id, d.words])) } })))
+          return list
         })()
         // Kept with the thread from here on.
         void now.then(() => reading.delete(id), () => reading.delete(id))
@@ -166,7 +191,7 @@ export default defineDaemonExtension({
         const id = superego.threads.of(conversationId)
         if (!id) return undefined
         try {
-          const { list } = await toldOf(id)
+          const list = await toldOf(id)
           return list && `What's decided in this project. Follow these; don't reopen them. One that's wrong for your work: say so to the user.\n${list}`
         } catch (error) {
           superego.problem(`Telling a thread what's decided failed: ${message(error)}`)
@@ -254,9 +279,10 @@ export default defineDaemonExtension({
           if (missing) throw new RpcError('not_found', `No decision ${missing.ref} in ${store.nameOf(scope)}`)
           said.push(await changeWith(scope, targets.map(({ d }) => d!), instead, thread, requestId ?? randomUUID()))
         }
+        await learn(thread.id, { now: refs.flatMap((ref) => named(all, ref) ?? []).filter((d) => d.state === 'decided') })
         if (said.length) blocks.push(`<decisions>\n${said.join('\n')}\n</decisions>`)
       }
-      const moved = await changedSince(thread, requestId).catch((error: unknown) => { superego.problem(`Telling a thread what changed failed: ${message(error)}`); return undefined })
+      const moved = await inTurn(() => changedSince(thread, requestId)).catch((error: unknown) => { superego.problem(`Telling a thread what changed failed: ${message(error)}`); return undefined })
       if (moved) blocks.push(moved)
       if (blocks.length) return [...content, ...blocks.map((block) => ({ type: 'text' as const, text: block }))]
     })
@@ -266,7 +292,7 @@ export default defineDaemonExtension({
       let list = await told.get(thread.id)
       if (!list) return undefined
       await opened
-      if (list.next && (await superego.threads.message(thread.id, list.next.request))?.includes(list.next.said)) list = { list: list.list, ids: list.next.ids }
+      if (list.next && (await superego.threads.message(thread.id, list.next.request))?.includes(list.next.said)) list = { ...list, ids: list.next.ids }
       const all = await store.all(await store.scopeOf(thread))
       const ids = { ...list.ids }
       const lines = Object.entries(list.ids).flatMap(([id, words]) => {
@@ -275,14 +301,14 @@ export default defineDaemonExtension({
         if (d.state !== 'changed') { ids[id] = d.words; return [`Reworded: ${lineOf(d)}`] }
         delete ids[id]
         const now = currentDecision(all, d)
-        if (now.state !== 'decided') return [`${nameOf(d)} no longer stands`]
-        const known = ids[now.id] !== undefined
+        if (now.state !== 'decided') return [`${nameOf(d)} no longer stands (it was “${sentence(d.answer?.text ?? d.choice).slice(0, 220)}”)`]
         ids[now.id] = now.words
-        return [`${nameOf(d)} no longer stands${known ? `: ${nameOf(now)} does` : `. Instead, ${lineOf(now)}`}`]
+        return [`${nameOf(d)} no longer stands. Instead, ${lineOf(now)}`]
       })
       if (!lines.length) return undefined
       const said = `<decisions_changed>\n${lines.join('\n')}\n</decisions_changed>`
-      await told.set(thread.id, { list: list.list, ids: request ? list.ids : ids, ...(request ? { next: { request, said, ids } } : {}) })
+      const { next: _, ...rest } = list
+      await told.set(thread.id, { ...rest, ids: request ? list.ids : ids, ...(request ? { next: { request, said, ids } } : {}) })
       return said
     }
 
@@ -311,17 +337,24 @@ export default defineDaemonExtension({
       const old = (d.replaces ?? []).flatMap((id) => byId.get(id) ?? [])[0]
       return old ? madeOf(old, byId, passed) : d
     }
-    /** A change made on a decision's own row, with no message: to the thread whose work it is, or who started that one, whole. */
+    /** The thread whose work a decision is, or who started that one, or the project's conversation: the first still here. */
+    async function workerOf(scope: string, made: Decision) {
+      for (const id of [made.thread?.id, made.parent?.machine === me ? made.parent.id : undefined, conversationOf(scope)]) {
+        const thread = id && await superego.threads.get(id).catch(() => undefined)
+        if (thread && !thread.archived) return thread.id
+      }
+      return undefined
+    }
+    /** A change made on a decision's own row, with no message: to the thread whose work it is (`workerOf`), whole. */
     async function tellMaker(scope: string, d: Decision, old: Decision, byId: ReadonlyMap<string, Decision>) {
       const made = madeOf(old, byId)
       const key = `change:${d.id}:${old.id}`
       const text = `The user changed ${nameOf(old)} (“${old.answer?.text ?? old.choice}”): ${saidOf(d)}. It's on record already: don't record it. Do the work this changes${made.about.length ? `; it's about ${made.about.join(', ')}: a lane on another machine is sent it` : ''}.`
-      for (const id of [made.thread?.id, made.parent?.machine === me ? made.parent.id : undefined, conversationOf(scope)]) {
-        const thread = id && await superego.threads.get(id).catch(() => undefined)
-        if (!thread || thread.archived) continue
-        await superego.threads.send(thread.id, text, { whenBusy: 'followUp', key })
-        return
-      }
+      const thread = await workerOf(scope, made)
+      if (!thread) return
+      // First, so the message doesn't say it twice.
+      await learn(thread, { now: [d], gone: [old.id] })
+      await superego.threads.send(thread, text, { whenBusy: 'followUp', key })
     }
 
     /** The project's conversation here. */
@@ -363,10 +396,28 @@ export default defineDaemonExtension({
             text: `${who} decided ${group.map(nameOf).join(', ')}`,
             agent: `${who} decided:\n${group.map((d) => `- ${lineOf(d)}. ${d.why ?? ''}`).join('\n')}\nThey stand. Take back what's no defining decision (an implementation detail: a port, a file name, a library), reword what's unclear (${FIX}). When you report to the user, name the rest in a line, linked: ${group.slice(0, 2).map((d) => `[${nameOf(d)}](${MENTION}:${d.id})`).join(', ')}.`,
           })
+          await learn(to, { now: group })
         })
       }
     }
-    store.onChange((scope, now) => {
+    /**
+     * Who knows of one standing without having been told it first: the thread that made it or asked the user, whoever was
+     * told it as that one's run ended, and whoever was told a change on its row.
+     */
+    async function knowersOf(scope: string, d: Decision, byId: ReadonlyMap<string, Decision>): Promise<string[]> {
+      const told = store.told(scope)
+      const old = (d.replaces ?? []).flatMap((id) => told(`change:${d.id}:${id}`) ? byId.get(id) ?? [] : [])[0]
+      return [
+        d.thread?.machine === me ? d.thread.id : undefined, told(`made:${d.id}`) ? hearer(scope, d) : undefined, old && await workerOf(scope, madeOf(old, byId)),
+      ].filter((id) => id !== undefined)
+    }
+    store.onChange((scope, now, before) => {
+      const had = new Set(before.map((d) => d.id))
+      for (const d of now) {
+        if (had.has(d.id) || d.state !== 'decided' || d.thread?.machine !== me) continue
+        // What its own choice, or the answer to its question, stands in place of, it knows. A change the user sent it names no number: said next.
+        void learn(d.thread.id, { made: [d], gone: d.by === 'agent' || d.question ? d.replaces ?? [] : [] })
+      }
       void pass(scope, now).catch(unpassed)
     })
     /** What `thread` decided is for whoever started it, now that its run is over. */
@@ -379,6 +430,11 @@ export default defineDaemonExtension({
     void opened.then(() => { for (const scope of store.scopes()) void catchUp(scope).catch(unpassed) }, () => undefined)
     async function catchUp(scope: string) {
       const now = await store.all(scope)
+      // What threads knew before an earlier daemon kept that, or that it stopped before keeping.
+      const byId = new Map(now.map((d) => [d.id, d]))
+      const known = new Map<string, Decision[]>()
+      for (const d of now) if (d.state === 'decided') for (const id of await knowersOf(scope, d, byId)) known.set(id, [...known.get(id) ?? [], d])
+      for (const [id, made] of known) if (await superego.threads.get(id).catch(() => undefined)) await learn(id, { made })
       for (const id of new Set(now.flatMap((d) => d.thread?.machine === me && isMade(d) && !d.ended ? [d.thread.id] : []))) {
         const thread = await superego.threads.get(id).catch(() => undefined)
         if (thread && !['working', 'blocked'].includes(thread.status.state)) await endedRun(scope, id)

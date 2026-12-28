@@ -1,6 +1,8 @@
 // Lead's board as the work ends: empty (only its Now line, and the last plan's line under it), a finished plan folded
 // to that line, and the pane closed once the board's empty again, if the lead opened it (a receipt in its thread), not
 // if the user did. In a real daemon and a window (./harness.ts).
+import { chmodSync } from 'node:fs'
+import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { callTool, callTools, say } from 'superego/testing'
 import decisionsWindow from '@superegotools/decisions/ui'
@@ -191,3 +193,23 @@ it('clears decisions from view with the board and forgets none; Clear decisionsâ
   expect(await standing()).toEqual([])
   expect(await told('Last')).toBe(false)
 }, 30_000)
+
+it('clears the rest though its decisions couldnâ€™t be cleared from view, and says so in the thread and to the lead', async () => {
+  await up({ tickMs: 100 }, [
+    callTool('decide', { choice: 'Seeds are free', instead: 'sold', why: 'It has to.' }), finished('Polish', false), say('Planned.'), callTool('board_clear', {}), say('Cleared.'),
+  ])
+  const lead = await t.daemon!.thread('Plan it', { title: 'Lead' })
+  const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
+  await watched.until((b) => Boolean(b.plan), 'the plan')
+  // Its records can't be written.
+  const dir = join(t.daemon!.dataDir, 'extensions', 'decisions')
+  chmodSync(dir, 0o500)
+  try {
+    await t.daemon!.send(lead.id, 'Clear it')
+    await watched.until((b) => !b.plan && b.last?.title === 'Polish', 'the plan cleared')
+    const transcript = await t.daemon!.transcript(lead.id)
+    expect(transcript).toContain("Cleared the plan from the board. The project's decisions are still in view on the board: clearing them from it failed:")
+    const { value } = await t.daemon!.call<{ value: { entries: Entry[] } }>('thread.watch', { thread: lead.id })
+    expect(value.entries.filter((e) => e.data?.text?.startsWith("The project's decisions are still in view"))).toHaveLength(1)
+  } finally { chmodSync(dir, 0o700) }
+}, 20_000)
