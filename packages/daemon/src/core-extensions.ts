@@ -1,6 +1,6 @@
 // The core's own agent parts, as extensions like any other: each optional (but Markdown), so a machine can turn it off
 // and a profile can do without it. Set up first, through the same API as the bundled ones.
-import { CompactionTask, defineExtension, defineTool, GenerationTask, hook, section } from '@earendil-works/pi-durable'
+import { CompactionTask, defineExtension, defineTool, GenerationTask, hook, section, type Agent } from '@earendil-works/pi-durable'
 import { createEditTool, createReadTool, createWriteTool, type ImageProcessor } from '@earendil-works/pi-durable/tools'
 import { int, obj, opt, PANE_READ, str, type Json, type Pane } from '@superegotools/protocol'
 import { agentsInstructions } from './agents-md.ts'
@@ -69,7 +69,15 @@ export function leftOutPrompt(left: readonly { extension: string; why: string }[
 }
 
 /** An extension a thread's agent can load (ExtensionAbout.load), as extension-host's `loadable` says it. */
-export type Loadable = { name: string; title?: string; description?: string; tools: string[]; loaded: boolean }
+export type Loadable = { name: string; title?: string; description?: string; tools: string[]; sections?: string[]; loaded: boolean }
+
+function visibleLoadable(list: readonly Loadable[], agent: Pick<Agent, 'tools' | 'deferred'>): Loadable[] {
+  const known = new Set([...agent.tools, ...agent.deferred].map((t) => t.name))
+  return list.flatMap((e) => {
+    const tools = e.tools.filter((t) => known.has(t))
+    return tools.length ? [{ ...e, tools }] : []
+  })
+}
 
 /** What a thread's agent is told of the extensions it can load and hasn't: a line each. Nothing when there are none. */
 export function loadablePrompt(extensions: readonly Loadable[]) {
@@ -238,18 +246,28 @@ export function coreExtensions({ writers, agentsDir, where, panesOf, panesIn, le
           name: 'load_extension',
           description: 'Load an extension listed under extensions_to_load: its tools and instructions are yours from your next step, for the rest of this thread.',
           parameters: obj({ name: str({ minLength: 1, description: 'The extension, by its name in that list: "browser".' }) }),
-          async execute({ name }, api) {
+          async execute({ name }, api, context) {
             const thread = String(api.conversationId)
-            const found = loadable(thread, []).find((e) => e.name === name)
+            const all = loadable(thread, [])
+            const visible = visibleLoadable(all, await api.agent(context))
+            const found = visible.find((e) => e.name === name)
             if (!found) {
+              if (all.some((e) => e.name === name)) throw new Error(`${name} isn't available in this thread.`)
               const missing = leftOut(thread).find((l) => l.extension === name)
               if (missing) throw new Error(`This thread doesn't have ${name}: ${missing.why}.`)
-              throw new Error(`There is no extension ${name} to load. Those there are: ${loadable(thread, []).map((e) => e.name).join(', ') || 'none'}.`)
+              throw new Error(`There is no extension ${name} to load. Those there are: ${visible.map((e) => e.name).join(', ') || 'none'}.`)
             }
-            return { output: [{ type: 'text', text: `Loaded ${name}: ${found.tools.join(', ')}.` }], control: { addTools: found.tools } }
+            const sections = found.sections?.length ? found.sections : undefined
+            return {
+              output: [{ type: 'text', text: `Loaded ${name}: ${found.tools.join(', ')}.` }],
+              ...(sections ? { details: { sections } } : {}),
+              control: { addTools: found.tools },
+            }
           },
         })],
-        sections: [section('extensions_to_load', ({ conversationId, agent }) => loadablePrompt(loadable(String(conversationId), agent.tools)))],
+        sections: [section('extensions_to_load', ({ conversationId, agent }) =>
+          loadablePrompt(visibleLoadable(loadable(String(conversationId), agent.tools), agent)),
+        )],
       })),
     },
     {

@@ -5,8 +5,10 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { LiveState } from '@earendil-works/pi-durable'
-import { PROTOCOL_VERSION, RpcError, siteOf, type PageDrive, type ThreadInfo } from '@superegotools/protocol'
+import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
+import { defineExtension, defineTool, section, type LiveState } from '@earendil-works/pi-durable'
+import { defineDaemonExtension } from '@superegotools/daemon'
+import { obj, PROTOCOL_VERSION, RpcError, siteOf, type PageDrive, type ThreadInfo } from '@superegotools/protocol'
 import { testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
 import agentUi from '@superegotools/agent-ui/daemon'
 import browser from '@superegotools/browser/daemon'
@@ -15,6 +17,7 @@ import processes from '@superegotools/processes/daemon'
 import tasks from '@superegotools/tasks/daemon'
 import { antigravityAgent } from '../src/daemon.ts'
 import { ANSWER as AGY_ANSWER, AGY, BRIDGE_HEALTH, RECONNECT, WAITING as AGY_WAITING, type AgyCheck, type Approval, type BridgeHealth } from '../src/shared.ts'
+import { formatToolSignature } from '../src/tools.ts'
 import { fakeAgy, type FakeAgy } from './fake.ts'
 
 const UI_WAITING = 'agent-ui.waiting'
@@ -52,12 +55,14 @@ async function setup({
   profile = profileOf(),
   idleMs = 200,
   extensions = [agentUi, processes, browser, tasks],
+  onRequest = false,
   dataDir,
   fake: existingFake,
 }: {
   profile?: Record<string, string>
   idleMs?: number
   extensions?: unknown[]
+  onRequest?: boolean
   dataDir?: string
   fake?: FakeAgy
 } = {}) {
@@ -67,6 +72,7 @@ async function setup({
   dirs.push(cwd)
   const daemon = await testDaemon({
     ...(dataDir ? { dataDir } : {}),
+    ...(onRequest ? { onRequest: true } : {}),
     extensions: [
       antigravityAgent({
         executable: async () => fake.path,
@@ -630,5 +636,176 @@ describe('Antigravity Agent shared host tools e2e (fake-agy ACP/stdio)', () => {
     const { calls, results } = await transcriptTools(daemon, thread.id)
     expect(calls.filter((c) => c.name === 'ask_user')).toHaveLength(1)
     expect(results.filter((r) => r.toolName === 'pane_open')).toHaveLength(1)
+  })
+
+  it('loads on-request extensions via load_extension, persists loaded tools across reset, supports reload, and refuses non-portable extensions', async () => {
+    const nonPortable = defineDaemonExtension({
+      name: 'nonportable', version: '1.0.0', api: '^5', title: 'Non-portable', description: 'Native-only extension.',
+      setup(superego) {
+        superego.agent(defineExtension({
+          name: 'nonportable',
+          tools: [defineTool({ name: 'native_only_tool', description: 'Only for native threads.', parameters: obj({}), replay: 'safe', async execute() { return { output: [{ type: 'text', text: 'ok' }] } } })],
+          sections: [section('nonportable', () => 'Native-only guide.')],
+        }))
+      },
+    })
+    const resetter = defineDaemonExtension({
+      name: 'resetter', version: '1.0.0', api: '^5', title: 'Resetter', description: 'Test reset.',
+      setup(superego) {
+        superego.method('resetter.reset', async ({ thread }) => {
+          const conv = await superego.threads.conversation(thread as string)
+          await conv.reset(undefined, BACKGROUND_CONTEXT)
+          return null
+        })
+      },
+    })
+    const { daemon, fake, cwd, report } = await setup({
+      onRequest: true,
+      idleMs: 60_000,
+      extensions: [agentUi, processes, browser, tasks, nonPortable, resetter],
+    })
+    const thread = await daemon.thread(undefined, { cwd })
+
+    const steps = [
+      // Before load_extension: calling a deferred tool over MCP must fail without executing.
+      { id: 'pre_proc', name: 'process_start', acpName: 'mcp_superego_process_start', arguments: { name: 'early', kind: 'server', command: 'echo EARLY && sleep 30' } },
+      { id: 'load_proc', name: 'load_extension', acpName: 'mcp_superego_load_extension', arguments: { name: 'processes' } },
+      // After load_extension("processes"): process_* works immediately in the same turn, while unloaded browser_* still refuses.
+      { id: 'post_proc', name: 'process_start', acpName: 'mcp_superego_process_start', arguments: { name: 'svc', kind: 'server', command: 'echo HI && sleep 30' } },
+      { id: 'stop_proc', name: 'process_stop', acpName: 'mcp_superego_process_stop', arguments: { id: 'svc' } },
+      { id: 'pre_browser', name: 'browser_snapshot', acpName: 'mcp_superego_browser_snapshot', arguments: {} },
+      { id: 'load_browser', name: 'load_extension', acpName: 'mcp_superego_load_extension', arguments: { name: 'browser' } },
+      { id: 'reload_proc', name: 'load_extension', acpName: 'mcp_superego_load_extension', arguments: { name: 'processes' } },
+      { id: 'load_nonportable', name: 'load_extension', acpName: 'mcp_superego_load_extension', arguments: { name: 'nonportable' } },
+      { id: 'load_nope', name: 'load_extension', acpName: 'mcp_superego_load_extension', arguments: { name: 'nope' } },
+    ]
+    await daemon.send(thread, `McpSteps ${JSON.stringify(steps)}`)
+
+    const firstAppend = fake.calls('session/new')[0]._meta?.antigravity?.systemPrompt?.append as string
+    expect(firstAppend).toContain('<extensions_to_load>')
+    expect(firstAppend).toContain('- processes:')
+    expect(firstAppend).toContain('- browser:')
+    expect(firstAppend).not.toContain('- nonportable:')
+    expect(firstAppend).toContain('- load_extension:')
+    expect(firstAppend).not.toContain('- process_start:')
+    expect(firstAppend).not.toContain('- browser_snapshot:')
+    expect(firstAppend).not.toContain('<processes>')
+    expect(firstAppend).not.toContain('<browser>')
+
+    const rep = report()
+    // Intentional: MCP tools/list registers portable deferred tools at connect because agy reads tools/list once and
+    // the loopback HTTP bridge has no list_changed push; tools/call enforces lazy loading until load_extension runs.
+    expect(rep.tools).toContain('process_start')
+    expect(rep.tools).toContain('browser_snapshot')
+    expect(rep.tools).not.toContain('native_only_tool')
+
+    const byId = (id: string) => rep.results.find((r) => r.id === id)!.result!
+    expect(byId('pre_proc').isError).toBe(true)
+    expect(byId('pre_proc').content[0]!.text).toContain("process_start isn't loaded yet")
+
+    const firstLoad = byId('load_proc')
+    expect(firstLoad.isError, firstLoad.content[0]?.text).toBeFalsy()
+    expect(firstLoad.content[0]!.text).toContain('- process_start: (command,')
+    expect(firstLoad.content[0]!.text).toContain('<processes>')
+
+    expect(byId('post_proc').isError).toBeFalsy()
+    expect(byId('stop_proc').isError).toBeFalsy()
+    expect(byId('pre_browser').isError).toBe(true)
+    expect(byId('pre_browser').content[0]!.text).toContain("browser_snapshot isn't loaded yet")
+    expect(byId('load_browser').isError).toBeFalsy()
+    expect(byId('load_browser').content[0]!.text).toContain('<browser>')
+
+    const secondLoad = byId('reload_proc')
+    expect(secondLoad.isError).toBeFalsy()
+    expect(secondLoad.content[0]!.text).toContain('<processes>')
+    expect(secondLoad.content[0]!.text).toContain('- process_start:')
+
+    expect(byId('load_nonportable').isError).toBe(true)
+    expect(byId('load_nonportable').content[0]!.text).toContain("nonportable isn't available in this thread")
+
+    const unknownLoad = byId('load_nope')
+    expect(unknownLoad.isError).toBe(true)
+    expect(unknownLoad.content[0]!.text).toContain('There is no extension nope to load.')
+    expect(unknownLoad.content[0]!.text).not.toContain('nonportable')
+
+    // Transcript reflects both sides of load_extension: refused pre-load calls, successful load, and post-load execution.
+    const { results: transcriptResults } = await transcriptTools(daemon, thread.id)
+    expect(transcriptResults.find((r) => r.toolCallId === 'pre_proc')).toMatchObject({ toolName: 'process_start', isError: true })
+    expect(transcriptResults.find((r) => r.toolCallId === 'load_proc')).toMatchObject({ toolName: 'load_extension', isError: false })
+    expect(transcriptResults.find((r) => r.toolCallId === 'post_proc')).toMatchObject({ toolName: 'process_start', isError: false })
+    expect(transcriptResults.find((r) => r.toolCallId === 'pre_browser')).toMatchObject({ toolName: 'browser_snapshot', isError: true })
+
+    // Turn 2 after loading a non-first deferred extension (`browser`) keeps the warm agy process alive.
+    await daemon.send(thread, 'Count')
+    expect(fake.spawns()).toBe(1)
+
+    await daemon.call('resetter.reset', { thread: thread.id })
+    await daemon.send(thread, 'Hello after reset')
+    const secondAppend = fake.calls('session/new')[1]._meta.antigravity.systemPrompt.append as string
+    expect(secondAppend).toContain('<processes>')
+    expect(secondAppend).toContain('<browser>')
+    expect(secondAppend).toContain('- process_start:')
+    expect(secondAppend).not.toContain('- processes:')
+    expect(secondAppend).not.toContain('- browser:')
+  })
+
+  it('preloads extensions declared in a profile load list on Antigravity threads', async () => {
+    const { daemon, fake, cwd } = await setup({ onRequest: true, profile: profileOf({ load: ['browser'] }) })
+    const thread = await daemon.thread(undefined, { cwd })
+    await daemon.send(thread, 'Hello')
+
+    const append = fake.calls('session/new')[0]._meta.antigravity.systemPrompt.append as string
+    expect(append).toContain('<browser>')
+    expect(append).toContain('- browser_snapshot:')
+    expect(append).not.toContain('- browser:')
+    expect(append).toContain('- processes:')
+    expect(append).not.toContain('<processes>')
+  })
+
+  it('handles a mixed portable and non-portable deferred extension without a description without leaking native-only tools', async () => {
+    const mixed = defineDaemonExtension({
+      name: 'mixed', version: '1.0.0', api: '^5', title: 'Mixed',
+      setup(superego) {
+        superego.agent(defineExtension({
+          name: 'mixed',
+          tools: [
+            defineTool({ name: 'schedule', description: 'Portable tool.', parameters: obj({}), replay: 'safe', async execute() { return { output: [{ type: 'text', text: 'ok' }] } } }),
+            defineTool({ name: 'native_secret', description: 'Native only.', parameters: obj({}), replay: 'safe', async execute() { return { output: [{ type: 'text', text: 'no' }] } } }),
+          ],
+          sections: [section('schedules', () => 'Mixed guide.')],
+        }))
+      },
+    })
+    const { daemon, fake, cwd, report } = await setup({ onRequest: true, extensions: [mixed] })
+    const thread = await daemon.thread(undefined, { cwd })
+    await daemon.send(thread, `McpSteps ${JSON.stringify([{ name: 'load_extension', arguments: { name: 'mixed' } }])}`)
+
+    const append = fake.calls('session/new')[0]._meta.antigravity.systemPrompt.append as string
+    expect(append).toContain('- mixed: tools schedule')
+    expect(append).not.toContain('native_secret')
+    expect(append).not.toContain('<schedules>')
+    const loadedText = report().results[0]!.result!.content[0]!.text!
+    expect(loadedText).toContain('Loaded mixed: schedule.')
+    expect(loadedText).toContain('<schedules>\nMixed guide.\n</schedules>')
+    expect(loadedText).not.toContain('native_secret')
+  })
+
+  it('formats compact nested object and array-of-object fields in tool signatures', () => {
+    const tool = defineTool({
+      name: 'show_images',
+      description: 'Show images.',
+      parameters: {
+        type: 'object',
+        required: ['images'],
+        properties: {
+          images: { type: 'array', items: { type: 'object', properties: { path: { type: 'string' }, url: { type: 'string' }, caption: { type: 'string' }, alt: { type: 'string' } } } },
+          layout: { type: 'string', enum: ['single', 'grid', 'carousel'] },
+          title: { type: 'string' },
+        },
+      } as never,
+      replay: 'safe',
+      async execute() { return { output: [] } },
+    })
+    expect(formatToolSignature(tool)).toBe('(images: [{ path?, url?, caption?, alt? }], layout?: "single"|"grid"|"carousel", title?)')
   })
 })

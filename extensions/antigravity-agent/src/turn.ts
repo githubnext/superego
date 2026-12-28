@@ -25,7 +25,7 @@ import { McpCallTracker } from './call-tracker.ts'
 import { ThreadMcpTransport, type McpToolProvider, type McpTurnBinding } from './mcp.ts'
 import { appendChunk, assistantMessage, contentText, toolCall, toolResultMessage, unwrapMcpCall } from './messages.ts'
 import { MCP_SERVER_NAME, SESSION_RECOVERY_KIND, SIGN_IN, type AntigravityAgentOptions, type Answer, type Approval, type ApprovalMcp, type BridgeHealth, type Kept, type Mode, type QuotaRejection } from './shared.ts'
-import { appendedPrompt as renderAntigravityPrompt, forwardedName, forwardedServers, forwardedToolProvider, NO_SERVERS, normalizeSuperegoToolName, offeredTools, runTool, SECTIONS, serversPrompt, superegoToolProvider, type ToolRun } from './tools.ts'
+import { appendedPrompt as renderAntigravityPrompt, applyLoadedTools, BASE_OFFERED, formatLoadedExtension, forwardedName, forwardedServers, forwardedToolProvider, LOAD_EXTENSION, NO_SERVERS, normalizeSuperegoToolName, OFFERED, offeredTools, runTool, SECTIONS, serversPrompt, superegoToolProvider, type ToolRun } from './tools.ts'
 
 /**
  * A thread's Antigravity session: its id, resumed by every turn after the first, and the context it belongs to (`head`,
@@ -426,6 +426,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
   const cwd = agent.cwd ?? process.cwd()
   const args = choices.sandbox ? ['--sandbox'] : []
   const tools = offeredTools(agent)
+  const loadedTools = new Set(agent.tools.filter((t) => OFFERED.has(t.name)).map((t) => t.name))
   const forwarded = forwardedServers(agent)
   const servers = await serversPrompt(runtime, agent, context)
 
@@ -452,14 +453,42 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     await updates
     const handle = tracker.startMcp(tool.name, toolArgs, callId)
     try {
-      const run = await runTool(tool, toolArgs, {
+      // `tools/list` registers deferred host tools at startup because agy reads `tools/list` once on connect and the
+      // loopback HTTP bridge has no `list_changed` push; dispatch stays gated here until `load_extension` unlocks them.
+      if (OFFERED.has(tool.name) && !loadedTools.has(tool.name)) {
+        const refused: ToolRun = {
+          content: [{ type: 'text', text: `${tool.name} isn't loaded yet. Call ${LOAD_EXTENSION} first (see <extensions_to_load>).` }],
+          isError: true,
+        }
+        handle.finish(refused)
+        return refused
+      }
+      let run = await runTool(tool, toolArgs, {
         runtime,
         callId: handle.effectiveCallId(),
         signal: combined,
         context,
         threadLabel: 'an Antigravity thread',
+        allowed: OFFERED,
         details: (value) => handle.reportDetails(value),
       })
+      if (tool.name === LOAD_EXTENSION && !run.isError && run.addTools?.length) {
+        const extName = typeof toolArgs.name === 'string' ? toolArgs.name : 'extension'
+        const sectionKeys = Array.isArray((run.details as { sections?: unknown } | undefined)?.sections)
+          ? (run.details as { sections: unknown[] }).sections.filter((s): s is string => typeof s === 'string')
+          : []
+        const loaded = await applyLoadedTools(runtime, agent, run.addTools, {
+          allowed: BASE_OFFERED,
+          sections: sectionKeys,
+          persist: write,
+          label: 'Antigravity',
+          context,
+        })
+        for (const added of loaded.added) loadedTools.add(added.name)
+        if (loaded.added.length) {
+          run = { ...run, content: [{ type: 'text', text: formatLoadedExtension(extName, loaded.added, loaded.sections) }] }
+        }
+      }
       handle.finish(run)
       return run
     } catch (error) {
@@ -497,7 +526,7 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     cwd,
     head,
     mcp: Boolean(provider),
-    tools: host.mcpTools ? undefined : tools.map((t) => t.name),
+    tools: host.mcpTools ? undefined : tools.map((t) => t.name).sort(),
     // Whole, as Antigravity reads them only as it connects: a server's tools may change what they take, not only which.
     servers: [...forwarded].map(([name, offered]) => [name, offered.map((t) => [t.name, t.description, t.parameters])]),
   })

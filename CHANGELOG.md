@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Antigravity threads keep on-request extensions lazy until `load_extension` (with profile `load` preloading and compact nested tool signatures).
 - Completion labels like `/skill:pr` no longer get cut off with an ellipsis when their description is long.
 - From the Lead board, give a lane you took over back to its lead.
 

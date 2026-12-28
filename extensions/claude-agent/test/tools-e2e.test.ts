@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
+import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
+import { defineDaemonExtension } from '@superegotools/daemon'
 import { PROTOCOL_VERSION, RpcError, siteOf, summarizeAgentCapabilities, type PageDrive, type ThreadInfo } from '@superegotools/protocol'
 import { testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
 import agentUi from '@superegotools/agent-ui/daemon'
@@ -44,7 +46,7 @@ afterEach(async () => {
   while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true })
 })
 
-async function setup(scenario: object, { extensions = [agentUi, processes, browser, tasks], idleMs = 200, profile = PROFILE }: { extensions?: unknown[]; idleMs?: number; profile?: Record<string, string> } = {}) {
+async function setup(scenario: object, { extensions = [agentUi, processes, browser, tasks], idleMs = 200, profile = PROFILE, onRequest = false }: { extensions?: unknown[]; idleMs?: number; profile?: Record<string, string>; onRequest?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'claude-tools-e2e-'))
   dirs.push(dir)
   const scenarioPath = join(dir, 'scenario.json')
@@ -56,6 +58,7 @@ async function setup(scenario: object, { extensions = [agentUi, processes, brows
   chmodSync(wrapper, 0o755)
 
   const daemon = await testDaemon({
+    ...(onRequest ? { onRequest: true } : {}),
     extensions: [
       claudeAgent({
         executable: async () => wrapper,
@@ -440,5 +443,62 @@ describe('Claude Agent shared host tools e2e (fake Claude)', () => {
     const restoredA = (await daemon.call<ThreadInfo[]>('thread.list')).find((t) => t.id === threadA.id)!
     expect(summarizeAgentCapabilities(restoredA.agent?.capabilities).state).toBe('limited')
     expect(restoredA.agent?.capabilities?.find((c) => c.id === 'host-tools')?.status).toBe('supported')
+  })
+
+  it('preloads profile load extensions on Claude Agent threads without emitting extensions_to_load or restarting warm sessions', async () => {
+    const inspector = defineDaemonExtension({
+      name: 'inspector', version: '1.0.0', api: '^5', title: 'Inspector', description: 'Inspect loaded tools.',
+      setup(superego) {
+        superego.method('inspector.tools', async ({ thread }) => {
+          const conv = await superego.threads.conversation(thread as string)
+          const agent = await conv.agent(BACKGROUND_CONTEXT)
+          return {
+            loaded: agent.tools.map((t) => t.name),
+            deferred: agent.deferred.map((t) => t.name),
+          }
+        })
+      },
+    })
+    const { daemon, report } = await setup({
+      turns: [
+        {
+          steps: [
+            { type: 'mcp_call', name: 'pane_open', arguments: { kind: 'browser', params: { url: 'http://localhost:5173/' } } },
+            { type: 'mcp_call', name: 'browser_snapshot', arguments: {} },
+          ],
+          answer: 'Turn 1 done.',
+        },
+        { answer: 'Turn 2 warm.' },
+      ],
+    }, {
+      onRequest: true,
+      idleMs: 60_000,
+      extensions: [agentUi, processes, browser, tasks, inspector],
+      profile: { 'profile.ts': 'export default { agent: "claude-agent", load: ["browser"] }\n' },
+    })
+    const app = await fakeApp(daemon)
+    try {
+      const thread = await daemon.thread()
+      await daemon.call('thread.send', { thread: thread.id, text: 'Check the page' })
+      await daemon.idle(thread.id)
+
+      const state = await daemon.call<{ loaded: string[]; deferred: string[] }>('inspector.tools', { thread: thread.id })
+      expect(state.loaded).toContain('browser_snapshot')
+      expect(state.deferred).toContain('process_start')
+      expect(state.deferred).not.toContain('browser_snapshot')
+
+      const first = report()
+      expect(first.appendSystemPrompt).toContain('<browser>')
+      expect(first.appendSystemPrompt).toContain('<processes>')
+      expect(first.appendSystemPrompt).not.toContain('<extensions_to_load>')
+      expect(first.calls.find((c) => c.name === 'browser_snapshot')?.result.isError).toBeFalsy()
+
+      // Turn 2 reuses the warm process because loadFromStart already persisted browser before Turn 1.
+      await daemon.call('thread.send', { thread: thread.id, text: 'Follow up' })
+      await daemon.idle(thread.id)
+      expect(report().turns).toBe(2)
+    } finally {
+      app.close()
+    }
   })
 })
