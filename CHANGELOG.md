@@ -23,6 +23,7 @@
 - Group changes by intent with Claude Agent and Antigravity.
 - **Agent UI.** Superego’s own agent remembers questions and answers across restarts.
 - **Browser.** New-window links open in new panes on desktop.
+- Fixed misleading Browser permission prompts in remote threads.
 - **Antigravity.** MCP support and live tool calls.
 - **Lead.** Fewer diagrams, project-specific checks and CI failure alerts.
 - **Processes.** Choose which server to open in Browser.
