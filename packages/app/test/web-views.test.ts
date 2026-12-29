@@ -46,9 +46,14 @@ class FakeWebContents extends EventEmitter {
   disableDeviceEmulation() { this.emulated = undefined }
   /** The screenshots under way, to answer, or to cut short as DevTools is let go of. */
   readonly shots: { answer(): void; cut(): void }[] = []
-  readonly debugger = {
+  /** How often the size a screenshot had it at was let go of. */
+  cleared = 0
+  attached = true
+  readonly debugger = Object.assign(new EventEmitter(), {
+    isAttached: () => this.attached,
     // As Chromium takes one of a clip: at its size, then back to the size it had, unemulated; cut short, not back.
-    sendCommand: (_method: string, { clip }: { clip?: { width: number; height: number } }) => new Promise((resolve, reject) => {
+    sendCommand: (method: string, { clip }: { clip?: { width: number; height: number } } = {}) => new Promise((resolve, reject) => {
+      if (method === 'Emulation.clearDeviceMetricsOverride') { this.cleared++; return resolve({}) }
       const { size } = this
       if (clip) this.size = { width: clip.width, height: clip.height }
       this.shots.push({
@@ -56,10 +61,11 @@ class FakeWebContents extends EventEmitter {
         cut: () => reject(new Error('target closed while handling command')),
       })
     }),
-  }
-  /** Its frames are captured, so it draws them wherever it is. */
+  })
+  /** Its frames are captured, so it draws them wherever it is; how often that began. */
   watched = false
-  beginFrameSubscription() { this.watched = true }
+  watches = 0
+  beginFrameSubscription() { this.watched = true; this.watches++ }
   endFrameSubscription() { this.watched = false }
   stop() { this.loading = false }
   close() { this.destroyed = true; if (focusedContents === this) focusedContents = undefined }
@@ -691,60 +697,104 @@ describe('a page the agent drives', () => {
     const contents = createdViews[0]!.webContents
     const clip = { width: 50, height: 40 }
     const placed = vi.spyOn(createdViews[0]!, 'setBounds')
+    const taking = (n: number) => vi.waitFor(() => expect(contents.shots).toHaveLength(n))
     op(0, 'v', 'place', rect, true)
     // Nothing moved: nothing to put right, so the page hears no resize.
     let shot = shoot(clip)
+    await taking(1)
     contents.shots[0]!.answer()
     await expect(shot).resolves.toEqual({ data: 'AAAA' })
     expect(placed).toHaveBeenCalledTimes(1)
-    // Its pane grew meanwhile, and another began as the first ended.
+    // Its pane grew meanwhile.
     shot = shoot(clip)
+    await taking(2)
     op(0, 'v', 'place', { ...rect, height: 463 }, true)
     contents.shots[1]!.answer()
-    const next = shoot(clip)
     await shot
-    contents.shots[2]!.answer()
-    await next
     expect(contents.laidOut).toEqual({ width: 600, height: 463 })
     expect(createdViews[0]!.bounds).toEqual({ x: 100, y: 50, width: 600, height: 463 })
     // Cut short, as the user takes the page.
     shot = shoot(clip)
-    contents.shots[3]!.cut()
+    await taking(3)
+    contents.attached = false
+    contents.shots[2]!.cut()
     await expect(shot).rejects.toThrow('target closed')
     expect(contents.laidOut).toEqual({ width: 600, height: 463 })
+    expect(contents.cleared).toBe(0)
+    contents.attached = true
+    // Never answered, as the page goes elsewhere or crashes: still attached, Chromium's told to let go of the clip's size.
+    for (const [i, event] of ['did-navigate', 'render-process-gone'].entries()) {
+      shot = shoot(clip)
+      await taking(4 + i)
+      const listeners = contents.listenerCount(event)
+      contents.emit(event, {}, { reason: 'crashed', exitCode: 1 })
+      await expect(shot).rejects.toThrow('The page went')
+      expect(contents.laidOut).toEqual({ width: 600, height: 463 })
+      expect(contents.cleared).toBe(i + 1)
+      expect(contents.listenerCount(event)).toBe(listeners - 1)
+    }
     // At a set size.
     op(0, 'v', 'place', { ...rect, layout: { width: 1200, height: 800 } }, true)
     shot = shoot(clip)
-    contents.shots[4]!.answer()
+    await taking(6)
+    contents.shots[5]!.answer()
     await shot
     expect(contents.laidOut).toEqual({ width: 1200, height: 800 })
     expect(createdViews[0]!.listenerCount('bounds-changed')).toBe(0)
   })
 
-  it('draws for a screenshot on Linux, wherever it is, and no longer', async () => {
+  it('has one screenshot taken at a time, those waiting not once it is let go of', async () => {
+    const { open, op, shoot } = setup()
+    open(0, 'v')
+    const contents = createdViews[0]!.webContents
+    const clip = { width: 50, height: 40 }
+    op(0, 'v', 'place', rect, true)
+    const [first, second] = [shoot(clip), shoot({ width: 20, height: 10 })]
+    await vi.waitFor(() => expect(contents.shots).toHaveLength(1))
+    op(0, 'v', 'place', { ...rect, height: 463 }, true)
+    contents.shots[0]!.answer()
+    await first
+    await vi.waitFor(() => expect(contents.shots).toHaveLength(2))
+    // Let go of as another waits, and held again at once.
+    const waiting = shoot(clip)
+    contents.debugger.emit('detach')
+    contents.shots[1]!.cut()
+    await expect(second).rejects.toThrow('target closed')
+    await expect(waiting).rejects.toThrow('let go of')
+    expect(contents.shots).toHaveLength(2)
+    expect(contents.laidOut).toEqual({ width: 600, height: 463 })
+    expect(contents.debugger.listenerCount('detach')).toBe(0)
+    // The next is taken.
+    const next = shoot(clip)
+    await vi.waitFor(() => expect(contents.shots).toHaveLength(3))
+    contents.shots[2]!.answer()
+    await expect(next).resolves.toEqual({ data: 'AAAA' })
+  })
+
+  it('is drawn until its screenshot is answered on Linux, wherever it is, by no other screenshot', async () => {
     const { platform } = process
     vi.useFakeTimers()
     try {
       for (const on of ['linux', 'darwin']) {
         Object.defineProperty(process, 'platform', { value: on })
+        const linux = on === 'linux'
         const { open, shoot } = setup()
         open(0, 'v')
         const contents = createdViews[0]!.webContents
-        const shot = shoot({ width: 50, height: 40 })
-        expect(contents.watched).toBe(on === 'linux')
-        // Its frame missed: another asked for.
-        vi.advanceTimersByTime(100)
-        expect(contents.shots).toHaveLength(on === 'linux' ? 2 : 1)
-        contents.shots[0]!.answer()
-        await shot
-        expect(contents.watched).toBe(false)
-        const cut = shoot()
-        const asked = contents.shots.length
-        contents.shots.at(-1)!.cut()
-        await expect(cut).rejects.toThrow('target closed')
-        expect(contents.watched).toBe(false)
-        vi.advanceTimersByTime(1000)
-        expect(contents.shots).toHaveLength(asked)
+        for (const end of ['answer', 'cut'] as const) {
+          const before = contents.shots.length
+          contents.watches = 0
+          const shot = shoot({ width: 50, height: 40 }).catch(() => {})
+          await vi.advanceTimersByTimeAsync(1000)
+          expect(contents.watched).toBe(linux)
+          expect(contents.watches).toBe(linux ? 11 : 0)
+          expect(contents.shots).toHaveLength(before + 1)
+          contents.shots.at(-1)![end]()
+          await shot
+          expect(contents.watched).toBe(false)
+          await vi.advanceTimersByTimeAsync(1000)
+          expect(contents.watched).toBe(false)
+        }
       }
     } finally {
       Object.defineProperty(process, 'platform', { value: platform })

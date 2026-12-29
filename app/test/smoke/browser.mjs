@@ -374,10 +374,35 @@ async function handoff(t) {
   const same = async (when) => { if (pageAt(url)?.id !== contents || await pageAt(url).executeJavaScript('window.kept') !== 'as it was') t.fail(`another page ${when}`) }
   const bar = (words) => t.until(`document.querySelector('.browser-frame .browser-hand')?.textContent.includes(${JSON.stringify(words)})`, `the bar: ${words}`, 30_000)
   const info = async () => (await t.call('thread.list')).find((x) => x.id === thread)
+  // The page is at work as each screenshot of it begins, so they take their time: still one at a time.
+  const devTools = pageAt(url).debugger, { sendCommand } = devTools
+  let taken = 0, taking = 0, most = 0
+  devTools.sendCommand = async (method, ...rest) => {
+    if (method !== 'Page.captureScreenshot') return sendCommand.call(devTools, method, ...rest)
+    taken++
+    most = Math.max(most, ++taking)
+    try {
+      sendCommand.call(devTools, 'Runtime.evaluate', { expression: 'setTimeout(() => { const end = performance.now() + 400; while (performance.now() < end); }, 0); 0' }).catch(() => {})
+      return await sendCommand.call(devTools, method, ...rest)
+    } finally { taking-- }
+  }
 
   // It waits on a question, the page still its own: the bar has the question. Minimized, the page lives on, still its pane's.
   await t.call('thread.send', { thread, text: 'Drive the kept page' })
   await bar('Anything to change on the page first?')
+  // Its screenshots done, it's laid out at its pane's size as that changes, not held to the one it had.
+  devTools.sendCommand = sendCommand
+  if (!taken || taking || most !== 1) t.fail(`the screenshots of a step: ${taken} taken, ${most} at once, ${taking} not done`)
+  const { width, height } = t.win().getBounds()
+  for (const [w, h] of [[width - 120, height - 60], [width, height]]) {
+    const was = await pageAt(url).executeJavaScript('innerHeight')
+    await t.resize(w, h)
+    await t.until(async () => {
+      const bounds = t.win().contentView.children.find((v) => v.webContents === pageAt(url)).getBounds()
+      const [iw, ih] = await pageAt(url).executeJavaScript('[innerWidth, innerHeight]')
+      return ih !== was && iw === bounds.width && ih === bounds.height
+    }, 'the page laid out at the size its pane has now, after screenshots of it')
+  }
   await t.click('button[aria-label="Minimize the browser"]')
   await t.until(`!document.querySelector('.browser-frame') && document.querySelector('.dock .browser-mini')?.textContent.includes('The agent is waiting for you')`, 'the card over the composer')
   await t.check(`document.activeElement?.getAttribute('aria-label') === 'Expand the browser'`, 'the card without the keyboard')

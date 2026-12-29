@@ -142,6 +142,8 @@ type Held = AskingView & OpeningView & {
   progress?: number
   /** The device emulation it's under (a page at a set size, `WebViewRect.layout`); none when it isn't. */
   emulated?: Electron.Parameters
+  /** Settled as the last screenshot asked for of it ends: the next waits for that (`screenshot`). */
+  shot: Promise<unknown>
   /** Until it's said to have settled, after it last changed. */
   settling?: ReturnType<typeof setTimeout>
   /** Its pane's page, as the agent may drive it (pages.ts); none for a view that isn't a pane's page. */
@@ -216,8 +218,8 @@ const UNSEEN_SIZE = { width: 1280, height: 800 }
 /** How long a page opened for the agent in no window has to load before it's used as it is. */
 const OPEN_LOAD_MS = 10_000
 
-/** How long into a screenshot not answered yet the page is asked for another frame (`drawing`). */
-const REDRAW_MS = [100, 300, 900]
+/** How often a page is drawn anew while a screenshot of it isn't answered (`drawing`). */
+const REDRAW_MS = 100
 
 /** A load's milestones, as its progress: started, its response in (the page committed), its document parsed. */
 export const PROGRESS = { started: 0.1, committed: 0.4, parsed: 0.7 } as const
@@ -488,7 +490,7 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
     const contents = view.webContents
     const entry: Held = {
       host: { kind: 'detached' },
-      partition, view, here: !machine || machine === HERE,
+      partition, view, here: !machine || machine === HERE, shot: Promise.resolve(),
       asking(ask) {
         entry.ask = ask
         changed()
@@ -1077,27 +1079,46 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
     else contents.disableDeviceEmulation()
   }
   /**
-   * Have `contents`'s page draw until what's returned is called, on Linux: a screenshot waits for the page's next frame
+   * Have `contents`'s page drawn until what's returned is called, on Linux: a screenshot waits for the page's next frame
    * to be drawn, and X11 has nothing draw what isn't on the screen (the attic, a page put out of sight, a minimized
-   * window), so one of a page at rest was never answered. While its frames are captured they're drawn wherever it is.
-   * The capture starts a moment after it's asked for, and can miss the screenshot's own frame: another is asked for then.
+   * window), so one of a page at rest was never answered. Capturing its frames has the last one drawn, wherever it is, as
+   * the capture starts: one that started before the screenshot's own frame came misses it, so it's started again.
    */
   function drawing(contents: WebContents): () => void {
     if (process.platform !== 'linux') return () => {}
-    contents.beginFrameSubscription(() => {})
-    // Another screenshot is what has a page at rest draw a frame; let go of with the first, it's of no use to anyone.
-    const redraws = REDRAW_MS.map((ms) => setTimeout(() => { contents.debugger.sendCommand('Page.captureScreenshot', { format: 'jpeg', quality: 1 }).catch(() => {}) }, ms))
+    const draw = () => { if (!contents.isDestroyed()) contents.beginFrameSubscription(() => {}) }
+    draw()
+    const redraw = setInterval(draw, REDRAW_MS)
     return () => {
-      for (const redraw of redraws) clearTimeout(redraw)
+      clearInterval(redraw)
       if (!contents.isDestroyed()) contents.endFrameSubscription()
     }
   }
   /**
-   * DevTools' screenshot of `view`'s page, which stays at the app's size. For a clip, Chromium sizes the page to it, then
-   * puts back the size it had as the screenshot began, unknown to its native view: a resize meanwhile is undone, a set
-   * size's emulation is dropped, and a screenshot cut short (its attachment let go of) puts nothing back.
+   * DevTools' screenshot of `view`'s page, once those asked for before it are done: Chromium puts back what it found as
+   * one began, so of two at once the second would put back the first's size, for good. One whose attachment is let go of
+   * as it waits its turn isn't taken on the next.
    */
-  async function screenshot(view: Held, params: Record<string, unknown>): Promise<unknown> {
+  function screenshot(view: Held, params: Record<string, unknown>): Promise<unknown> {
+    const { debugger: devTools } = view.view.webContents
+    let letGo = false
+    const detached = () => { letGo = true }
+    devTools.once('detach', detached)
+    const shot = view.shot.then(() => {
+      devTools.off('detach', detached)
+      if (letGo) throw new Error('The page was let go of before its screenshot')
+      return takeScreenshot(view, params)
+    })
+    view.shot = shot.catch(() => {})
+    return shot
+  }
+  /**
+   * Take it (`screenshot`), the page left at the app's size. For a clip, Chromium sizes the page to it, then puts back the
+   * size it had as the screenshot began, unknown to its native view: a resize meanwhile is undone, a set size's emulation
+   * is dropped, and a screenshot cut short puts nothing back: one whose attachment is let go of, or whose page goes
+   * elsewhere or crashes meanwhile, which Chromium never answers.
+   */
+  async function takeScreenshot(view: Held, params: Record<string, unknown>): Promise<unknown> {
     const native = view.view, contents = native.webContents
     const before = native.getBounds()
     let resized = false
@@ -1105,17 +1126,29 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
       const { width, height } = native.getBounds()
       if (width !== before.width || height !== before.height) resized = true
     }
+    let left = () => {}
+    const gone = new Promise<never>((_, reject) => { left = () => reject(new Error('The page went before its screenshot was taken')) })
     native.on('bounds-changed', moved)
+    contents.on('did-navigate', left)
+    contents.on('render-process-gone', left)
     const drawn = drawing(contents)
     let answered = false
     try {
-      const shot = await contents.debugger.sendCommand('Page.captureScreenshot', params)
+      const shot = await Promise.race([contents.debugger.sendCommand('Page.captureScreenshot', params), gone])
       answered = true
       return shot
     } finally {
       drawn()
       native.off('bounds-changed', moved)
+      contents.off('did-navigate', left)
+      contents.off('render-process-gone', left)
       if (!contents.isDestroyed() && (resized || !answered || view.emulated)) {
+        // Still attached, the clip's size is still held to. Not waited for: a page that crashed doesn't answer.
+        if (!answered && contents.debugger.isAttached()) {
+          contents.debugger.sendCommand('Emulation.clearDeviceMetricsOverride').catch((error: unknown) => {
+            if (!contents.isDestroyed() && contents.debugger.isAttached()) console.error('Putting back the size of a page after its screenshot:', error)
+          })
+        }
         if (view.emulated) contents.enableDeviceEmulation(view.emulated)
         // The view has the right bounds already, and passes on only a change of them.
         const bounds = native.getBounds()
