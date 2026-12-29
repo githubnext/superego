@@ -2,6 +2,7 @@
 import { act, createElement as h, Fragment } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { HOVER_DELAY, TOOLTIP_DELAY, Tooltip, TooltipProvider } from '@superegotools/ui'
 import type { LinkHandler } from '../src/renderer/extension-api.ts'
 import { Claimed } from '../src/renderer/links.tsx'
 
@@ -20,7 +21,7 @@ afterEach(() => {
 const draw = (handler: LinkHandler, href = 'note:one') => act(() => root.render(h(Claimed, {
   handler, href, kind: 'link', text: 'note', children: 'note', title: 'original',
 })))
-const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(500) })
+const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 const tooltip = () => document.querySelector('[role=tooltip]')
 
 it('previews the plain link only on settled focus and ignores a late result for a former destination', async () => {
@@ -33,11 +34,11 @@ it('previews the plain link only on settled focus and ignores a late result for 
   const link = document.querySelector('a')!
   expect(link.title).toBe('')
   act(() => { link.focus(); link.blur() })
-  await settle()
+  await wait(HOVER_DELAY)
   expect(preview).not.toHaveBeenCalled()
   act(() => link.focus())
   expect(preview).not.toHaveBeenCalled()
-  await settle()
+  await wait(HOVER_DELAY)
   expect(preview).toHaveBeenCalledTimes(1)
   expect(tooltip()?.textContent).toBe('Loading…')
   expect(link.getAttribute('aria-describedby')).toBe(tooltip()?.id)
@@ -59,10 +60,10 @@ it('anchors only the custom link and leaves it usable after a preview fails', as
   const link = document.querySelector('a')!
   expect(link.title).toBe('')
   act(() => document.querySelector('button')!.focus())
-  await settle()
+  await wait(HOVER_DELAY)
   expect(preview).not.toHaveBeenCalled()
   act(() => link.focus())
-  await settle()
+  await wait(HOVER_DELAY)
   expect(tooltip()?.textContent).toBe('Unavailable')
   expect(log).toHaveBeenCalledWith('Link preview:', expect.any(Error))
   act(() => link.click())
@@ -72,4 +73,48 @@ it('anchors only the custom link and leaves it usable after a preview fails', as
 it('keeps the original title and markup without a preview', () => {
   draw({ match: 'note:', open() {} })
   expect(document.body.firstElementChild?.innerHTML).toBe('<a href="note:one" title="original">note</a>')
+})
+
+it('waits one dwell per preview even when adjacent tooltips are instant', async () => {
+  const preview = vi.fn((href: string) => href)
+  const handler = { match: 'note:', open() {}, preview }
+  act(() => root.render(h(TooltipProvider, { children: [
+    ...['A', 'B'].map((content) => h(Tooltip, { key: content, content, children: h('button', null, content) })),
+    ...['note:one', 'note:two', 'note:three'].map((href) => h(Claimed, { key: href, handler, href, kind: 'link', text: href, children: href })),
+  ] })))
+  let previous: Element | undefined
+  const point = (target: Element) => act(() => {
+    previous?.dispatchEvent(new MouseEvent('mouseleave', { relatedTarget: target }))
+    target.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))
+    target.dispatchEvent(new MouseEvent('mouseenter'))
+    target.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }))
+    previous = target
+  })
+  const buttons = document.querySelectorAll('button')
+  const links = document.querySelectorAll('a')
+  point(buttons[0]!)
+  await wait(TOOLTIP_DELAY.label)
+  expect(document.querySelector('.superego-tooltip[data-open]')?.textContent).toBe('A')
+  point(buttons[1]!)
+  await wait(0)
+  expect(document.querySelector('.superego-tooltip[data-open]')?.textContent).toBe('B')
+  point(links[0]!)
+  await wait(HOVER_DELAY - 1)
+  expect(preview).not.toHaveBeenCalled()
+  await wait(1)
+  expect(preview).toHaveBeenCalledOnce()
+  point(links[1]!)
+  await wait(50)
+  point(links[2]!)
+  await wait(HOVER_DELAY - 1)
+  expect(preview).toHaveBeenCalledOnce()
+  await wait(1)
+  expect(preview.mock.calls.map(([href]) => href)).toEqual(['note:one', 'note:three'])
+})
+
+it('leaves the popup empty when the preview component renders nothing', async () => {
+  draw({ match: 'note:', open() {}, preview: () => h(() => null) })
+  act(() => document.querySelector('a')!.focus())
+  await wait(HOVER_DELAY)
+  expect(tooltip()?.matches(':empty')).toBe(true)
 })

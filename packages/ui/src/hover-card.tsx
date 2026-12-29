@@ -17,9 +17,10 @@ if (typeof document !== 'undefined') {
  * Only to look at: it takes no pointer, so a click or a right-click still goes to what it's about, and it closes on any
  * press, on a scroll and while anything is dragged. `children` must be one element that takes a ref (a `ListItem`, a
  * button). Inside a `TooltipProvider`, going from one trigger to the next shows the next card at once.
+ * `lazy` cards always wait before loading and announce content as it arrives.
  */
-export function HoverCard({ card, children, side = 'right', className = '' }: {
-  card: ReactNode; children: ReactElement; side?: 'top' | 'bottom' | 'left' | 'right'; className?: string
+export function HoverCard({ card, children, side = 'right', className = '', lazy = false }: {
+  card: ReactNode; children: ReactElement; side?: 'top' | 'bottom' | 'left' | 'right'; className?: string; lazy?: boolean
 }) {
   const description = useId()
   const marked = usePortalAttributes()
@@ -35,7 +36,7 @@ export function HoverCard({ card, children, side = 'right', className = '' }: {
     return () => { for (const event of events) document.removeEventListener(event, shut, true) }
   }, [open])
   useEffect(() => () => clearTimeout(focusTimer.current), [])
-  return (
+  const root = (
     <Base.Root open={open} disableHoverablePopup onOpenChange={(next, { reason }) => {
       clearTimeout(focusTimer.current)
       if (!next) return setOpen(false)
@@ -47,9 +48,10 @@ export function HoverCard({ card, children, side = 'right', className = '' }: {
       <Base.Trigger onBlur={() => clearTimeout(focusTimer.current)} onPointerDown={close} aria-describedby={open ? description : undefined} render={children} delay={HOVER_DELAY} />
       <Base.Portal>
         <Base.Positioner {...marked} className="superego-layer" side={side} align="start" sideOffset={8}>
-          <Base.Popup id={description} role="tooltip" className={`superego-hover-card ${className}`}>{card}</Base.Popup>
+          <Base.Popup id={description} role="tooltip" aria-live={lazy ? 'polite' : undefined} className={`superego-hover-card ${className}`}>{card}</Base.Popup>
         </Base.Positioner>
       </Base.Portal>
     </Base.Root>
   )
+  return lazy ? <Base.Provider timeout={0}>{root}</Base.Provider> : root
 }

@@ -302,7 +302,8 @@ class LinkPreview extends Component<{ load: () => ReactNode | Promise<ReactNode>
       this.setState(LinkPreview.getDerivedStateFromError(error))
     }
   }
-  override render() { return this.state.content == null ? null : <div role="status">{this.state.content}</div> }
+  // Keep the popup :empty even when a component in the result renders null.
+  override render() { return this.state.content }
 }
 
 /** Follow `href` by its handler: resolves to why it couldn't, if it couldn't. */
@@ -326,7 +327,7 @@ export function Claimed({ handler, href, kind, text, title, attributes, children
   const Render = handler.render ?? PlainLink
   const preview = handler.preview
   const withPreview = preview && ((link: ReactElement<{ title?: string }>) => (
-    <HoverCard side="top" card={
+    <HoverCard lazy side="top" card={
       <LinkPreview key={JSON.stringify([where.machine, where.thread?.id, !!where.thread?.copy, href, kind])}
         load={() => preview(href, { ...where, kind })} />
     }>{cloneElement(link, { title: undefined })}</HoverCard>
