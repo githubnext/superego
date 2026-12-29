@@ -314,6 +314,15 @@ export function build() {
   cpSync(join(SITE, 'og.jpg'), join(OUT, 'og.jpg'))
   cpSync(join(SITE, 'footer.webp'), join(OUT, 'footer.webp'))
   cpSync(join(ROOT, 'app/resources/icon.png'), join(OUT, 'icon.png'))
+  // The standalone Halo scene loads Three.js only on its own page.
+  const halo = join(OUT, 'halo')
+  cpSync(join(SITE, 'halo'), halo, { recursive: true })
+  const three = dirname(fileURLToPath(import.meta.resolve('three')))
+  for (const file of ['three.module.min.js', 'three.core.min.js']) cpSync(join(three, file), join(halo, file))
+  cpSync(join(three, '../LICENSE'), join(halo, 'three.LICENSE'))
+  for (const file of ['controls/OrbitControls.js', 'geometries/RoundedBoxGeometry.js', 'utils/BufferGeometryUtils.js']) {
+    cpSync(join(three, '../examples/jsm', file), join(halo, 'addons', file))
+  }
   write('', home())
   for (const page of docs) write(urlOf(page).slice(BASE.length), docPage(page, render(page)))
   write('changelog', changelogPage(render(changelog)))

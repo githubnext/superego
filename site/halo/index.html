@@ -1,0 +1,32 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>
+  Halo · Superego
+</title>
+<style>
+  body {
+    margin: 0;
+    background: #192e30;
+    overflow: hidden;
+  }
+  canvas {
+    display: block;
+    cursor: grab;
+  }
+  canvas:active {
+    cursor: grabbing;
+  }
+  body:after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(ellipse, #0000 52%, #130d1133), url(./grain.png);
+    opacity: 0.65;
+  }
+</style>
+<script type="importmap">
+  { "imports": { "three": "./three.module.min.js", "three/addons/": "./addons/" } }
+</script>
+<script type="module">import "./main.js"</script>
