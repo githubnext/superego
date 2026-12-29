@@ -62,7 +62,8 @@ export type PaneKindAbout = {
   about: string; shares?: string[]; private?: boolean
   /**
    * (API ^5.93) The params that name what an open one shows (an editor's `path`): opening the kind with the same ones
-   * keeps the pane open already (its other params taken in), never a second. Unset: only the very same params do.
+   * keeps the pane open already (its other params taken in), never a second. `[]`: none do, so a thread has one of the
+   * kind at most, whatever its params (Processes, a board). Unset: only the very same params do.
    */
   key?: string[]
   /**

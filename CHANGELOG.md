@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Lead's board no longer opens a second time beside itself when the agent opens it.
 - While an agent drives a page in the Browser pane, the page is framed, with Take over and Stop over it. Otherwise a bar under the page says who has it and what you can do: answer what the agent asks of the page, hand it back, hand it back and tell the agent to go on, or go on after a stop. The address says when the agent is allowed on the site.
 - On Linux, an agent no longer waits 10 seconds or more at each step on a page that's out of sight, and such steps have their pictures.
 - Handing a page back works after its app reconnects or restarts, and no longer waits for apps that don't have it. If the app that has it isn't connected, the bar says so. If it can't be handed back, it says why and the agent isn't told to go on.

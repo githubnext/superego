@@ -10,6 +10,8 @@ export const about = {
         "line, lanes at work branching off it and merging back where they're needed, the plan below; what needs the user " +
         "(questions from board_ask, gates, lanes' questions, stalls, failures) drawn on its lane, with its options; no params",
       instead: 'it shows what board_plan and board_ask keep, and the lanes',
+      // One board a thread, whatever params it's opened with (`key` names none).
+      key: [],
       // Open in every lead thread, and told of in the lead's instructions: naming it with each message says nothing.
       quiet: true,
     },

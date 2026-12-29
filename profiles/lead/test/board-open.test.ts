@@ -43,6 +43,30 @@ it('stays closed on a fresh Lead thread and opens once when lane_start, board_pl
   expect(await boardPanes(lead.id)).toHaveLength(0)
 }, 20_000)
 
+it('keeps the one board as the agent opens it again, each thread its own', async () => {
+  await up({ tickMs: 100 }, [
+    callTool('board_plan', { title: 'Polish', waves: [{ lanes: ['Feel'] }] }),
+    say('Planned.'),
+    callTool('pane_open', { kind: PANE, params: {} }),
+    say('There.'),
+    callTool('pane_open', { kind: PANE, params: {} }),
+    say('There.'),
+  ])
+
+  // Lead opens it without params, the agent with empty ones.
+  const lead = await t.daemon!.thread('Plan it', { title: 'Lead' })
+  const [board] = await boardPanes(lead.id)
+  expect(board).toBeDefined()
+  await t.daemon!.send(lead.id, 'Show me the board')
+  expect((await boardPanes(lead.id)).map((p) => p.id)).toEqual([board!.id])
+
+  const other = await t.daemon!.thread('Show me the board', { title: 'Another lead' })
+  const others = await boardPanes(other.id)
+  expect(others).toHaveLength(1)
+  expect(others[0]!.id).not.toBe(board!.id)
+  expect((await boardPanes(lead.id)).map((p) => p.id)).toEqual([board!.id])
+}, 20_000)
+
 it('opens on first lane_start on an empty board, and opens again for new work after board_clear', async () => {
   await up({ tickMs: 100 }, [
     callTool('lane_start', { prompt: 'Do A', title: 'A' }),

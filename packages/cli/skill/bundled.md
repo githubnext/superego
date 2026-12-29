@@ -47,8 +47,9 @@ export const about = {
 // and kind, else); `private: true` for one whose content is the user's (a terminal's), told by id and kind only. One
 // described so needs `api: '^5.92'` (or later): it's refused without, as an older Superego would drop it unsaid.
 // (API ^5.93) `key: ['id']`: the params that name what an open one shows, so pane_open of the same keeps it rather than
-// opening another (the user's open takes its other params in; the agent's moves nothing, which its acts do); `read: 'the cards on screen…'` and `acts: { reveal: { about: '{ card }:
-// show a card, marked', params: obj({ card: str() }) } }`: what pane_read and pane_act may do in an open one, done by
+// opening another (the user's open takes its other params in; the agent's moves nothing, which its acts do). `key: []`:
+// one of the kind a thread, whatever its params (a board); unset, only the very same params are the same pane.
+// `read: 'the cards on screen…'` and `acts: { reveal: { about: '{ card }: show a card, marked', params: obj({ card: str() }) } }`: what pane_read and pane_act may do in an open one, done by
 // its UI half's `usePaneActs` (window.md, Read and acted in). The daemon refuses the rest (a private kind, an act not here,
 // args that don't fit), and another thread's pane. These need `api: '^5.93'`. (API ^5.94) `instead: 'board_read reads
 // it'`: where pane_read and pane_act don't reach an open one (no read, or private), what does, or why nothing does: told
