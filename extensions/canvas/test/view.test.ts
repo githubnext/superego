@@ -85,6 +85,12 @@ it('draws the round the agent put on it after loading Canvas mid-thread, fitted 
   await window.until(() => page.text().includes('Describe what to make below'), 'the empty canvas')
 
   await daemon.send(thread, 'Try five hero directions on the canvas.')
+  type Entry = { kind: string; model?: { sections?: Record<string, string> }[] }
+  const entries: Entry[] = JSON.parse(await daemon.transcript(thread.id))
+  const [first, ...changes] = entries.filter((e) => e.kind === 'pi.system').map((e) => e.model?.[0]?.sections)
+  expect(first?.extensions_to_load).toContain('A canvas beside the thread')
+  expect(first?.canvas).toBeUndefined()
+  expect(changes.find((s) => s?.canvas)?.canvas).toContain('[r11a](canvas:r11a)')
   const calls = await daemon.toolCalls(thread)
   expect(calls.map((c) => [c.name, c.result?.isError])).toEqual([['load_extension', false], ['canvas_add', false]])
   await window.until(() => document.querySelectorAll('.sc-frame img').length === 5, 'the five pictures')
@@ -93,6 +99,42 @@ it('draws the round the agent put on it after loading Canvas mid-thread, fitted 
   }
   expect(drawn().map((i) => i.key)).toEqual(['a:brief', 'c:brief-1', 'c:r1-1', 'f:r1a', 'f:r1b', 'f:r1c', 'f:r1d', 'f:r1e'])
   await window.until(allInView, 'everything in view')
+})
+
+it('follows frame links into a closed canvas and refits on every click without changing the canvas', async () => {
+  const { daemon, thread } = await filled([ROUND, say('Compare [the last](canvas:r1e) with [r1a](canvas:r1a), not [gone](canvas:r9a) or r1b.')])
+  await daemon.send(thread, 'Compare them.')
+  const canvas = await daemon.watch<Canvas>(CANVAS, { scope: thread.id })
+  await canvas.until((c) => c.rounds[1]?.frames.every((f) => f.snapshot) ?? false)
+  const pane = (await daemon.info(thread)).panes!.find((p) => p.kind === 'canvas')!
+  await daemon.dispatch('pane.close', { thread: thread.id, pane: pane.id })
+  window = await mountUi({ window: true, extensions: [ui], machines: [daemon], select: { thread: thread.id } })
+  const before = canvas.value
+  const link = (id: string) => document.querySelector<HTMLAnchorElement>(`a[href="canvas:${id}"]`)
+  await window.until(() => !!link('r1e'), 'the links')
+  expect(link('r1e')!.textContent).toBe('the last')
+  expect(link('r1b')).toBeNull()
+  expect(document.querySelector('.sc')).toBeNull()
+  const preview = () => document.querySelector('.superego-hover-card img[alt="r1e"]')
+  expect(preview()).toBeNull()
+  link('r1e')!.focus()
+  await window.until(() => !!preview(), 'keyboard preview')
+  link('r1e')!.blur()
+  const showing = (id: string) => !!document.querySelector('.sc__world') && drawn().filter((i) => i.inView && i.key.startsWith('f:')).map((i) => i.key).join() === `f:${id}`
+  link('r1e')!.click()
+  await window.until(() => showing('r1e'), 'last frame')
+  link('r1a')!.click()
+  await window.until(() => showing('r1a'), 'first frame')
+  document.querySelector<HTMLButtonElement>('.sc__pct')!.click()
+  await window.until(allInView, 'overview')
+  link('r1a')!.click()
+  await window.until(() => showing('r1a'), 'same link again')
+  link('r9a')!.click()
+  await window.until(() => window!.window!.text().includes('No frame r9a'), 'missing frame')
+  expect(showing('r1a')).toBe(true)
+  await daemon.dispatch('pane.open', { thread: thread.id, kind: 'canvas', params: {} })
+  expect(canvas.value).toEqual(before)
+  expect((await daemon.info(thread)).panes!.filter((p) => p.kind === 'canvas')).toHaveLength(1)
 })
 
 it('fits a canvas opened on a kept view that shows none of it, and keeps one that shows some', async () => {

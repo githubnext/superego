@@ -4,11 +4,11 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import {
   call, copyText, defineUiExtension, has, Markdown, Menu, ModelPicker, PaneMessage, saveFile, SendButton, useDispatch, useLocalState, useMethod, useTabNote, useValue,
-  type MachineEntry, type PaneProps, type SlotProps, type ThreadInfo,
+  type LinkProps, type MachineEntry, type PaneProps, type SlotProps, type ThreadInfo,
 } from '@superegotools/app/ui'
 import type { ModelCatalog } from '@superegotools/protocol'
-import { ShapesIcon, Switch } from '@superegotools/ui'
-import { Board, type ChoiceProps, type DropPlace, type GenerateMode, type ModelChoiceProps, type PagesAsk, type PromptAsk, type View } from './board.tsx'
+import { HoverCard, ShapesIcon, Switch } from '@superegotools/ui'
+import { Board, type BoardProps, type ChoiceProps, type DropPlace, type GenerateMode, type ModelChoiceProps, type PagesAsk, type PromptAsk, type View } from './board.tsx'
 import { canCompose, compose } from './compose.ts'
 import { batches, readImages } from './files.ts'
 import { useCanvasState } from './kept.ts'
@@ -22,7 +22,25 @@ import './styles.css'
 export default defineUiExtension({
   ...about,
   setup(superego) {
-    superego.pane(PANE, { title: 'Canvas', icon: ShapesIcon, component: CanvasPane, menu: true, defaultWidth: (room: number) => Math.round(room * 0.6) })
+    // Keep the request until the board has both its data and room to fit the frame.
+    const jump = superego.store<{ machine: string; thread: string; frame: string } | null>('jump', null)
+    function Pane(props: PaneProps) {
+      const to = jump.use()
+      const reveal = to?.machine === props.machine.id && to.thread === props.thread.id
+        ? { frame: to.frame, done: () => { if (jump.get() === to) jump.set(null) } } : undefined
+      return <CanvasPane {...props} reveal={reveal} />
+    }
+    superego.link({
+      match: 'canvas:',
+      render: FrameLink,
+      async open(href, { machine, thread, openPane }) {
+        if (!machine || !thread || !openPane || thread.copy) return 'Open this frame from its original thread.'
+        const problem = await openPane(PANE)
+        if (problem) return problem
+        jump.set({ machine, thread: thread.id, frame: href.slice('canvas:'.length) })
+      },
+    })
+    superego.pane(PANE, { title: 'Canvas', icon: ShapesIcon, component: Pane, menu: true, defaultWidth: (room: number) => Math.round(room * 0.6) })
     superego.slot('details.section', CanvasDetails)
     superego.settings(SECTION, ImageModelsSettings)
   },
@@ -47,7 +65,22 @@ function CanvasDetails({ machine, thread }: SlotProps['details.section']) {
   )
 }
 
-function CanvasPane({ machine, thread }: PaneProps) {
+function FrameLink({ href, children, attributes, title, where: { machine, thread }, open }: LinkProps) {
+  const [problem, setProblem] = useState<string>()
+  const link = <a {...attributes} href={href} title={problem ?? title}
+    onClick={(e) => { e.preventDefault(); void open(e.metaKey || e.ctrlKey).then(setProblem) }}>{children}</a>
+  if (!machine || !thread || thread.copy || problem) return <>{link}{problem && <span role="alert"> {problem}</span>}</>
+  return <HoverCard side="top" card={<FramePreview machine={machine} thread={thread.id} frame={href.slice('canvas:'.length)} />}>{link}</HoverCard>
+}
+
+// HoverCard mounts its contents only after the pointer or keyboard focus settles.
+function FramePreview({ machine, thread, frame }: { machine: string; thread: string; frame: string }) {
+  const { data, error } = useMethod<{ data: string; mimeType: string }>(machine, 'canvas.snapshot', { thread, frame, size: 256 })
+  if (error) { console.error('canvas:', error); return error.message }
+  return data ? <img alt={frame} style={{ display: 'block', maxWidth: 240, maxHeight: 180 }} src={`data:${data.mimeType};base64,${data.data}`} /> : frame
+}
+
+function CanvasPane({ machine, thread, reveal }: PaneProps & Pick<BoardProps, 'reveal'>) {
   const kept = useValue<Canvas>(machine, CANVAS, { scope: thread.id })
   // One kept in an older shape is drawn in today's, as the daemon reads it for every change.
   const canvas = useMemo(() => kept && migrate(kept), [kept])
@@ -58,7 +91,7 @@ function CanvasPane({ machine, thread }: PaneProps) {
   // One on an older shape keeps its canvas in it: drawn here in today's, what's moved would be laid out apart from it.
   if (!has(machine, SHAPED)) return <PaneMessage>{machine.label}'s Canvas is older than this window's: update or restart Superego there to open it.</PaneMessage>
   if (!canvas) return <PaneMessage>Loading…</PaneMessage>
-  return <CanvasView key={`${machine.id}:${thread.id}`} machine={machine} thread={thread} canvas={canvas} />
+  return <CanvasView key={`${machine.id}:${thread.id}`} machine={machine} thread={thread} canvas={canvas} reveal={reveal} />
 }
 
 /**
@@ -115,7 +148,7 @@ async function decode(url: string): Promise<{ width: number; height: number } | 
   return image.naturalWidth && image.naturalHeight ? { width: image.naturalWidth, height: image.naturalHeight } : undefined
 }
 
-function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread: ThreadInfo; canvas: Canvas }) {
+function CanvasView({ machine, thread, canvas, reveal }: { machine: MachineEntry; thread: ThreadInfo; canvas: Canvas } & Pick<BoardProps, 'reveal'>) {
   const dispatch = useDispatch()
   const [toast, setToast] = useState<string>()
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(undefined), 4000); return () => clearTimeout(t) }, [toast])
@@ -184,6 +217,7 @@ function CanvasView({ machine, thread, canvas }: { machine: MachineEntry; thread
   return (
     <div className="canvas-pane">
       <Board
+        reveal={reveal}
         canvas={canvas}
         srcOf={(f) => f.snapshot ? pictures.src(f.snapshot) : undefined}
         problemOf={(f) => f.snapshot ? pictures.failed(f.snapshot) : undefined}

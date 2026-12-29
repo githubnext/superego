@@ -769,6 +769,7 @@ function setup(superego: DaemonApi, providerList: ImageProvider[], diversify?: D
     ],
     sections: [section('canvas', () => [
       'The canvas sits beside the thread (pane kind "canvas"); name it to the user as a link, [the canvas](pane:canvas), which opens it. It holds the brief, then rounds of frames, each a picture: a live page captured, an image made from a prompt, or a reference image the user dropped or pasted in. The user moves them, marks them, prompts from them, and sends you the marks and frames they selected as one message, with the picture of each selected frame.',
+      'When referring to a frame in this thread, link its id or a descriptive label to it: [r11a](canvas:r11a) or [the darker version](canvas:r11a).',
       'When you explore visual directions on a running page (a dev server), put each round on it with canvas_add: a brief first, then a round with your card ("**My read:** …", questions) and a frame per direction, each its own URL. A card shows on the canvas as a short note, cut after a dozen lines or so: put your read and questions first, the detail after. To make or change images, use canvas_generate, from frames on the canvas where it builds on them; its prompt stays on the canvas, for you or the user to change and run again (its `rerun`). Answer sent marks in a new round, and canvas_resolve each mark.',
     ].join(' '))],
   }))

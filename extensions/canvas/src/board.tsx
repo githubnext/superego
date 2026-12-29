@@ -29,6 +29,7 @@ export type PromptAsk = { prompt: string; inputs: string[]; options: PromptOptio
 export type PagesAsk = { prompt: string; inputs: string[]; n: number }
 
 export type BoardProps = {
+  reveal?: { frame: string; done(): void }
   canvas: Canvas
   /** A frame's picture, once it has one. */
   srcOf(frame: Frame): string | undefined
@@ -386,6 +387,23 @@ export function Board(props: BoardProps) {
   const [openPin, setOpenPin] = useState<string | undefined>()
   const [focus, setFocus] = useState<string | undefined>()
   const [toast, setToast] = useState<string | undefined>()
+  // After the initial overview fit. Leave selection, annotations and prompt inputs alone.
+  const reveal = props.reveal
+  useEffect(() => {
+    if (!reveal || !roomy) return
+    const item = a.byKey.get(keyOf.frame(reveal.frame))
+    if (!item) {
+      const message = `No frame ${reveal.frame} on this canvas.`
+      console.warn(message)
+      setToast(message)
+    } else {
+      setFocus(undefined)
+      setReading(undefined)
+      if (review) { setReview(undefined); return }
+      fitTo(item.rect, 2)
+    }
+    reveal.done()
+  }, [reveal, roomy, a, review, fitTo])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(undefined), 3000); return () => clearTimeout(t) }, [toast])
   // Files dragged over the board: a drop zone over it. Entered and left once for each element they pass over, so counted.
   const [dropping, setDropping] = useState(false)
