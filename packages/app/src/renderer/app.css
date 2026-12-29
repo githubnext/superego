@@ -2069,6 +2069,10 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .thread--read-only::after { display: none; }
 
 /* Files a thread names, opened beside it. */
+.file-snippet { font: var(--superego-text-xs)/1.55 var(--superego-mono); white-space: pre; tab-size: 2; }
+.file-snippet > div { overflow: hidden; text-overflow: ellipsis; }
+.file-snippet span { display: inline-block; min-width: 3ch; text-align: right; margin-right: 1ch; color: var(--superego-muted); }
+.file-snippet [aria-current] { background: var(--superego-fill); border-radius: var(--superego-radius-xs); }
 .md a.md__file { color: var(--superego-link); text-decoration: none; cursor: pointer; }
 /* A thread named somewhere (a message, a tool call, the title bar): its status and title, in the accent, to open. */
 .thread-ref { display: inline-flex; align-items: baseline; gap: 4px; min-width: 0; max-width: 100%; color: var(--superego-link); text-decoration: none; cursor: pointer; }

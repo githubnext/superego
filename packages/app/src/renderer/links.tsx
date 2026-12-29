@@ -27,7 +27,7 @@ export type TranscriptLink = { text: string; href: string; target: string; open(
 type Kept = TranscriptLink & { element: Element }
 
 /** Where Markdown is drawn, for its links; `collect` keeps them for a thread's transcript. */
-export type LinkPlaceValue = LinkWhere & { collect?: (link: Kept) => () => void }
+export type LinkPlaceValue = LinkWhere & { snippets?: boolean; collect?: (link: Kept) => () => void }
 export const LinkPlace = createContext<LinkPlaceValue>({})
 
 /** A name split from the line it names: `src/a.ts:12` (`:12:3` too), `src/a.ts#L12`. */
@@ -47,6 +47,7 @@ const withLine = (name: string) => {
 export function useLinkPlace(machine: MachineEntry, thread: ThreadInfo, { near, source }: { near?: string; source: string }): LinkPlaceValue {
   const registry = useRegistry()
   const machineId = machine.id
+  const snippets = has(machine, 'ext:files@^1.4') && !thread.without?.includes('files')
   // An older daemon can't say: its code stays code.
   const locates = has(machine, 'file-locate')
   const latest = useRef({ machineId, thread, near, source, registry })
@@ -109,7 +110,7 @@ export function useLinkPlace(machine: MachineEntry, thread: ThreadInfo, { near, 
     return undefined
   }, [])
   const linkThread = useMemo(() => thread, [thread.id, thread.profile?.dir, String(thread.without)])
-  return useMemo(() => ({ machine: machineId, thread: linkThread, openFile, openPane, ...(locates ? { file } : {}), ...(web ? { openUrl } : {}) }), [machineId, linkThread, locates, web])
+  return useMemo(() => ({ machine: machineId, thread: linkThread, snippets, openFile, openPane, ...(locates ? { file } : {}), ...(web ? { openUrl } : {}) }), [machineId, linkThread, snippets, locates, web])
 }
 
 const PANE = 'pane:'
@@ -168,6 +169,18 @@ export function registerLinks(core: UiApi) {
     match: (href, kind, where) => Boolean(where.openFile) && (kind === 'code' ? looksLikePath(href) && Boolean(where.file?.(href))
       : href.toLowerCase().startsWith(WIKILINK) || (href !== '' && !/^([a-z][\w+.-]*:|#|\/\/)/i.test(href))),
     render: FileLink,
+    async preview(href, { machine, thread, kind, file }) {
+      if (kind !== 'code' || !machine || !thread || !atHand(thread)) return null
+      const known = file?.(href)
+      if (!known || known.folder || known.path.startsWith('/')) return null
+      const { path, line } = known
+      const snippet = await window.superego.call(machine, 'files.snippet', { thread: thread.id, path, line }) as { start: number; lines: string[] } | null
+      if (!snippet) return null
+      return <div className="file-snippet">{snippet.lines.map((row, i) => {
+        const number = snippet.start + i
+        return <div key={number} aria-current={line === number ? 'location' : undefined}><span>{number}</span>{row}</div>
+      })}</div>
+    },
     open: (href, { openFile, kind }) => kind === 'code' ? openFile!(href, { exact: true }) : openFile!(fileName(href, kind)),
     target: fileName,
   })
@@ -219,7 +232,8 @@ function PaneLink({ href, children, where, open, attributes }: LinkProps) {
  * A file or folder a message names. One that can't be opened says why, and looks it. A file that opens in a kind of
  * its own (an HTML file, as a page in Browser) has a button beside it to open its source in the editor instead.
  */
-function FileLink({ href, code, children, where, open, attributes }: LinkProps) {
+function FileLink({ href, code, children, where, open, attributes, withPreview }: LinkProps) {
+  const { snippets } = useContext(LinkPlace)
   const registry = useRegistry()
   const [problem, setProblem] = useState<string>()
   const name = fileName(href, code ? 'code' : 'link')
@@ -232,11 +246,12 @@ function FileLink({ href, code, children, where, open, attributes }: LinkProps) 
     <a {...attributes} href="#" className={['md__file', attributes?.className, code && 'md__file--code', problem && 'md__file--missing'].filter(Boolean).join(' ')} title={problem ? `${name}: ${problem}` : name}
       onClick={(e) => { e.preventDefault(); void open(e.metaKey || e.ctrlKey).then(setProblem) }}>{children}</a>
   )
-  if (!ownKind) return link
+  const trigger = snippets && known && !known.folder && !known.path.startsWith('/') && !problem && withPreview ? withPreview(link) : link
+  if (!ownKind) return trigger
   const source = () => void where.openFile!(code ? href : name, { exact: code, source: true }).then(setProblem)
   return (
     <>
-      {link}
+      {trigger}
       <button type="button" className="md__pane-link" aria-label="Open source" title="Open source" onClick={source}>
         <FileTextIcon aria-hidden />
       </button>
@@ -300,8 +315,8 @@ export async function follow(handler: LinkHandler, href: string, kind: 'link' | 
 
 /** A link a handler claimed, drawn its way; in a transcript, kept for ⌃O's list. */
 export function Claimed({ handler, href, kind, text, title, attributes, children }: { handler: LinkHandler; href: string; kind: 'link' | 'code'; text: string; title?: string; attributes?: LinkAttributes; children: ReactNode }) {
-  const { collect, ...where } = useContext(LinkPlace)
   const place = useContext(LinkPlace)
+  const { collect, snippets: _snippets, ...where } = place
   const open = useMemo(() => (beside: boolean) => follow(handler, href, kind, where, beside), [handler, href, kind, place])
   const ref = useRef<HTMLSpanElement>(null)
   useLayoutEffect(() => {

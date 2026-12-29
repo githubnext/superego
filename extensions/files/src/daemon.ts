@@ -6,9 +6,10 @@ import { execFile } from 'node:child_process'
 import { readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { obj, opt, str } from '@earendil-works/pi-schema'
+import { int, obj, opt, str } from '@earendil-works/pi-schema'
 import { defineDaemonExtension } from '@superegotools/daemon'
 import { RpcError } from '@superegotools/protocol'
+import { snippet } from './snippet.ts'
 import { about, ENTRIES, LIST, type FileList, type FolderEntries } from './shared.ts'
 
 /** Past this many, the list stops: a folder that big (a home directory) isn't browsed file by file. */
@@ -84,14 +85,19 @@ export default defineDaemonExtension({
   setup(superego) {
     // A short cache: the tree and quick open ask often, and a folder changes slowly.
     const cache = new Map<string, { at: number; list: Promise<FileList> }>()
-    superego.method(LIST, async ({ thread, cwd: asked }) => {
-      const cwd = thread ? (await superego.threads.get(thread)).cwd : folder(asked)
+    function files(cwd: string) {
       const hit = cache.get(cwd)
       if (hit && Date.now() - hit.at < 3_000) return hit.list
       const list = listFiles(cwd)
       cache.set(cwd, { at: Date.now(), list })
       return list
-    }, { params: obj({ thread: opt(str()), cwd: opt(str()) }) })
+    }
+    superego.method(LIST, async ({ thread, cwd }) => files(thread ? (await superego.threads.get(thread)).cwd : folder(cwd)),
+      { params: obj({ thread: opt(str()), cwd: opt(str()) }) })
+    superego.method('files.snippet', async ({ thread, path, line }) => {
+      const { cwd } = await superego.threads.get(thread)
+      return snippet(cwd, path, line, () => files(cwd))
+    }, { params: obj({ thread: str(), path: str(), line: opt(int({ minimum: 1 })) }) })
     superego.method(ENTRIES, async ({ thread, path }) => folderEntries((await superego.threads.get(thread)).cwd, path ?? ''),
       { params: obj({ thread: str(), path: opt(str()) }) })
   },

@@ -173,3 +173,24 @@ it("leaves code as code on a machine that can't say what's there", async () => {
   expect(located).toEqual([])
   expect(links()).toEqual([])
 })
+
+it('previews only known project code on focus, using the resolved path and line on its machine', async () => {
+  const machine = { ...workbox, extensions: [{ name: 'files', version: '1.4.0' }] } as MachineEntry
+  onDisk.wb = { 'src/a.ts:4': { path: 'src/a.ts', line: 4 }, 'src/lib': { path: 'src/lib', folder: true }, '/tmp/a.ts': { path: '/tmp/a.ts' } }
+  const call = window.superego.call
+  const read = vi.fn(async (_id: string, _params: unknown) => ({ start: 3, lines: ['before', 'named'] }))
+  window.superego.call = (id, method, params) => method === 'files.snippet' ? read(id, params) : call(id, method, params)
+  await mount(registry(), { source: 'thread', machine, text: '`src/a.ts:4` `src/lib` `/tmp/a.ts` [link](src/a.ts)' })
+  await answered()
+  expect(links()).toEqual(['src/a.ts:4', 'src/lib', '/tmp/a.ts', 'link'])
+  expect(element.querySelectorAll('[data-base-ui-tooltip-trigger]')).toHaveLength(1)
+  expect(read).not.toHaveBeenCalled()
+  document.body.append(element)
+  vi.useFakeTimers()
+  try {
+    act(() => element.querySelector('a')!.focus())
+    await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+    expect(read).toHaveBeenCalledWith('wb', { thread: 't1', path: 'src/a.ts', line: 4 })
+    expect(document.querySelector('[role=tooltip] [aria-current]')?.textContent).toBe('4named')
+  } finally { vi.useRealTimers(); element.remove() }
+})

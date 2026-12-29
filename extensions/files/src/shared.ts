@@ -25,7 +25,7 @@ export const REVEAL = obj({ path: str({ minLength: 1 }) })
 export type RevealArgs = Static<typeof REVEAL>
 
 export const about = {
-  name: 'files', version: '1.3.0', api: '^5.93', title: 'Files', group: 'beside', description: 'A file tree beside the editor, quick open (⌘P), and folders opened in a pane.',
+  name: 'files', version: '1.4.0', api: '^5.93', title: 'Files', group: 'beside', description: 'A file tree beside the editor, quick open (⌘P), and folders opened in a pane.',
   panes: {
     [FOLDER]: {
       about: '{ path }: a folder in the working folder ("" for the folder itself), as a tree to open its files from', shares: ['path'], key: ['path'],
