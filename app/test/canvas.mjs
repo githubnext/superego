@@ -56,7 +56,7 @@ await openApp({ name: 'canvas', timeout: 180_000 }, async (t) => {
   await call('pane.close', { thread: id, pane: pane.id })
   await until(`!document.querySelector('.sc')`, 'the pane closed')
   await run(`(() => {
-    const key = Object.keys(localStorage).find((k) => k.endsWith('canvas.view.v4.${id}'))
+    const key = Object.keys(localStorage).find((k) => k.endsWith('canvas.view.v4.local.${id}'))
     localStorage.setItem(key, JSON.stringify({ z: 0.02, x: 216, y: -400 }))
   })()`)
   await call('pane.open', { thread: id, kind: 'canvas' })
@@ -71,7 +71,7 @@ await openApp({ name: 'canvas', timeout: 180_000 }, async (t) => {
     await until(`!document.querySelector('.sc')`, 'the pane closed')
     const view = { z, x: 70 - at.x * z, y: 70 - at.y * z }
     await run(`(() => {
-      const key = Object.keys(localStorage).find((k) => k.endsWith('canvas.view.v4.${id}'))
+      const key = Object.keys(localStorage).find((k) => k.endsWith('canvas.view.v4.local.${id}'))
       localStorage.setItem(key, ${JSON.stringify(JSON.stringify(view))})
     })()`)
     await call('pane.open', { thread: id, kind: 'canvas' })
