@@ -2,23 +2,30 @@
 
 ## Unreleased
 
-- Hover or focus a GitHub issue, pull request link or `@pr:` mention to preview it.
-- Hover or focus a recognized source path in code to preview a few lines around the line it names.
-- Extensions can preview Markdown links on hover or keyboard focus (extension API 5.105).
-- Hover or focus a thread link to see its status and latest activity, or a decision link to see what was decided and why.
-- Agents can link directly to Canvas frames. Hover or focus a link to preview the frame, or follow it to zoom in on the canvas.
-- On iPhone and iPad, open Commands from the Projects menu (···) or press ⌘K on a keyboard.
-- Lead shows how many lanes are working above Reply. Click the count to open the board.
-- On iPad, the back and forward arrows line up with the sidebar button below the status bar.
-- Lead's board no longer opens a second time beside itself when the agent opens it.
-- While an agent drives a page in the Browser pane, the page is framed, with Take over and Stop over it. Otherwise a bar under the page says who has it and what you can do: answer what the agent asks of the page, hand it back, hand it back and tell the agent to go on, or go on after a stop. The address says when the agent is allowed on the site.
-- On Linux, an agent no longer waits 10 seconds or more at each step on a page that's out of sight, and such steps have their pictures.
-- Handing a page back works after its app reconnects or restarts, and no longer waits for apps that don't have it. If the app that has it isn't connected, the bar says so. If it can't be handed back, it says why and the agent isn't told to go on.
-- Minimize the browser, in the desktop app, puts the page in a card above the composer: how it looked after the agent's last step, and who has it. The page stays as it was, and the agent can go on using it. Extensions can minimize their panes, and have the same controls over their pages (`minimizePane`, `WebView`'s `drivingControls`, API 5.104).
-- Lead's board: Clear board (X, was Clear everything) also clears decisions from view, into a folded Decisions (2) line. They still stand. Clear decisions… is new in the ··· menu: once you confirm, new threads aren't told them, and running ones hear with their next message that they no longer stand. Extensions see which boards one was cleared from (`Decision.clearedFrom`, API 5.103).
-- When a decision changes or is cleared, every thread that knows it is told with its next message, also when it made or heard of it after it started.
-- Completion labels like `/skill:pr` no longer get cut off with an ellipsis when their description is long.
-- From the Lead board, give a lane you took over back to its lead.
+## 0.24.0
+
+### Core
+
+- **Link previews.** Hover or focus a link to a thread or decision to see where it stands.
+- On iPhone and iPad, open Commands from the Projects menu or with ⌘K.
+- Fixed `/skill:` and other completion labels cut short by long descriptions.
+- Fixed misaligned back and forward arrows on iPad.
+
+### Extensions
+
+- **GitHub.** Preview issues and pull requests from their links.
+- **Files.** Preview the lines around a source path in code.
+- **Canvas.** Agents can link to a frame. Hover to preview it, click to zoom in.
+- **Browser.** See when an agent is driving a page, with Take over and Stop at hand.
+- Minimize a page to a card above the composer while the agent keeps using it.
+- Hand a page back after its app reconnects or restarts.
+- Faster agent steps on Linux when a page is out of sight.
+- **Lead.** See how many lanes are working above Reply. Click to open the board.
+- Give a lane you took over back to its lead.
+- Clear board also folds decisions away. Clear decisions… retires them.
+- Fixed the board opening twice.
+- **Decisions.** Threads are told when a decision they know changes or is cleared.
+- **API note.** 5.103: `Decision.clearedFrom`. 5.104: minimized panes and `WebView.drivingControls`. 5.105: link previews.
 
 ## 0.23.0
 
