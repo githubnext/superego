@@ -11,6 +11,7 @@ import { defineDaemonExtension } from '@superegotools/daemon'
 import { callTool, mountUi, say, testDaemon, type TestDaemon, type TestWindow } from '@superegotools/sdk/testing'
 import { githubExtension } from '../src/daemon.ts'
 import github from '../src/ui.tsx'
+import { PREVIEW } from '../src/activity.ts'
 import { ATTACH, OPEN_PRS, type GithubFacts, type OpenPrs } from '../src/shared.ts'
 import { failedCheck, fakeGh, prNode } from './fake-gh.ts'
 
@@ -161,4 +162,58 @@ it('previews an issue, PR and mention only on focus, sharing the PR read', { tim
     await ui.until(() => !$('.github-preview'), 'dismissed')
   }
   expect(await reads()).toHaveLength(2)
+})
+
+it('reads live PR facts between hovers without asking an older machine for previews', { timeout: 40_000 }, async () => {
+  const gh = await fakeGh(dir, world())
+  daemon = await testDaemon({ model: [say(`[PR](${URL})`)], extensions: [{ ...githubExtension({ env: gh.env, intervals: FAST }), version: '1.6.0' }] })
+  const thread = await daemon.thread('Which PR?', { title: 'Fix navigation' })
+  ui = await mountUi({ window: true, extensions: [github], machines: [daemon], select: { thread: thread.id } })
+  await ui.until(() => Boolean($('.msg__text .github-link')), 'PR link')
+  const link = $('.msg__text .github-link')!
+  link.focus()
+  await ui.until(() => Boolean($('.github-preview')), 'shortcut only')
+  expect($('.github-preview strong')).toBeNull()
+  link.blur()
+  await ui.until(() => !$('.github-preview'), 'dismissed')
+
+  await daemon.dispatch(ATTACH, { thread: thread.id, url: URL })
+  await ui.until(() => Boolean(link.querySelector('.github-glyph.is-open')), 'attached and open', 30_000)
+  link.focus()
+  await ui.until(() => Boolean($('.github-preview')), 'open PR')
+  expect($('.github-preview')!.textContent).toContain('open')
+  expect($('.github-preview')!.textContent).toContain('On “Fix navigation”')
+  expect($('.github-preview')!.textContent).toContain('to open in pane')
+  link.blur()
+  await ui.until(() => !$('.github-preview'), 'dismissed')
+  await gh.set({ login: 'octocat', prs: { 'acme/app#7': prNode('acme', 'app', 7, { title: 'Mentions', state: 'MERGED' }) } })
+  await ui.until(() => Boolean($('.github-notice.is-merged')), 'merged', 30_000)
+  link.focus()
+  await ui.until(() => $('.github-preview')?.textContent?.includes('merged') === true, 'merged preview')
+  expect((await gh.calls()).filter(c => c.args.at(-1)?.includes('card: '))).toHaveLength(0)
+})
+
+it('retries a failed preview on the next focus', { timeout: 30_000 }, async () => {
+  let reads = 0
+  const flaky = defineDaemonExtension({
+    name: 'github', version: '1.7.0',
+    setup(api) {
+      api.method(PREVIEW, () => {
+        if (++reads === 1) throw new Error('GitHub unavailable')
+        return { title: 'Recovered', state: 'open', summary: '' }
+      })
+    },
+  })
+  daemon = await testDaemon({ model: [say(`[PR](${URL})`)], extensions: [flaky] })
+  const thread = await daemon.thread('Which PR?')
+  ui = await mountUi({ window: true, extensions: [github], machines: [daemon], select: { thread: thread.id } })
+  await ui.until(() => Boolean($('.msg__text .github-link')), 'PR link')
+  const link = $('.msg__text .github-link')!
+  link.focus()
+  await ui.until(() => Boolean($('.superego-hover-card [role=alert]')), 'failed preview')
+  link.blur()
+  await ui.until(() => !$('.superego-hover-card'), 'dismissed')
+  link.focus()
+  await ui.until(() => $('.github-preview strong')?.textContent === 'Recovered', 'retried')
+  expect(reads).toBe(2)
 })

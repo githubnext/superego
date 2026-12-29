@@ -341,8 +341,7 @@ function PrDetails({ machine, thread }: SlotProps['details.section']) {
 
 // ── Links in messages ────────────────────────────────────────────────────────────────────────────────────────────
 /** Every thread's pull requests, on every machine the window reaches: which have this one, and how it stands. */
-function useWhereIs(key: string | undefined) {
-  const all = useAllThreads()
+function whereIs(all: UiApi['window']['threads'], key: string | undefined) {
   const found: { machine: string; thread: ThreadInfo; pr: PrFact }[] = []
   if (!key) return found
   for (const [machine, threads] of Object.entries(all)) {
@@ -362,37 +361,65 @@ function ticketUrl(href: string) {
   return { url: `https://github.com/${owner}/${repo}/${kind!.toLowerCase()}/${number}`, label: `${owner}/${repo}#${number}`, issue: kind!.toLowerCase() === 'issues' }
 }
 
+// Markdown keeps its link place stable as facts change. Read the window when the card opens.
+function currentThread({ machine, thread }: LinkProps['where']) {
+  if (!machine || !thread || thread.copy) return thread
+  const window = api.window
+  if (window.selection?.machine === machine && window.thread?.id === thread.id) return window.thread
+  return window.threads[machine]?.find(t => t.id === thread.id) ?? thread
+}
+
 function ticketPreviews() {
   // Share in-flight reads and recent results across mentions, fragments and /files links on this machine.
   const recent = new Map<string, { until: number; read: Promise<Preview> }>()
-  return async (href: string, { machine, thread }: LinkProps['where']) => {
-    if (thread?.without?.includes(about.name)) return null
-    const url = href.startsWith(`${MENTION}:`) ? prOfMention(decodeURIComponent(href.slice(MENTION.length + 1)))?.url : href
-    if (!url) return null
-    const ticket = ticketUrl(url)
+  function read(machine: string, url: string) {
+    const key = JSON.stringify([machine, url.toLowerCase()])
+    const cached = recent.get(key)
+    if (cached && cached.until > Date.now()) return cached.read
+    const entry = { until: Infinity, read: call<Preview>(machine, PREVIEW, { url }) }
+    recent.set(key, entry)
+    if (recent.size > 64) recent.delete(recent.keys().next().value!)
+    entry.read.then(() => { entry.until = Date.now() + 60_000 }, () => {
+      if (recent.get(key) === entry) recent.delete(key)
+    })
+    return entry.read
+  }
+  return async (href: string, where: LinkProps['where']) => {
+    const mention = href.startsWith(`${MENTION}:`)
+    const url = mention ? prOfMention(decodeURIComponent(href.slice(MENTION.length + 1)))?.url : href
+    const ticket = url && ticketUrl(url)
     if (!ticket) return null
+
+    const { machine } = where
+    const thread = currentThread(where)
+    if (thread?.without?.includes(about.name)) return null
     const facts = thread && factsOf<GithubFacts>(thread, about)
-    const issue = facts?.activity?.find(a => sameRef(a.url, ticket.url))?.item
+    const issue = ticket.issue ? facts?.activity?.find(a => sameRef(a.url, ticket.url))?.item : undefined
     if (issue?.kind === 'issue') return <TicketCard label={ticket.label} title={issue.title} state={issue.state} summary={issue.subtitle ?? ''} />
-    const pr = facts?.prs.find(p => sameRef(p.url, ticket.url))
-    if (pr?.title && pr.state) return <TicketCard label={ticket.label} title={pr.title} state={pr.state} summary={prProgress(pr)} />
-    if (!machine || thread?.copy) return null
-    const key = JSON.stringify([machine, ticket.url.toLowerCase()])
-    let cached = recent.get(key)
-    if (!cached || cached.until <= Date.now()) {
-      cached = { until: Date.now() + 60_000, read: call<Preview>(machine, PREVIEW, { url: ticket.url }) }
-      recent.set(key, cached)
-      if (recent.size > 64) recent.delete(recent.keys().next().value!)
+    const matches = ticket.issue ? [] : whereIs(api.window.threads, parsePr(ticket.url)?.key)
+    const known = !ticket.issue ? facts?.prs.find(p => sameRef(p.url, ticket.url)) : undefined
+    const pr = known?.title && known.state ? known : matches.find(w => w.pr.title && w.pr.state)?.pr
+    const details = !ticket.issue && !mention ? <>
+      {matches.length > 0 && <div>{related(matches)}</div>}
+      <div>{shortcut()}</div>
+    </> : null
+    if (pr?.title && pr.state) return <TicketCard label={ticket.label} title={pr.title} state={pr.state} summary={prProgress(pr)}>{details}</TicketCard>
+    if (!machine || thread?.copy || !has(api.window.machines.find(m => m.id === machine), 'ext:github@^1.7')) {
+      return details && <div className="github-preview">{details}</div>
     }
-    return <TicketCard label={ticket.label} {...await cached.read} />
+    return <TicketCard label={ticket.label} {...await read(machine, ticket.url)}>{details}</TicketCard>
   }
 }
 
-function TicketCard({ label, title, state, summary }: Preview & { label: string }) {
+const related = (matches: ReturnType<typeof whereIs>) => `On ${matches.map(w => `“${w.thread.title}”`).join(', ')}`
+const shortcut = () => `${keyLabel('mod+click')} to open in pane`
+
+function TicketCard({ label, title, state, summary, children }: Preview & { label: string; children?: React.ReactNode }) {
   return <div className="github-preview">
     <div>{label} · {state}</div>
     <strong>{title}</strong>
     {summary && <div>{summary}</div>}
+    {children}
   </div>
 }
 
@@ -410,9 +437,9 @@ function IssueLink({ href, children, title, where, attributes, open, withPreview
 /** Keep the native tooltip on Enterprise and other links with no preview. */
 function PrLink({ href, children, title, attributes, open, withPreview }: LinkProps) {
   const ref = parsePr(href)
-  const where = useWhereIs(ref?.key)
+  const where = whereIs(useAllThreads(), ref?.key)
   const pr = where[0]?.pr
-  const said = [title, pr && spell(pr), where.length ? `On ${where.map((w) => `“${w.thread.title}”`).join(', ')}` : undefined, `${keyLabel('mod+click')} to open in pane`].filter(Boolean).join('\n')
+  const said = [title, pr && spell(pr), where.length ? related(where) : undefined, shortcut()].filter(Boolean).join('\n')
   const link = (
     <a {...attributes} href={href} title={said} target="_blank" rel="noreferrer" className={['github-link', attributes?.className].filter(Boolean).join(' ')}
       onClick={(e) => { if (e.metaKey || e.ctrlKey) { e.preventDefault(); void open(true) } }}>
@@ -454,7 +481,7 @@ async function mentionable({ machine, cwd, thread }: ComposerWhere): Promise<Men
 /** A sent `@pr:` mention: a link to the pull request's pane, with its state where a thread here has it. */
 function PrMentionLink({ href, children, attributes, open, withPreview }: LinkProps) {
   const ref = prOfMention(decodeURIComponent(href.slice(MENTION.length + 1)))
-  const where = useWhereIs(ref?.key)
+  const where = whereIs(useAllThreads(), ref?.key)
   const pr = where[0]?.pr
   const link = (
     <a {...attributes} href={ref?.url ?? href} title={[ref && `${ref.owner}/${ref.repo}#${ref.number}`, pr && spell(pr)].filter(Boolean).join('\n')}
