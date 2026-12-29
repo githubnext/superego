@@ -1325,6 +1325,26 @@ function useShowBoard(machine: MachineEntry, thread: ThreadInfo) {
   return { show, failed }
 }
 
+function WorkingLanes({ machine, thread }: SlotProps['composer.above']) {
+  const { local, seen } = useBoardThreads(machine, thread)
+  const board = useBoard(machine, thread)
+  const { show, failed } = useShowBoard(machine, thread)
+  const remote = new Set(seen.filter(({ on, info }) =>
+    on.state === 'connected' && board?.unreachable?.[on.machine!.id] === undefined && working(info)
+  ).map(({ key }) => key))
+  const count = local.filter(working).length + remote.size
+  if (!count) return null
+  return (
+    <>
+      <button type="button" className="lead-working" title="Open board" onClick={show}>
+        <TreeStructureIcon size={14} aria-hidden />
+        {count} {count === 1 ? 'lane' : 'lanes'} working
+      </button>
+      {failed && <span className="lead-ask__failed superego-selectable">{failed}</span>}
+    </>
+  )
+}
+
 /** "the board", a link that opens it. */
 function BoardLink({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }) {
   const { show, failed } = useShowBoard(machine, thread)
@@ -1533,6 +1553,7 @@ export function leadBoard(options: BoardOptions = {}) {
       superego.slot('details.section', BoardDetails)
       // Its open questions at the end of its thread (beside the conversation): the same ones the board draws.
       superego.asks(useLeadAsks)
+      superego.slot('composer.above', WorkingLanes)
       // Land, in a lane's own thread: above its composer, while it's done with work to land.
       superego.slot('composer.above', LandOffer, { children: true })
       superego.entry(RECEIPT, BoardReceipt)
@@ -1868,6 +1889,12 @@ export function leadBoard(options: BoardOptions = {}) {
         }
       `
       superego.style(css + `
+        .lead-working {
+          display: flex; align-items: center; gap: 5px; padding: 4px 8px; border-radius: var(--superego-radius);
+          appearance: none; border: 0; background: transparent; cursor: pointer;
+          font: inherit; font-size: var(--superego-text-sm); color: var(--superego-muted);
+        }
+        .lead-working:hover { color: var(--superego-text); background: var(--superego-hover); }
         /* A board question in the lead's thread: its line about the board, and its row opened. */
         .lead-ask__also { color: var(--superego-muted); font-size: var(--superego-text-sm); }
         .lead-ask__board { color: var(--superego-link); text-decoration: none; cursor: pointer; }

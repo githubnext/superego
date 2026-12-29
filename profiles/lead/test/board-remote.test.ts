@@ -118,6 +118,7 @@ it("keeps a lane there drawn while its machine is away, muted, saying since when
   await t.box!.until(async () => (await boxLanes())[0]?.status.state === 'working', 'the lane working')
   await board(lead)
   await t.window!.until(() => Boolean(row('Build')?.querySelector('.lead-board__doing')), 'its row, working', 10_000)
+  expect($('.lead-working')?.textContent).toBe('1 lane working')
   expect(row('Build')!.classList.contains('is-away')).toBe(false)
 
   await t.box!.restart({
@@ -135,6 +136,7 @@ it("keeps a lane there drawn while its machine is away, muted, saying since when
       await t.window!.until(() => row('Build')!.textContent!.includes(`box · unreachable since ${since}`), 'since when', 10_000)
       expect(row('Build')!.querySelector('.lead-board__machine')?.textContent).toBe('bo')
       expect(row('Build')!.querySelector('.lead-board__doing')).toBeNull()
+      expect($('.lead-working')).toBeNull()
     },
   })
   // Back: drawn as it stands there again.
