@@ -19,14 +19,14 @@ import {
   useDispatch, useMachines, useNarrow, useSelection, type ComposerWhere, type LinkProps, type MachineEntry, type MentionItem, type SettingsComponentProps, type SlotProps, type Store, type ThreadInfo, type UiApi,
   type WindowContext,
 } from '@superegotools/app/ui'
-import { ArchiveIcon, ArrowClockwiseIcon, ArrowSquareOutIcon, BellIcon, Button, CopyIcon, GitDiffIcon, GitMergeIcon, GitPullRequestIcon, GlobeIcon, LinkBreakIcon, Switch, Tooltip } from '@superegotools/ui'
+import { ArchiveIcon, ArrowClockwiseIcon, ArrowSquareOutIcon, BellIcon, Button, CopyIcon, GitDiffIcon, GitMergeIcon, GitPullRequestIcon, GlobeIcon, LinkBreakIcon, SquareSplitHorizontalIcon, Switch, Tooltip } from '@superegotools/ui'
 import { CheckGlyph, CommentGlyph, PrGlyph, PrMark, Road } from './glyphs.tsx'
-import { ACTIVITY, ACTIVITY_NOTICE } from './activity.ts'
+import { ACTIVITY, ACTIVITY_NOTICE, PREVIEW, type Preview } from './activity.ts'
 import { ActivityNotice, ActivityPane, ActivityRows, follows, sameRef, supported } from './activity-pane.tsx'
 import { PullRequestPane } from './pane.tsx'
 import { keepTabs, showTab, type Tab } from './tabs.ts'
 import {
-  about, ARCHIVE_LABEL, archivesWith, ATTACH, DETACH, homePrs, howWord, lead, mergeAsk, MENTION, mentionIdOf, NOTICE, OPEN_ASK, OPEN_PRS, PANE, parsePr, prOfMention, problemText, REFRESH, road, SECTION, spell, UNWATCH, WATCH, watchWord, word,
+  about, ARCHIVE_LABEL, archivesWith, ATTACH, DETACH, homePrs, howWord, lead, mergeAsk, MENTION, mentionIdOf, NOTICE, OPEN_ASK, OPEN_PRS, PANE, parsePr, prOfMention, prProgress, problemText, REFRESH, road, SECTION, spell, UNWATCH, WATCH, watchWord, word,
   type GhStatus, type GithubFacts, type NoticeData, type OpenPrs, type PrFact, type PrSummary, type Watch,
 } from './shared.ts'
 import './styles.css'
@@ -122,11 +122,21 @@ export default defineUiExtension({
       title: (pane) => { const ref = parsePr(String((pane.params as { url?: string } | undefined)?.url ?? '')); return ref ? `#${ref.number}` : 'Pull request' },
       icon: GitPullRequestIcon, component: PullRequestPane,
     })
+    const preview = ticketPreviews()
+    superego.link({
+      match: (href, kind) => kind === 'link' && !!ticketUrl(href)?.issue,
+      render: IssueLink, preview,
+      open(href, { beside, openUrl }) {
+        if (beside && openUrl) openUrl(href)
+        else onGitHub(href)
+      },
+      target: href => href.replace(/^https:\/\//i, '').replace(/\/$/, ''),
+    })
     // `@pr:` offers the thread's pull requests, then its repository's open ones; sent, one's a `pr:` link to the pane.
     superego.composer.mention({ kind: MENTION, title: 'Pull requests', icon: GitPullRequestIcon, list: mentionable })
     superego.link({
       match: `${MENTION}:`,
-      render: PrMentionLink,
+      render: PrMentionLink, preview,
       open(href, { machine, thread }) {
         const ref = prOfMention(decodeURIComponent(href.slice(MENTION.length + 1)))
         if (!ref) return 'Not a pull request'
@@ -150,7 +160,7 @@ export default defineUiExtension({
     superego.entry(NOTICE, PrNotice)
     superego.link({
       match: (href, kind) => kind === 'link' && Boolean(parsePr(href)),
-      render: PrLink,
+      render: PrLink, preview,
       open(href, { beside, machine, thread }) {
         const ref = parsePr(href)!
         if (beside && machine && thread && !thread.without?.includes(about.name)) return run('pane.open', { thread: thread.id, kind: PANE, params: { url: ref.url } }, machine).then(() => undefined, (error: Error) => error.message)
@@ -344,18 +354,72 @@ function useWhereIs(key: string | undefined) {
   return found
 }
 
-/** A pull request's URL in a message: its state's glyph before it, the threads that have it on hover. */
-function PrLink({ href, children, title, attributes, open }: LinkProps) {
+// Unlike PR navigation (also Enterprise), don't claim arbitrary sites' /issues paths.
+function ticketUrl(href: string) {
+  const match = /^https:\/\/github\.com\/([\w-]+)\/([\w.-]+)\/(pull|issues)\/([1-9]\d*)(?=[/?#]|$)/i.exec(href)
+  if (!match || /^\.{1,2}$/.test(match[2]!) || !Number.isSafeInteger(Number(match[4]))) return
+  const [, owner, repo, kind, number] = match
+  return { url: `https://github.com/${owner}/${repo}/${kind!.toLowerCase()}/${number}`, label: `${owner}/${repo}#${number}`, issue: kind!.toLowerCase() === 'issues' }
+}
+
+function ticketPreviews() {
+  // Share in-flight reads and recent results across mentions, fragments and /files links on this machine.
+  const recent = new Map<string, { until: number; read: Promise<Preview> }>()
+  return async (href: string, { machine, thread }: LinkProps['where']) => {
+    if (thread?.without?.includes(about.name)) return null
+    const url = href.startsWith(`${MENTION}:`) ? prOfMention(decodeURIComponent(href.slice(MENTION.length + 1)))?.url : href
+    if (!url) return null
+    const ticket = ticketUrl(url)
+    if (!ticket) return null
+    const facts = thread && factsOf<GithubFacts>(thread, about)
+    const issue = facts?.activity?.find(a => sameRef(a.url, ticket.url))?.item
+    if (issue?.kind === 'issue') return <TicketCard label={ticket.label} title={issue.title} state={issue.state} summary={issue.subtitle ?? ''} />
+    const pr = facts?.prs.find(p => sameRef(p.url, ticket.url))
+    if (pr?.title && pr.state) return <TicketCard label={ticket.label} title={pr.title} state={pr.state} summary={prProgress(pr)} />
+    if (!machine || thread?.copy) return null
+    const key = JSON.stringify([machine, ticket.url.toLowerCase()])
+    let cached = recent.get(key)
+    if (!cached || cached.until <= Date.now()) {
+      cached = { until: Date.now() + 60_000, read: call<Preview>(machine, PREVIEW, { url: ticket.url }) }
+      recent.set(key, cached)
+      if (recent.size > 64) recent.delete(recent.keys().next().value!)
+    }
+    return <TicketCard label={ticket.label} {...await cached.read} />
+  }
+}
+
+function TicketCard({ label, title, state, summary }: Preview & { label: string }) {
+  return <div className="github-preview">
+    <div>{label} · {state}</div>
+    <strong>{title}</strong>
+    {summary && <div>{summary}</div>}
+  </div>
+}
+
+// Keep the web link's pane button a separate control, outside the hover trigger.
+function IssueLink({ href, children, title, where, attributes, open, withPreview }: LinkProps) {
+  const link = <a {...attributes} href={href} title={title} target="_blank" rel="noreferrer"
+    onClick={e => { if (where.openUrl && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void open(true) } }}>{children}</a>
+  return <>{withPreview ? withPreview(link) : link}
+    {where.openUrl && <button type="button" className="md__pane-link" aria-label="Open in a pane" title="Open in a pane" onClick={() => where.openUrl!(href)}>
+      <SquareSplitHorizontalIcon aria-hidden />
+    </button>}
+  </>
+}
+
+/** Keep the native tooltip on Enterprise and other links with no preview. */
+function PrLink({ href, children, title, attributes, open, withPreview }: LinkProps) {
   const ref = parsePr(href)
   const where = useWhereIs(ref?.key)
   const pr = where[0]?.pr
   const said = [title, pr && spell(pr), where.length ? `On ${where.map((w) => `“${w.thread.title}”`).join(', ')}` : undefined, `${keyLabel('mod+click')} to open in pane`].filter(Boolean).join('\n')
-  return (
+  const link = (
     <a {...attributes} href={href} title={said} target="_blank" rel="noreferrer" className={['github-link', attributes?.className].filter(Boolean).join(' ')}
       onClick={(e) => { if (e.metaKey || e.ctrlKey) { e.preventDefault(); void open(true) } }}>
       {pr && <PrGlyph state={pr.state} size={12} />}{children}
     </a>
   )
+  return withPreview && ticketUrl(href) ? withPreview(link) : link
 }
 
 // ── `@pr:` mentions ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -388,17 +452,18 @@ async function mentionable({ machine, cwd, thread }: ComposerWhere): Promise<Men
 }
 
 /** A sent `@pr:` mention: a link to the pull request's pane, with its state where a thread here has it. */
-function PrMentionLink({ href, children, attributes, open }: LinkProps) {
+function PrMentionLink({ href, children, attributes, open, withPreview }: LinkProps) {
   const ref = prOfMention(decodeURIComponent(href.slice(MENTION.length + 1)))
   const where = useWhereIs(ref?.key)
   const pr = where[0]?.pr
-  return (
+  const link = (
     <a {...attributes} href={ref?.url ?? href} title={[ref && `${ref.owner}/${ref.repo}#${ref.number}`, pr && spell(pr)].filter(Boolean).join('\n')}
       className={['github-link', attributes?.className].filter(Boolean).join(' ')}
       onClick={(e) => { e.preventDefault(); void open(false).then((failed) => { if (failed) console.error(`github: opening ${href} failed: ${failed}`) }) }}>
       {pr && <PrGlyph state={pr.state} size={12} />}{children}
     </a>
   )
+  return withPreview && ref && ticketUrl(ref.url) ? withPreview(link) : link
 }
 
 // ── Asking ───────────────────────────────────────────────────────────────────────────────────────────────────────

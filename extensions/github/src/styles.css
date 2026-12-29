@@ -241,3 +241,7 @@
 .gha-track::before { content: ''; position: absolute; inset: 15px auto 15px 13px; width: 1px; background: var(--superego-line); z-index: -1; }
 .gha-track .gha-row > svg:first-child { background: var(--superego-bg); box-shadow: 0 0 0 3px var(--superego-bg); }
 .gha-log { margin: 6px 0; border-radius: var(--superego-radius); padding: 10px; background: var(--superego-surface); font: var(--superego-text-sm)/1.6 var(--superego-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.github-preview { display: grid; gap: 3px; overflow-wrap: anywhere; color: var(--superego-muted); }
+.github-preview > * { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.github-preview > strong { color: var(--superego-text); -webkit-line-clamp: 2; }

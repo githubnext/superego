@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Hover or focus a GitHub issue, pull request link or `@pr:` mention to preview it.
 - Extensions can preview Markdown links on hover or keyboard focus (extension API 5.105).
 - Agents can link directly to Canvas frames. Hover or focus a link to preview the frame, or follow it to zoom in on the canvas.
 - On iPhone and iPad, open Commands from the Projects menu (···) or press ⌘K on a keyboard.

@@ -14,3 +14,6 @@ export type Detail = {item:Item; body?:string; labels?:string[]; assignees?:stri
 export type Follow = {url:string; item:Item; events:string[]; wake:boolean; error?:string; checkedAt:number}
 // GithubFacts.activity?: Follow[]; version 1.6.0
 export const choices = {issue:{comments:'New comment',state:'Closed or reopened'},run:{finished:'Run finishes'},deployment:{status:'Deployment status changes'},pr:{failure:'A run or deployment fails',ci:'Main CI finishes',deployment:'Deployment status changes'}}
+
+export const PREVIEW = 'github.preview'
+export type Preview = { title: string; state: string; summary: string }

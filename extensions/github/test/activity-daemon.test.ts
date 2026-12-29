@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { NOTE_ENTRY, type ThreadInfo } from '@superegotools/protocol'
 import { callTool, say, testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
-import { FOLLOW, INSPECT, type Detail, type Item } from '../src/activity.ts'
+import { FOLLOW, INSPECT, PREVIEW, type Detail, type Item } from '../src/activity.ts'
 import * as reads from '../src/activity-gh.ts'
 import { advance, deliveryWindow } from '../src/activity-watch.ts'
 import { githubExtension } from '../src/daemon.ts'
@@ -82,6 +82,7 @@ it('refuses unknown hosts and shares the rate hold with PRs', async () => {
   const gh = await fakeGh(dir, { ...world('OPEN'), rateLimitedUntil: Math.ceil(Date.now() / 1000) + 30 })
   daemon = await testDaemon({ extensions: [githubExtension({ env: gh.env, intervals })] })
   const thread = await daemon.thread()
+  await expect(daemon.call(PREVIEW, { url: 'https://github.com.example.org/a/b/pull/1' })).rejects.toThrow(/signed in/)
   await expect(daemon.call(INSPECT, { url: 'https://example.org/a/b/issues/1' })).rejects.toThrow(/signed in/)
   await daemon.dispatch(ATTACH, { thread: thread.id, url: pr.url })
   await daemon.until(async () => (await facts(thread))?.prs[0]?.error?.kind === 'rate-limited', 'held')

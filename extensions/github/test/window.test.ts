@@ -137,3 +137,28 @@ it("puts the pane's pull request in the composer from its header's @, and names 
   expect((await daemon.call<OpenPrs>(OPEN_PRS, { cwd: dir })).prs.map((p) => p.number)).toEqual([9, 7])
   expect((await gh.calls()).filter((c) => c.args[0] === 'pr' && c.args[1] === 'list' && !c.args.includes('--head'))).toHaveLength(1)
 })
+
+it('previews an issue, PR and mention only on focus, sharing the PR read', { timeout: 30_000 }, async () => {
+  const gh = await fakeGh(dir, world())
+  const issue = 'https://github.com/acme/app/issues/42'
+  const text = `Fixed [issue #42](${issue}#issuecomment-3) in [PR #7](${URL}/files) ([#7](pr:acme%2Fapp%237)).`
+  daemon = await testDaemon({ model: [say(text)], extensions: [githubExtension({ env: gh.env })] })
+  const thread = await daemon.thread('What changed?')
+  ui = await mountUi({ window: true, extensions: [github], machines: [daemon], select: { thread: thread.id } })
+  await ui.until(() => $$('.msg__text a').length === 3, 'links')
+  const links = $$('.msg__text a')
+  const reads = async () => (await gh.calls()).filter(c => c.args.at(-1)?.includes('card: '))
+  expect(await reads()).toHaveLength(0)
+  expect(links.map(a => a.getAttribute('href'))).toEqual([`${issue}#issuecomment-3`, `${URL}/files`, URL])
+  for (const [index, link] of links.entries()) {
+    link.focus()
+    await ui.until(() => Boolean($('.github-preview')), 'preview')
+    const card = $('.github-preview')!
+    expect(card.textContent).toContain(index ? 'draft' : 'closed')
+    expect(card.textContent).toContain(index ? 'Restore the selected row' : 'Keep the selection')
+    expect(card.textContent).toContain(index ? 'separately' : 'first row')
+    link.blur()
+    await ui.until(() => !$('.github-preview'), 'dismissed')
+  }
+  expect(await reads()).toHaveLength(2)
+})

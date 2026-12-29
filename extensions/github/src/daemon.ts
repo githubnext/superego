@@ -17,7 +17,7 @@ import { defineExtension, defineTool, section } from '@earendil-works/pi-durable
 import { arr, union, bool, int, lit, obj, opt, str } from '@earendil-works/pi-schema'
 import { defineAction, defineDaemonExtension, intentGrouper } from '@superegotools/daemon'
 import { RpcError, type IntentsAnswer, type NoticeAction, type ThreadInfo } from '@superegotools/protocol'
-import { ACTIVITY, ACTIVITY_NOTICE, BROWSE, choices, FOLLOW, INSPECT, LOG, type Detail } from './activity.ts'
+import { ACTIVITY, ACTIVITY_NOTICE, BROWSE, choices, FOLLOW, INSPECT, LOG, PREVIEW, type Detail } from './activity.ts'
 import * as activity from './activity-gh.ts'
 import { advance, deliveryWindow, publicFollow, type News, type Tracked } from './activity-watch.ts'
 import { digest, promptLine } from './digest.ts'
@@ -798,6 +798,7 @@ export function githubExtension(options: GithubOptions = {}) {
       superego.method(BROWSE, ({ cwd, kind }) => reads.browse(activityGh, cwd.replace(/^~(?=$|\/)/, homedir()), kind, signal), {
         params: obj({ cwd: str(), kind: union([lit('issue'), lit('pr'), lit('run'), lit('deployment')]) }),
       })
+      superego.method(PREVIEW, ({ url }) => once(`preview ${url}`, () => activity.preview(activityGh, url, signal)), { params: obj({ url: str() }) })
       superego.method(INSPECT, ({ url }) => inspect(url), { params: obj({ url: str() }) })
       superego.method(LOG, ({ url, job, attempt }) => reads.log(activityGh, url, job, attempt, signal), {
         params: obj({ url: str(), job: int({ minimum: 1 }), attempt: int({ minimum: 1 }) }),

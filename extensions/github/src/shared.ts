@@ -9,7 +9,7 @@ import type { Tracked } from './activity-watch.ts'
 export const PANE = 'pull-request'
 
 export const about = {
-  name: 'github', version: '1.6.1', api: '^5.101', title: 'GitHub', group: 'beside',
+  name: 'github', version: '1.7.0', api: '^5.105', title: 'GitHub', group: 'beside',
   description: "Follow pull requests, issues, runs and deployments on a thread. Uses this machine's gh.",
   panes: { [ACTIVITY]: 'GitHub issues, workflow runs, deployments and pull request delivery. Params: { url?, job? }', [PANE]: 'a GitHub pull request: state, description, checks, reviews, conversation, unresolved review comments, and changed files with diffs. Params: { url }' },
 } satisfies ExtensionAbout
@@ -384,7 +384,11 @@ export function word(pr: PrSummary): string {
 
 /** It spelled out, in a line: "PR #123 open, checks failing, changes requested, 3 unresolved comments". */
 export function spell(pr: PrSummary): string {
-  const bits = [`PR #${pr.number} ${stateWord(pr)}`]
+  return [`PR #${pr.number} ${stateWord(pr)}`, prProgress(pr)].filter(Boolean).join(', ')
+}
+
+export function prProgress(pr: PrSummary): string {
+  const bits: string[] = []
   if (pr.state === 'open' || pr.state === 'draft') {
     if (pr.checks !== 'none') bits.push(`checks ${pr.checks === 'failing' ? `failing (${pr.failing})` : pr.checks}`)
     if (pr.review === 'changes') bits.push('changes requested')

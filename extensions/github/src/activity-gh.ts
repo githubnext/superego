@@ -2,7 +2,7 @@
 // A failed primary read throws; missing parts of a detail travel with it as a warning.
 import { stripVTControlCharacters } from 'node:util'
 import { isAbsolute } from 'node:path'
-import type { Detail, Item, Kind, Listing, Step } from './activity.ts'
+import type { Detail, Item, Kind, Listing, Preview, Step } from './activity.ts'
 import { GhError, problemOf, splitResponse, type Gh } from './gh.ts'
 
 type Row = Record<string, any>
@@ -255,4 +255,18 @@ export async function log(gh: Gh, url: string, job: number, attempt: number, sig
   if (row.id !== job || row.run_id !== ref.id || row.run_attempt !== attempt) throw new Error('Job does not match the run and attempt')
   const text: string = await rest(`${path}/logs`, true)
   return { text: text.length > 100_000 ? `… earlier lines omitted …\n${text.slice(-99_950)}` : text }
+}
+
+/** One read for a hover card, without fetching comments, checks or delivery. */
+export async function preview(gh: Gh, url: string, signal: AbortSignal): Promise<Preview> {
+  const ref = reference(url)
+  if (ref.kind !== 'pr' && ref.kind !== 'issue') throw new Error('Expected a pull request or issue')
+  const field = ref.kind === 'pr' ? 'pullRequest' : 'issue'
+  const { card } = await reads(gh, ref, signal).graph(`card: ${field}(number: ${ref.id}) { title state bodyText ${ref.kind === 'pr' ? 'isDraft' : ''} }`)
+  if (!card?.title) throw new Error('GitHub preview unavailable')
+  return {
+    title: card.title.slice(0, 200),
+    state: card.isDraft && card.state === 'OPEN' ? 'draft' : card.state.toLowerCase(),
+    summary: card.bodyText.replace(/\s+/g, ' ').trim().slice(0, 240),
+  }
 }

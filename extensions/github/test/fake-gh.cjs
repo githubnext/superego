@@ -57,6 +57,13 @@ function made({ count, lines }) {
   })
 }
 const patchOf = (f) => f.patch !== undefined ? f.patch : f.made ? `@@ -0,0 +1,${f.made} @@\n` + Array.from({ length: f.made }, (_, j) => `+export const value${j} = ${j} // ${f.path}`).join('\n') : undefined
+if (args[4] === 'graphql' && args.at(-1).includes('card: ')) {
+  const card = args.at(-1).includes('card: issue(number: 42)')
+    ? { title: 'Keep the selection when switching tabs', state: 'CLOSED', bodyText: 'Returning to a tab resets the selection to the first row.' }
+    : { title: 'Restore the selected row', state: 'OPEN', isDraft: true, bodyText: 'Remember the selection separately for each tab.' }
+  out('HTTP/2 200 OK\r\n\r\n' + JSON.stringify({ data: { repository: { card } } }))
+  process.exit(0)
+}
 if (args[0] === 'api' && args[1] === 'graphql' && args.some((a) => a.includes('files(first:'))) {
   if (world.failing) fail(world.failing)
   if (world.filesFailing) fail(world.filesFailing)
