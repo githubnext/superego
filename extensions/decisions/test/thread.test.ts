@@ -54,8 +54,8 @@ it('draws one between the tasks it was made in, as it stands now, and in the thr
   expect($('.transcript .notice .decision__aside')!.textContent).toBe('now D2')
 }, 30_000)
 
-it('goes to the thread it was made in when a link to it is followed, and says one made here', async () => {
-  daemon = await testDaemon({ extensions: [decisions], model: [callTool('decide', BOT), say('Done.')] })
+it('goes to the thread it was made in when a link to it is followed, and keeps a local decision previewable after a click', async () => {
+  daemon = await testDaemon({ extensions: [decisions], model: [callTool('decide', BOT), say('See [D1](decision:D1).')] })
   const cwd = join(daemon.dataDir, 'shop')
   mkdirSync(cwd)
   await daemon.dispatch('project.create', { path: cwd })
@@ -66,7 +66,18 @@ it('goes to the thread it was made in when a link to it is followed, and says on
   const follow = (from: ThreadInfo) => w!.linkHandler('decision:D1', 'link', { thread: from })!.open('decision:D1', { machine: 'local', thread: from, beside: false, kind: 'link' } as never)
   expect(await follow(lead)).toBeUndefined()
   await w.until(() => $('.app__titlebar .thread__title')?.textContent === 'GitHub', 'the lane shown')
-  expect(await follow(lane)).toBe(`D1: ${BOT.choice}`)
+  const selector = '.transcript a[href="decision:D1"]'
+  await w.until(() => !!$(selector), 'the decision link')
+  const link = $(selector)!
+  link.focus()
+  link.click()
+  await w.until(() => !!$('[role=dialog]')?.textContent?.includes(BOT.choice), 'decision shown')
+  $('[role=dialog] [aria-label=Close]')!.click()
+  await w.until(() => !$('[role=dialog]'), 'closed')
+  expect($(selector)).toBe(link)
+  link.blur()
+  link.focus()
+  await w.until(() => !!$('[role=tooltip]')?.textContent?.includes(BOT.why), 'preview on refocus')
   expect($('.decisions-pane')).toBeNull()
 }, 20_000)
 

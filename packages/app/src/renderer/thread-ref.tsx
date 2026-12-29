@@ -1,10 +1,11 @@
 // A thread named somewhere else: in a message ([title](thread:<id>)), a tool call, the title bar. It reads as the
 // thread's title, kept current (archived or hidden too: the Superego agent's, as its threads' parent), and opens it: a click shows it, ⌘-click opens it in a pane beside the thread shown;
 // or as `open` says, given one (a link handler's, to open it beside the thread the link is in).
-import { useEffect, useState, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, type MouseEvent, type ReactNode } from 'react'
 import { threadPaneParams, type ThreadInfo } from '@superegotools/protocol'
 import { StatusGlyph } from '@superegotools/ui'
 import type { LinkProps } from './extension-api.ts'
+import { createStore, type Store } from './local-state.ts'
 import { ThreadCard } from './sidebar/card.tsx'
 import { MachineWhere } from './machine-mark.tsx'
 import { keyLabel } from './keys.ts'
@@ -15,36 +16,50 @@ import { useHidden, useMachines, useSelection, useThreads } from './state.tsx'
  * A machine's archived threads, asked once for each set of threads it has in use (archiving or unarchiving one changes
  * that set; a status or title changing doesn't): every reference to a thread not in use shares the answer.
  */
-const archivedBy = new Map<string, { ids: string; asked: Promise<ThreadInfo[]> }>()
-function useArchived(machine: string, id: string, inUse: ThreadInfo[] | undefined, listed: boolean) {
-  const [thread, setThread] = useState<ThreadInfo>()
-  const ids = inUse?.map((t) => t.id).sort().join(' ')
-  useEffect(() => {
-    if (listed || ids === undefined) return setThread(undefined)
-    let known = archivedBy.get(machine)
-    if (known?.ids !== ids) {
-      archivedBy.set(machine, known = { ids, asked: (window.superego.call(machine, 'thread.list', { archived: true }) as Promise<ThreadInfo[]>).catch(() => []) })
-    }
-    let alive = true
-    void known.asked.then((all) => { if (alive) setThread(all.find((t) => t.id === id)) })
-    return () => { alive = false }
-  }, [machine, id, ids, listed])
-  return thread
+type Archive = { ids: string; threads?: ThreadInfo[]; error?: string }
+const archivedBy = new Map<string, Store<Archive | undefined>>()
+function archiveOf(machine: string) {
+  let store = archivedBy.get(machine)
+  if (!store) {
+    store = createStore<Archive | undefined>(`archive:${machine}`, undefined)
+    archivedBy.set(machine, store)
+  }
+  return store
 }
 
 function useReferencedThread(machine: string, id: string) {
   const inUse = useThreads(machine)
   const hidden = useHidden(machine)
   const listed = inUse?.find((t) => t.id === id) ?? hidden?.find((t) => t.id === id)
-  // One archived since it was named still reads as itself.
-  const archived = useArchived(machine, id, inUse, Boolean(listed))
-  return listed ?? archived
+  const ids = listed ? undefined : inUse?.map((t) => t.id).sort().join(' ')
+  const store = archiveOf(machine)
+  const archive = store.use()
+  useEffect(() => {
+    if (ids === undefined) return
+    // Retry on a new reference (including a reopened card), not on the error update itself.
+    const known = store.get()
+    if (known?.ids === ids && !known.error) return
+    const request = { ids }
+    store.set(request)
+    void window.superego.call(machine, 'thread.list', { archived: true }).then((threads) => {
+      if (store.get() === request) store.set({ ids, threads: threads as ThreadInfo[] })
+    }, (error) => {
+      console.error('Archived threads:', machine, error)
+      if (store.get() === request) store.set({ ids, error: `Couldn’t load archived threads: ${error instanceof Error ? error.message : String(error)}` })
+    })
+  }, [machine, id, ids, store])
+  if (listed) return { thread: listed }
+  if (!archive || archive.ids !== ids) return {}
+  const thread = archive.threads?.find((t) => t.id === id)
+  return { thread, error: archive.error, missing: !!archive.threads && !thread }
 }
 
 export function ThreadRefCard({ machine, id }: { machine: string; id: string }) {
   const entry = useMachines().find((m) => m.id === machine)
-  const thread = useReferencedThread(machine, id)
-  return entry && thread ? <ThreadCard machine={entry} thread={thread} /> : null
+  const { thread, error, missing } = useReferencedThread(machine, id)
+  if (error) return <span role="alert">{error}</span>
+  if (entry && thread) return <ThreadCard machine={entry} thread={thread} />
+  return !entry || missing ? `Thread ${id} not found` : 'Loading…'
 }
 
 /**
@@ -57,7 +72,7 @@ export function ThreadRef({ machine, id, children, className = '', open: follow,
   const dispatch = useRegistry().router.dispatch
   const { selection } = useSelection()
   const machines = useMachines()
-  const thread = useReferencedThread(machine, id)
+  const { thread, error } = useReferencedThread(machine, id)
   const open = (event: MouseEvent) => {
     event.preventDefault()
     event.stopPropagation()
@@ -75,7 +90,7 @@ export function ThreadRef({ machine, id, children, className = '', open: follow,
       <span className="thread-ref__title">{thread?.title ?? children ?? `Thread ${id}`}</span>
     </a>
   )
-  return withPreview ? withPreview(link) : link
+  return <>{withPreview ? withPreview(link) : link}{error && <span role="alert"> {error}</span>}</>
 }
 
 /**

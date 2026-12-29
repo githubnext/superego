@@ -3,7 +3,7 @@
 // project's standing decisions, new ones marked, those cleared off that board folded away (Decisions (2)), and those that
 // no longer stand. Asks before every standing one is cleared, and draws what points at one in a message as a chip.
 import { useEffect, useState } from 'react'
-import { call, CaretRightIcon, Chip, ConfirmDialog, defineAction, defineUiExtension, has, type EntryProps, type SlotProps, type Store, type ToolCallProps, useDispatch } from '@superegotools/app/ui'
+import { call, CaretRightIcon, Chip, ConfirmDialog, Dialog, defineAction, defineUiExtension, has, type EntryProps, type SlotProps, type Store, type ToolCallProps, useDispatch } from '@superegotools/app/ui'
 import { obj, str } from '@earendil-works/pi-schema'
 import { decisionName, type Decision } from '@superegotools/protocol'
 import { DecisionRow, Mark, Rows, useDecisions } from './row.tsx'
@@ -101,6 +101,15 @@ function ConfirmClear({ asked }: { asked: Store<Clearing | null> }) {
 const reference = (href: string) => decodeURIComponent(href.slice(MENTION.length + 1))
 const records = (machine: string, thread: string) => call<Decision[]>(machine, 'decisions.all', { thread })
 
+function preview(d: Decision, all: Decision[]) {
+  const detail = aside(d, all)
+  return <div className="decision-preview">
+    <strong>{d.choice}</strong>
+    {detail && <div>{detail}</div>}
+    {d.why && <div>{d.why}</div>}
+  </div>
+}
+
 type Pointed = { name: string; choice: string }
 const FIRST_LINE = /^(\S+) · (.+)$/gm
 
@@ -129,6 +138,14 @@ export default defineUiExtension({
       },
     }))
 
+    const shown = superego.store<{ d: Decision; all: Decision[] } | null>('shown', null)
+    superego.slot('overlay', () => {
+      const item = shown.use()
+      return item && <Dialog title={decisionName(item.d) ?? 'Decision'} size="small" onClose={() => shown.set(null)}>
+        <div className="superego-selectable">{preview(item.d, item.all)}</div>
+      </Dialog>
+    })
+
     // `[D9](decision:<id>)`, as an agent names one in its report: the thread it was made in.
     superego.link({
       match: `${MENTION}:`,
@@ -137,21 +154,17 @@ export default defineUiExtension({
         const all = await records(machine, thread.id)
         const d = named(all, reference(href))
         if (!d) return null
-        const detail = aside(d, all)
-        return <div className="decision-preview">
-          <strong>{d.choice}</strong>
-          {detail && <div>{detail}</div>}
-          {d.why && <div>{d.why}</div>}
-        </div>
+        return preview(d, all)
       },
       open: async (href, { machine, thread }) => {
         if (!machine || !thread) return 'Open it from a thread of its project'
         if (thread.copy) return 'It’s kept on that thread’s own machine'
         const ref = reference(href)
-        const d = named(await records(machine, thread.id), ref)
+        const all = await records(machine, thread.id)
+        const d = named(all, ref)
         if (!d) return `No decision ${ref} in ${thread.project.name}`
-        if (!d.thread || d.thread.id === thread.id) return `${decisionName(d) ?? 'It'}: ${d.choice}`
-        await superego.dispatch('thread.select', { machine, thread: d.thread.id })
+        if (!d.thread || d.thread.id === thread.id) shown.set({ d, all })
+        else await superego.dispatch('thread.select', { machine, thread: d.thread.id })
         return undefined
       },
       target: reference,
