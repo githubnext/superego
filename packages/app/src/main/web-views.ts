@@ -177,7 +177,8 @@ const viewPreferences = (partition: string): Electron.WebPreferences => ({
 /**
  * Where the pages the agent uses go while no window of the user's has them: a window of the app's own, never shown.
  * A page in no window at all draws once and then never again, so its screenshots would hang (seen on Electron 45);
- * in a window, even one never shown, it draws on. Made as the first comes, closed with the last.
+ * in a window, even one never shown, it draws on (on Linux, only as `drawing` has it). Made as the first comes,
+ * closed with the last.
  */
 function createAttic() {
   let window: BaseWindow | undefined
@@ -214,6 +215,9 @@ const UNSEEN_KEPT_MS = 10 * 60_000
 const UNSEEN_SIZE = { width: 1280, height: 800 }
 /** How long a page opened for the agent in no window has to load before it's used as it is. */
 const OPEN_LOAD_MS = 10_000
+
+/** How long into a screenshot not answered yet the page is asked for another frame (`drawing`). */
+const REDRAW_MS = [100, 300, 900]
 
 /** A load's milestones, as its progress: started, its response in (the page committed), its document parsed. */
 export const PROGRESS = { started: 0.1, committed: 0.4, parsed: 0.7 } as const
@@ -1073,6 +1077,22 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
     else contents.disableDeviceEmulation()
   }
   /**
+   * Have `contents`'s page draw until what's returned is called, on Linux: a screenshot waits for the page's next frame
+   * to be drawn, and X11 has nothing draw what isn't on the screen (the attic, a page put out of sight, a minimized
+   * window), so one of a page at rest was never answered. While its frames are captured they're drawn wherever it is.
+   * The capture starts a moment after it's asked for, and can miss the screenshot's own frame: another is asked for then.
+   */
+  function drawing(contents: WebContents): () => void {
+    if (process.platform !== 'linux') return () => {}
+    contents.beginFrameSubscription(() => {})
+    // Another screenshot is what has a page at rest draw a frame; let go of with the first, it's of no use to anyone.
+    const redraws = REDRAW_MS.map((ms) => setTimeout(() => { contents.debugger.sendCommand('Page.captureScreenshot', { format: 'jpeg', quality: 1 }).catch(() => {}) }, ms))
+    return () => {
+      for (const redraw of redraws) clearTimeout(redraw)
+      if (!contents.isDestroyed()) contents.endFrameSubscription()
+    }
+  }
+  /**
    * DevTools' screenshot of `view`'s page, which stays at the app's size. For a clip, Chromium sizes the page to it, then
    * puts back the size it had as the screenshot began, unknown to its native view: a resize meanwhile is undone, a set
    * size's emulation is dropped, and a screenshot cut short (its attachment let go of) puts nothing back.
@@ -1086,12 +1106,14 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
       if (width !== before.width || height !== before.height) resized = true
     }
     native.on('bounds-changed', moved)
+    const drawn = drawing(contents)
     let answered = false
     try {
       const shot = await contents.debugger.sendCommand('Page.captureScreenshot', params)
       answered = true
       return shot
     } finally {
+      drawn()
       native.off('bounds-changed', moved)
       if (!contents.isDestroyed() && (resized || !answered || view.emulated)) {
         if (view.emulated) contents.enableDeviceEmulation(view.emulated)

@@ -57,6 +57,10 @@ class FakeWebContents extends EventEmitter {
       })
     }),
   }
+  /** Its frames are captured, so it draws them wherever it is. */
+  watched = false
+  beginFrameSubscription() { this.watched = true }
+  endFrameSubscription() { this.watched = false }
   stop() { this.loading = false }
   close() { this.destroyed = true; if (focusedContents === this) focusedContents = undefined }
   loadURL(url: string) {
@@ -715,6 +719,37 @@ describe('a page the agent drives', () => {
     await shot
     expect(contents.laidOut).toEqual({ width: 1200, height: 800 })
     expect(createdViews[0]!.listenerCount('bounds-changed')).toBe(0)
+  })
+
+  it('draws for a screenshot on Linux, wherever it is, and no longer', async () => {
+    const { platform } = process
+    vi.useFakeTimers()
+    try {
+      for (const on of ['linux', 'darwin']) {
+        Object.defineProperty(process, 'platform', { value: on })
+        const { open, shoot } = setup()
+        open(0, 'v')
+        const contents = createdViews[0]!.webContents
+        const shot = shoot({ width: 50, height: 40 })
+        expect(contents.watched).toBe(on === 'linux')
+        // Its frame missed: another asked for.
+        vi.advanceTimersByTime(100)
+        expect(contents.shots).toHaveLength(on === 'linux' ? 2 : 1)
+        contents.shots[0]!.answer()
+        await shot
+        expect(contents.watched).toBe(false)
+        const cut = shoot()
+        const asked = contents.shots.length
+        contents.shots.at(-1)!.cut()
+        await expect(cut).rejects.toThrow('target closed')
+        expect(contents.watched).toBe(false)
+        vi.advanceTimersByTime(1000)
+        expect(contents.shots).toHaveLength(asked)
+      }
+    } finally {
+      Object.defineProperty(process, 'platform', { value: platform })
+      vi.useRealTimers()
+    }
   })
 
   it('has its controls above it, no larger than they are, only while it is shown and asks for them', () => {

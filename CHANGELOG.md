@@ -3,6 +3,7 @@
 ## Unreleased
 
 - While an agent drives a page in the Browser pane, the page is framed, with Take over and Stop over it. Otherwise a bar under the page says who has it and what you can do: answer what the agent asks of the page, hand it back, hand it back and tell the agent to go on, or go on after a stop. The address says when the agent is allowed on the site.
+- On Linux, an agent no longer waits 10 seconds or more at each step on a page that's out of sight, and such steps have their pictures.
 - Handing a page back works after its app reconnects or restarts, and no longer waits for apps that don't have it. If the app that has it isn't connected, the bar says so. If it can't be handed back, it says why and the agent isn't told to go on.
 - Minimize the browser, in the desktop app, puts the page in a card above the composer: how it looked after the agent's last step, and who has it. The page stays as it was, and the agent can go on using it. Extensions can minimize their panes, and have the same controls over their pages (`minimizePane`, `WebView`'s `drivingControls`, API 5.104).
 - Lead's board: Clear board (X, was Clear everything) also clears decisions from view, into a folded Decisions (2) line. They still stand. Clear decisions… is new in the ··· menu: once you confirm, new threads aren't told them, and running ones hear with their next message that they no longer stand. Extensions see which boards one was cleared from (`Decision.clearedFrom`, API 5.103).

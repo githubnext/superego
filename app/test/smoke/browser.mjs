@@ -398,7 +398,8 @@ async function handoff(t) {
   await t.until(`document.activeElement?.matches('.dock .composer textarea')`, 'the keyboard where the question is answered')
   if ((await info()).status.state !== 'blocked') t.fail('the question answered for the user')
   await t.click('.thread .ask .ask-option')
-  // At work in the page: framed. Taken over, it's refused it, and ends its turn.
+  // At work in the page: framed. Taken over in the midst of a step (between two, the next is refused and the bar says so), it ends its turn.
+  await t.until(`document.querySelector('.thread__scroll')?.textContent.includes('never there')`, 'the agent waiting for the page', 30_000)
   await t.until(`Boolean(document.querySelector('.browser-stage.is-framed'))`, 'the page framed as the agent drives it', 30_000)
   await t.click('.web-view__controls [data-control="take"]')
   await bar('You’re driving')
@@ -435,6 +436,8 @@ async function gated(t) {
   await t.click('.thread .ask .ask-option')
   await card('Agent is driving')
   await card('Waiting for the page')
+  // Drawn in no window, it has its picture all the same, after the step before.
+  await t.check(`Boolean(document.querySelector('.browser-mini__shot img'))`, 'a picture of the page on its card')
   const { id: contents } = pageAt(url)
   // Its card says it while it's in view; with another thread shown, the row does.
   await t.check(`!${mark}`, 'the row marked beside the card')
