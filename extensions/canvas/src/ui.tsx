@@ -4,10 +4,10 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import {
   call, copyText, defineUiExtension, has, Markdown, Menu, ModelPicker, PaneMessage, saveFile, SendButton, useDispatch, useLocalState, useMethod, useTabNote, useValue,
-  type LinkProps, type MachineEntry, type PaneProps, type SlotProps, type ThreadInfo,
+  type MachineEntry, type PaneProps, type SlotProps, type ThreadInfo,
 } from '@superegotools/app/ui'
 import type { ModelCatalog } from '@superegotools/protocol'
-import { HoverCard, ShapesIcon, Switch } from '@superegotools/ui'
+import { ShapesIcon, Switch } from '@superegotools/ui'
 import { Board, type BoardProps, type ChoiceProps, type DropPlace, type GenerateMode, type ModelChoiceProps, type PagesAsk, type PromptAsk, type View } from './board.tsx'
 import { canCompose, compose } from './compose.ts'
 import { batches, readImages } from './files.ts'
@@ -32,7 +32,12 @@ export default defineUiExtension({
     }
     superego.link({
       match: 'canvas:',
-      render: FrameLink,
+      async preview(href, { machine, thread }) {
+        if (!machine || !thread || thread.copy) return null
+        const frame = href.slice('canvas:'.length)
+        const shot = await call<{ data: string; mimeType: string }>(machine, 'canvas.snapshot', { thread: thread.id, frame, size: 256 })
+        return <img alt={frame} style={{ display: 'block', maxWidth: 240, maxHeight: 180 }} src={`data:${shot.mimeType};base64,${shot.data}`} />
+      },
       async open(href, { machine, thread, openPane }) {
         if (!machine || !thread || !openPane || thread.copy) return 'Open this frame from its original thread.'
         const problem = await openPane(PANE)
@@ -63,21 +68,6 @@ function CanvasDetails({ machine, thread }: SlotProps['details.section']) {
       <span className="threads-details__row-meta">{frames ? plural(frames, 'frame') : plural(canvas.rounds.length, 'round')}</span>
     </button>
   )
-}
-
-function FrameLink({ href, children, attributes, title, where: { machine, thread }, open }: LinkProps) {
-  const [problem, setProblem] = useState<string>()
-  const link = <a {...attributes} href={href} title={problem ?? title}
-    onClick={(e) => { e.preventDefault(); void open(e.metaKey || e.ctrlKey).then(setProblem) }}>{children}</a>
-  if (!machine || !thread || thread.copy || problem) return <>{link}{problem && <span role="alert"> {problem}</span>}</>
-  return <HoverCard side="top" card={<FramePreview machine={machine} thread={thread.id} frame={href.slice('canvas:'.length)} />}>{link}</HoverCard>
-}
-
-// HoverCard mounts its contents only after the pointer or keyboard focus settles.
-function FramePreview({ machine, thread, frame }: { machine: string; thread: string; frame: string }) {
-  const { data, error } = useMethod<{ data: string; mimeType: string }>(machine, 'canvas.snapshot', { thread, frame, size: 256 })
-  if (error) { console.error('canvas:', error); return error.message }
-  return data ? <img alt={frame} style={{ display: 'block', maxWidth: 240, maxHeight: 180 }} src={`data:${data.mimeType};base64,${data.data}`} /> : frame
 }
 
 function CanvasPane({ machine, thread, reveal }: PaneProps & Pick<BoardProps, 'reveal'>) {

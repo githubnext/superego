@@ -414,15 +414,22 @@ claims it:
 Unclaimed links open in the browser; in HTML, an unclaimed scheme's links are dropped. To open links your own way,
 claim them: nothing else to switch off.
 
-`superego.link({ match, open, render?, target?, scheme? })`:
+`superego.link({ match, open, render?, preview?, target?, scheme? })`:
 
 | | |
 |---|---|
 | `match` | a scheme (`'ticket:'`), a pattern (`/^https:\/\/linear\.app\//`), or `(href, kind, where) => boolean`, which also sees inline code (`kind: 'code'`, its text as `href`) |
 | `open(href, { machine, thread, beside, kind, openFile, openUrl, openPane })` | follow one: a click (⌘: `beside`) or from ⌃O. Return (or resolve to) a string to say why it couldn't: the link is struck through with it |
-| `render` | gets `{ href, children, code, title, where, open(beside) }`; default: a link that follows it |
+| `render` | gets `{ href, children, code, title, attributes, where, open(beside), withPreview? }`; default: a link that follows it |
+| `preview(href, { machine, thread, kind })` | (API ^5.105) read-only content, or a promise of it, on hover or keyboard focus. Return `null` for none |
 | `target(href)` | where it goes, in ⌃O's list |
 | `scheme` | the scheme a pattern or test claims (`'ticket'`), so HTML files keep its links |
+
+The app waits for intent, shows loading and errors, and leaves the link usable. A plain link gets the preview
+as is. In a custom `render`, pass just the trigger (one element that takes a ref) to `withPreview`, not a
+fragment or its other buttons. It replaces the link's native title. For example, with `link` your `<a>`:
+`return <>{withPreview ? withPreview(link) : link}{actions}</>`. The callback `preview` isn't a hook;
+return a component if the content needs hooks.
 
 `[[Note#Heading|alias]]` arrives as `wikilink:Note#Heading` (each part URI-encoded), with "alias" as its text;
 `parseWikilink(href)` gives `{ target: 'Note', heading: 'Heading' }` (or `block` for `#^id`). A profile that keeps

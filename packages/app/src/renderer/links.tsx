@@ -7,9 +7,9 @@
 // They stay the core's, not the files' or browser extensions': both are optional, and a link to a file or a page
 // must work in a thread that goes without them (a file opens in the core's editor, a page in the browser).
 // A thread's transcript keeps the links it draws, in order, for ⌃O's list (`transcriptLinks`).
-import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { cloneElement, Component, createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import type { ThreadInfo } from '@superegotools/protocol'
-import { FileTextIcon, SquareSplitHorizontalIcon } from '@superegotools/ui'
+import { FileTextIcon, HoverCard, SquareSplitHorizontalIcon } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { machine as client, has } from './client.ts'
 import { knownFile } from './known-files.ts'
@@ -262,12 +262,32 @@ function WebLink({ href, title, children, where, attributes, open }: LinkProps) 
 }
 
 /** A link with no drawing of its own: follows it, and is struck through with why when it couldn't. */
-function PlainLink({ href, title, children, open, attributes }: LinkProps) {
+function PlainLink({ href, title, children, open, attributes, withPreview }: LinkProps) {
   const [problem, setProblem] = useState<string>()
-  return (
+  const link = (
     <a {...attributes} href={href} className={[attributes?.className, problem && 'md__file--missing'].filter(Boolean).join(' ') || undefined} title={problem ? `${title ?? href}: ${problem}` : title}
       onClick={(e) => { e.preventDefault(); void open(e.metaKey || e.ctrlKey).then(setProblem) }}>{children}</a>
   )
+  if (!withPreview) return link
+  return problem ? <>{link}<span role="alert"> {problem}</span></> : withPreview(link)
+}
+
+// Mounted only while the card is shown. Keep failures (including a component in the result throwing)
+// inside the card: the link is still good. Each destination gets its own instance and result.
+class LinkPreview extends Component<{ load: () => ReactNode | Promise<ReactNode> }> {
+  override state: { content: ReactNode } = { content: 'Loading…' }
+  static getDerivedStateFromError(error: unknown) {
+    return { content: <span role="alert">{error instanceof Error ? error.message : String(error)}</span> }
+  }
+  override componentDidCatch(error: unknown) { console.error('Link preview:', error) }
+  override async componentDidMount() {
+    try { this.setState({ content: await this.props.load() }) }
+    catch (error) {
+      console.error('Link preview:', error)
+      this.setState(LinkPreview.getDerivedStateFromError(error))
+    }
+  }
+  override render() { return this.state.content == null ? null : <div role="status">{this.state.content}</div> }
 }
 
 /** Follow `href` by its handler: resolves to why it couldn't, if it couldn't. */
@@ -289,10 +309,17 @@ export function Claimed({ handler, href, kind, text, title, attributes, children
     return collect({ element: ref.current, text: text || href, href, target: handler.target?.(href, kind) ?? href, open })
   }, [collect, open, text])
   const Render = handler.render ?? PlainLink
+  const preview = handler.preview
+  const withPreview = preview && ((link: ReactElement<{ title?: string }>) => (
+    <HoverCard side="top" card={
+      <LinkPreview key={JSON.stringify([where.machine, where.thread?.id, !!where.thread?.copy, href, kind])}
+        load={() => preview(href, { ...where, kind })} />
+    }>{cloneElement(link, { title: undefined })}</HoverCard>
+  ))
   // Drawn apart: a handler's drawing that throws takes only its own link.
   const drawn = (
     <Contained name={whose(handler)} scope={scopeOfEntry(handler)} inline>
-      <Render href={href} code={kind === 'code'} where={where} open={open} {...(title ? { title } : {})} {...(attributes ? { attributes } : {})}>{children}</Render>
+      <Render href={href} code={kind === 'code'} where={where} open={open} {...(withPreview ? { withPreview } : {})} {...(title ? { title } : {})} {...(attributes ? { attributes } : {})}>{children}</Render>
     </Contained>
   )
   // A box-less wrapper: its place in the document orders the list.

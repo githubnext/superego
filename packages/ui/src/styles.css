@@ -484,6 +484,7 @@ input, textarea, [contenteditable]:not([contenteditable="false"]) { -webkit-user
   width: max-content; max-width: 300px; padding: 8px 10px; border-radius: var(--superego-radius-lg); background: var(--superego-glass);
   -webkit-backdrop-filter: var(--superego-glass-blur); backdrop-filter: var(--superego-glass-blur); box-shadow: var(--superego-glass-edge), var(--superego-shadow-float); font-size: var(--superego-text-sm); pointer-events: none; transition: opacity var(--superego-duration-fast);
 }
+.superego-hover-card:empty { display: none; }
 .superego-hover-card[data-starting-style], .superego-hover-card[data-ending-style] { opacity: 0; }
 
 /* Focus: the region holding it wears the ring (the app's), and a text field its own. Nothing else does, but a small

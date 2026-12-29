@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Extensions can preview Markdown links on hover or keyboard focus (extension API 5.105).
 - Agents can link directly to Canvas frames. Hover or focus a link to preview the frame, or follow it to zoom in on the canvas.
 - On iPhone and iPad, open Commands from the Projects menu (···) or press ⌘K on a keyboard.
 - Lead shows how many lanes are working above Reply. Click the count to open the board.

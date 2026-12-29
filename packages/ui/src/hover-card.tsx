@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { Tooltip as Base } from '@base-ui/react/tooltip'
 import { usePortalAttributes } from './portal.tsx'
 
@@ -21,6 +21,7 @@ if (typeof document !== 'undefined') {
 export function HoverCard({ card, children, side = 'right', className = '' }: {
   card: ReactNode; children: ReactElement; side?: 'top' | 'bottom' | 'left' | 'right'; className?: string
 }) {
+  const description = useId()
   const marked = usePortalAttributes()
   const [open, setOpen] = useState(false)
   const focusTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -43,10 +44,10 @@ export function HoverCard({ card, children, side = 'right', className = '' }: {
       if (reason === 'trigger-focus') focusTimer.current = setTimeout(() => { if (!dragging) setOpen(true) }, HOVER_DELAY)
       else setOpen(true)
     }}>
-      <Base.Trigger render={children} delay={HOVER_DELAY} />
+      <Base.Trigger onBlur={() => clearTimeout(focusTimer.current)} onPointerDown={close} aria-describedby={open ? description : undefined} render={children} delay={HOVER_DELAY} />
       <Base.Portal>
         <Base.Positioner {...marked} className="superego-layer" side={side} align="start" sideOffset={8}>
-          <Base.Popup className={`superego-hover-card ${className}`}>{card}</Base.Popup>
+          <Base.Popup id={description} role="tooltip" className={`superego-hover-card ${className}`}>{card}</Base.Popup>
         </Base.Positioner>
       </Base.Portal>
     </Base.Root>

@@ -6,7 +6,7 @@
 // Components reach everything else (machines, threads, selection, live values, calls) through the hooks this package
 // exports. What the window does with it all: registry.tsx (who registered what), lookups.ts (what a thread sees of it)
 // and placement.tsx (where views are drawn).
-import type { AnchorHTMLAttributes, ComponentType, ReactNode } from 'react'
+import type { AnchorHTMLAttributes, ComponentType, ReactElement, ReactNode } from 'react'
 import type { AppConfig, Block, DeclaredSection, ExtensionAbout, Json, Pane, Project as ProjectInfo, ProviderRejection, Reply, SectionInfo, Status, ThreadInfo } from '@superegotools/protocol'
 import type { MachineEntry } from '../shared/bridge.ts'
 import type { Selection, ThreadDraft } from './state.tsx'
@@ -327,6 +327,8 @@ export type LinkProps = {
   /** Its other attributes, as the HTML gave them (`class`, `id`, `aria-*`): for a drawing of it as a link to keep. */
   attributes?: LinkAttributes
   where: LinkWhere
+  /** (API ^5.105) Wrap just the link element (one that takes a ref), not its neighbours. Present with `preview`. */
+  withPreview?(link: ReactElement): ReactElement
   /** Follow it, as a click does (`beside`: ⌘-click); resolves to why it couldn't, if it couldn't. */
   open(beside: boolean): Promise<string | undefined>
 }
@@ -351,6 +353,8 @@ export type LinkHandler = {
   open(href: string, how: LinkWhere & { beside: boolean; kind: 'link' | 'code' }): void | string | undefined | Promise<string | void | undefined>
   /** How it's drawn. Default: a link that follows it, struck through with why when it couldn't. */
   render?: ComponentType<LinkProps>
+  /** (API ^5.105) Read-only content on hover or keyboard focus. Return null for none. A custom `render` uses `withPreview`. */
+  preview?(href: string, where: LinkWhere & { kind: 'link' | 'code' }): ReactNode | Promise<ReactNode>
   /** Where it goes, in a line (⌃O's list). Default: the href. */
   target?(href: string, kind: 'link' | 'code'): string
 }
