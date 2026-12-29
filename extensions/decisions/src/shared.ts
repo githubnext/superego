@@ -30,7 +30,7 @@ export const MENTION = 'decision'
 export const INSTEAD = 'Do this instead: '
 
 export const about = {
-  name: 'decisions', version: '1.1.0', api: '^5.99', title: 'Decisions', group: 'agent', required: true, core: true, load: 'always',
+  name: 'decisions', version: '1.1.0', api: '^5.105', title: 'Decisions', group: 'agent', required: true, core: true, load: 'always',
   description: 'Keep the few defining decisions of a project: each shows in the thread as it’s made and on Lead’s board, and you change one by pointing at it.',
 } satisfies ExtensionAbout
 

@@ -209,3 +209,18 @@ it('asks before it clears, saying how many and where; Cancel and Escape clear no
   await w.until(() => !dialog(), 'cleared')
   expect(ran(ACTIONS.clear).at(-1)).toEqual({ scope: 'shop', confirmed: [{ id: 'two', words: 1 }, { id: 'one', words: 1 }] })
 })
+
+it('previews a decision only on request, in the source thread’s project on its machine', async () => {
+  const all = vi.fn(() => [made('one', { number: 3, answer: { text: 'The first', at: NOW } })])
+  const { w } = await open([], { id: 'remote', methods: { 'decisions.all': all } }, { select: { machine: 'remote', thread: '1' } })
+  const where = { machine: 'remote', thread, kind: 'link' as const }
+  const preview = w.linkHandler('decision:D3', 'link', where)!.preview!
+  expect(await preview('decision:D3', { ...where, thread: { ...thread, copy: { at: NOW } } })).toBeNull()
+  expect(all).not.toHaveBeenCalled()
+  const card = await preview('decision:%443', where)
+  expect(all).toHaveBeenCalledWith({ thread: thread.id })
+  expect(card).toMatchObject({ props: { children: [
+    { props: { children: 'Choice one' } }, { props: { children: 'The first' } }, { props: { children: 'Why one' } },
+  ] } })
+  expect(await preview('decision:D4', where)).toBeNull()
+})

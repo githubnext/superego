@@ -4,6 +4,8 @@
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react'
 import { threadPaneParams, type ThreadInfo } from '@superegotools/protocol'
 import { StatusGlyph } from '@superegotools/ui'
+import type { LinkProps } from './extension-api.ts'
+import { ThreadCard } from './sidebar/card.tsx'
 import { MachineWhere } from './machine-mark.tsx'
 import { keyLabel } from './keys.ts'
 import { useRegistry } from './registry.tsx'
@@ -30,22 +32,32 @@ function useArchived(machine: string, id: string, inUse: ThreadInfo[] | undefine
   return thread
 }
 
-/**
- * A link to a thread on `machine`, by id: its title (or `children`) and status, opening it when followed (`open`:
- * instead, `beside` with ⌘). `glyph={false}`: without its status glyph, where what it's in draws one of its own.
- */
-export function ThreadRef({ machine, id, children, className = '', open: follow, glyph = true }: {
-  machine: string; id: string; children?: ReactNode; className?: string; open?: (beside: boolean) => void; glyph?: boolean
-}) {
-  const dispatch = useRegistry().router.dispatch
-  const { selection } = useSelection()
-  const machines = useMachines()
+function useReferencedThread(machine: string, id: string) {
   const inUse = useThreads(machine)
   const hidden = useHidden(machine)
   const listed = inUse?.find((t) => t.id === id) ?? hidden?.find((t) => t.id === id)
   // One archived since it was named still reads as itself.
   const archived = useArchived(machine, id, inUse, Boolean(listed))
-  const thread = listed ?? archived
+  return listed ?? archived
+}
+
+export function ThreadRefCard({ machine, id }: { machine: string; id: string }) {
+  const entry = useMachines().find((m) => m.id === machine)
+  const thread = useReferencedThread(machine, id)
+  return entry && thread ? <ThreadCard machine={entry} thread={thread} /> : null
+}
+
+/**
+ * A link to a thread on `machine`, by id: its title (or `children`) and status, opening it when followed (`open`:
+ * instead, `beside` with ⌘). `glyph={false}`: without its status glyph, where what it's in draws one of its own.
+ */
+export function ThreadRef({ machine, id, children, className = '', open: follow, glyph = true, withPreview }: {
+  machine: string; id: string; children?: ReactNode; className?: string; open?: (beside: boolean) => void; glyph?: boolean; withPreview?: LinkProps['withPreview']
+}) {
+  const dispatch = useRegistry().router.dispatch
+  const { selection } = useSelection()
+  const machines = useMachines()
+  const thread = useReferencedThread(machine, id)
   const open = (event: MouseEvent) => {
     event.preventDefault()
     event.stopPropagation()
@@ -57,12 +69,13 @@ export function ThreadRef({ machine, id, children, className = '', open: follow,
       : dispatch('thread.select', { machine, thread: id }, { source: 'thread link' })
     void done.catch((error) => console.error(error))
   }
-  return (
+  const link = (
     <a href={`thread:${id}`} className={`thread-ref ${className}`} title={thread ? `${thread.title} (${keyLabel('mod+click')}: open in pane)` : `Thread ${id}`} onClick={open}>
       {thread && glyph && <StatusGlyph status={thread.status} quiet={thread.quiet} />}
       <span className="thread-ref__title">{thread?.title ?? children ?? `Thread ${id}`}</span>
     </a>
   )
+  return withPreview ? withPreview(link) : link
 }
 
 /**

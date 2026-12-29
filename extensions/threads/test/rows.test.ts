@@ -76,6 +76,10 @@ it('follows a thread: link to another machine, named by its id, name or hostname
   ui.registry.window.machines = machines
   const handler = ui.linkHandler('thread:workbox/42', 'link', where)!
   const dispatch = vi.spyOn(ui.registry.router, 'dispatch').mockResolvedValue(undefined as never)
+  const preview = handler.preview!
+  expect(await preview('thread:box.lan/42', { ...where, kind: 'link' })).toMatchObject({ props: { machine: 'm-9', id: '42' } })
+  expect(await preview('thread:42', { ...where, kind: 'link' })).toMatchObject({ props: { machine: 'local', id: '42' } })
+  expect(await preview('thread:elsewhere/42', { ...where, kind: 'link' })).toBeNull()
   // Shown; beside, in a pane here that names the machine by its own id, as every window knows it.
   await handler.open('thread:workbox/42', { ...where, beside: false, kind: 'link' })
   expect(dispatch).toHaveBeenLastCalledWith('thread.select', { machine: 'm-9', thread: '42' }, expect.anything())

@@ -7,7 +7,7 @@ import { call, CaretRightIcon, Chip, ConfirmDialog, defineAction, defineUiExtens
 import { obj, str } from '@earendil-works/pi-schema'
 import { decisionName, type Decision } from '@superegotools/protocol'
 import { DecisionRow, Mark, Rows, useDecisions } from './row.tsx'
-import { about, ACTIONS, DECIDE, isNew, MADE, MENTION, named, newestFirst, withoutLeadingRefs, type Made } from './shared.ts'
+import { about, ACTIONS, aside, DECIDE, isNew, MADE, MENTION, named, newestFirst, withoutLeadingRefs, type Made } from './shared.ts'
 import './styles.css'
 
 /** One as it was said, where its record isn't at hand: no number to press, nothing to do about it. */
@@ -98,6 +98,9 @@ function ConfirmClear({ asked }: { asked: Store<Clearing | null> }) {
   )
 }
 
+const reference = (href: string) => decodeURIComponent(href.slice(MENTION.length + 1))
+const records = (machine: string, thread: string) => call<Decision[]>(machine, 'decisions.all', { thread })
+
 type Pointed = { name: string; choice: string }
 const FIRST_LINE = /^(\S+) · (.+)$/gm
 
@@ -114,7 +117,7 @@ export default defineUiExtension({
     superego.action(defineAction({
       id: ACTIONS.askClear, title: 'Clear decisions…', params: obj({ machine: str(), thread: str() }),
       async run({ machine, thread }, { machines, threadOf }) {
-        const [scope, all] = await Promise.all([call<string>(machine, 'decisions.scope', { thread }), call<Decision[]>(machine, 'decisions.all', { thread })])
+        const [scope, all] = await Promise.all([call<string>(machine, 'decisions.scope', { thread }), records(machine, thread)])
         const decisions = all.filter((d) => d.state === 'decided').sort(newestFirst)
           .map((d) => ({ id: d.id, words: d.words, name: decisionName(d) ?? '', said: d.answer ? `${d.choice} → ${d.answer.text}` : d.choice, fresh: isNew(d) }))
         const project = threadOf({ machine, thread })?.project
@@ -129,17 +132,29 @@ export default defineUiExtension({
     // `[D9](decision:<id>)`, as an agent names one in its report: the thread it was made in.
     superego.link({
       match: `${MENTION}:`,
+      async preview(href, { machine, thread }) {
+        if (!machine || !thread || thread.copy) return null
+        const all = await records(machine, thread.id)
+        const d = named(all, reference(href))
+        if (!d) return null
+        const detail = aside(d, all)
+        return <div className="decision-preview">
+          <strong>{d.choice}</strong>
+          {detail && <div>{detail}</div>}
+          {d.why && <div>{d.why}</div>}
+        </div>
+      },
       open: async (href, { machine, thread }) => {
         if (!machine || !thread) return 'Open it from a thread of its project'
         if (thread.copy) return 'It’s kept on that thread’s own machine'
-        const ref = decodeURIComponent(href.slice(MENTION.length + 1))
-        const d = named(await call<Decision[]>(machine, 'decisions.all', { thread: thread.id }), ref)
+        const ref = reference(href)
+        const d = named(await records(machine, thread.id), ref)
         if (!d) return `No decision ${ref} in ${thread.project.name}`
         if (!d.thread || d.thread.id === thread.id) return `${decisionName(d) ?? 'It'}: ${d.choice}`
         await superego.dispatch('thread.select', { machine, thread: d.thread.id })
         return undefined
       },
-      target: (href) => decodeURIComponent(href.slice(MENTION.length + 1)),
+      target: reference,
     })
 
     // Pointed at in a message: a chip each, in place of the references it opens with and the records sent after it.
@@ -157,7 +172,7 @@ export default defineUiExtension({
       kind: MENTION, title: 'Decisions', icon: Icon, href: (id) => `${MENTION}:${id}`,
       async list({ machine, thread }) {
         if (!thread || !has(machine, `ext:${about.name}`)) return []
-        const all = await call<Decision[]>(machine.id, 'decisions.all', { thread: thread.id })
+        const all = await records(machine.id, thread.id)
         return all.filter((d) => d.state !== 'changed').map((d) => ({ id: d.id, label: d.choice, detail: decisionName(d) ?? '', order: d.at }))
       },
     })

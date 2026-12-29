@@ -2,7 +2,7 @@
 // [title](thread:<id>), or [title](thread:<machine>/<id>) for one on another machine. Both are the required UI half's,
 // so a thread whose agent goes without the tools (the Superego agent, with a thread_read and a thread_start of its own) still shows
 // them, and a message naming a thread still links to it.
-import { ThreadRef, useMachines, type MachineEntry, type ToolRowCall, type UiApi } from '@superegotools/app/ui'
+import { ThreadRef, ThreadRefCard, useMachines, type MachineEntry, type ToolRowCall, type UiApi } from '@superegotools/app/ui'
 import { machineNamed, threadPaneParams } from '@superegotools/protocol'
 import { ArchiveIcon, ArrowElbowDownRightIcon, ChatCircleIcon, ChatsCircleIcon } from '@superegotools/ui'
 
@@ -46,10 +46,14 @@ export function registerLinks(superego: UiApi) {
   superego.link({
     scheme: 'thread',
     match: (href, kind, where) => kind === 'link' && Boolean(where.machine) && href.startsWith(THREAD),
+    preview(href, { machine }) {
+      const to = linkedThread(href, machine, superego.window.machines)
+      return to ? <ThreadRefCard {...to} /> : null
+    },
     // Followed as `open` below says, so a click and ⌃O's list agree: beside the thread the link is in.
-    render: function ThreadLink({ href, children, where, open }) {
+    render: function ThreadLink({ href, children, where, open, withPreview }) {
       const to = linkedThread(href, where.machine, useMachines())
-      return to ? <ThreadRef machine={to.machine} id={to.id} open={(beside) => void open(beside)}>{children}</ThreadRef> : <span title={`${href}: no such machine here`}>{children}</span>
+      return to ? <ThreadRef {...to} withPreview={withPreview} open={(beside) => void open(beside)}>{children}</ThreadRef> : <span title={`${href}: no such machine here`}>{children}</span>
     },
     // Shown; or, beside, in a pane beside the thread it's named in (on any machine the window reaches, named by its own id).
     open(href, { machine, thread, beside }) {

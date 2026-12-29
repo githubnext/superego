@@ -6,5 +6,5 @@ import type { ExtensionAbout } from '@superegotools/protocol'
  * a profile's `without` could mean anything for it.
  */
 export const about = {
-  name: 'threads', version: '2.0.0', api: '^5.73', title: 'Threads', description: "A thread's details and model, and the thread tools' rows.", required: true,
+  name: 'threads', version: '2.0.0', api: '^5.105', title: 'Threads', description: "A thread's details and model, and the thread tools' rows.", required: true,
 } satisfies ExtensionAbout
