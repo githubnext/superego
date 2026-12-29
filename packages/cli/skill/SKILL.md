@@ -75,6 +75,7 @@ Read only what the task needs: `superego --skill <topic>`, or `<topic>.md` besid
 | `services` | using the bundled extensions from yours: [Processes](services.md#processes) (dev servers, long runs), [Worktrees](services.md#worktrees) (a thread's worktree, merged or not) |
 | `ui` | a UI half: panes, slots ([a sidebar mark](ui.md#a-mark-in-the-sidebar)), tool rows, [reading threads](window.md#reading-threads) (a board) |
 | `composer` | the message box: completions, [`@` mentions](composer.md#mentions) of your things, `/` commands, what a message was sent with |
+| `web-views` | embedding a web page, agent controls and minimizing a pane |
 | `window` | placing views, [the sidebar](window.md#the-sidebar), [data-only views](window.md#data-only-views) (blocks, no UI code), the pane mat, links, window events |
 | `asks` | (API ^5.87) asking the user in a thread (a question, a form, a permission), its face as blocks, drawn at its end and answered by the composer; [another thread's](asks.md#another-threads-asks), answered on a board |
 | `lifecycle` | setup and teardown, loading and reloading, [a thread's hooks](lifecycle.md#a-threads-life) (`starting`, `archived`, …), versions |

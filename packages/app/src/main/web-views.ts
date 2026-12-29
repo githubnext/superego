@@ -1109,6 +1109,7 @@ export function serveWebViews({ windowOf, linkOf, sites, apps, pages, back }: We
       if (letGo) throw new Error('The page was let go of before its screenshot')
       return takeScreenshot(view, params)
     })
+    // The caller gets the failure through shot. Only the queue must recover so the next screenshot can run.
     view.shot = shot.catch(() => {})
     return shot
   }
