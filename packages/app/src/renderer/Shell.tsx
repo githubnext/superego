@@ -147,11 +147,14 @@ export function Shell() {
   }, [selection?.machine, selection?.thread, active, narrow])
   // The installed fonts take seconds to list: read them in the background, for Settings' font pickers.
   useEffect(refreshFontsSoon, [])
-  const openCommands = () => { picked.current = true; setDrawer(false); setNavigator(false); setPanePicker(false); setPalette(true) }
+  const togglePalette = () => {
+    if (drawer) { picked.current = true; setDrawer(false) }
+    setNavigator(false); setPanePicker(false); setPalette((open) => !open)
+  }
   // Actions read the shell as it is when they run.
   useWindowContext({
     openSettings, newThread: openNewThread, newProject: openNewProject, editProject: openEditProject, draftThread,
-    togglePalette: () => { setNavigator(false); setPanePicker(false); setPalette((open) => !open) },
+    togglePalette,
     // All threads over it all: on a phone, a sheet, the drawer shut under it.
     toggleNavigator: ({ archived, snoozed } = {}) => { picked.current = true; setDrawer(false); setPalette(false); setPanePicker(false); setNavigator((open) => archived || snoozed ? { archived: Boolean(archived), snoozed: Boolean(snoozed) } : !open && { archived: false }) },
     togglePanePicker: () => { setPalette(false); setNavigator(false); setPanePicker((open) => !open) },
@@ -196,7 +199,7 @@ export function Shell() {
   const collapsed = !narrow && shownAs === 'collapsed'
   const sidebarBody = <>
     {narrow && <div className="app__drag" />}
-    <Sidebar model={model} {...(narrow ? { onCommands: openCommands, onNewThread: () => { setDrawer(false); openNewThread() } } : {})} />
+    <Sidebar model={model} {...(narrow ? { onCommands: togglePalette, onNewThread: () => { setDrawer(false); openNewThread() } } : {})} />
   </>
   // Wide: across the top a title bar (the window's buttons, or the app menu's where the system draws its own at the
   // end, and the sidebar's, then where you are, the thread's columns

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- On iPhone and iPad, open Commands from the Projects menu (···) or press ⌘K on a keyboard.
 - On iPad, the back and forward arrows line up with the sidebar button below the status bar.
 - Lead's board no longer opens a second time beside itself when the agent opens it.
 - While an agent drives a page in the Browser pane, the page is framed, with Take over and Stop over it. Otherwise a bar under the page says who has it and what you can do: answer what the agent asks of the page, hand it back, hand it back and tell the agent to go on, or go on after a stop. The address says when the agent is allowed on the site.

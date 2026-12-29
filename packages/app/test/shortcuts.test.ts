@@ -10,7 +10,7 @@ const press = (key: string, mods: Partial<Record<'metaKey' | 'ctrlKey' | 'altKey
 
 afterEach(() => { vi.unstubAllGlobals() })
 
-describe.each([['MacIntel', true], ['Win32', false]])('shortcuts on %s', (platform, mac) => {
+describe.each([['MacIntel', true], ['iPad', true], ['iPhone', true], ['Win32', false]])('shortcuts on %s', (platform, mac) => {
   const stub = () => vi.stubGlobal('navigator', { platform })
 
   it('spells each shortcut one way', () => {
@@ -83,7 +83,7 @@ it.each([['Win32', 'Win+E'], ['Linux x86_64', 'Super+E']])('names the meta key a
   expect(keyLabel('shift+pagedown')).toBe('Shift+Page Down')
 })
 
-describe.each([['MacIntel', true], ['Linux x86_64', false]])('choice keys on %s', (platform, mac) => {
+describe.each([['MacIntel', true], ['iPad', true], ['iPhone', true], ['Linux x86_64', false]])('choice keys on %s', (platform, mac) => {
   const press = (code: string, mods: Partial<Record<'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey', boolean>> = {}) =>
     ({ code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...mods })
   // ⌃ on macOS; Alt elsewhere, where Ctrl+1–9 are mod's (the rail's tabs).

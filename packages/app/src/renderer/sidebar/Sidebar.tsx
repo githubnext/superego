@@ -367,6 +367,7 @@ function FocusBar({ row }: { row: ProjectRow | undefined }) {
 function Head({ sort, onSort, failed, title, onNewThread }: { sort: Sort; onSort(sort: Sort): void; failed: Failed; title?: string | undefined; onNewThread?: (() => void) | undefined }) {
   const { newProject } = useShell()
   const dispatch = useRegistry().router.dispatch
+  const commandsKeys = useShortcut('app.palette')
   const findKeys = useShortcut('app.navigator')
   // Show pinned: the app's setting, as Threads' menu has it (the same, both ways).
   const [showPinned, setShowPinned] = useAppSetting<boolean>(SHOW_PINNED)
@@ -382,6 +383,8 @@ function Head({ sort, onSort, failed, title, onNewThread }: { sort: Sort; onSort
         <Menu.Root>
           <Menu.Trigger render={<IconButton label="Projects options" />}><DotsThreeIcon size={16} weight="bold" aria-hidden /></Menu.Trigger>
           <Menu.Popup>
+            <Menu.Item hint={commandsKeys} onClick={() => void dispatch('app.palette', {}, { source: 'sidebar' }).catch(failed('Couldn’t open Commands'))}>Commands</Menu.Item>
+            <Menu.Separator />
             <Menu.Group>
               <Menu.GroupLabel>Sort</Menu.GroupLabel>
               <Menu.RadioGroup value={sort} onValueChange={(value) => onSort(value as Sort)}>

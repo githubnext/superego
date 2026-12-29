@@ -1,4 +1,4 @@
-// Shortcuts as data. A shortcut is `[mod+][ctrl+][meta+][alt+][shift+]<key>`, with `mod` ⌘ on macOS and Ctrl elsewhere,
+// Shortcuts as data. A shortcut is `[mod+][ctrl+][meta+][alt+][shift+]<key>`, with `mod` ⌘ on macOS and iOS and Ctrl elsewhere,
 // and `choice` (spelled, never stored: it's `ctrl` or `alt` once normalized) the key that picks among what's offered by
 // number: ⌃ on macOS, Alt elsewhere, where Ctrl+1–9 are mod's (the rail's tabs). And the key as the keyboard reports it (`k`, `,`, `\`, `arrowdown`, `space`, `f5`). Actions carry a default; the app
 // setting `KEYMAP` (shared/app-settings.ts) holds what the user changed, by action id (`null`: no shortcut).
@@ -6,8 +6,9 @@ import type { ActionInfo } from '@superegotools/protocol'
 
 export type Keymap = Record<string, string | null>
 
+// iPadOS may report MacIntel or iPad; both use the Mac's modifiers.
 // The window asks its navigator; the main process (which reads key presses on the window's behalf) its process.
-const mac = () => typeof navigator !== 'undefined' && navigator.platform ? navigator.platform.startsWith('Mac') : typeof process !== 'undefined' && process.platform === 'darwin'
+const mac = () => typeof navigator !== 'undefined' && navigator.platform ? /^(Mac|iPhone|iPad|iPod)/.test(navigator.platform) : typeof process !== 'undefined' && process.platform === 'darwin'
 const MODIFIERS = ['mod', 'ctrl', 'meta', 'alt', 'shift'] as const
 
 /** One spelling per shortcut: modifiers in a fixed order, `mod` for the platform's command key. */

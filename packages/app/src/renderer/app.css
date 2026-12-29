@@ -950,10 +950,10 @@ code { font-family: var(--superego-mono); font-size: .92em; }
    press. */
 .superego-dialog--sheet.palette .palette__list { flex: 1; min-height: 0; max-height: none; padding-bottom: calc(env(safe-area-inset-bottom) + 6px); }
 @media (pointer: coarse) {
-  .superego-dialog--sheet.palette .palette__list li { height: 44px; padding: 0 12px; }
-  .superego-dialog--sheet.palette .palette__list li.palette__group { height: 32px; }
+  .palette .palette__list li { height: 44px; padding: 0 12px; }
+  .palette .palette__list li.palette__group { height: 32px; }
 }
-:root[data-finger] .superego-dialog--sheet.palette .palette__list kbd { display: none; }
+:root[data-finger] .palette .palette__list kbd { display: none; }
 /* Under an empty list, in a row's place: it stays in the page, empty, to tell a screen reader when nothing matches. */
 .palette__list:empty { padding: 0; }
 .palette__none { color: var(--superego-muted); }

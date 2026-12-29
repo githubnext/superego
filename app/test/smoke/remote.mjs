@@ -124,6 +124,33 @@ export default async function remote(t, s) {
     })()`, `the machine's mark in the title, ${width} wide`)
     await p.shot(`remote-title-${width}`)
   }
+  for (const width of [390, 1024]) {
+    phone.setContentSize(width, 844)
+    if (width === 390) await p.click('.app__mobilebar button')
+    else {
+      await p.until(`Boolean(document.querySelector('[aria-label="Expand sidebar"]'))`, 'collapsed sidebar on a tablet')
+      await p.click('.app__sidebar-button')
+    }
+    await p.until(`Boolean(document.querySelector('[aria-label="Projects options"]'))`, 'Projects options')
+    await p.click('[aria-label="Projects options"]')
+    await p.until(`Boolean(document.querySelector('[role="menuitemcheckbox"]'))`, 'the Projects menu')
+    await p.shot(`projects-${width}`)
+    await p.run(`window.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch' }))`)
+    await p.click('[role="menuitem"] .superego-menu__text', 'Commands')
+    await p.until(`document.querySelector('.palette__input[placeholder="Commands"]') && !document.querySelector('.app__drawer, [role="menu"]') && document.querySelector('.palette__list').textContent.includes('Rename thread')`, 'Commands for the selected thread')
+    await p.shot(`commands-${width}`)
+    await p.until(`!document.activeElement.matches('.palette__input')`, 'no automatic keyboard after a tap')
+    await p.click('.palette__title', 'All threads')
+    await p.until(`Boolean(document.querySelector('.all-threads'))`, 'a command runs')
+    p.key('Escape', [])
+    await p.until(`!document.querySelector('.palette')`, 'All threads closed')
+    p.key('k')
+    await p.until(`document.activeElement.matches('.palette__input[placeholder="Commands"]')`, 'keyboard Commands focuses search')
+    p.key('Escape', [])
+    await p.until(`!document.querySelector('.palette')`, 'Commands closed')
+  }
+  phone.setContentSize(390, 844)
+  await p.until(`Boolean(document.querySelector('.app__mobilebar'))`, 'back on the phone')
   await p.until(`document.querySelector('.profile-ui-notice')?.textContent.includes('Second’s profile default has UI code')`, 'asked over the composer in the browser')
   await p.until(`(() => { const tab = document.querySelector('.strip__tab[data-pane="${pane}"]'); tab?.click(); return tab?.classList.contains('is-focused') })()`, 'the pane’s tab')
   await p.until(`document.querySelector('.missing-pane')?.textContent.includes('No pane of kind “smoke-board” here yet') && [...document.querySelectorAll('.missing-pane__ui')].some((r) => r.textContent.includes('Second’s profile default') && r.querySelector('button')?.textContent === 'Allow')`, 'the pane says what it waits on, with Allow, in the browser')
