@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { png } from '@superegotools/daemon/image-fixtures'
 import { callTool, mountUi, say, testDaemon, type TestDaemon, type TestWindow, type Turn } from '@superegotools/sdk/testing'
 import { canvasExtension } from '../src/daemon.ts'
@@ -24,6 +24,8 @@ let daemon: TestDaemon | undefined
 let window: TestWindow | undefined
 const sized: (readonly [string, PropertyDescriptor | undefined])[] = []
 beforeEach(() => {
+  // No image provider from this machine's environment.
+  for (const name of ['OPENAI_API_KEY', 'GEMINI_API_KEY', 'OPENROUTER_API_KEY', 'REPLICATE_API_TOKEN']) vi.stubEnv(name, '')
   for (const [prop, size] of [['clientWidth', BOARD.w], ['clientHeight', BOARD.h]] as const) {
     sized.push([prop, Object.getOwnPropertyDescriptor(HTMLElement.prototype, prop)])
     const was = Object.getOwnPropertyDescriptor(HTMLElement.prototype, prop)
@@ -34,6 +36,7 @@ beforeEach(() => {
   }
 })
 afterEach(async () => {
+  vi.unstubAllEnvs()
   for (const [prop, was] of sized.splice(0)) if (was) Object.defineProperty(HTMLElement.prototype, prop, was)
   await window?.unmount()
   await daemon?.close()

@@ -3,7 +3,7 @@
 // `worktrees.archived` checks checkout usage (independent of extension registration order, with zero sleeps),
 // while preserving protections for unrelated processes, uncommitted changes, cancellation, and session resume on unarchive.
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -28,7 +28,8 @@ afterEach(async () => {
 })
 
 function tempDir(prefix: string) {
-  const dir = mkdtempSync(join(tmpdir(), prefix))
+  // git names worktrees by their real path (macOS's /var is /private/var).
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)))
   cleanups.push(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }))
   return dir
 }

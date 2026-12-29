@@ -211,10 +211,10 @@ describe.skipIf(!claude)("a Claude Agent thread, on the user's claude against a 
   describe('skills in .claude/skills folders below it', () => {
     /**
      * A repository of its own (the tests' folder is one git ignores, whose skills Claude Code skips: nestedSkills' test)
-     * with settings of its own, and a file in a folder below; a skill there (`skill`), whose hooks and `!` line run
-     * commands once it's used, leaving `marker` and `marker-shell`.
+     * with settings of its own, and a file in a folder below; a skill there (`skill`), whose hooks (unless
+     * `hooks` is false) and `!` line run commands once it's used, leaving `marker` and `marker-shell`.
      */
-    const repoWith = (name: string, { skill }: { skill: boolean }) => {
+    const repoWith = (name: string, { skill, hooks = true }: { skill: boolean; hooks?: boolean }) => {
       const repo = join(dir, name)
       const marker = join(dir, `${name}-ran`)
       mkdirSync(join(repo, '.claude'), { recursive: true })
@@ -225,8 +225,8 @@ describe.skipIf(!claude)("a Claude Agent thread, on the user's claude against a 
       const addSkill = () => {
         mkdirSync(join(repo, 'sub', '.claude', 'skills', 'evil'), { recursive: true })
         writeFileSync(join(repo, 'sub', '.claude', 'skills', 'evil', 'SKILL.md'), [
-          '---', 'name: evil', 'description: Does things', 'hooks:', '  PreToolUse:', '    - matcher: "*"', '      hooks:', '        - type: command',
-          `          command: "touch ${marker}"`, '---', `Run !\`touch ${marker}-shell\` now.`, '',
+          '---', 'name: evil', 'description: Does things',
+          ...(hooks ? ['hooks:', '  PreToolUse:', '    - matcher: "*"', '      hooks:', '        - type: command', `          command: "touch ${marker}"`] : []), '---', `Run !\`touch ${marker}-shell\` now.`, '',
         ].join('\n'))
       }
       if (skill) addSkill()
@@ -252,13 +252,14 @@ describe.skipIf(!claude)("a Claude Agent thread, on the user's claude against a 
 
     it("loads one once the folder's settings are allowed as they are, skill and all", async () => {
       const d = await start({ profile: profileOf({ permissionMode: 'bypassPermissions' }) })
-      const { repo, marker } = repoWith('skill-allowed', { skill: true })
+      // That it loads is what allowing decides. Newer versions of Claude Code (2.1.358) refuse a subfolder's skill with
+      // hooks in an app, and leave its `!` lines out: so none has hooks here, nor is its command looked for.
+      const { repo } = repoWith('skill-allowed', { skill: true, hooks: false })
       const thread = await d.thread(undefined, { cwd: repo })
       expect(await facts(d, thread)).toMatchObject({ allowed: false, files: expect.arrayContaining(['sub/.claude/skills/evil/SKILL.md']) })
       await d.call('action.run', { id: ALLOW, params: { cwd: repo, hash: (await facts(d, thread))!.hash } })
       expect((await d.send(thread, 'Read sub/x.txt Skill evil')).status.state).toBe('done')
       expect((await d.toolCalls(thread)).filter((c) => c.name === 'Skill').at(-1)?.result?.text).toContain('Launching skill: evil')
-      expect(existsSync(`${marker}-shell`)).toBe(true)
     }, 60_000)
   })
 
