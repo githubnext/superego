@@ -88,7 +88,7 @@
    the window's buttons, the sidebar's button after them, back and forward at its right edge. */
 .app__titlebar { position: relative; height: var(--superego-titlebar); display: flex; align-items: center; gap: var(--superego-space-3); min-width: 0; padding: 0 calc(12px + var(--controls)) 0 var(--lights); container-type: inline-size; overflow: hidden; }
 /* On a tablet's home screen the page runs up under the status bar: the bar starts below it, its ground running up. */
-.app.is-web .app__titlebar { height: calc(var(--superego-titlebar) + env(safe-area-inset-top)); padding-top: env(safe-area-inset-top); }
+.app.is-web .app__titlebar { --bar-inset: env(safe-area-inset-top); height: calc(var(--superego-titlebar) + var(--bar-inset)); padding-top: var(--bar-inset); }
 .app.has-sidebar:has(.app__sidebar > :not(template)) .app__titlebar { padding-left: calc(var(--side-width) + var(--superego-space-3)); }
 /* The sidebar's button: right after the window's buttons, shown or hidden; with the sidebar open, over the side. */
 .app__sidebar-button { flex: none; width: 26px; height: 26px; min-height: 26px; margin-right: -4px; border-radius: var(--superego-radius-sm); box-shadow: none; background: none; color: var(--superego-muted); }
@@ -99,7 +99,7 @@
 .app__menu-button:hover { background: var(--superego-hover); color: var(--superego-text); }
 .app.has-sidebar.is-collapsed:has(.app__sidebar > :not(template)) .app__menu-button { left: 17px; }
 .app.has-sidebar:has(.app__sidebar > :not(template)) .app__sidebar-button { position: absolute; top: 50%; left: var(--lights); margin: 0; translate: 0 -50%; }
-.app.is-web.has-sidebar:has(.app__sidebar > :not(template)) .app__sidebar-button { top: calc(50% + env(safe-area-inset-top) / 2); }
+.app.is-web.has-sidebar:has(.app__sidebar > :not(template)) .app__sidebar-button { top: calc(50% + var(--bar-inset) / 2); }
 /* Short of room, the bar gives way in one order (overflow.tsx): its items keep their size and go, in turn, to the ···
    at its end; the title takes what's left, truncating. Nothing in it shrinks, wraps or overlaps another, nor makes the
    window wider; nor does anything come and go with the pointer: what fits shows. */
@@ -140,7 +140,7 @@
 /* Back and forward: past the sidebar's button, quiet. */
 .app__history { flex: none; display: flex; align-items: center; gap: 2px; margin-right: -4px; }
 /* With the sidebar open, the title starts over the sheet; back and forward stay over the list, at its right edge. */
-.app.has-sidebar:has(.app__sidebar > :not(template)) .app__history { position: absolute; top: 0; bottom: 0; margin: 0; right: calc(100% - var(--side-width) + 10px); }
+.app.has-sidebar:has(.app__sidebar > :not(template)) .app__history { position: absolute; top: var(--bar-inset, 0px); bottom: 0; margin: 0; right: calc(100% - var(--side-width) + 10px); }
 .app__titlebar-end { margin-left: auto; display: flex; align-items: center; gap: var(--superego-space-2); flex: none; white-space: nowrap; }
 @container (max-width: 520px) { .titlebar__archived, .titlebar__snoozed { display: none; } }
 /* An item of the bar: its own width, never squeezed. Gone, it's still drawn, at the bar's end under the ···, unseen: it
