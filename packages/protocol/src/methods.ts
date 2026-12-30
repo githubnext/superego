@@ -146,8 +146,9 @@ export function unsigned(text: string, from: ThreadId): string {
  * `machine.keep` and `machine.delete`, copies of their threads (`ThreadInfo.copy`), the HELD value, and `relay` channels
  * to any machine it reaches. `home-ask`: the `home.ask` method, a process here asking the computer whose machine this is.
  * `superego-agent-model`: the `agent.superego` setting, the Superego agent's own model, and `ModelCatalog.superegoAgent`.
+ * `cli-reads`: `extension.inspect` says what the command line may read (`ExtensionReport.reads`).
  */
-export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity', 'project-folder-create', 'thread-fork', 'withdraw-returned', 'project-clone', 'project-delete-folders', 'ui-problems', 'thread-replace', 'thread-snooze', 'thread-model', 'thread-handoff-draft', 'pane-layout', 'file-folders', 'pane-view', 'pane-acts', 'pane-resume', 'client-view', 'pane-claim', 'start-once', 'places', 'away', 'home-ask', 'superego-agent-model'] as const
+export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity', 'project-folder-create', 'thread-fork', 'withdraw-returned', 'project-clone', 'project-delete-folders', 'ui-problems', 'thread-replace', 'thread-snooze', 'thread-model', 'thread-handoff-draft', 'pane-layout', 'file-folders', 'pane-view', 'pane-acts', 'pane-resume', 'client-view', 'pane-claim', 'start-once', 'places', 'away', 'home-ask', 'superego-agent-model', 'cli-reads'] as const
 export type Feature = (typeof FEATURES)[number]
 
 /** How a thread's panes are laid out beside it: `scroll`, side by side; `stack`, one tabbed column. */
@@ -1164,6 +1165,12 @@ export type AllowedUi = {
 /** What a window allows (`web.ui`), and what it put off. */
 export type WebUiLists = { allowed: AllowedUi[]; declined: AllowedUi[] }
 
+/**
+ * What of an extension's the command line may read, as it said (`expose: ['cli']`): methods, and live values, kept `by`
+ * scope or in each thread's state, or else one for the whole machine.
+ */
+export type ExtensionReads = { methods: string[]; values: { name: string; by?: 'scope' | 'thread' }[] }
+
 /** An extension as `extension.inspect` reports it. */
 export type ExtensionReport = {
   name: string
@@ -1183,6 +1190,8 @@ export type ExtensionReport = {
   error?: string
   /** What it registered, by kind (`methods`, `actions`, `values`, `views`, `thread hooks`, …): names, or how many. */
   registered: Record<string, string[]>
+  /** (`cli-reads`) What `superego get` and `superego call` may read of it, if anything. */
+  reads?: ExtensionReads
   /** Its live values being watched now: by how many, whole, and in how many scopes. */
   watches: { value: string; whole: number; scopes: number }[]
   /** Its folder in the data folder (`superego.dir`), once it has used one. */

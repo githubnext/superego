@@ -90,6 +90,28 @@ superego do pane.open --params '{"thread":"<thread>","kind":"editor","params":{"
 
 Extensions' actions (`agent-ui.answer`, `vault.graph`) are listed too.
 
+## Reading from extensions
+
+`get` prints a live value of an extension's as it is now; `call` runs one of its methods (reads) and prints the answer.
+Each only what its extension offers the command line; `superego extensions` lists that under each.
+
+```sh
+superego get processes.list --thread <thread>       # one thread's part of a value kept by thread
+superego get builds.config --folder .               # a folder's (`--scope <scope>`: any other, a project's id say)
+superego get github.status                          # one value for the whole machine
+superego call worktrees.status --thread <thread>    # params as `do` takes them, `--params '<json object>'` too
+```
+
+- Superego's own: the values `processes.list` and `github.status`; the methods `git.bases`, `git.diff`,
+  `processes.list`, `skills.list` and `worktrees.status`. None changes anything or calls a model.
+- Yours: `expose: ['cli']` where you register it ([daemon](daemon.md#actions-methods-and-values)). It's there once the
+  profile has loaded (a thread on it took a turn).
+- Refused: what an extension doesn't offer, the core's own methods and values, and actions, which `do` runs by what
+  they allow the command line.
+- Text prints as it is, anything else as JSON; `--json` always prints JSON.
+- A value kept by scope, asked without one, prints every scope's by its name. One kept in a thread's state needs
+  `--thread`.
+
 ## Asking home
 
 On a machine an extension made (a cloud VM), `superego ask-home <question> ['<json>'|-]` asks the computer it belongs to

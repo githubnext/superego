@@ -18,8 +18,8 @@ it('runs every command its help names', () => {
   for (const command of commands().filter((c) => !c.name)) {
     for (const entry of command.help) expect(/^[[-]/.test(entry.use) || named.has(firstWord(entry.use)), entry.use).toBe(true)
   }
-  // `do` alone runs before the options are parsed (cli.ts).
-  expect([...named.values()].filter((c) => !c.run).map((c) => c.name)).toEqual(['do'])
+  // `do` and `call` alone run before the options are parsed (cli.ts).
+  expect([...named.values()].filter((c) => !c.run).map((c) => c.name)).toEqual(['do', 'call'])
   expect(named.get('ls')?.name).toBe('threads')
   expect(named.get('new')?.name).toBe('start')
   expect(commandNames([])).toEqual(new Set(named.keys()))

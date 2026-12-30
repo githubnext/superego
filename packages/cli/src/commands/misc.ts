@@ -80,7 +80,7 @@ export async function actionsCommand(rt: CliRuntime, sub: string | undefined, va
   rt.print(list, () => table(list.map((a) => [a.id, signature(a.params), a.title])))
 }
 
-/** `do <id> [-m machine] [--json] [--params json] [--key value | --key=value | --flag]...`, parsed by hand: keys are the action's. */
+/** `do <id> [-m machine] [--json] [--params json] [--key value | --key=value | --flag]...`, parsed by hand: keys are the action's (or, for `call`, the method's). */
 export function parseDo(argv: string[]): { id?: string; machine?: string; json: boolean; params: Record<string, unknown> } {
   const out: { id?: string; machine?: string; json: boolean; params: Record<string, unknown> } = { json: false, params: {} }
   for (let i = 0; i < argv.length; i++) {
@@ -100,7 +100,7 @@ export function parseDo(argv: string[]): { id?: string; machine?: string; json: 
       out.params[arg.slice(2)] = next === undefined || next.startsWith('--') ? true : (i++, next)
       continue
     }
-    if (out.id) throw new RpcError('usage', `One action at a time; got "${out.id}" and "${arg}"`)
+    if (out.id) throw new RpcError('usage', `One at a time; got "${out.id}" and "${arg}"`)
     out.id = arg
   }
   return out

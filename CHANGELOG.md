@@ -24,6 +24,8 @@
 - Extensions can draw a command's output in its colours with `TerminalOutput`, and a data view can take the icons `play` and `stop` (API 5.107).
 - Extensions can run a command as your terminal would, with your PATH and aliases, and stop all of it: `loginShell`, given to `spawnGroup` (API 5.108).
 - In Antigravity's Auto mode, listing threads, machines, processes or schedules can go ahead without asking, on accounts where Antigravity allows tools that only read. Your Deny and Ask rules still apply, and Superego's other tools ask as before.
+- `superego get <value>` and `superego call <method>` print what an extension offers the command line, such as `worktrees.status` or `processes.list`. `superego extensions` lists what each offers.
+- Extensions can offer a method or live value to them with `expose: ['cli']` (API 5.109). Without it, the command line refuses it.
 
 ## 0.24.0
 

@@ -5,6 +5,7 @@
 import { parseArgs } from 'node:util'
 import { RpcError, type AppConfig } from '@superegotools/protocol'
 import { doCommand, parseDo } from './commands/misc.ts'
+import { callCommand } from './commands/reads.ts'
 import { startThread } from './commands/threads.ts'
 import { CORE_OPTIONS, coreCommands } from './core.ts'
 import { createRuntime, type CliOptions, type CliRuntime } from './runtime.ts'
@@ -13,27 +14,29 @@ import { commandHelp, commandNames, help } from './usage.ts'
 
 export { parseDo, type CliOptions }
 
-/** Position of `do` in `argv` when preceded only by global flags (`--json`, `-m <name>`), or -1. */
-function findDoCommand(argv: string[]): number {
-  const at = argv.indexOf('do', 2)
-  if (at < 0) return -1
-  const before = argv.slice(2, at)
-  const valid = before.every((a, i) => a === '--json' || a === '-m' || a === '--machine' || before[i - 1] === '-m' || before[i - 1] === '--machine')
-  return valid ? at : -1
+/** The commands that take an action's or a method's own params, which parseArgs would refuse. */
+const OWN_PARAMS = new Map([['do', doCommand], ['call', callCommand]])
+
+/** Where the command is in `args`: after any global flags (`--json`, `-m <name>`). */
+function commandAt(args: string[]): number {
+  let at = 0
+  while (args[at] === '--json' || args[at] === '-m' || args[at] === '--machine') at += args[at] === '--json' ? 1 : 2
+  return at
 }
 
 async function main(rt: CliRuntime, commands: Set<string>) {
   const added = rt.options.commands ?? []
-  // `do` takes the action's own --params, which parseArgs would refuse.
-  const doAt = findDoCommand(process.argv)
-  if (doAt >= 0) {
-    if (process.argv.slice(doAt + 1).some((a) => a === '--help' || a === '-h')) return void process.stdout.write(commandHelp(rt.app, ['do'], added)!)
-    return doCommand(rt, [...process.argv.slice(2, doAt), ...process.argv.slice(doAt + 1)])
+  const args = process.argv.slice(2)
+  const at = commandAt(args)
+  const own = OWN_PARAMS.get(args[at] ?? '')
+  if (own) {
+    if (args.slice(at + 1).some((a) => a === '--help' || a === '-h')) return void process.stdout.write(commandHelp(rt.app, [args[at]!], added)!)
+    return own(rt, args.toSpliced(at, 1))
   }
   // The arguments after the script's path, by name: run from an AppImage, Node runs the CLI from `-e` (appimage.ts),
   // where parseArgs would take them from one place earlier.
   const { values, positionals } = parseArgs({
-    args: process.argv.slice(2),
+    args,
     allowPositionals: true,
     options: Object.assign({}, ...added.map((command) => command.options ?? {}), CORE_OPTIONS) as typeof CORE_OPTIONS,
   })

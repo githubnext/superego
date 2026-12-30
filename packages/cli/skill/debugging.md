@@ -69,6 +69,8 @@ superego threads --json        # each thread's status, profile and folder
 superego read <thread> --wait  # a thread's state and last answer, once it stops working
 superego actions --all         # every action registered, extensions' included
 superego actions log           # recent actions, from anywhere, with errors
+superego get <value>           # a live value its extension offers the command line
+superego call <method> ...     # a method its extension offers the command line
 superego settings              # this machine's settings, incl. which extensions are on
 tail -f ~/.superego/daemon.log
 ```

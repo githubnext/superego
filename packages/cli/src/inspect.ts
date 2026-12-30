@@ -17,6 +17,8 @@ export function formatReport(report: ExtensionsReport, machine: string, id: stri
     if (e.error) lines.push(`  ${e.state === 'refused' ? 'refused' : e.state === 'timed out' ? 'gave up' : 'error'}: ${e.error}`)
     for (const problem of e.problems ?? []) lines.push(`  problem: ${problem}`)
     for (const [kind, names] of Object.entries(e.registered)) lines.push(`  ${kind}: ${names.join('; ')}`)
+    if (e.reads?.values.length) lines.push(`  read with ${id} get: ${e.reads.values.map((v) => v.name).join('; ')}`)
+    if (e.reads?.methods.length) lines.push(`  read with ${id} call: ${e.reads.methods.join('; ')}`)
     for (const w of e.watches) lines.push(`  watched: ${w.value}${w.whole ? `, whole by ${w.whole}` : ''}${w.scopes ? `, in ${w.scopes} scope${w.scopes === 1 ? '' : 's'}` : ''}`)
     if (e.dir) lines.push(`  its folder: ${e.dir}`)
   }

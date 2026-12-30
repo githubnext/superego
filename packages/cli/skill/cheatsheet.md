@@ -7,7 +7,7 @@ one. Names are `<extension>.<something>`, except tools and pane kinds.
 |---|---|
 | `agent(defineExtension({ tools, sections, hooks }), { always? })` | the agent's tools, prompt sections and hooks ([tools](tools.md), [The agent](daemon.md#the-agent)) |
 | `action(defineAction({ id, params, run, expose?, keys?, thread?, consent? }))` | an intent: logged, in ⌘K, `superego do` with `expose: ['ui', 'cli']` ([Actions](daemon.md#actions-methods-and-values)) |
-| `method(id, run, { params })`, `call(id, params)` | a read for the UI; another extension's read |
+| `method(id, run, { params })`, `call(id, params)` | a read for the UI; another extension's read; `expose: ['cli']` (^5.109) offers yours to `superego call`, a value's to `superego get` |
 | `value(key, initial)`, `scopedValue(key, initial)` | live state clients watch, whole or per scope (a thread, a folder) |
 | `parked(signal, changed)` | the tool calls that wait on something outside, over restarts ([Waiting on the user](daemon.md#common-patterns)) |
 | `view(id, { title, context, fits, value \| method })` | a view drawn from blocks, no UI code ([Data-only views](window.md#data-only-views)) |

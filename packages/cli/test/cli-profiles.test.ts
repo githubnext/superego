@@ -3,6 +3,7 @@
 import { cpSync, existsSync, lstatSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, onTestFinished } from 'vitest'
+import type { ExtensionsReport } from '@superegotools/protocol'
 import { home, starting, superego, superegoJson, useHome } from './harness.ts'
 
 describe('superego', () => {
@@ -33,6 +34,83 @@ export default defineExtension({ name: 'orders', tools: [defineTool({ name: 'fin
     expect(existsSync(join(made.dir, 'tsconfig.json'))).toBe(true)
     expect((await superegoJson<{ scope: string }[]>(['profile'], undefined, project)).filter((p) => p.scope !== 'app')).toMatchObject([{ name: 'support', allowed: true }])
   }, starting(1))
+
+  it("reads the live values and methods extensions offer it, and nothing else, with get and call", async () => {
+    mkdirSync(join(home, 'builds'), { recursive: true })
+    const project = realpathSync(join(home, 'builds'))
+    const { dir } = await superegoJson(['profile', 'new', 'builds'], undefined, project)
+    writeFileSync(join(dir, 'profile.ts'), `import { defineProfile } from 'superego'\nexport default defineProfile({ extensions: ['./builds.ts'] })\n`)
+    writeFileSync(join(dir, 'builds.ts'), `import { defineAction, int, obj, opt, str, RpcError, type DaemonExtension } from 'superego'
+export default {
+  name: 'builds',
+  setup(superego) {
+    superego.value('builds.count', 3, { expose: ['cli'] })
+    superego.value('builds.private', 'mine')
+    superego.value('builds.word', 'green', { expose: ['cli'] })
+    const queue = superego.scopedValue<string[]>('builds.queue', [], { expose: ['cli'] })
+    queue.set('a', ['lint'])
+    queue.set(${JSON.stringify(project)}, ['ship'])
+    const notes = superego.state<{ note: string }>({ publish: { key: 'builds.notes', empty: { note: 'none' }, expose: ['cli'] } })
+    superego.method('builds.status', ({ thread, last }) => ({ thread, last: last ?? 1 }), { params: obj({ thread: str(), last: opt(int()) }), expose: ['cli'] })
+    superego.method('builds.secret', () => 'mine')
+    superego.method('builds.nothing', () => null, { expose: ['cli'] })
+    superego.method('builds.broken', () => { throw new RpcError('failed', 'The build server is down') }, { expose: ['cli'] })
+    superego.action(defineAction({ id: 'builds.note', title: 'Note', expose: ['ui', 'cli'], params: obj({ thread: str(), note: str() }), async run({ thread, note }) { await notes.set(thread, { note }); return null } }))
+    superego.action(defineAction({ id: 'builds.trust', title: 'Trust', consent: true, run: () => null }))
+  },
+} satisfies DaemonExtension
+`)
+    await superego(['profile', 'allow', 'builds'], undefined, project)
+    const { id } = await superegoJson(['start', project, '-P', 'builds', '-p', 'hello'])
+    await superego(['read', id, '--wait'])
+
+    expect(await superego(['get', 'builds.count'])).toBe('3\n')
+    expect(await superego(['get', 'builds.word'])).toBe('green\n')
+    expect(await superego(['get', 'builds.word', '--json'])).toBe('"green"\n')
+    expect(await superegoJson(['get', 'builds.queue', '--thread', 'a'])).toEqual(['lint'])
+    expect(await superegoJson(['get', 'builds.queue', '--scope', 'unset'])).toEqual([])
+    expect(await superegoJson(['get', 'builds.queue', '--folder', '.'], undefined, project)).toEqual(['ship'])
+    expect(await superegoJson(['get', 'builds.queue'])).toEqual({ a: ['lint'], [project]: ['ship'] })
+    // Kept with the thread: read in as it's asked for, not the null it is until then.
+    expect(await superegoJson(['get', 'builds.notes', '--thread', id])).toEqual({ note: 'none' })
+    await superego(['do', 'builds.note', '--thread', id, '--note', 'flaky'])
+    expect(await superegoJson(['get', 'builds.notes', '--thread', id])).toEqual({ note: 'flaky' })
+    await expect(superego(['get', 'builds.notes'])).rejects.toThrow(/say which with --thread/)
+    await expect(superego(['get', 'builds.count', '--thread', id])).rejects.toThrow(/leave the scope out/)
+    await expect(superego(['get', 'builds.queue', '--thread', 'a', '--scope', 'b'])).rejects.toThrow(/One of --thread/)
+
+    // Params as `do` takes them, coerced to the method's schema and checked by it.
+    expect(await superegoJson(['call', 'builds.status', '--thread', id, '--last', '2'])).toEqual({ thread: id, last: 2 })
+    expect(await superegoJson(['call', 'builds.status', '--params', JSON.stringify({ thread: id })])).toEqual({ thread: id, last: 1 })
+    expect(await superego(['--json', 'call', 'builds.nothing'])).toBe('null\n')
+    await expect(superego(['call', 'builds.status'])).rejects.toThrow(/thread/)
+    await expect(superego(['call', 'builds.broken'])).rejects.toThrow(/The build server is down/)
+    expect(await superego(['call', '--help'])).toMatch(/^Usage:\n {2}superego call <method>/)
+
+    // Not one its author didn't offer, a bundled extension's that spends or changes something, nor the core's own.
+    const agent = (args: string[]) => superego(args, undefined, project, { SUPEREGO_THREAD: id })
+    for (const key of ['builds.private', 'claude-agent.alwaysAllowedRevision', 'mcp-servers.servers', 'auth.rejected', 'view.list']) {
+      await expect(superego(['get', key]), key).rejects.toThrow(`No extension on This computer offers the command line a live value ${key}`)
+    }
+    for (const method of ['builds.secret', 'suggestions.opening', 'git.intents', 'github.intents', 'terminal.resize', 'thread-reports.claim', 'thread-reports.idle', 'thread.list', 'action.run', 'relay.call']) {
+      await expect(superego(['call', method]), method).rejects.toThrow(`No extension on This computer offers the command line a method ${method}`)
+    }
+    // Nor an action, whoever may run it: `do` does, by its exposure and consent.
+    await expect(superego(['call', 'builds.note', '--thread', id, '--note', 'x'])).rejects.toThrow(/is an action, not a method\nRun it: superego do builds\.note/)
+    for (const as of [superego, agent]) for (const action of ['builds.trust', 'secrets.set', 'claude-agent.alwaysAllowed', 'claude-agent.revokeAlwaysAllowed']) {
+      await expect(as(['call', action]), action).rejects.toThrow(`${action} is an action, not a method`)
+    }
+    for (const action of ['builds.trust', 'claude-agent.alwaysAllowed']) await expect(agent(['do', action]), action).rejects.toThrow(`${action} can't be run from cli`)
+    expect(await superego(['extensions'])).toMatch(/read with superego get: builds\.count; builds\.word; builds\.queue; builds\.notes\n {2}read with superego call: builds\.status; builds\.nothing; builds\.broken\n/)
+    // What Superego's own extensions offer, each reviewed: reads that change nothing, call no model and show nothing kept for the user alone.
+    const { extensions } = await superegoJson<ExtensionsReport>(['extensions'])
+    const own = extensions.filter((e) => e.name !== 'builds').flatMap((e) => e.reads ?? [])
+    expect(own.flatMap((r) => r.methods).sort()).toEqual(['git.bases', 'git.diff', 'processes.list', 'skills.list', 'worktrees.status'])
+    expect(own.flatMap((r) => r.values.map((v) => v.name)).sort()).toEqual(['github.status', 'processes.list'])
+    // What only reads, an agent's shell may too.
+    expect(await agent(['get', 'builds.count'])).toBe('3\n')
+    expect(await superegoJson(['get', 'builds.notes', '--thread', id])).toEqual({ note: 'flaky' })
+  }, starting(1) + 60_000)
 
   it("says and picks the profile new threads start with: this project's, or yours", async () => {
     mkdirSync(join(home, 'shop'), { recursive: true })

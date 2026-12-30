@@ -90,10 +90,10 @@ it does all of this, and the user sees and stops them.
 |---|---|
 | `action(defineAction({ id, title, params?, expose?, keys?, thread?, consent?, run }))` | an action `<name>.<action>`, logged (an `attachments` param's files by name, type and size: API ^5.49). `consent: true`: the user's to run alone (answering an ask): refused to a thread's shell and to every extension. `expose`: `['ui']` (default) for the window; add `'cli'` for the command line (and the Superego agent); `'outside'` makes it a `superego mcp` tool, only for what's safe to hand any MCP client. `run(params, context)` returns JSON or throws `RpcError(code, message, { hint })`. Who's asking: `context.from`, a thread's agent (from its shell); `context.by` (API ^5.21), the extension that dispatched it; neither, the user `keys: 'mod+shift+b'` binds it in the window while one of this machine's threads is shown; `thread: true` fills in its `thread` |
 | `dispatch(id, params)`, `actions(exposure?)` | run any action on this machine as this extension (`settings.set`, another extension's); list them (`'cli'`: what `superego do` runs) |
-| `method(name, run, { params? })` | a read `<name>.<method>` that clients `call`; params checked first. Not logged, not in ⌘K or the command line |
+| `method(name, run, { params?, expose? })` | a read `<name>.<method>` that clients `call`; params checked first. Not logged, not in ⌘K. `expose: ['cli']` (API ^5.109): `superego call` may run it, only for one that changes nothing and spends nothing; else the command line refuses it |
 | `call(id, params)` | call another extension's method on this machine (`skills.list`); rejects if none has it |
-| `value(key, initial)` | a live value `<name>.<key>`: `get()`, `set(next)`, `update(fn)`. In memory. UI: `useValue(machine, key)` (null until published) |
-| `scopedValue(key, initial)` | a live value per scope: `get(scope)`, `set(scope, next)`, `update(scope, fn)`, `delete(scope)`, `scopes()`. UI: `useValue(machine, key, { scope })`, which hears only that scope. Use it for anything per thread. A scope is any non-empty string: a thread's id, or what several threads share, a folder (`thread.cwd`) or a project's id, so threads in one checkout watch one runner. Nothing forgets a scope for you: `delete` it when its last thread is done with it (an `archived` hook). In memory |
+| `value(key, initial, { expose? })` | a live value `<name>.<key>`: `get()`, `set(next)`, `update(fn)`. In memory. UI: `useValue(machine, key)` (null until published). `expose: ['cli']` (API ^5.109; on `scopedValue` and `state`'s `publish` too): `superego get` prints it |
+| `scopedValue(key, initial, { expose? })` | a live value per scope: `get(scope)`, `set(scope, next)`, `update(scope, fn)`, `delete(scope)`, `scopes()`. UI: `useValue(machine, key, { scope })`, which hears only that scope. Use it for anything per thread. A scope is any non-empty string: a thread's id, or what several threads share, a folder (`thread.cwd`) or a project's id, so threads in one checkout watch one runner. Nothing forgets a scope for you: `delete` it when its last thread is done with it (an `archived` hook). In memory |
 | `parked(signal, changed)` | (API ^5.102) the tool calls parked on a signal of yours, `list()`, and `signal(call, value)` to wake one: see [Waiting on the user](#common-patterns) |
 | `view(id, { title, icon?, context, fits, default?, narrow?, order?, value \| method, about? })` | a view drawn from blocks, no UI code: see [Data-only views](window.md#data-only-views) |
 
@@ -444,4 +444,6 @@ export default defineDaemonExtension({
 superego actions --all | grep orders     # registered? (after a thread with the profile took a turn)
 superego do orders.refund --number 1234  # run an action as the UI would
 superego actions log                     # recent runs, with errors
+superego call orders.find --number 1234  # read a method with expose: ['cli']
+superego get orders.recent               # a live value with expose: ['cli'] (--thread <thread>: a thread's)
 ```

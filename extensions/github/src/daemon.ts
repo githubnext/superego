@@ -100,7 +100,7 @@ export function githubExtension(options: GithubOptions = {}) {
       })
 
       // ── gh's status (Settings) ───────────────────────────────────────────────────────────────────────────────────
-      const status = superego.value<GhStatus | null>(STATUS, null)
+      const status = superego.value<GhStatus | null>(STATUS, null, { expose: ['cli'] })
       superego.settings.register({ id: SECTION, title: 'GitHub', ui: SECTION, settings: [], value: STATUS, description: "Pull requests on threads, through this machine's gh." })
       /** What's wrong with gh for every pull request, while it's missing or signed out. */
       let ghProblem: GhProblem | undefined

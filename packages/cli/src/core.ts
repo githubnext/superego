@@ -8,12 +8,13 @@ import { machinesCommand, updateHere } from './commands/machines.ts'
 import { actionsCommand, appCommand, askHomeCommand, layoutCommand, mcpCommand, webCommand } from './commands/misc.ts'
 import { extensionCommand, extensionsCommand, profileCommand } from './commands/profiles.ts'
 import { projectCommand } from './commands/projects.ts'
+import { getCommand } from './commands/reads.ts'
 import { openCommand, readCommand, sendCommand, snoozeCommand, startThread, threadsCommand, unreadCommand, unsnoozeCommand } from './commands/threads.ts'
 import type { CliRuntime } from './runtime.ts'
 
 export const CORE_OPTIONS = {
   machine: { type: 'string', short: 'm' }, prompt: { type: 'string', short: 'p' }, json: { type: 'boolean' }, profile: { type: 'string', short: 'P' }, worktree: { type: 'boolean', short: 'w' },
-  user: { type: 'boolean' }, archived: { type: 'boolean' }, snoozed: { type: 'boolean' }, until: { type: 'string' }, ui: { type: 'boolean' }, tool: { type: 'boolean' }, badge: { type: 'boolean' }, thread: { type: 'string' },
+  user: { type: 'boolean' }, archived: { type: 'boolean' }, snoozed: { type: 'boolean' }, until: { type: 'string' }, ui: { type: 'boolean' }, tool: { type: 'boolean' }, badge: { type: 'boolean' }, thread: { type: 'string' }, folder: { type: 'string' }, scope: { type: 'string' },
   all: { type: 'boolean' }, name: { type: 'string' }, command: { type: 'string' }, via: { type: 'string' }, none: { type: 'boolean' }, reset: { type: 'boolean' }, icon: { type: 'string' },
   start: { type: 'boolean' }, update: { type: 'boolean' }, now: { type: 'boolean' }, replace: { type: 'boolean' }, help: { type: 'boolean', short: 'h' }, skill: { type: 'boolean' },
   wait: { type: 'boolean' }, timeout: { type: 'string' }, count: { type: 'boolean' }, seconds: { type: 'string' }, window: { type: 'string' }, 'no-trace': { type: 'boolean' },
@@ -276,7 +277,7 @@ export function coreGroups(id: string, name: string): { before: CoreCommand[][];
         help: [{ use: 'actions [--all]', does: 'List the actions a machine takes from the command line (--all: every action)' }],
         run: (rt, rest, values) => actionsCommand(rt, rest[0], values),
       },
-      // Run before the options are parsed (cli.ts): it takes the action's own, which parseArgs would refuse.
+      // `do` and `call` run before the options are parsed (cli.ts): each takes the action's or method's own.
       {
         name: 'do',
         help: [{
@@ -285,6 +286,26 @@ export function coreGroups(id: string, name: string): { before: CoreCommand[][];
         }],
       },
       { help: [{ use: 'actions log', does: 'Its newest dispatches, from anywhere' }] },
+      {
+        name: 'get',
+        help: [{
+          use: 'get <value> [--thread <id>]', does: "Print an extension's live value as it is now",
+          options: [
+            ['    --thread <id>', "A thread's, of a value kept by thread"],
+            ['    --folder <dir>', "A folder's, of one kept by folder"],
+            ['    --scope <scope>', 'Any other scope (a project\'s id); without one, every scope\'s'],
+          ],
+          examples: [`${id} get processes.list --thread <thread>`],
+        }],
+        run: (rt, rest, values) => getCommand(rt, rest, values),
+      },
+      {
+        name: 'call',
+        help: [{
+          use: "call <method> [--<param> <value>...] [--params '<json>']", does: `Read with an extension's method, and print its answer.\nWhat extensions offer to get and call: ${id} extensions`,
+          examples: [`${id} call worktrees.status --thread <thread>`],
+        }],
+      },
       {
         name: 'ask-home',
         help: [{

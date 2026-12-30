@@ -1,6 +1,6 @@
 // The extensions known here, as the extension host keeps them (`ExtensionRecord`): a daemon half's, or a window's
 // declaration; and what each says of itself (`aboutOf`).
-import { PANE_READ, type ExtensionAbout, type ExtensionGroup, type JsonSchema, type PaneActAbout, type PaneKindAbout } from '@superegotools/protocol'
+import { PANE_READ, type ExtensionAbout, type ExtensionGroup, type ExtensionReads, type JsonSchema, type PaneActAbout, type PaneKindAbout } from '@superegotools/protocol'
 
 /** The groups an extension can be listed under (`ExtensionAbout.group`). */
 const GROUPS = new Set<string>(['beside', 'agent', 'thread', 'around'] satisfies ExtensionGroup[])
@@ -73,6 +73,8 @@ export type DaemonRecord = {
   profiles?: Set<string>
   /** What it registered, for the inspector. */
   registered: Map<string, string[]>
+  /** What of it the command line may read (`expose: ['cli']`). */
+  reads: ExtensionReads
   /** The other providers whose keys it reads (`providerKeys`). */
   keys?: string[]
 }

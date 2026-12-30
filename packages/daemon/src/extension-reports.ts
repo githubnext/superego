@@ -82,11 +82,12 @@ export function createExtensionReports(
         })
         continue
       }
-      const { source, file, profiles: dirs, registered } = record
+      const { source, file, profiles: dirs, registered, reads } = record
       reports.push({
         ...manifestOf(about), ...(about.title ? { title: about.title } : {}), ...(about.required ? { required: true } : {}),
         source, ...(file ? { file } : {}), ...(dirs ? { profiles: [...dirs].map((dir) => dirName.get(dir) ?? dir) } : {}),
         state: off.has(name) ? 'off' : 'set up', registered: Object.fromEntries(registered), watches: values.watchedUnder(name),
+        ...(reads.methods.length || reads.values.length ? { reads } : {}),
         ...(said.length ? { problems: said } : {}),
         ...(existsSync(extensionDir(name)) ? { dir: extensionDir(name) } : {}),
       })

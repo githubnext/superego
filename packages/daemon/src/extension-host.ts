@@ -7,7 +7,7 @@ import { defineExtension, type Extension, hook, type SignalToken, ToolTask } fro
 import { DEFAULT_IMAGE_LIMITS } from '@earendil-works/pi-durable/tools'
 import {
   type ChannelAcceptor, Channels, compareVersion, Teardown, type TeardownReason, consentRefused, contractProblem, dataViewProblem, withoutGonePlaces, machineConsent, FEATURES, Lifetime, manifestOf, mentionKindProblem, paramsParser,
-  parseVersion, RpcError, UNVERSIONED, DATA_VIEWS, type DataViewInfo, type ExtensionAbout, type ExtensionReport, type Json,
+  parseVersion, RpcError, UNVERSIONED, DATA_VIEWS, type DataViewInfo, type ExtensionAbout, type ExtensionReads, type ExtensionReport, type Json,
   type RpcPeer, type ThreadInfo, WAITING_FACT, type PaneKindAbout, paneKindAbout,
 } from '@superegotools/protocol'
 import type { SectionSpec, SettingSpec } from '@superegotools/settings'
@@ -670,6 +670,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     keys,
     life,
     registered,
+    reads,
     note,
   }: {
     extension: DaemonExtension
@@ -679,6 +680,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     keys: string[]
     life: Lifetime
     registered: Map<string, string[]>
+    reads: ExtensionReads
     note: (kind: string, what: string) => void
   }): DaemonApi {
     const undo = (step: () => unknown, what: string) => life.add(step, what)
@@ -872,6 +874,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
         methods.set(id, async (params: unknown) => run(parse(params) as never))
         undo(() => { methods.delete(id) }, 'a method')
         note('methods', id)
+        if (options.expose?.includes('cli')) reads.methods.push(id)
       },
       channel(kind, accept) {
         const id = named(extension.name, kind)
@@ -905,18 +908,20 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
         // Told to the agent as a pane kind it can open, when it says what it shows.
         if (view.about && view.context === 'thread' && fits.includes('pane')) describePane(name, view.about)
       },
-      value<T extends Json>(key: string, initial: T): LiveValue<T> {
+      value<T extends Json>(key: string, initial: T, options: { expose?: 'cli'[] } = {}): LiveValue<T> {
         const name = named(extension.name, key)
         life.live(`the value ${name}`)
         const value = values.publish(name, initial, life)
         note('values', name)
+        if (options.expose?.includes('cli')) reads.values.push({ name })
         return value
       },
-      scopedValue<T extends Json>(key: string, initial: T): ScopedValue<T> {
+      scopedValue<T extends Json>(key: string, initial: T, options: { expose?: 'cli'[] } = {}): ScopedValue<T> {
         const name = named(extension.name, key)
         life.live(`the value ${name}`)
         const value = values.publishScoped(name, initial, life)
         note('values', `${name} (scoped)`)
+        if (options.expose?.includes('cli')) reads.values.push({ name, by: 'scope' })
         return value
       },
       profileKey(key, spec) {
@@ -994,7 +999,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
       mentionResolver: (kind, thread) => mentionResolver(kind, thread),
       invalidate() { changed(); later.threads().heedStatus() },
       thread(hooks) { own(threadHooks, hooks as ThreadHooks, 'thread hooks'); note('thread hooks', Object.keys(hooks).join(', ')) },
-      state<T extends Json>(options: { publish?: { key: string; empty: T } } = {}) {
+      state<T extends Json>(options: { publish?: { key: string; empty: T; expose?: 'cli'[] } } = {}) {
         const name = extension.name
         const get = async (id: string) => stateOf(await threads.metaOf(id), name) as T | undefined
         // Published: each thread's, as a scope of a live value, read in when it's first watched.
@@ -1006,6 +1011,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
           const read = (id: string) => get(id).catch((error: unknown) => { if (error instanceof RpcError && error.kind === 'not_found') return undefined; throw error })
           published = values.publishBacked(value, read, options.publish.empty, life)
           note('values', `${value} (scoped, from its state)`)
+          if (options.publish.expose?.includes('cli')) reads.values.push({ name: value, by: 'thread' })
         }
         const edit = async (id: string, change: (current: T | undefined) => T | undefined) => {
           let now: T | undefined
@@ -1177,9 +1183,10 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     const taken = Object.keys(extension.panes ?? {}).find((kind) => described(kind, profiles))
     if (taken) throw refuse(`Pane kind ${taken} is already described`)
     const registered = new Map<string, string[]>()
+    const reads: ExtensionReads = { methods: [], values: [] }
     const note = (kind: string, what: string) => { registered.set(kind, [...registered.get(kind) ?? [], what]) }
     const keys = Array.isArray(extension.providerKeys) ? [...new Set(extension.providerKeys.filter((p): p is string => typeof p === 'string' && p !== ''))] : []
-    const record: DaemonRecord = { kind: 'daemon', status: 'loading', about: aboutOf(extension), source: from.source, ...(from.file ? { file: from.file } : {}), ...(profiles ? { profiles } : {}), registered, ...(keys.length ? { keys } : {}) }
+    const record: DaemonRecord = { kind: 'daemon', status: 'loading', about: aboutOf(extension), source: from.source, ...(from.file ? { file: from.file } : {}), ...(profiles ? { profiles } : {}), registered, reads, ...(keys.length ? { keys } : {}) }
     for (const kind of Object.keys(record.about.panes ?? {})) note('pane kinds', kind)
     records.set(extension.name, record)
     // Everything it registers goes through its lifetime: undone together at teardown, and refused after.
@@ -1195,7 +1202,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     for (const section of extension.settings ?? []) note('settings', section.id)
     for (const provider of extension.providers ?? []) note('providers', provider.id)
     for (const provider of keys) note('provider keys', provider)
-    const api = createDaemonApi({ extension, agentExtension, profiles, from, keys, life, registered, note })
+    const api = createDaemonApi({ extension, agentExtension, profiles, from, keys, life, registered, reads, note })
     /** Torn down, saying why (`signal.reason`): the daemon stopping, else its profile let go of, unless its setup failed. */
     const teardown = (why: TeardownReason = host.state.closing || host.state.restarting ? 'stopping' : 'reload') => ending(extension.name, life.dispose(new Teardown(why)))
     // Given up on when it takes too long: torn down (its signal aborted, what it registered undone, what it registers

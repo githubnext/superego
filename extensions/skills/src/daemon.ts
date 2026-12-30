@@ -41,7 +41,7 @@ export function skillsExtension({ own = [] }: SkillsOptions = {}): DaemonExtensi
       })
       // For work in `cwd`, as typed (`~/dev/x`); the machine's alone without it.
       superego.method(LIST, async ({ cwd }): Promise<SkillInfo[]> => (await skills(cwd?.trim().replace(/^~(?=\/|$)/, homedir())))
-        .map(({ name, description, manual }) => ({ name, description, ...(manual ? { manual: true as const } : {}) })), { params: obj({ cwd: opt(str()) }) })
+        .map(({ name, description, manual }) => ({ name, description, ...(manual ? { manual: true as const } : {}) })), { params: obj({ cwd: opt(str()) }), expose: ['cli'] })
       // The machine's skills to browse, drawn by the window from data: offered beside the thread, placed by the user.
       superego.method(VIEW, async (): Promise<Block[]> => {
         const all = await skills()

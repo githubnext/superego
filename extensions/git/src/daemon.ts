@@ -244,7 +244,7 @@ export default defineDaemonExtension({
       const { cwd } = await superego.threads.get(thread)
       return listing(`${cwd}\0${base ?? ''}`, () => changesIn(cwd, base))
     }, {
-      params: obj({ thread: str(), base: opt(oneOf(BASES)) }),
+      params: obj({ thread: str(), base: opt(oneOf(BASES)) }), expose: ['cli'],
     })
     superego.method(PATCHES, async ({ thread, base, ref, files }) => patchesIn((await superego.threads.get(thread)).cwd, base, ref, files), {
       // `ref` is a commit (or the empty tree), by its id: never an option or a range.
@@ -253,7 +253,7 @@ export default defineDaemonExtension({
     superego.method(BASES_OF, async ({ thread }): Promise<BaseChoice[]> => {
       const found = await offeredIn(gitIn((await superego.threads.get(thread)).cwd))
       return found?.offered.map(({ ref: _ref, ...choice }) => choice) ?? []
-    }, { params: obj({ thread: str() }) })
+    }, { params: obj({ thread: str() }), expose: ['cli'] })
     // Grouped by the thread's model (the Quick model, for another kind of agent's thread), only when the user says to
     // (`group`); else a grouping kept for the diff, or none.
     // The whole diff is read for it (the list above never reads it), one at a time for a folder and base.

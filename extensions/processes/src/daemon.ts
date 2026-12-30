@@ -72,7 +72,7 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
   return defineDaemonExtension({
     ...about,
     setup(superego) {
-      const lists = superego.scopedValue<ProcessInfo[]>(LIST, [])
+      const lists = superego.scopedValue<ProcessInfo[]>(LIST, [], { expose: ['cli'] })
       const marks = superego.scopedValue<OutputMark>(OUTPUT, { end: 0, start: 0 })
       const trouble = superego.value<string | null>(TROUBLE, null)
       const fail = (message: string, error: unknown) => {
@@ -421,7 +421,7 @@ export function processesExtension({ batching = BATCHING, shell }: { batching?: 
         }
         if (folder) return [...runner.records.values()].filter((p) => 'folder' in p.owner && p.owner.folder === folder).map(infoOf)
         throw new RpcError('invalid', 'Say whose: `thread`, `folder` or `all`.')
-      }, { params: obj({ thread: opt(str()), folder: opt(str()), all: opt(bool()) }) })
+      }, { params: obj({ thread: opt(str()), folder: opt(str()), all: opt(bool()) }), expose: ['cli'] })
       superego.method(READ, async ({ id, since, lines, plain, own }) => (await fromLoaded, read(find({ id }), {
         ...(since !== undefined ? { since } : {}), ...(lines !== undefined ? { lines } : {}), ...(plain !== undefined ? { plain } : {}), ...(own ? { own } : {}),
       })), { params: obj({ id: str(), since: opt(int({ minimum: 0 })), lines: opt(int({ minimum: 1 })), plain: opt(bool()), own: opt(bool()) }) })

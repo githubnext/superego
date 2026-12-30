@@ -651,19 +651,20 @@ export type DaemonApi = {
   call(id: string, params?: unknown): Promise<Json>
   /**
    * A read, named `<name>.<method>` (given whole, as actions are): a plain request clients `call`, for data a pane or list shows. Not logged, not in
-   * the palette, not run from the command line. `params`, when given, is checked (and coerced) first.
+   * the palette. `params`, when given, is checked (and coerced) first. `expose` (API ^5.109): `['cli']` lets `superego call`
+   * run it, for one that only reads and spends nothing; left out, the command line refuses it.
    */
   method<S extends JsonSchema | undefined = undefined, R extends Json = Json>(
-    name: string, run: (params: S extends JsonSchema ? Static<S> : Record<string, unknown>) => R | Promise<R>, options?: { params?: S },
+    name: string, run: (params: S extends JsonSchema ? Static<S> : Record<string, unknown>) => R | Promise<R>, options?: { params?: S; expose?: 'cli'[] },
   ): void
-  /** A live value named `<name>.<key>`, starting at `initial`. Every watcher hears every change. */
-  value<T extends Json>(key: string, initial: T): LiveValue<T>
+  /** A live value named `<name>.<key>`, starting at `initial`. Every watcher hears every change. `expose` as `method`'s, for `superego get`. */
+  value<T extends Json>(key: string, initial: T, options?: { expose?: 'cli'[] }): LiveValue<T>
   /**
    * A live value named `<name>.<key>` kept in scopes (a thread's id, say), each `initial` until set: a watcher of one
    * scope hears only its changes. For anything per thread, rather than a value holding every thread's by its id.
-   * A `thread` data view (`view`) reading it shows each thread its own scope.
+   * A `thread` data view (`view`) reading it shows each thread its own scope. `expose` as `method`'s, for `superego get`.
    */
-  scopedValue<T extends Json>(key: string, initial: T): ScopedValue<T>
+  scopedValue<T extends Json>(key: string, initial: T, options?: { expose?: 'cli'[] }): ScopedValue<T>
   /**
    * A key of this extension's own in profiles (`mcpServers`, say: a word in camelCase, not one of the core's), its
    * value any JSON: checked as a profile loads (`check`; a problem fails the load), merged over `extends` (`merge`), and
@@ -775,9 +776,9 @@ export type DaemonApi = {
    * - `empty`: read, and the thread has no state of this extension's (none yet, or it was set to undefined), or isn't
    *   a thread there;
    * - else the thread's state.
-   * A read that fails is logged under the key, and the scope stays unread.
+   * A read that fails is logged under the key, and the scope stays unread. Its `expose` as `method`'s, for `superego get`.
    */
-  state<T extends Json = Json>(options?: { publish?: { key: string; empty: T } }): ThreadState<T>
+  state<T extends Json = Json>(options?: { publish?: { key: string; empty: T; expose?: 'cli'[] } }): ThreadState<T>
   /**
    * What clients are told about each thread, as `ThreadInfo.facts[<name>]`: small, and worked out from the thread's
    * state (this extension's) whenever its info is (`invalidate()` when something else it reads changed). Not for

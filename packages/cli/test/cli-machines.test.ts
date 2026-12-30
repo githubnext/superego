@@ -101,6 +101,10 @@ export default defineDaemonExtension({ name: 'vms', version: '1.0.0', api: '^5.9
     await expect(superego(['ask-home', 'vms.key', '-m', 'Cloud'])).rejects.toThrow(/for this machine alone/)
     const thread = await superegoJson(['start', '-m', 'Cloud', '-p', 'over there'])
     await superegoJson(['read', thread.id, '-m', 'Cloud', '--wait'])
+    // What its extensions publish and answer, over that link too.
+    expect(await superegoJson(['get', 'processes.list', '--thread', thread.id, '-m', 'Cloud'])).toEqual([])
+    expect(await superegoJson(['call', 'processes.list', '--thread', thread.id, '-m', 'Cloud'])).toEqual([])
+    await expect(superego(['call', 'thread.list', '-m', 'Cloud'])).rejects.toThrow(/No extension on Cloud offers the command line a method thread\.list/)
     await superego(['do', 'vms.sleep'])
     await until(async () => (await superego(['machines'])).match(/Cloud .*asleep$/m) !== null)
     // Read from the copy here; nothing woke it.

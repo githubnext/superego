@@ -348,7 +348,7 @@ export default defineDaemonExtension({
     superego.method(STATUS, async ({ thread }) => {
       const tree = await state.get(thread)
       return tree ? await statusOf(tree) : null
-    }, { params: obj({ thread: str() }) })
+    }, { params: obj({ thread: str() }), expose: ['cli'] })
 
     /**
      * As the daemon starts: what archiving left half done (the daemon ended mid-way), finished. Leftover folders
