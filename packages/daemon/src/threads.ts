@@ -1138,7 +1138,9 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     return reserved(thread, async (id, archived) => {
       if (archived) throw new RpcError('archived', 'This thread is archived', { hint: 'Unarchive it to change its model.' })
       const m = await get(id)
-      if (m.meta.owner) throw new RpcError('invalid', `This thread is the ${m.meta.owner} extension's: it runs as that extension makes it`)
+      // An extension's own runs as it makes it. Home's may only let go of a model of its own, for the Superego agent setting's.
+      const letsGo = m.meta.owner === 'superego-agent' && change.model === null && change.thinking === undefined
+      if (m.meta.owner && !letsGo) throw new RpcError('invalid', `This thread is the ${m.meta.owner} extension's: it runs as that extension makes it`)
 
       const { model: nextModel, thinking: nextThinking } = await resolveThreadModelChange(id, m.meta, change, { extensions, agent })
 

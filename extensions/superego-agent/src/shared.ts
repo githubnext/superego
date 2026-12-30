@@ -10,6 +10,8 @@ export const CLEAR = 'superego-agent.clear'
  * computer. ⌘0, and the Superego row at the sidebar's foot (the core's `SUPEREGO_AGENT_OPEN`).
  */
 export const OPEN = 'superego-agent.open'
+/** A live value: the machine's Model and the Superego agent's own (as JSON), so Home checks again as either changes. */
+export const MODELS = 'superego-agent.models'
 
 /**
  * What a message to the Superego agent from an outside agent (`superego mcp`) goes with, a block of its own: it's told

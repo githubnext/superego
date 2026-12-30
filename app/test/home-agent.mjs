@@ -1,6 +1,7 @@
 // Screenshots of the Superego agent where this machine's Model is another kind of agent's (run by
-// `test/look.sh <dir> home-agent`; Antigravity, on its fake ACP server): Home, which starts Antigravity threads and
-// offers a model to ask Superego on; that menu; Ask Superego once one's picked; and Settings → Models & Providers.
+// `test/look.sh <dir> home-agent`; Antigravity, on its fake ACP server): Home with the agent's saved model gone, and
+// once it's replaced there; Home, which starts Antigravity threads and offers a model to ask Superego on; that menu;
+// Ask Superego once one's picked; and Settings → Models & Providers.
 // Light and dark, into $SUPEREGO_SHOWCASE_OUT.
 import { openApp } from './harness.mjs'
 
@@ -12,6 +13,18 @@ await openApp({ name: 'home-agent', timeout: 180_000, size: [1200, 760] }, async
   await until(`Boolean(document.querySelector('.psb-superego'))`, "the sidebar's Superego row")
   await run(`document.querySelector('.psb-superego').click()`)
   await until(`Boolean(document.querySelector('.superego-agent-vendor'))`, 'Home on Antigravity')
+  await t.settled()
+  await t.both('home-agent-gone')
+  await t.click('.superego-agent-vendor .model-picker__chip')
+  await until(`Boolean(document.querySelector('.model-picker__item'))`, 'the models')
+  await run(`document.querySelector('.model-picker__item').click()`)
+  await until(`window.superego.call('local', 'agent.models', {}).then((c) => c.superegoAgent === 'replay/replay')`, 'the model saved')
+  if (process.env.LOOK_BEFORE) await new Promise((r) => setTimeout(r, 2_000))
+  else await until(`Boolean(document.querySelector('.superego-agent-modes'))`, 'Ask Superego, its model replaced')
+  await t.settled()
+  await t.both('home-agent-replaced')
+  await call('settings.set', { key: 'agent.superego', value: null })
+  await until(`Boolean(document.querySelector('.superego-agent-vendor'))`, 'Home on Antigravity again')
   await t.settled()
   await t.both('home-agent-vendor')
 

@@ -134,7 +134,8 @@
 # - `mat`: the mat beside a thread with no pane open: its changes, a dev server's page and a pull request each leading
 #   it in turn, a thread with nothing of its own (and the ask in its composer), a window too narrow for it, the sidebar
 #   hidden, the mat bare past a pane in a wide window, and the mat hidden from its corner; light and dark.
-# - `home-agent`: Superego's page where this machine's Model is Antigravity's: Home, its menu of models to ask Superego on,
+# - `home-agent`: Superego's page where this machine's Model is Antigravity's: Home with the agent's own model gone and
+#   replaced, its menu of models to ask Superego on,
 #   Ask Superego once one's picked, and Settings → Models & Providers; light and dark.
 # - `home`: Home, the main area with no thread shown: calm on a fresh home, then with what runs next and a worktree
 #   left with uncommitted changes.
@@ -285,6 +286,8 @@ EOF
   export FAKE_AGY_DIR="$SUPEREGO_HOME/fake-agy"
   export SUPEREGO_AGY="$SUPEREGO_HOME/bin/agy"
 fi
+# `home-agent`: the Superego agent's saved model, one this machine no longer has.
+[ "$2" = home-agent ] && echo '{"agent.superego":"anthropic/claude-gone"}' > "$SUPEREGO_HOME/settings.json"
 # `lead`: its scene's turns (Lead itself is the app's own).
 if [ "$2" = lead ]; then
   node test/showcase/lead.mjs "$SUPEREGO_HOME/lead-turns.jsonl"

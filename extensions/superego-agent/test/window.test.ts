@@ -11,6 +11,7 @@ import { defineUiExtension, h, HomeRow, HomeSection, useAllThreads, useHomeAsk, 
 import { superegoAgent } from '../src/daemon.ts'
 import agentUi from '../src/ui.tsx'
 import { BRIEFING_ASK } from '../src/briefing.tsx'
+import { obj } from '@earendil-works/pi-schema'
 import { FEATURES, ONBOARDED, type ActionLogEntry, type ModelCatalog, type SettingsSnapshot, type ThreadInfo } from '@superegotools/protocol'
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)
@@ -302,6 +303,106 @@ it("asks Superego from Home once a model is picked for it there, or set in Setti
   // Unset (in Settings), Home is Antigravity's again; set there, Superego's.
   await daemon.call('settings.set', { key: 'agent.superego', value: null })
   await ui.until(() => Boolean($('.superego-agent-vendor')), 'Home on Antigravity')
+})
+
+/** A window on Home where Model is Antigravity's and the Superego agent's saved model (`replay/replay`) is gone; `conversation`: its conversation's own is too. */
+async function homeOnGoneModel({ conversation = false } = {}) {
+  const agy = fakeVendorUiAgent('antigravity-agent', 'Antigravity', 'antigravity', [
+    { value: 'gemini-4-neon', label: 'Gemini 4 Neon', thinking: ['low'] },
+  ])
+  const agent = superegoAgent()
+  // At first, one whose thread is made with a model of its own, which nothing does now.
+  let earlier = conversation
+  const either = defineDaemonExtension({
+    ...agent,
+    setup(superego) {
+      if (!earlier) return agent.setup?.(superego)
+      superego.action({ id: 'superego-agent.make', title: 'Make', runs: 'machine', expose: ['ui'], params: obj({}), run: () => superego.threads.start({ cwd: superego.dataDir, hidden: true, model: 'replay/replay' }) })
+    },
+  })
+  daemon = await testDaemon({ model: [], extensions: [either, agy] })
+  await daemon.call('settings.set', { key: ONBOARDED, value: true })
+  await daemon.call('settings.set', { key: 'agent.superego', value: 'replay/replay' })
+  if (conversation) await daemon.call('superego-agent.make', {})
+  await daemon.call('settings.set', { key: 'agent.model', value: 'antigravity-agent/gemini-4-neon' })
+  await daemon.restart({ model: 'echo', whileStopped: () => { earlier = false } })
+  ui = await mountUi({ window: true, machines: [daemon], extensions: [agentUi] })
+  await ui.until(() => Boolean($('.psb-superego')), 'Superego row')
+  $('.psb-superego')!.click()
+  await ui.until(() => Boolean($('.superego-agent-vendor__status')), 'the model that is gone')
+  return { daemon, ui }
+}
+const pickModel = async (window: TestWindow) => {
+  $('.superego-agent-vendor .model-picker__chip')!.click()
+  await window.until(() => $$('.model-picker__item').length > 0, 'the menu')
+  $$('.model-picker__item')[0]!.click()
+}
+
+it("is Superego's again once its missing model is replaced on Home, keeping the draft", async () => {
+  const { daemon, ui } = await homeOnGoneModel()
+  expect($('.superego-agent-vendor__status')!.textContent).toBe("Superego test's model, replay/replay, isn't available here.")
+  await ui.type('.dock .composer textarea', 'What is a profile?')
+  await pickModel(ui)
+  await ui.until(() => Boolean($('.superego-agent-modes')) && !$('.superego-agent-vendor'), 'Ask Superego')
+  expect(prompt()?.value).toBe('What is a profile?')
+  prompt()!.focus()
+  await ui.key('enter')
+  await ui.until(() => document.body.textContent!.includes('echo: What is a profile?'), 'its answer')
+  expect((await daemon.call<ThreadInfo[]>('thread.list', { hidden: true }))[0]).toMatchObject({ model: 'faux-1', modelFrom: 'extension' })
+})
+
+it("is Superego's again once its missing model, or the machine's Model, is changed in Settings", async () => {
+  const { daemon, ui } = await homeOnGoneModel()
+  await daemon.call('settings.set', { key: 'agent.superego', value: 'faux/faux-1' })
+  await ui.until(() => Boolean($('.superego-agent-modes')), 'Ask Superego, its own model replaced')
+  await daemon.call('settings.set', { key: 'agent.superego', value: null })
+  await ui.until(() => Boolean($('.superego-agent-vendor')), 'Home on Antigravity')
+  expect($('.superego-agent-vendor__status')).toBeNull()
+  await daemon.call('settings.set', { key: 'agent.model', value: 'faux/faux-1' })
+  await ui.until(() => Boolean($('.superego-agent-modes')), "Ask Superego, on the machine's Model")
+})
+
+it("names a missing model of the conversation's own, never runs another for it unasked, and replaces it on Home", async () => {
+  const { daemon, ui } = await homeOnGoneModel({ conversation: true })
+  const home = (await daemon.call<ThreadInfo[]>('thread.list', { hidden: true }))[0]!
+  expect(home.chosen).toEqual({ model: 'replay/replay' })
+  // The setting's doesn't stand in for the conversation's own: Home says why it's still not Superego's.
+  await daemon.call('settings.set', { key: 'agent.superego', value: 'faux/faux-1' })
+  await ui.until(() => $('.superego-agent-vendor__status')?.textContent === "This conversation's model, replay/replay, isn't available here.", 'whose model is gone')
+  await expect(daemon.call('thread.send', { thread: home.id, text: 'hello' })).rejects.toMatchObject({ kind: 'model_unavailable' })
+  // Only let go of: an extension's thread is given no other.
+  await expect(daemon.call('thread.setModel', { thread: home.id, model: 'faux/faux-1' })).rejects.toMatchObject({ kind: 'invalid' })
+
+  await pickModel(ui)
+  await ui.until(() => Boolean($('.superego-agent-modes')), 'Ask Superego')
+  const now = (await daemon.call<ThreadInfo[]>('thread.list', { hidden: true }))[0]!
+  expect(now).toMatchObject({ id: home.id, model: 'faux-1', modelFrom: 'extension' })
+  expect(now.chosen).toBeUndefined()
+})
+
+it("says on Home when a model picked for the conversation couldn't be set, with its own gone", async () => {
+  const homeThread = testThread({ id: 'home-gone', title: 'Superego test', hidden: true, owner: 'superego-agent', facts: { 'superego-agent': true }, cwd: '/tmp/work', chosen: { model: 'gone/model' } })
+  const catalog: ModelCatalog = {
+    models: [{ value: 'anthropic/claude-sonnet-4', label: 'Claude Sonnet 4', group: 'Anthropic', thinking: [] }],
+    agents: [{ kind: 'claude-agent', title: 'Claude Agent', profile: 'claude', models: [{ value: 'claude-agent/sonnet', label: 'Sonnet', thinking: [] }] }],
+    default: { model: 'claude-agent/sonnet', thinking: null },
+  }
+  const machine = fakeMachine({
+    id: 'local', features: [...FEATURES, 'ext:superego-agent'], threads: [homeThread],
+    methods: {
+      'thread.watch': () => ({ sub: 'sub-home-gone', value: { entries: [], docs: {}, status: { state: 'idle' } } }),
+      'unwatch': () => ({}),
+      'agent.models': () => catalog,
+      'settings.set': () => null,
+      'thread.setModel': () => { throw new Error('This thread is working') },
+    },
+  })
+  ui = await mountUi({ window: true, machines: [machine], extensions: [agentUi], select: { thread: homeThread.id } })
+  await ui.until(() => Boolean($('.superego-agent-vendor__status')), 'Home on Claude Agent')
+  await pickModel(ui)
+  await ui.until(() => Boolean($('.superego-agent-modes__failed')), 'why it was not set')
+  expect($('.superego-agent-modes__failed')!.textContent).toBe("Couldn't set Superego test's model: This thread is working")
+  expect($('.superego-agent-modes')).toBeNull()
 })
 
 it('uses Antigravity default in safe Home and updates Setup welcome copy', async () => {

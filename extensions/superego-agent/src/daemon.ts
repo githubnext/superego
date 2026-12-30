@@ -16,7 +16,7 @@ import { hostname } from 'node:os'
 import { obj, opt, str } from '@earendil-works/pi-schema'
 import { defineAction, defineDaemonExtension, OUTSIDE_THREADS, type DaemonExtension } from '@superegotools/daemon'
 import { agentName, RpcError, type MessageOrigin, type ThreadInfo } from '@superegotools/protocol'
-import { about, ASK, CLEAR, OUTSIDE } from './shared.ts'
+import { about, ASK, CLEAR, MODELS, OUTSIDE } from './shared.ts'
 import { agentPrompt, agentTools } from './tools.ts'
 
 /**
@@ -70,9 +70,10 @@ export function superegoAgent(): DaemonExtension {
       // An outside agent's message to it says so.
       superego.beforeSend(({ thread, exposure, content }) => exposure === 'outside' && isAgent(thread) ? [{ type: 'text', text: OUTSIDE }, ...content] : undefined)
       const ownModel = () => superego.settings.get<string | null>('agent.superego') ?? undefined
-      // Its thread says whose choice its model is (`modelFrom`): told again as this setting changes, which Home watches.
-      let told = ownModel()
-      superego.settings.onChange(() => { if (ownModel() !== told) { told = ownModel(); superego.invalidate() } })
+      // Home watches these; its thread says whose choice its model is (`modelFrom`), told again as they change.
+      const models = () => JSON.stringify([superego.settings.get('agent.model'), superego.settings.get('agent.superego')])
+      const told = superego.value<string>(MODELS, models())
+      superego.settings.onChange(() => { if (models() !== told.get()) { told.set(models()); superego.invalidate() } })
       // Its tools are for its thread only.
       superego.agent(tools, { always: false })
       const state = superego.state<true>()
