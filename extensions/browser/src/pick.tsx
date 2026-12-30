@@ -3,10 +3,11 @@
 // image of it: its selector, its tag and text. From there it's added to the thread's composer, as a chip whose files
 // tell the agent what it is and where (element.ts), or its selector copied.
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { addToComposer, type WebViewHandle } from '@superegotools/app/ui'
+import { addToComposer, hasWebViews, type WebViewHandle } from '@superegotools/app/ui'
 import { Button, CheckIcon, CopyIcon, CursorClickIcon, IconButton, XIcon } from '@superegotools/ui'
 import { cancelPick, pick, type Picked } from './picker.ts'
 import { base64, elementFiles, HTML_LIMIT, whereOf } from './element.ts'
+import { within } from './shared.ts'
 
 /** An element picked, and an image of it (a PNG's base64) where one could be taken. */
 export type Selection = { picked: Picked; image?: string }
@@ -22,12 +23,16 @@ function accentIn(el: HTMLElement | null) {
   return colour
 }
 
-/** An image of the part of `found` that's in view. */
+/** How long an element picked waits for its image: a page that isn't drawn may never give one. */
+const IMAGE_MAX = 3_000
+
+/** An image of the part of `found` that's in view; none framed, where a page can't be captured. */
 async function imageOf(view: WebViewHandle, { box, viewport }: Picked): Promise<string | undefined> {
   const x = Math.max(0, box.x), y = Math.max(0, box.y)
   const width = Math.min(viewport.width, box.x + box.width) - x, height = Math.min(viewport.height, box.y + box.height) - y
   if (width < 1 || height < 1) return undefined
-  const png = await view.capture({ x, y, width, height })
+  const png = await within(view.capture({ x, y, width, height }), IMAGE_MAX, () => new Error(`The page gave no image in ${IMAGE_MAX / 1000}s`))
+  if (!png && hasWebViews()) throw new Error('The page gave no image')
   return png && base64(new Uint8Array(await png.arrayBuffer()))
 }
 
@@ -58,7 +63,10 @@ export function usePicking(view: RefObject<WebViewHandle | null>, frame: RefObje
       setPicking(false)
       if (!found) return
       let image: string | undefined
-      try { image = await imageOf(handle, found) } catch (error) { failed(error as Error) }
+      try { image = await imageOf(handle, found) } catch (error) {
+        console.error('Taking an image of the element picked:', error)
+        if (id === count.current) onError("Couldn't take an image of the element")
+      }
       if (id === count.current) setSelection({ picked: found, ...(image ? { image } : {}) })
     } catch (error) {
       if (id !== count.current) return

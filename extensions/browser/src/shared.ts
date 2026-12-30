@@ -100,3 +100,12 @@ export const about = {
     },
   },
 } satisfies ExtensionAbout
+
+/** `work`, given up on after `ms` (the error `late` makes); `Infinity`: waited on as long as it takes. */
+export async function within<T>(work: Promise<T>, ms: number, late: () => Error): Promise<T> {
+  if (ms === Infinity) return work
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(late()), Math.max(0, ms)) })])
+  } finally { clearTimeout(timer) }
+}

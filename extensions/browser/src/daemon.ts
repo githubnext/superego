@@ -44,7 +44,7 @@ import { arr, bool, num, obj, oneOf, opt, str } from '@earendil-works/pi-schema'
 import { defineAction, defineDaemonExtension, sniff } from '@superegotools/daemon'
 import { localPage, PAGE_EVENTS, RpcError, siteOf, type Pane, type UploadRefusal } from '@superegotools/protocol'
 import { HAND_BACK, KEPT, LIVE, nextOf, TAKEN, type HandedBack, type LivePage, type LivePages, type TakenPages } from './control.ts'
-import { about, BROWSER, DRIVING, MENTION, TOOLS, type BrowserParams, type BrowserTool, type DrivingFact, type StepDetails, type StepImage } from './shared.ts'
+import { about, BROWSER, DRIVING, MENTION, TOOLS, within, type BrowserParams, type BrowserTool, type DrivingFact, type StepDetails, type StepImage } from './shared.ts'
 import { abortable, DriveError, Driver, type Still } from './driver.ts'
 import { createQueue } from './queue.ts'
 import { browserAsks, refusedError } from './browser-asks.ts'
@@ -624,13 +624,4 @@ function said(error: unknown): Error {
   if (error instanceof DriveError) return error
   if (error instanceof RpcError) return new DriveError(error.hint ? `${error.message} ${error.hint}` : error.message)
   return error instanceof Error ? error : new Error(String(error))
-}
-
-/** `work`, given up on after `ms` (the error `late` makes); `Infinity`: waited on as long as it takes. */
-async function within<T>(work: Promise<T>, ms: number, late: () => Error): Promise<T> {
-  if (ms === Infinity) return work
-  let timer: ReturnType<typeof setTimeout> | undefined
-  try {
-    return await Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(late()), Math.max(0, ms)) })])
-  } finally { clearTimeout(timer) }
 }

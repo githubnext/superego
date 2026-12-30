@@ -6,6 +6,7 @@
 // a page of another site can't be reached into: the button, dimmed, says so in its tooltip.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Window as PageWindow } from 'happy-dom'
+import { act } from 'react'
 import { MESSAGE_ENTRY } from '@superegotools/protocol'
 import { mountUi, testDaemon, testThread, type TestDaemon, type TestWindow } from '@superegotools/sdk/testing'
 import browser from '../src/ui.tsx'
@@ -154,6 +155,41 @@ it('picks an element in the page, shows it, and sends it with the message as the
   const message = $('.msg__files .attachment--chip')!.closest('.msg--user')!
   expect(message.textContent).toBe('Make this bigger<button.primary> · localhost:5179')
   expect(message.querySelector('.image-frame')?.getAttribute('title')).toBe('element.png')
+})
+
+it('shows the element picked without its image when the page gives none, and says so', async () => {
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+  ui = await mountUi({ extensions: [browser] })
+  // None given, one that fails, and one that's never answered: given up on.
+  for (const capture of [
+    async () => null,
+    async () => { throw new Error('target closed') },
+    () => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); return new Promise<never>(() => {}) },
+  ]) {
+    const { host, click } = desktopPage('<button id="pick-me">Pick me</button>')
+    const open = window.superego.webView!
+    let asked = false
+    window.superego.webView = (options) => ({ ...open(options), capture: () => { asked = true; return capture() } })
+    const pane = await ui.render({ thread: testThread(), pane: { kind: BROWSER, params: { url: 'http://localhost:5179/pricing' } } })
+    try {
+      await vi.waitFor(() => expect(pane.find('.web-view')).toBeTruthy())
+      await pane.click('button[aria-label="Select element"]')
+      await vi.waitFor(() => expect(host()).toBeTruthy())
+      click('#pick-me')
+      await vi.waitFor(() => expect(asked).toBe(true))
+      if (vi.isFakeTimers()) {
+        expect(pane.find('.browser-picked')).toBeFalsy()
+        await act(() => vi.advanceTimersByTimeAsync(3_000))
+        vi.useRealTimers()
+      }
+      await vi.waitFor(() => expect(pane.find('.browser-picked__selector')?.textContent).toBe('#pick-me'))
+      expect(pane.find('.browser-picked__image')).toBeFalsy()
+      expect(pane.find('.browser-notice')?.textContent).toContain("Couldn't take an image of the element")
+    } finally { vi.useRealTimers() }
+    await pane.unmount()
+  }
+  expect(logged.mock.calls.filter(([what]) => what === 'Taking an image of the element picked:').map(([, error]) => (error as Error).message))
+    .toEqual(['The page gave no image', 'target closed', 'The page gave no image in 3s'])
 })
 
 it('framed, picks in a page of its own origin, and says why it can\'t in another site\'s', async () => {
