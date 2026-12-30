@@ -264,6 +264,15 @@ async function handleTurn(userText) {
     } else if (isLead && userText.includes('Start recovery lane')) {
       await callMcp('lane_start', { title: 'Recovery lane', prompt: 'Quick done', worktree: false })
       answer = 'Queued Recovery lane.'
+    } else if (isLead && userText.includes('Test cancelling queued lanes')) {
+      const ids = []
+      for (const title of ['First lane', 'Cancelled lane', 'Last lane']) {
+        const started = await callMcp('lane_start', { title, prompt: 'Quick done', worktree: false })
+        ids.push(/Queued as (queued-\w+)/.exec(textOf(started))[1])
+      }
+      await callMcp('board_plan', { title: 'Cancelling', waves: [{ lanes: ids }] })
+      await callMcp('lane_archive', { thread: ids[1] })
+      answer = 'Cancelled one.'
     } else if (isLead && userText.includes('Test serialization')) {
       const r1 = await callMcp('lane_start', { title: 'Serial lane 1', prompt: 'Slow serial work 1', worktree: false })
       const r2 = await callMcp('lane_start', { title: 'Serial lane 2', prompt: 'Slow serial work 2', worktree: false })

@@ -9,6 +9,7 @@
 - On Claude Agent and Antigravity, Lead's lanes can run as a profile that allows that agent, named for the lane or picked in Project settings → Lanes run as. They keep Lead's agent, model and thinking. Extensions can read what a profile runs on (`profiles.resolve`, API 5.106).
 - Select element in the Browser pane no longer waits indefinitely for the element's image: after 3 seconds the element shows without one. The pane says when no image could be taken.
 - Fixed checking Antigravity never finishing when a process `agy` left behind kept its output open.
+- Lead can cancel a lane still waiting in the queue. Lanes at once says that on Claude Agent and Antigravity, Lead and its lanes always work one at a time.
 
 ## 0.24.0
 

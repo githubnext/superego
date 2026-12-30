@@ -198,6 +198,47 @@ it('queues lane_start beyond the cap, and starts the queued as a lane finishes',
   await watched.until((x) => x.queued.length === 0, 'the queue empty')
 }, 20_000)
 
+it('cancels a queued start by its id: off the queue and the plan, its question kept, and the next one starts in its place', async () => {
+  await up({ tickMs: 100, cap: 1 }, [
+    callTool('lane_start', { prompt: 'Do B', title: 'B' }), callTool('lane_start', { prompt: 'Do C', title: 'C' }), say('Queued.'),
+  ])
+  const lead = await t.daemon!.thread(undefined, { title: 'Lead' })
+  // Not yet going, A holds the one slot, across a restart too.
+  const a = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'A' })
+  await t.daemon!.send(lead.id, 'Queue B and C')
+  let watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
+  await watched.until((b) => b.queued.length === 2, 'both queued')
+  const [b, c] = watched.value.queued.map((q) => q.id)
+  await t.daemon!.restart({ model: [
+    callTool('board_plan', { waves: [{ lanes: [a.id] }, { lanes: [b!] }, { lanes: [c!] }] }),
+    callTool('board_ask', { question: 'B in one go?', options: ['Yes', 'No'], about: [b!] }),
+    callTool('lane_archive', { thread: b! }),
+    callTool('lane_archive', { thread: b! }),
+    say('Cancelled.'), say('C done.'), say('Noted.'),
+  ] })
+  await t.daemon!.send(lead.id, 'Drop B')
+  const replies = (await t.daemon!.toolCalls(lead.id)).filter((x) => x.name === 'lane_archive').map((x) => x.result)
+  expect(replies[0]!.text).toBe(`Cancelled "B" (${b}) before it started. Your question about it is still on the board: board_close it if it no longer matters.`)
+  expect(replies[1]!.text).toContain(`${b} isn't queued: it started, or was cancelled.`)
+
+  watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
+  await watched.until((x) => x.queued.length === 1 && x.asks.length === 1, 'B off the board')
+  expect(watched.value.queued.map((q) => q.id)).toEqual([c])
+  // Its wave went with it.
+  expect(watched.value.plan!.waves.map((w) => w.lanes.map((l) => l.ref))).toEqual([[a.id], [c]])
+  expect(watched.value.asks[0]).toMatchObject({ question: 'B in one go?', about: ['B'] })
+  const w = await showBoard(lead, { window: true })
+  // The run of steps it's folded in, opened.
+  await w.until(() => Boolean(document.querySelector('.thread__scroll details.steps--run > summary')), 'the steps')
+  for (const run of document.querySelectorAll<HTMLElement>('.thread__scroll details.steps--run > summary')) run.click()
+  await w.until(() => [...document.querySelectorAll('.thread__scroll .row')].some((r) => /Cancelled lane\s*B/.test(r.textContent ?? '')), 'its row in the thread')
+
+  await t.daemon!.dispatch('thread.archive', { thread: a.id })
+  await watched.until((x) => x.queued.length === 0, 'C started')
+  await t.daemon!.idle(lead.id)
+  expect((await lanesOf(lead.id)).map((l) => l.title)).toEqual(['C'])
+}, 30_000)
+
 it('steers lane_sends into a working lane: each goes in after a step, before its turn ends', async () => {
   const work = t.hold('work')
   await up({ tickMs: 100 }, [
@@ -589,7 +630,11 @@ it('holds an interrupted queued launch across restart without dispatching its su
   await daemon.send(lead.id, 'Queue B and C')
   await daemon.dispatch('thread.archive', { thread: a.id })
   await daemon.waitFor(lead.id, async () => (await said(lead.id, 'Interrupted before dispatch')) > 0, 'interrupted')
-  await daemon.restart({ model: 'echo' })
+  const [b] = (await daemon.call<{ queue: { id: string }[] }>('lead.saved', { id: lead.id })).queue
+  await daemon.restart({ model: [callTool('lane_archive', { thread: b!.id }), say('Kept.'), say('Done.'), say('Noted.')] })
+  // It may be running: not cancelled.
+  await daemon.send(lead.id, 'Cancel B')
+  expect((await daemon.toolCalls(lead.id)).at(-1)!.result!.text).toContain('"B" can\'t be cancelled: it may have started')
   await ticks(4)
   expect(await daemon.call('lead.saved', { id: lead.id })).toMatchObject({ queue: [
     { args: { title: 'B' }, launching: { id: expect.any(String) } }, { args: { title: 'C' } },

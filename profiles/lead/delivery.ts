@@ -23,6 +23,8 @@ export type Launch = { id: string; project?: string; immediate?: boolean; warned
 export type Queued = { args: Start; at: number; id: string; launching?: Launch }
 export type Launching = Queued & { launching: Launch }
 
+/** What a start is called before it has a thread. */
+export const titleOf = ({ args }: Queued) => args.title ?? args.prompt.slice(0, 60)
 export const marker = (id: string) => `Lane request: ${id}`
 export const retire = <S extends { queue?: Queued[] }>(s: S, request: Queued): S => ({
   ...s,
@@ -253,6 +255,27 @@ export function createDelivery<S extends DeliveryState>({
     }
   }
 
+  /**
+   * Take a start still waiting for a slot out of the queue and the plan, and answer its title. What was asked about it
+   * stays, about that title. In the slots' lock, so never as it's being started: one that may be running is refused.
+   */
+  function cancel(leadId: string, id: string): Promise<string> {
+    return withSlots(leadId, async () => {
+      const request = (await state.get(leadId))?.queue?.find((q) => q.id === id)
+      if (!request) throw new Error(`${id} isn't queued: it started, or was cancelled. See lane_list.`)
+      const title = titleOf(request)
+      if (request.launching) throw new Error(`"${title}" can't be cancelled: it may have started, which is being checked.`)
+      await renameAsked(leadId, id, title)
+      await keep(leadId, (s) => {
+        const { plan, ...rest } = retire(s, request)
+        // A wave left empty goes too, so the next one waits on the one before it; a plan left empty has nothing to show.
+        const waves = plan?.waves.map((w) => ({ ...w, lanes: w.lanes.filter((l) => l.ref !== id) })).filter((w) => w.lanes.length)
+        return { ...rest, ...(plan && waves?.length ? { plan: { ...plan, waves } } : {}) } as S
+      })
+      return title
+    })
+  }
+
   // Register, rename plan references, retire the reservation and (for queued or recovered
   // starts) enqueue its notice in one write. A stopped write leaves only observation to retry.
   async function register(leadId: string, request: Launching, lane: ThreadInfo, label?: string, recovered = false) {
@@ -338,6 +361,6 @@ export function createDelivery<S extends DeliveryState>({
 
   return {
     unconfirmedOf, unavailableOf, drop, continues, deliver, enqueue,
-    findLaunch, register, uncertain, dispatch,
+    findLaunch, register, uncertain, dispatch, cancel,
   }
 }

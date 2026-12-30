@@ -18,6 +18,9 @@ export const about = {
   },
 }
 
+/** Whether a lane is named by its queue id: a start still waiting for a slot. */
+export const isQueuedId = (ref: string) => ref.startsWith('queued-')
+
 /** What the board shows besides what the window knows of threads, scoped by the lead's thread. */
 export const BOARD = 'lead.board'
 /** The board pane's kind. */

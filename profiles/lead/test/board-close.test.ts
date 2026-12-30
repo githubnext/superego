@@ -18,6 +18,22 @@ type Entry = { kind: string; data?: { text?: string; by?: string; kind?: string;
 const receipts = async (id: string) => (await t.daemon!.call<{ value: { entries: Entry[] } }>('thread.watch', { thread: id })).value.entries
   .filter((e) => e.data?.kind === RECEIPT)
 
+it('drops a plan whose one lane was queued and is cancelled', async () => {
+  await up({ tickMs: 100, cap: 1 }, [callTool('lane_start', { prompt: 'Do B', title: 'B' }), say('Queued.')])
+  const lead = await t.daemon!.thread(undefined, { title: 'Lead' })
+  await t.daemon!.call('thread.start', { parent: lead.id, title: 'A' })
+  await t.daemon!.send(lead.id, 'Queue B')
+  const { queued: [b] } = (await t.daemon!.watch<Board>(BOARD, { scope: lead.id })).value
+  await t.daemon!.restart({ model: [
+    callTool('board_plan', { title: 'Just B', waves: [{ lanes: [b!.id] }] }), callTool('lane_archive', { thread: b!.id }), say('Cancelled.'),
+  ] })
+  await t.daemon!.send(lead.id, 'Drop B')
+  const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
+  await watched.until((x) => !x.queued.length && !x.plan, 'nothing left of it')
+  // Planned, though: it wasn't refused.
+  expect((await t.daemon!.toolCalls(lead.id)).slice(-2).map((c) => [c.name, c.result?.isError ?? false])).toEqual([['board_plan', false], ['lane_archive', false]])
+}, 20_000)
+
 /** A plan whose every lane landed before it was drawn: two lanes, then a push gate passed (`pushed`) or none. */
 const finished = (title: string, pushed: boolean) => callTool('board_plan', {
   title, waves: [

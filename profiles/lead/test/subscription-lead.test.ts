@@ -17,7 +17,7 @@ import worktrees from '@superegotools/worktrees/daemon'
 import { claudeAgent } from '@superegotools/claude-agent/daemon'
 import { antigravityAgent } from '@superegotools/antigravity-agent/daemon'
 import { AGY, ANSWER as AGY_ANSWER, CHECK as AGY_CHECK, WAITING as AGY_WAITING, type AgyCheck, type Approval as AgyApproval } from '@superegotools/antigravity-agent/shared'
-import { BOARD, LANES_PROFILE, type Board } from '../shared.ts'
+import { BOARD, LANES_PROFILE, SETTINGS, type Board } from '../shared.ts'
 import { profile as leadProfile } from './harness.ts'
 
 const APP = defineApp({ name: 'superego', id: 'superego' })
@@ -669,6 +669,36 @@ describe('subscription-backed Lead coordination e2e', () => {
     )
     await until(() => h.threadOf(claudeLead.id), (t) => t?.status.state !== 'working', 'claude ordinary lead idle')
     expect((await h.boardOf(claudeLead.id)).paused).toBeUndefined()
+  }, 30_000)
+
+  it('says the one slot it shares whatever Lanes at once is, and cancels a queued start while the rest go on in turn', async () => {
+    const repo = makeRepo()
+    const h = await startHarness(repo, { parallel: undefined })
+    await h.dispatch('settings.set', { key: SETTINGS.cap, value: 4 })
+    const lead = await h.call<ThreadInfo>('thread.start', {
+      cwd: repo, profile: 'lead', model: 'claude-agent/sonnet', title: 'Cancelling Lead', prompt: 'Test cancelling queued lanes',
+    })
+    const lanes = async () => (await h.call<ThreadInfo[]>('thread.list', {})).filter((t) => t.parent === lead.id)
+    await until(lanes, (all) => all.length === 2 && all.every((t) => t.status.state !== 'working' && t.activeAt > t.createdAt), 'the other two done')
+    await until(() => h.threadOf(lead.id), (t) => t?.status.state !== 'working', 'lead idle')
+    expect((await lanes()).map((t) => t.title).sort()).toEqual(['First lane', 'Last lane'])
+
+    const { calls } = h.readSessions<{ mcpTools: string[]; calls: { name: string; result: { content: { text?: string }[] } }[] }>(h.claudeDir)
+      .find((s) => s.mcpTools.includes('lane_start'))!
+    const replies = (name: string) => calls.filter((c) => c.name === name).map((c) => c.result.content.map((b) => b.text ?? '').join('\n'))
+    const [first, second, third] = replies('lane_start')
+    const limit = `On Claude Agent, you and your lanes work one at a time, whatever Settings' "Lanes at once" says: end your turn so`
+    expect(first).toMatch(/^Queued as queued-\w+\. On /)
+    expect(first).toContain(`${limit} it can start`)
+    expect(second).toMatch(/^Queued as queued-\w+, 1 queued before it\. On /)
+    expect(third).toContain(`${limit} they can start`)
+    const cancelled = /queued-\w+/.exec(second!)![0]
+    expect(replies('lane_archive')).toEqual([`Cancelled "Cancelled lane" (${cancelled}) before it started.`])
+
+    const board = await h.boardOf(lead.id)
+    expect(board.queued).toEqual([])
+    expect(board.plan!.waves[0]!.lanes.map((l) => l.ref).sort()).toEqual((await lanes()).map((t) => t.id).sort())
+    expect(h.readConcurrency(h.claudeDir).maxActive).toBe(1)
   }, 30_000)
 
   it('enforces single-slot serialization at vendor default parallel=3 across queued starts, lane_send to idle lanes, multiple held notes, lead.sendBack, decision relays, and thread-reports', async () => {

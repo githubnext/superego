@@ -36,7 +36,7 @@ import {
   type AnsweredFrom, type Ask, type Block, type Decision, type EntryProps, type ImageItem, type MachineEntry, type PaneProps, type SlotProps, type ThreadAsk, type ThreadInfo, type ToolCallProps, type ToolRow,
 } from 'superego/ui'
 import {
-  about, BOARD, BOARD_ASK, boardAsk, failedFlag, finishedWords, isEmpty, LANES, laneParams, LANE_ASK, PANE, proofFlag, QUESTIONS, RECEIPT, remoteKey, stalledFlag,
+  about, BOARD, BOARD_ASK, boardAsk, failedFlag, finishedWords, isEmpty, isQueuedId, LANES, laneParams, LANE_ASK, PANE, proofFlag, QUESTIONS, RECEIPT, remoteKey, stalledFlag,
   type AskOption as Option, type DrawnAsk,
   type Board, type Finished, type HeldNote, type Lane, type Landed, type LeadPaused, type PushRule, type Question, type Receipt,
 } from './shared.ts'
@@ -1629,7 +1629,10 @@ export function leadBoard(options: BoardOptions = {}) {
       superego.tool('lane_archive', {
         icon: ArchiveIcon,
         verbs: ['Archived lane', 'Archiving lane', 'Archive lane failed'],
-        subject: refSubject,
+        verb: (c) => c.result?.text.startsWith('Cancelled ') ? 'Cancelled lane' : undefined,
+        subject: (c) => isQueuedId(threadArg(c.call.arguments) ?? '')
+          ? /^Cancelled "(.+)" \(queued-/.exec(c.result?.text ?? '')?.[1] ?? 'queued lane'
+          : refSubject(c),
         phrase: (n) => `archived ${n} ${n === 1 ? 'lane' : 'lanes'}`,
         weight: 1,
       })

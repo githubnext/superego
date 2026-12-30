@@ -7,12 +7,12 @@ import {
   bool, defineTool, int, obj, opt, str,
   type DaemonApi, type MachineEntry, type ThreadActivity, type ThreadInfo,
 } from 'superego'
-import { describe, type HeldNote, type LaneReview, type LanesAsleep, type LeadPaused, type Proof } from './shared.ts'
+import { describe, isQueuedId, type BoardAsk, type HeldNote, type LaneReview, type LanesAsleep, type LeadPaused, type Proof } from './shared.ts'
 import { reviewName, waitsOnReview } from './review.ts'
 import { landTool, type lander, type LaneAt } from './land.ts'
 import { linkTo, named, Resting, resting, type Remote } from './remote.ts'
 import { externalAgent } from './slots.ts'
-import { marker, type EnqueueResult, type Launching, type Queued, type Start } from './delivery.ts'
+import { marker, titleOf, type EnqueueResult, type Launching, type Queued, type Start } from './delivery.ts'
 import { noWorktree } from './remote-lanes.ts'
 import { minutes, onBoard, outcomeOf } from './tick.ts'
 
@@ -33,6 +33,7 @@ export type LaneToolsState = {
   remote?: Record<string, Remote>
   paused?: LeadPaused
   asleep?: LanesAsleep
+  asks?: BoardAsk[]
 }
 
 export type FoundLane =
@@ -81,6 +82,7 @@ export type LaneToolsDeps<S extends LaneToolsState> = {
       | { status: 'uncertain'; problem: string }
     >
     enqueue(leadThread: ThreadInfo, key: string, lane: ThreadInfo, body: string): Promise<EnqueueResult>
+    cancel(leadId: string, id: string): Promise<string>
   }
   laneNow(leadId: string, thread: string, machine?: string): Promise<LaneNow>
   laneOf(leadId: string, thread: string, machine?: string): Promise<FoundLane>
@@ -142,8 +144,8 @@ export function createLaneTools<S extends LaneToolsState>({
         // nonexistent folders fail right here rather than queuing a doomed request.
         if (!link && externalAgent(leadThread)) await prepareLane(leadThread, args)
         const where = link ? ` on ${link.label}` : ''
-        type Started = { busy: number; parentSlot: number; queued: number; most: number; wasEmpty: boolean; paused?: boolean; name?: string; lane?: ThreadInfo; base?: string; id?: string }
-        const { busy, parentSlot, queued, most, wasEmpty, paused, name, lane, base, id } = await withSlots(leadThread.id, async (): Promise<Started> => {
+        type Started = { busy: number; queued: number; most: number; wasEmpty: boolean; paused?: boolean; name?: string; lane?: ThreadInfo; base?: string; id?: string }
+        const { busy, queued, most, wasEmpty, paused, name, lane, base, id } = await withSlots(leadThread.id, async (): Promise<Started> => {
           const wasEmpty = await boardEmpty(leadThread.id)
           const current = await state.get(leadThread.id)
           const pending = (current?.queue ?? []).filter((q) => q.args.machine === args.machine)
@@ -155,17 +157,17 @@ export function createLaneTools<S extends LaneToolsState>({
           if (!current?.paused && busy < most && !pending.length) {
             if (!link) {
               const lane = await (await prepareLane(leadThread, args))()
-              return { busy, parentSlot, queued, most, wasEmpty, lane, name: linkTo(lane) }
+              return { busy, queued, most, wasEmpty, lane, name: linkTo(lane) }
             }
             const { start, project, base } = await remotes.prepareRemote(leadThread, args, link, marker)
             const id = randomUUID()
             const started = await delivery.dispatch(leadThread.id, { id, args, at, launching: { id, project, immediate: true } }, start, link.label)
             if (started.status !== 'started') throw new Error(started.problem)
-            return { busy, parentSlot, queued, most, wasEmpty, lane: started.lane, name: named(started.lane, link.label), base }
+            return { busy, queued, most, wasEmpty, lane: started.lane, name: named(started.lane, link.label), base }
           }
           const id = `queued-${randomUUID().slice(0, 8)}`
           await keep(leadThread.id, (s) => ({ ...s, queue: [...(s.queue ?? []), { args, at, id }] }))
-          return { busy, parentSlot, queued, most, wasEmpty, ...(current?.paused ? { paused: true } : {}), id }
+          return { busy, queued, most, wasEmpty, ...(current?.paused ? { paused: true } : {}), id }
         })
         if (wasEmpty) await showBoard(leadThread.id)
         void poke()
@@ -173,17 +175,16 @@ export function createLaneTools<S extends LaneToolsState>({
           const from = base ? ` Its worktree starts from ${base}, this machine's main mirrored there; lane_land lands it once it reports.` : ''
           return text(`Started ${name} (id ${lane.id}).${from} ${busy + 1} of ${most} lanes at work${where}.${said}`)
         }
+        const naming = `Name it ${id} in board_plan's lanes; once it starts, it's its thread's.${said}`
         if (paused) {
-          return text(`Queued as ${id}: lanes are paused on a usage limit until the user resumes on the board. ` +
-            `Name it ${id} in board_plan's lanes; once it starts, it's its thread's.${said}`)
+          return text(`Queued as ${id}: lanes are paused on a usage limit until the user resumes on the board. ${naming}`)
         }
-        if (parentSlot && busy === 1 && !queued) {
-          return text(`Queued as ${id}: waiting for this turn to finish before starting (1 concurrent slot). End your turn so it can start; you'll be told when it reports. ` +
-            `Name it ${id} in board_plan's lanes; once it starts, it's its thread's.${said}`)
+        const before = queued ? `, ${queued} queued before it` : ''
+        if (leadThread.agent) {
+          return text(`Queued as ${id}${before}. On ${leadThread.agent.title}, you and your lanes work one at a time, whatever Settings' "Lanes at once" says: ` +
+            `end your turn so ${queued ? 'they' : 'it'} can start; you'll be told when it reports. ${naming}`)
         }
-        const lanesBusy = busy - parentSlot
-        return text(`Queued as ${id}: ${lanesBusy} of ${most} lanes at work${where}${queued ? `, ${queued} queued before it` : ''}. It starts when one finishes, and you'll be told. ` +
-          `Name it ${id} in board_plan's lanes; once it starts, it's its thread's.${said}`)
+        return text(`Queued as ${id}: ${busy} of ${most} lanes at work${where}${before}. It starts when one finishes, and you'll be told. ${naming}`)
       },
     }),
     defineTool({
@@ -301,7 +302,7 @@ export function createLaneTools<S extends LaneToolsState>({
         for (const key of Object.keys(mine.sending ?? {})) lines.push(`- ${key}: delivery pending or unconfirmed. Check the board; don't resend.`)
         for (const q of mine.queue ?? []) {
           const on = q.args.machine ? ` on ${linkOf(q.args.machine)?.label ?? q.args.machine}` : ''
-          lines.push(`- ${q.args.title ?? q.args.prompt.slice(0, 60)} (${q.id}): ${q.launching ? 'start unconfirmed' : 'queued'}${on}`)
+          lines.push(`- ${titleOf(q)} (${q.id}): ${q.launching ? 'start unconfirmed' : 'queued'}${on}`)
         }
         return text(lines.length ? lines.join('\n') : 'No lanes running or queued.')
       },
@@ -311,10 +312,16 @@ export function createLaneTools<S extends LaneToolsState>({
       description: 'Archive a finished lane, its worktree unless it has uncommitted work, and its branch once landed. ' +
         "Refused while it works or waits, and while its review (a pull request or Change it lands through) is open: " +
         'keep it until that merges, so review fixes have their lane. `anyway: true` archives it all the same; its review ' +
-        'is still followed, and lands it as it merges.',
+        'is still followed, and lands it as it merges. A queued id cancels that start: off the queue and the plan.',
       parameters: obj({ thread: str({ minLength: 1 }), machine: machineParam(), anyway: opt(bool()) }),
       async execute({ thread: laneId, machine, anyway }, api) {
         const id = leadOf(api.conversationId)
+        if (isQueuedId(laneId)) {
+          const asked = (await state.get(id))?.asks?.some((a) => !a.answer && a.about.includes(laneId))
+          const title = await delivery.cancel(id, laneId)
+          void poke()
+          return text(`Cancelled "${title}" (${laneId}) before it started.${asked ? ' Your question about it is still on the board: board_close it if it no longer matters.' : ''}`)
+        }
         const { key, lane, name, remote } = await laneNow(id, laneId, machine)
         if (lane.status.state === 'working' || lane.status.state === 'blocked') {
           throw new Error(`${name} is ${lane.status.state === 'working' ? 'working' : 'waiting on the user'}: it can't be archived now.`)

@@ -30,7 +30,7 @@ import { clearStaleScratch, landingOf, lander, scratchIn, type LaneAt } from './
 import { proofOf, type EntryLike } from './proof.ts'
 import { git, isRemoteKey, linkTo, machineError, machineNamed, mainCheckout, named, remoteKey, Resting, resting, type Remote } from './remote.ts'
 import { createSlots, externalAgent, running } from './slots.ts'
-import { createDelivery, marker, type Queued, type Start } from './delivery.ts'
+import { createDelivery, marker, titleOf, type Queued, type Start } from './delivery.ts'
 import { createRemoteLanes } from './remote-lanes.ts'
 import { createQueueAdmitter } from './queue.ts'
 import { createLaneTools } from './lane-tools.ts'
@@ -143,7 +143,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
     settings: [{
       id: 'lead', title: 'Lanes',
       settings: [
-        { key: SETTINGS.cap, title: 'Lanes at once', description: 'On each machine. More wait their turn.', default: 4, type: { type: 'number', min: 1, max: 20, step: 1 } },
+        { key: SETTINGS.cap, title: 'Lanes at once', description: 'On each machine. More wait their turn. On Claude Agent or Antigravity, Lead and its lanes always work one at a time.', default: 4, type: { type: 'number', min: 1, max: 20, step: 1 } },
         {
           key: SETTINGS.machines, title: 'Lanes may run on',
           description: 'Other machines a project may start lanes on, by name, comma-separated; none for none. Empty: every machine this one reaches.',
@@ -467,7 +467,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
         return proofFor(at.lane.id, said.text ?? undefined, at.remote.link)
       }
 
-      const queuedOf = (s: State | undefined) => (s?.queue ?? []).map((q) => ({ id: q.id, title: q.args.title ?? q.args.prompt.slice(0, 60), at: q.at }))
+      const queuedOf = (s: State | undefined) => (s?.queue ?? []).map((q) => ({ id: q.id, title: titleOf(q), at: q.at }))
       /** When each of a lead's lanes there was last reported (Board.reported). */
       const reportedOf = (s: State | undefined) => {
         const reported = Object.fromEntries(Object.entries(s?.remote ?? {}).flatMap(([key, r]) => r.reported === undefined ? [] : [[key, r.reported]]))
