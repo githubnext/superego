@@ -1,6 +1,6 @@
 #!/bin/bash
 # The window's layout in the states the design covers, screenshotted:
-# `test/look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|big-images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|titlebar-drag|pins|folds|states|cards|dialogs|machines|lead|lead-looks|lead-close|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|antigravity-agent|setup|extensions|phone-look|header|hotkeys|files|github|schedules|processes|home|home-agent|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|cloud|cloud-real|join|canvas|canvas-lines|canvas-big|work-folds|storage|settings-choices|unsaved|mentions|fast-mode|tuning|lead-settings|tiles|snooze|bundle|quiet-failed|unread-pill|skeleton|thread-sheet|folders|pane-target|pane-reveal|pane-kit|pane-resume|decisions|ipad-look|diff-folders]` (look, unless given), each a script of
+# `test/look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|big-images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|titlebar-drag|pins|folds|states|cards|dialogs|machines|lead|lead-looks|lead-close|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|antigravity-agent|setup|extensions|phone-look|header|hotkeys|files|github|schedules|processes|home|home-agent|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|cloud|cloud-real|join|canvas|canvas-lines|canvas-big|work-folds|storage|settings-choices|unsaved|mentions|fast-mode|tuning|lead-settings|tiles|snooze|bundle|quiet-failed|unread-pill|skeleton|thread-sheet|folders|pane-target|pane-reveal|pane-kit|pane-resume|decisions|ipad-look|diff-folders|profile-approval]` (look, unless given), each a script of
 # that name here:
 # - `pane-target`: lines selected in an editor and in Changes as the composer's chip ("why this?"), its card, the
 #   message sent with it (the chip under it, what the agent was given printed), a selection whose pane closed (Changes'
@@ -200,6 +200,8 @@
 #   and its end, and the pull request's page; light and dark (thread-sheet.mjs).
 # - `fast-mode`: Settings → Models & Providers' Model section with Fast mode on: shown with an OpenAI model, not with an
 #   Anthropic one; light and dark (fast-mode.mjs).
+# - `profile-approval`: an agent's `superego profile allow` asking in its thread, a file of the profile opened, on a
+#   phone's width, then allowed and the agent told; light and dark (profile-approval.mjs).
 # - `cloud`: threads on VMs of their own, as the window draws what this computer's daemon says of them (its answers made up
 #   on their way to the window: no VM is): New cloud VM in a draft's machine menu, one place and two, picked, its models, and
 #   in New thread; a start at work, its log, failed, and asking for a model; a thread asleep, waking with a message held,
@@ -222,7 +224,7 @@ if [ "$(uname)" = Linux ] && [ -z "$DISPLAY" ] && [ -z "$WAYLAND_DISPLAY" ] && [
   exec env SUPEREGO_XVFB=1 SUPEREGO_XVFB_SHOW=1 xvfb-run -a bash "$0" "$@"
 fi
 node scripts/build.ts
-OUT="$(cd "$(dirname "${1:?usage: look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|big-images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|titlebar-drag|pins|folds|states|cards|dialogs|machines|lead|lead-looks|lead-close|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|antigravity-agent|setup|extensions|phone-look|header|hotkeys|files|github|schedules|processes|home|home-agent|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|join|canvas|canvas-lines|canvas-big|work-folds|storage|settings-choices|unsaved|mentions|fast-mode|tuning|lead-settings|tiles|snooze|bundle|quiet-failed|unread-pill|skeleton|thread-sheet|folders|pane-target|pane-reveal|pane-kit|pane-resume|decisions|ipad-look|diff-folders]}")" && pwd)/$(basename "$1")"
+OUT="$(cd "$(dirname "${1:?usage: look.sh <dir> [look|tooltips|focus|focus-mode|panes|panehead|composer|images|big-images|mcp|web|terminal|terminal-machines|toolbar|titlebar|titlebar-fit|titlebar-drag|pins|folds|states|cards|dialogs|machines|lead|lead-looks|lead-close|picker|providers|keptpage|themes|theme-ui|mac-look|claude-agent|antigravity-agent|setup|extensions|phone-look|header|hotkeys|files|github|schedules|processes|home|home-agent|browser-drive|questions|mat|paneheader-fit|bubbles|default-profile|projects|thread-messages|projects-sidebar|draft|join|canvas|canvas-lines|canvas-big|work-folds|storage|settings-choices|unsaved|mentions|fast-mode|tuning|lead-settings|tiles|snooze|bundle|quiet-failed|unread-pill|skeleton|thread-sheet|folders|pane-target|pane-reveal|pane-kit|pane-resume|decisions|ipad-look|diff-folders|profile-approval]}")" && pwd)/$(basename "$1")"
 mkdir -p "$OUT"
 unset ANTHROPIC_API_KEY ANTHROPIC_OAUTH_TOKEN OPENAI_API_KEY GEMINI_API_KEY OPENROUTER_API_KEY REPLICATE_API_TOKEN
 export SUPEREGO_HOME="$(mktemp -d)" SUPEREGO_HEADLESS=1 SUPEREGO_SHOWCASE_OUT="$OUT" SUPEREGO_REPLAY_SPEED=0 TZ=Europe/Copenhagen

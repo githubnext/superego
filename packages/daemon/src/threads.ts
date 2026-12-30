@@ -1063,6 +1063,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
    */
   const clear = input(async (id: string) => {
     const m = await get(id)
+    profiles.approvals.withdraw(id)
     await m.conversation.abort(context)
     await m.conversation.reset(undefined, context)
     await m.conversation.waitForIdle(context)
@@ -1082,7 +1083,9 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
   const { archive, replace, unarchive, archiveWhenDone, archiveIfDone } = createThreadArchive({ gate, hooks, get, info, updateMeta, unmount, note, metaOf, startThread, madeFor, requests })
   const snoozes = createThreadSnooze({ mounted, get, metaOf, info, updateMeta, onChanged: host.onChanged, input })
 
-  const { stop, withdraw, steer } = createThreadInbox({ harness, dataDir: options.dataDir, get, info, note, tellLater })
+  const { stop: stopRun, withdraw, steer } = createThreadInbox({ harness, dataDir: options.dataDir, get, info, note, tellLater })
+  /** Stop a thread: its run, what waits its turn, and what its shell asks the user. */
+  const stop = (id: string) => { profiles.approvals.withdraw(String(Number(id))); return stopRun(id) }
   /** A line in a thread's transcript from Superego itself, not the agent's (`superego.note`): for the user, not the model. */
   async function note(id: string, text: string) {
     const { conversation } = await get(id)

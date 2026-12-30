@@ -20,6 +20,7 @@ import { askHome } from './away/asked.ts'
 import { pipe, type Carry } from './away/carry.ts'
 import type { createSynthetic } from './away/serve.ts'
 import type { Relay } from './relay.ts'
+import { isArchived } from './thread-archive.ts'
 import type { Threads } from './threads.ts'
 import type { WebUiAllowed } from './web-ui.ts'
 import type { WindowImages } from './window-images.ts'
@@ -56,6 +57,7 @@ const PARAMS: Record<string, JsonSchema> = {
   'file.saveEditor': params({ thread, path: str(), sub: str(), before: str(), content: str() }),
   'file.watch': params({ thread, path: str() }),
   'profile.ui': params(PROFILE_REF),
+  'profile.requestAllow': params({ cwd: opt(str()), name: opt(str()) }),
   'profile.module': params({ ...PROFILE_REF, from: opt(str()), path: str() }),
   'thread.history': params({ thread, before: num(), limit: opt(num()) }),
   'thread.lastAnswer': params({ thread }),
@@ -194,7 +196,7 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
     'relay.call': ({ machine: target, method, params }: Methods['relay.call']['params'], caller) => relayed.call(target, method, params, caller),
     // A daemon passing its own client's call on: for that client, never more than this connection may.
     'relay.as': ({ caller: given, method, params }: Methods['relay.as']['params']) => {
-      if (method === 'relay.as' || method === 'hello' || method === 'home.ask' || WEB_UI_METHODS.has(method) || method === 'ping' || method.startsWith('ch.')) throw new RpcError('invalid', `${method} isn't passed on`)
+      if (method === 'relay.as' || method === 'hello' || method === 'home.ask' || method === 'profile.requestAllow' || WEB_UI_METHODS.has(method) || method === 'ping' || method.startsWith('ch.')) throw new RpcError('invalid', `${method} isn't passed on`)
       const run = lookup(method)
       if (!run) throw new RpcError('unknown_method', `Unknown method ${method}`)
       const caller: Caller = { ...own(), ...(given.from && !from ? { from: given.from } : {}), ...(given.extension ? { extension: given.extension } : {}) }
@@ -227,6 +229,21 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
     // A profile's UI is its code too: served only for a real profile folder, and only once it is allowed.
     'profile.ui': (ref: Methods['profile.ui']['params']) => profiles.ui(ref),
     'profile.module': ({ from, path, ...ref }: Methods['profile.module']['params']) => profiles.module(ref, from, path),
+    // Its thread is this connection's to say (its hello), never a param; the request goes as the connection does.
+    async 'profile.requestAllow'({ cwd, name }: Methods['profile.requestAllow']['params'], caller) {
+      const info = clients.get(self)
+      if (!caller.from || info?.via !== 'socket' || info.elsewhere) throw new RpcError('denied', "Only an agent's shell on this machine asks the user to allow a profile")
+      const id = String(Number(caller.from))
+      if (isArchived((await threads.get(id)).meta)) throw new RpcError('invalid', 'This thread is archived: nobody would see it ask')
+      const waiting = sub()
+      const stop = new AbortController()
+      subs.set(waiting, () => stop.abort())
+      try {
+        return await profiles.requestAllow(id, { ...(cwd ? { cwd } : {}), ...(name ? { name } : {}) }, stop.signal)
+      } finally {
+        subs.delete(waiting)
+      }
+    },
     'thread.history': ({ thread: id, before, limit }: Methods['thread.history']['params']) => threads.history(id, before, limit),
     'thread.lastAnswer': async ({ thread: id }: Methods['thread.lastAnswer']['params']) => ({ text: (await threads.lastAnswer(id)) ?? null }),
     // Where a thread's panes were left (pane-resume.ts): read as a window first shows them, written as the user's place

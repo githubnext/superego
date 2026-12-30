@@ -270,6 +270,14 @@
 .ask-actions .ask-other { margin-left: -12px; color: var(--superego-accent); }
 .ask:has(.ask-option__key:not(:empty)) .ask-other { margin-left: 22px; }
 
+/* An agent's request to allow a profile: its folder, and its files, each opening to its code. */
+.profile-approval__dir { font-family: var(--superego-mono); font-size: var(--superego-text-sm); color: var(--superego-muted); overflow-wrap: anywhere; }
+.profile-approval__files { font-size: var(--superego-text-sm); }
+.profile-approval__files summary { padding: 2px 0; font-family: var(--superego-mono); overflow-wrap: anywhere; cursor: default; }
+/* Wrapped, so nothing of it waits out of sight to the side. */
+.profile-approval__files .md pre { max-height: 50vh; overflow: auto; }
+.ask .profile-approval__files .md pre code { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
 /* The answers offered: a row each, its key at the left (⌃1–⌃9 for the one the composer answers). */
 .ask-options { display: flex; flex-direction: column; margin: 0 -8px; }
 .ask-option { display: flex; align-items: center; gap: 12px; padding: 7px 8px; border: 0; border-radius: var(--superego-radius); background: none; color: inherit; font: inherit; text-align: left; cursor: default; scroll-margin: 12px 0 calc(var(--dock, 0px) + 24px); }

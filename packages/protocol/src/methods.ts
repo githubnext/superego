@@ -919,6 +919,13 @@ export type Methods = {
    * own imports are left for the window to load.
    */
   'profile.module': { params: ProfileRef & { from?: string; path: string }; result: { path: string; code: string } }
+  /**
+   * Ask the user to allow the profile `profile.allow` would, as its files are now, on a card in the thread whose shell
+   * this connection is (`hello`'s `from`): for an agent's command line on this machine alone, which can't allow it itself.
+   * Answers once they do, at once for one allowed already; `denied` if they don't, `timeout` unanswered, `cancelled` as
+   * the thread stops. Withdrawn as the connection closes.
+   */
+  'profile.requestAllow': { params: { cwd?: string; name?: string }; result: ProfileRef & { hash: string } }
   'thread.rename': { params: { thread: ThreadId; title: string }; result: null }
   /**
    * Run a thread with another profile from its next turn: by name, as `profile.list` gives them for its folder; unset,

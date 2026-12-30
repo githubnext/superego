@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:pat
 import { collectProfileUi, filesOf, hashProfileUi, UiAllowStore } from '@superegotools/client'
 import { setUpProfileTypes, type ProfileTypes } from '@superegotools/client/author-types'
 import {
-  DEFAULT_PROFILE_SETTING, INSTALLED_UIS, offers, RpcError,
+  consentRefused, DEFAULT_PROFILE_SETTING, INSTALLED_UIS, offers, RpcError,
   type AppConfig, type ProfileDefault, type ProfileInfo, type ProfileRef, type ProfileSourceInfo, type Project,
 } from '@superegotools/protocol'
 import { authorTypes, newExtension, testExtension } from '../extensions.ts'
@@ -37,7 +37,7 @@ const whoseProfile = (p: ProfileRef, app: AppConfig) =>
 
 /** What an agent that made or changed a project's profile tells the user: it runs once they allow it. */
 const waitsForUser = (name: string, app: AppConfig) =>
-  `${name} is a project's profile, so it runs only once the user allows it, as it is then: in the window (Settings → Agents & Profiles, or Allow where a thread asks), or with ${app.id} profile allow ${name} in their own terminal. Allowing is theirs to do, not an agent's.`
+  `${name} is a project's profile, so it runs only once the user allows it, as it is then: in the window (Settings → Agents & Profiles, or Allow where a thread asks), or with ${app.id} profile allow ${name} in their own terminal. ${app.id} profile allow ${name} from your shell asks them in this thread, and waits for their answer.`
 
 /** What a default is, in words: the profile, and whose choice it is. */
 const sayDefault = (d: Pick<ProfileDefault, 'profile' | 'from'>) =>
@@ -228,7 +228,16 @@ export async function profileCommand(
   if (sub === 'types') return profileTypesCommand(rt, rest[0], values, machine)
   if (sub === 'default') return defaultProfileCommand(rt, rest[0], values, machine, cwd)
   if (sub === 'allow') {
-    const allowed = await rt.runAction<ProfileInfo>(machine, 'profile.allow', { ...(cwd ? { cwd } : {}), ...(rest[0] ? { name: rest[0] } : {}) })
+    const target = { ...(cwd ? { cwd } : {}), ...(rest[0] ? { name: rest[0] } : {}) }
+    const refused = 'Allow a project profile to run'
+    if (machine.remote) rt.userOnly(refused)
+    // An agent's: the user is asked in its thread, and this waits for their answer.
+    const allowed = rt.agentThread()
+      ? await rt.on(machine, (call, hello) => {
+        if (!hello.methods?.includes('profile.requestAllow')) throw consentRefused(refused)
+        return call('profile.requestAllow', target)
+      })
+      : await rt.runAction<ProfileInfo>(machine, 'profile.allow', target)
     return rt.print(allowed, () => console.log(`Allowed ${allowed.name} (${allowed.dir}) as it is now`))
   }
   if (sub === 'allow-ui' || sub === 'revoke-ui') return profileUiCommand(rt, sub, machine, rest[0])

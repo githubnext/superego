@@ -17,6 +17,7 @@ import { ComposerView } from './composer-view.tsx'
 import { WaitingBoard, WaitingBoardContext, WaitingList } from './waiting.tsx'
 import { EndedRow, HeldMessages, JobRow, MachineRow } from './job-row.tsx'
 import { AskBoard, AskHosts, WaitingAsks } from './asks.tsx'
+import { ProfileApprovals } from './profile-approvals.tsx'
 import { Slot } from './placement.tsx'
 import { RevealCall, useReveal } from './reveal.ts'
 import { scrollBehavior } from './scroll.ts'
@@ -316,6 +317,7 @@ export const ThreadBody = memo(function ThreadBody({ machine, thread, readOnly =
             <AskHosts board={asks} machine={machine} thread={thread} />
             <WaitingAsks board={asks} waiting={waiting} machine={machine} thread={thread} />
             <WaitingList keys={!readOnly} />
+            <ProfileApprovals machine={machine} thread={thread} />
           </LinkPlace.Provider>
           {!connected && <ThreadConnection machine={machine} />}
           </div>

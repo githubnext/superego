@@ -50,6 +50,8 @@ export const RESERVED = new Set([
   'preset',
   // Settings → Image compression (model-images.ts).
   'image-compression',
+  // What agents ask the user to allow, the core's own extension (profile-approvals.ts).
+  'profile-approvals',
 ])
 
 /**
@@ -1174,7 +1176,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
       console.warn(`Extension ${extension.name}: ${builtIn}`)
       return async () => { failures.delete(from.file ?? extension.name) }
     }
-    if (RESERVED.has(extension.name)) throw refuse(`The name ${extension.name} is the core's own`)
+    if (RESERVED.has(extension.name) && from.source !== 'core') throw refuse(`The name ${extension.name} is the core's own`)
     if (records.has(extension.name)) throw refuse(`An extension named ${extension.name} is already set up`)
     // One whose versions don't read, or that needs an extension API this host isn't, is refused before it runs.
     const problem = contractProblem(extension)

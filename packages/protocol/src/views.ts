@@ -20,6 +20,18 @@ export const INSTALLED_UIS = 'extensions.uis'
  */
 export const PROFILES_ALLOWED = 'profile.allowed'
 
+/**
+ * What a thread's agent asks the user to allow (`profile.requestAllow`), oldest first, in the thread's scope; the action
+ * that answers one (`{ id, allow }`, the user's consent: a window's alone); and the read of one of its files (`{ id, index }`).
+ */
+export const PROFILE_APPROVALS = 'profile-approvals.waiting'
+export const PROFILE_APPROVAL_ANSWER = 'profile-approvals.answer'
+export const PROFILE_APPROVAL_FILE = 'profile-approvals.file'
+/** One of them: the project's profile `name` in `dir`, and every file allowing it covers (a path in `dir`, or absolute outside it). */
+export type ProfileApproval = { id: string; at: number; name: string; dir: string; files: string[] }
+/** A file of one as it was when asked: its text (`cut`: only its start), or that it isn't text. */
+export type ProfileApprovalFile = { text: string; cut?: boolean } | { binary: true }
+
 /** One temporary local project approval, or null. expiresAt is Unix milliseconds. */
 export const PROFILE_DEVELOPMENT = 'profile.development'
 export type ProfileDevelopment = { dir: string; name: string; hash: string; expiresAt: number }

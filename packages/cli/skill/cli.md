@@ -159,9 +159,9 @@ superego profile sources            # each source, its state and profiles
 
 `new`'s `name` defaults to `default`; `allow`'s, to the folder's default profile. See [profiles](profiles.md).
 
-Allowing is the user's consent. From an agent's shell (marked by `SUPEREGO_THREAD`), `profile allow`,
-`profile allow-ui`, `machines trust`, `web pair` and every `consent` action are refused: tell the user what to allow
-and where.
+Allowing is the user's consent. From an agent's shell (marked by `SUPEREGO_THREAD`), `profile allow` asks them in the
+thread and waits for their answer ([allowing](profiles.md#allowing)). `profile allow-ui`, `machines trust`, `web pair`
+and every `consent` action are refused: tell the user what to allow and where.
 
 ## Projects
 

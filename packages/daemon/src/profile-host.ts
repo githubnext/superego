@@ -13,12 +13,13 @@ import type { ExtensionHost } from './extension-host.ts'
 import { defineAction } from './extension.ts'
 import type { Host, ThreadMeta } from './host.ts'
 import {
-  allUserProfiles, broughtBy, currentRef, DEFAULT_PROFILE, defaultProfile, findDefault, findProfile, hashProfile, isProfileDir, listedFiles, listProfiles, loadProfile, pinnedAgent, profileModule, uiFiles,
+  allUserProfiles, broughtBy, currentRef, DEFAULT_PROFILE, defaultProfile, findDefault, findProfile, hashProfile, isProfileDir, listedFiles, listProfiles, loadProfile, pinnedAgent, profileModule, reviewProfile, uiFiles,
   shadowing, userProfiles, type LoadedProfile, type ProfileDaemonExtension, type ProfileRef,
 } from './profiles.ts'
 import { projectRootOf } from './git.ts'
 import type { InstalledHost } from './installed.ts'
 import type { Threads } from './threads.ts'
+import { createProfileApprovals } from './profile-approvals.ts'
 
 /**
  * A profile's daemon half, set up once however many profiles have it (by its file at one version, `key`: see
@@ -394,21 +395,30 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
       }))
     },
   }))
+  /** The profile `name` for a thread in `cwd`, or the one it starts with. */
+  async function refToAllow(cwd: string | undefined, name: string | undefined): Promise<ProfileRef> {
+    const dir = folderOf(cwd)
+    const ref = name?.trim() ? findProfile(dir, profileSources.roots(), name.trim()) : await defaultRefFor(dir)
+    if (!ref) throw new RpcError('not_found', `Threads in ${dir} start with no profile`, { hint: 'Name one to allow.' })
+    return ref
+  }
+  const approvals = createProfileApprovals()
+  /** Allow a profile, as its files are now; `expected`: only that folder's, at that version. */
+  async function allow(ref: ProfileRef, cwd: string | undefined, expected?: { dir: string; hash: string }) {
+    const hash = await allowances.allow(ref, expected && { ...expected, discover: () => findProfile(folderOf(cwd), profileSources.roots(), ref.name) })
+    await publishAllowed()
+    // Settings → Agents & Profiles says whether each may run.
+    settings.invalidate('profiles')
+    approvals.allowed(ref.dir, hash)
+    return { ...ref, hash }
+  }
   router.register(defineAction({
     id: 'profile.allow', title: 'Allow a project profile to run', expose: ['ui', 'cli'], consent: true,
     params: obj({ cwd: opt(str()), name: opt(str()), expectedDir: opt(str()), expectedHash: opt(str()) }),
     async run({ cwd, name, expectedDir, expectedHash }) {
-      const dir = folderOf(cwd)
-      const ref = name?.trim() ? findProfile(dir, profileSources.roots(), name.trim()) : await defaultRefFor(dir)
-      if (!ref) throw new RpcError('not_found', `Threads in ${dir} start with no profile`, { hint: 'Name one to allow.' })
+      const ref = await refToAllow(cwd, name)
       if ((expectedDir === undefined) !== (expectedHash === undefined)) throw new RpcError('invalid', 'Provide both expectedDir and expectedHash')
-      const hash = await allowances.allow(ref, expectedDir === undefined ? undefined : {
-        dir: expectedDir, hash: expectedHash!, discover: () => findProfile(dir, profileSources.roots(), ref.name),
-      })
-      await publishAllowed()
-      // Settings → Agents & Profiles says whether each may run.
-      settings.invalidate('profiles')
-      return { ...ref, hash }
+      return allow(ref, cwd, expectedDir === undefined ? undefined : { dir: expectedDir, hash: expectedHash! })
     },
   }))
   router.register(defineAction({
@@ -554,6 +564,16 @@ export function createProfileHost(host: Host, extensions: ExtensionHost, later: 
   }
 
   return {
+    approvals,
+    /** What `profile.allow` would allow, asked of the user in `thread` for its agent; one that may run already isn't asked about. */
+    async requestAllow(thread: string, { cwd, name }: { cwd?: string; name?: string }, signal: AbortSignal) {
+      const ref = await refToAllow(cwd, name)
+      const { hash, files } = await reviewProfile(ref.dir)
+      if (!await allowances.allowed(ref, hash)) {
+        await approvals.ask({ thread, ref, hash, files, allow: () => allow(ref, cwd, { dir: ref.dir, hash }) }, signal)
+      }
+      return { ...ref, hash }
+    },
     profileOf, partsOf, declareSettings, defaultFor, defaultRefFor, lists,
     afterRun(dir: string) { if (deferred.has(dir)) refresh(dir) },
     /** A thread's profile, if it's loaded yet. */

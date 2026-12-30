@@ -361,12 +361,22 @@ export async function hashProfile(dir: string): Promise<string> {
   return readingJsx(() => snapshot(dir).hash)
 }
 
+/** A file of what allowing a profile vouches for: its path in the profile's folder (absolute when outside it), where it is, and its digest. */
+export type ReviewedFile = { path: string; file: string; digest: string }
+
+/** A profile's hash as `hashProfile` gives it, with the files it covers. */
+export async function reviewProfile(dir: string): Promise<{ hash: string; files: ReviewedFile[] }> {
+  const { hash, reviewed } = await readingJsx(() => snapshot(dir))
+  return { hash, files: reviewed }
+}
+
 // Take the manifest and its hash together, without yielding between the walk and import resolution.
 // Development needs an unambiguous mapping from a write path to one manifest entry.
 type PendingEdit = { file: string; imports: string[]; files: Map<string, string>; message: string }
 function snapshot(dir: string, strict = false, prior?: PendingEdit) {
   const root = realpathSync(dir)
   const files = new Map<string, string>()
+  const reviewed: ReviewedFile[] = []
   const uncertain = (path: string) => new RpcError('profile_not_allowed', `Can't verify ${path} for profile development`)
   if (strict && root !== join(realpathSync(resolve(dir, '../../..')), '.superego', 'profiles', basename(dir))) throw uncertain(dir)
   const hash = createHash('sha256')
@@ -376,6 +386,7 @@ function snapshot(dir: string, strict = false, prior?: PendingEdit) {
       if (files.has(file) || statSync(file).nlink !== 1 || createHash('sha256').update(readFileSync(file)).digest('hex') !== digest) throw uncertain(file)
     }
     files.set(file, digest)
+    reviewed.push({ path: name, file, digest })
     hash.update(name).update('\0').update(digest).update('\0')
   }
   const code: string[] = []
@@ -403,7 +414,7 @@ function snapshot(dir: string, strict = false, prior?: PendingEdit) {
   if (strict) for (const [file, digest] of files) {
     if (digestOf(file) !== digest) throw uncertain(file)
   }
-  return { hash: hash.digest('hex').slice(0, 16), root, files }
+  return { hash: hash.digest('hex').slice(0, 16), root, files, reviewed }
 }
 
 function sameFiles(actual: ReturnType<typeof snapshot>, root: string, expected: Map<string, string>) {

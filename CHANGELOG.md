@@ -26,6 +26,7 @@
 - In Antigravity's Auto mode, listing threads, machines, processes or schedules can go ahead without asking, on accounts where Antigravity allows tools that only read. Your Deny and Ask rules still apply, and Superego's other tools ask as before.
 - `superego get <value>` and `superego call <method>` print what an extension offers the command line, such as `worktrees.status` or `processes.list`. `superego extensions` lists what each offers.
 - Extensions can offer a method or live value to them with `expose: ['cli']` (API 5.109). Without it, the command line refuses it.
+- An agent that needs a project's profile allowed can ask you in its thread: `superego profile allow` there shows a card with the folder and its files to read, and Allow or Don't allow. Only the version you were asked about is allowed.
 
 ## 0.24.0
 

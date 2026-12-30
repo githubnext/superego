@@ -358,7 +358,7 @@ export async function openDaemon(options: DaemonOptions): Promise<Daemon> {
   const core = coreExtensions({ writers: host, agentsDir: host.agentsDir, where: () => whereYouRun(clients.windows(), remote() ? tailnets() : []), panesOf: extensions.panesOf, panesIn: (thread) => { const meta = mounted.get(thread)?.meta; return meta && { cwd: meta.cwd, panes: meta.panes ?? [], ...(meta.pane ? { front: meta.pane } : {}) } }, leftOut: extensions.leftOutOf, loadable: extensions.loadable, openPane: threads.placePane, act: paneActs.act, images: agent.images.processor, note: threads.note, lean: (thread) => Boolean(mounted.get(thread)?.meta.lean) })
   // One that fails to set up is the daemon's to go on without, not to stop for: said in Settings and tried again from there.
   const keep = (teardown: () => Promise<void>) => { daemonLife.add(teardown) }
-  for (const extension of core) await extensions.startBuiltin(extension, 'core', keep)
+  for (const extension of [...core, profiles.approvals.extension]) await extensions.startBuiltin(extension, 'core', keep)
   for (const extension of options.extensions ?? []) await extensions.startBuiltin(extension, 'bundled', keep)
   // Before any profile loads: an installed extension's profile key is there for it to use.
   await installed.sync({ force: true })

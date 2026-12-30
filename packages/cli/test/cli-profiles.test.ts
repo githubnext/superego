@@ -3,8 +3,9 @@
 import { cpSync, existsSync, lstatSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import type { ExtensionsReport } from '@superegotools/protocol'
-import { home, starting, superego, superegoJson, useHome } from './harness.ts'
+import { connectSocket } from '@superegotools/daemon/client'
+import { PROFILE_APPROVAL_ANSWER, PROFILE_APPROVALS, PROTOCOL_VERSION, type ExtensionsReport, type ProfileApproval } from '@superegotools/protocol'
+import { home, starting, superego, superegoJson, until, useHome } from './harness.ts'
 
 describe('superego', () => {
   useHome({ authorTypes: true })
@@ -195,6 +196,24 @@ ${body}
     expect(existsSync(join(dir, 'node_modules'))).toBe(false)
   })
 
+  it('asks the user in its thread when an agent allows a profile, and waits for their answer', async () => {
+    mkdirSync(join(home, 'agent-asks'), { recursive: true })
+    const project = realpathSync(join(home, 'agent-asks'))
+    const thread = (await superegoJson<{ id: string }>(['do', 'thread.start', '--params', JSON.stringify({ cwd: project, noProfile: true })])).id
+    const agent = (args: string[]) => superego(args, undefined, project, { SUPEREGO_THREAD: thread })
+    await agent(['profile', 'new', 'asked'])
+    const { peer, socket } = await connectSocket(join(home, 'superego.sock'))
+    onTestFinished(() => { socket.destroy() })
+    await peer.call('hello', { client: 'test', version: PROTOCOL_VERSION })
+    const card = async () => (await peer.call<{ value: ProfileApproval[] | null }>('value.watch', { key: PROFILE_APPROVALS, scope: thread })).value?.[0]
+    for (const allow of [false, true]) {
+      const asked = agent(['profile', 'allow', 'asked']).then((out) => ({ out }), (error: Error) => ({ error: error.message }))
+      await until(async () => Boolean(await card()))
+      await peer.call(PROFILE_APPROVAL_ANSWER, { id: (await card())!.id, allow })
+      expect(await asked).toEqual(allow ? { out: expect.stringContaining(`Allowed asked (${join(project, '.superego/profiles/asked')})`) } : { error: expect.stringMatching(/didn't allow the profile asked/) })
+    }
+  }, starting(1))
+
   it("never gives the user's consent for an agent: run from a thread's shell, it's refused", async () => {
     mkdirSync(join(home, 'agent-made'), { recursive: true })
     const project = realpathSync(join(home, 'agent-made'))
@@ -202,7 +221,9 @@ ${body}
     // Made, but not allowed: that waits for the user.
     expect(await agent(['profile', 'new', 'helper'])).toMatch(/runs only once the user allows it/)
     expect((await superegoJson<{ scope: string }[]>(['profile'], undefined, project)).filter((p) => p.scope !== 'app')).toMatchObject([{ name: 'helper', allowed: false }])
-    await expect(agent(['profile', 'allow', 'helper'])).rejects.toThrow(/Allow a project profile to run: that's the user's consent to give, not an agent's/)
+    // Asked for by a thread there isn't: refused, nothing allowed.
+    await expect(agent(['profile', 'allow', 'helper'])).rejects.toThrow()
+    await expect(agent(['profile', 'allow', 'helper', '-m', 'elsewhere'])).rejects.toThrow()
     await expect(agent(['do', 'profile.allow', '--cwd', project, '--name', 'helper'])).rejects.toThrow(/the user's consent/)
     await expect(agent(['profile', 'allow-ui', 'helper'])).rejects.toThrow(/the user's consent/)
     await expect(agent(['do', 'web.pair'])).rejects.toThrow(/the user's consent/)

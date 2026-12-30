@@ -310,9 +310,11 @@ prompt. Outside edits can end the session. Stop development in the sidebar or Se
 Stopping, expiry or a daemon restart leaves only the original approval, not approval for the edits. It doesn't
 undo edits or code already run. Remote profiles and remote UI consent are separate.
 
-Allowing is the user's consent, never an agent's: from a thread's shell, `profile allow` and `allow-ui` are refused,
-and `profile new` and `extension new` leave a project's profile waiting. Tell the user to allow it in the window
-(where its thread asks, or Settings → Agents & Profiles) or in their own terminal.
+Allowing is the user's consent, never an agent's: `profile new` and `extension new` from a thread's shell leave a
+project's profile waiting. `superego profile allow [name]` there asks the user: a card in the thread names the folder
+and its files, and the command waits up to 10 minutes for Allow or Don't allow. Finish editing first: a file changed
+after asking means asking again. It asks only for a profile on the thread's own machine (no `-m`), and `allow-ui` is
+refused. The user can also allow it in Settings → Agents & Profiles or in their own terminal.
 
 Another machine's profile UI is asked about on this computer too, since it runs in the window with reach to every
 machine: once for exactly the sources received, again after any change. Allow it from the notice in one of its
