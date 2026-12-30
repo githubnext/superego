@@ -367,7 +367,7 @@ superego profile revoke-ui default -m box    # Settings → Manage machines… l
 
 | Key | |
 |---|---|
-| `mode` | `default`, `accept-edits`, `auto` or `plan`; unset: the machine's (Settings → Agents & Profiles → Antigravity; `auto` by default) |
+| `mode` | `default`, `accept-edits`, `auto`, `plan` or `bypass-permissions` (Allow all: nothing is asked); unset: the machine's (Settings → Agents & Profiles → Antigravity; `auto` by default) |
 | `sandbox` | `true`: `agy acp --sandbox`, its terminal restricted |
 | `model`, `effort` | a base id (`gemini-4-hydrogen`); `low` … `max`. Apply where a thread didn't pick its own |
 

@@ -88,8 +88,8 @@ Client Protocol (`agy acp`). Superego never reads its credentials.
   [MCP servers](mcp.md#which-threads-use-it), by the same rules as any thread's. Antigravity knows each as
   `superego-<name>`, apart from any of its own.
 - **Permissions**: what it asks before doing (an MCP server's tools included) blocks the thread, with Allow, Deny and,
-  where offered, Always. Its settings: Mode (Auto by default; Ask, Accept edits, Plan first) for threads whose profile
-  doesn't pick one, and Threads at once (default 3).
+  where offered, Always. Its settings: Mode (Auto by default; Ask, Accept edits, Plan first, or Allow all, which asks
+  nothing) for threads whose profile doesn't pick one, and Threads at once (default 3).
 
 In a profile, `antigravityAgent: { mode, sandbox, model, effort }`; `sandbox: true` runs `agy acp --sandbox`, its
 terminal restricted. See [Profiles](../packages/cli/skill/profiles.md#antigravity-agent). The daemon runs `SUPEREGO_AGY`,
