@@ -132,6 +132,8 @@ export type ComposerBoxProps = {
   inputRef: Ref<HTMLTextAreaElement>
   /** At the box's end: Send, say. */
   action?: ReactNode
+  /** Drawn over the textarea inside `.composer` (e.g. Variant A dictation spectrum), hiding the textarea without layout jump. */
+  overlay?: ReactNode
   /** Under the box: Attach, `start` beside it and `end` at the right; none, no footer. */
   footer?: { start?: ReactNode; end?: ReactNode } | false
   /** Above the box, inside what files are dropped on. */
@@ -142,7 +144,7 @@ export type ComposerBoxProps = {
   shortcut?: string | undefined
 }
 
-export function ComposerBox({ reads, where, className, text, setText, files, setFiles, items = [], onRemoveItem, target, open = true, disabled, placeholder, error, onError, onKeyDown, onSubmit, inputRef, action, footer = {}, children, autoFocus, shortcut, ...aria }: ComposerBoxProps) {
+export function ComposerBox({ reads, where, className, text, setText, files, setFiles, items = [], onRemoveItem, target, open = true, disabled, placeholder, error, onError, onKeyDown, onSubmit, inputRef, action, overlay, footer = {}, children, autoFocus, shortcut, ...aria }: ComposerBoxProps) {
   const registry = useRegistry()
   const input = useRef<HTMLTextAreaElement | null>(null)
   const setInput = (node: HTMLTextAreaElement | null) => {
@@ -310,11 +312,12 @@ export function ComposerBox({ reads, where, className, text, setText, files, set
           ))}
         </div>
       )}
-      <div className="composer" ref={composer}>
+      <div className={`composer ${overlay ? 'has-overlay' : ''}`} ref={composer}>
         <TextArea ref={setInput} {...shortcutAttributes(shortcut)} rows={1} value={text} disabled={disabled} aria-label={aria['aria-label']} autoFocus={autoFocus} autoComplete="off"
           onChange={(e) => setText(e.target.value)} onKeyDown={keyDown} onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onPaste={(e) => { if (open && !disabled && e.clipboardData.files.length) { e.preventDefault(); attach(e.clipboardData.files) } }}
           placeholder={placeholder} />
+        {overlay && <div className="composer__overlay">{overlay}</div>}
         {action && <div className="composer__action" ref={actionBox}>{action}</div>}
       </div>
     </div>

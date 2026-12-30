@@ -2,7 +2,7 @@
 // completions extensions offer), and what you sent while the agent was busy, waiting its turn. What's drawn above it
 // can take what's typed (`useComposerClaim`) or put words in it (`useComposer`).
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import type { InboxState } from '@earendil-works/pi-durable'
+import type { EntryRecord, InboxState } from '@earendil-works/pi-durable'
 import { MESSAGE_ENTRY, type Json, type MessageOrigin, type ProfileRef, type Result, type ThreadInfo } from '@superegotools/protocol'
 import { autoFocusOnOpen, ArrowDownIcon, ArrowElbowRightIcon, Button, ContextMenu, IconButton, ListIcon, Menu, useUnderFinger, XIcon } from '@superegotools/ui'
 import { awake, keepWorking, useJob, useMachineJob } from './away.tsx'
@@ -25,6 +25,8 @@ import { ask, begin, takeOff } from './attempts.ts'
 import { sentFrom } from './hand-over.ts'
 import { unkeptNote, useDraftFiles } from './prompt-state.ts'
 import { ComposerBox, useAttachmentReads, SendButton } from './composer-box.tsx'
+import { useComposerDictation } from './composer-dictation.tsx'
+import { extractPanePaths, extractRecentTexts } from './dictation-lingo.ts'
 import { dismissSent, dismissTarget, restoreTarget, selectionsNow, useComposerTarget, viewToSend } from './pane-target.ts'
 import { localFocus } from './pane-focus.ts'
 import { givenBackSelection } from './pane-reference.tsx'
@@ -202,7 +204,7 @@ function visibleColumns(box: HTMLElement | null): string[] {
  * A thread's composer, docked under its transcript; `onJump`, offered while scrolled away from the end, goes back down;
  * `onSent` hears a message of its own taken, while the thread's still shown.
  */
-export function ComposerView({ machine, thread, busy, inbox, onJump, onSent }: { machine: MachineEntry; thread: ThreadInfo; busy: boolean; inbox: InboxState | undefined; onJump?: () => void; onSent: () => void }) {
+export function ComposerView({ machine, thread, busy, inbox, entries, onJump, onSent }: { machine: MachineEntry; thread: ThreadInfo; busy: boolean; inbox: InboxState | undefined; entries?: readonly EntryRecord[]; onJump?: () => void; onSent: () => void }) {
   const promptKeys = useShortcut('focus.prompt')
   const dispatch = useRegistry().router.dispatch
   const [claims, setClaims] = useState<ComposerClaim[]>([])
@@ -489,6 +491,35 @@ export function ComposerView({ machine, thread, busy, inbox, onJump, onSent }: {
     } catch (e) { setError(e as { kind?: string; message: string }) }
   }
   const sendable = Boolean(text.trim()) || (!claim && (files.length > 0 || items.length > 0))
+  const lingo = useMemo(() => ({
+    cwd: thread.cwd,
+    threadTitle: thread.title,
+    recentMessages: extractRecentTexts(entries),
+    panePaths: extractPanePaths(thread.panes),
+  }), [thread.cwd, thread.title, entries, thread.panes])
+  const dictation = useComposerDictation({
+    resetKey: `${machine.id}/${thread.id}`,
+    text,
+    disabled: disabled || reads.pending || Boolean(claim?.disabled),
+    lingo,
+    onAutoSend: (combined) => { void sendRef.current('steer', combined) },
+    onError: (message) => setError({ message }),
+  })
+  const primaryAction = archived
+    ? ended ? ended.next && <ContinueButton thread={thread} className="composer__unarchive" />
+      : <UnarchiveButton machine={machine} thread={thread} className="composer__unarchive" />
+    : busy && !claim
+      ? sendable && (
+        <Button variant="primary" className="composer__steer" title={`Steer (${keyLabel('enter')})`} disabled={disabled || reads.pending || dictation.active} onClick={() => void send()}>
+          <ArrowElbowRightIcon size={13} weight="bold" aria-hidden />Steer
+        </Button>
+      )
+      : (
+        <SendButton label={claim ? (claim.label ?? 'Answer') : 'Send'} disabled={disabled || reads.pending || !sendable || Boolean(claim?.disabled) || dictation.active} onClick={() => void send()} />
+      )
+  const composerAction = !archived && dictation.button
+    ? <>{dictation.button}{primaryAction}</>
+    : primaryAction
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (claim?.keyDown?.(event, text)) { event.preventDefault(); return }
     // ↑ from the empty box, or its very start: up to the messages waiting their turn, then the ones you sent (message-nav.ts).
@@ -530,18 +561,8 @@ export function ComposerView({ machine, thread, busy, inbox, onJump, onSent }: {
           ? <span className="composer__errors"><span>{composerError}</span><span>{modelError}</span></span>
           : (composerError ?? modelError)
       )}
-      action={archived
-        ? ended ? ended.next && <ContinueButton thread={thread} className="composer__unarchive" />
-          : <UnarchiveButton machine={machine} thread={thread} className="composer__unarchive" />
-        : busy && !claim
-          ? sendable && (
-            <Button variant="primary" className="composer__steer" title={`Steer (${keyLabel('enter')})`} disabled={disabled || reads.pending} onClick={() => void send()}>
-              <ArrowElbowRightIcon size={13} weight="bold" aria-hidden />Steer
-            </Button>
-          )
-          : (
-            <SendButton label={claim ? (claim.label ?? 'Answer') : 'Send'} disabled={disabled || reads.pending || !sendable || Boolean(claim?.disabled)} onClick={() => void send()} />
-          )}
+      overlay={dictation.overlay}
+      action={composerAction}
       // Under the box, quietly: attach and model/thinking controls at the left; while the agent works, Queue and Stop at the
       // right, then what extensions put there (`composer.footer`).
       footer={!archived && {
@@ -577,6 +598,7 @@ export function ComposerView({ machine, thread, busy, inbox, onJump, onSent }: {
         <Slot name="composer.above" props={{ machine, thread }} />
         {/* What the composer answers, joined to it: under whatever else waits above it. */}
         <Answering />
+        {dictation.ribbon}
       </div>
     </ComposerBox>
     </ComposerContext.Provider>

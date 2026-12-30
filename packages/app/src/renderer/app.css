@@ -563,7 +563,41 @@ details[open] > .row .row__chevron { transform: rotate(90deg); }
 .composer .superego-textarea { display: block; line-height: 22px; padding: 3px 0; min-height: 28px; scrollbar-gutter: stable;
   padding-right: max(0px, var(--composer-action-width) + var(--superego-space-2) - 10px); }
 .composer .superego-textarea::-webkit-scrollbar-track { margin-bottom: calc(var(--composer-action-height) + 4px); }
-.composer__action { position: absolute; right: 0; bottom: 0; display: flex; }
+.composer__action { position: absolute; right: 0; bottom: 0; display: flex; align-items: center; gap: 4px; }
+.composer.has-overlay .superego-textarea { opacity: 0; pointer-events: none; }
+.composer__overlay { position: absolute; inset: 0; padding-right: calc(var(--composer-action-width) + var(--superego-space-2)); display: flex; align-items: center; min-width: 0; }
+/* Bundled iOS dictation: mic button beside Send, Variant A inside-pill overlay, and Variant B joined ribbon above. */
+.composer__mic { width: 28px; height: 28px; min-height: 28px; border: 0; padding: 0; border-radius: 999px; background: transparent; color: var(--superego-muted);
+  display: inline-grid; place-items: center; cursor: pointer; touch-action: none; -webkit-tap-highlight-color: transparent;
+  transition: transform 120ms cubic-bezier(.3, 1.6, .5, 1), background 140ms, color 140ms, box-shadow 140ms; }
+.composer__mic:hover:not(:disabled) { background: var(--superego-hover); color: var(--superego-text); }
+.composer__mic:disabled { opacity: .45; cursor: default; }
+.composer__mic.is-recording { background: var(--superego-status-error); color: #fff; transform: scale(1.06); }
+.composer__mic.is-holding { transform: scale(1.14); box-shadow: 0 0 0 6px color-mix(in srgb, var(--superego-status-error) 18%, transparent); }
+.composer__mic.is-cancelling { background: var(--superego-muted); box-shadow: none; }
+.dictation-inline { width: 100%; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.dictation-ribbon { min-height: 40px; padding: 6px 12px; display: flex; align-items: center; gap: 10px; }
+.composer-box:has(.is-cancelling) .dock__box { opacity: .78; }
+.dictation__cancel { width: 26px; height: 26px; border: 0; padding: 0; border-radius: 999px; background: var(--superego-fill); color: var(--superego-muted);
+  display: inline-grid; place-items: center; cursor: pointer; flex-shrink: 0; }
+.dictation__cancel:hover { color: var(--superego-text); }
+.dictation__dot { width: 8px; height: 8px; border-radius: 999px; background: var(--superego-status-error); flex-shrink: 0; animation: dictation-pulse 1.1s ease-in-out infinite; }
+.is-cancelling .dictation__dot { background: var(--superego-muted); animation: none; }
+@keyframes dictation-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .4; transform: scale(.82); } }
+.dictation__timer { font: 500 12.5px var(--superego-font-mono); font-variant-numeric: tabular-nums; color: var(--superego-text); flex-shrink: 0; }
+.dictation__bars { flex: 1; min-width: 24px; height: 24px; display: flex; align-items: center; justify-content: space-between; gap: 2.5px; overflow: hidden; }
+.dictation__bar { flex: 1; max-width: 3px; min-width: 2px; height: 4px; border-radius: 999px; background: var(--superego-status-error); transition: height 75ms linear; }
+.dictation__bars.is-muted .dictation__bar { background: var(--superego-muted); }
+.dictation__hint { font-size: 11.5px; color: var(--superego-muted); white-space: nowrap; flex-shrink: 0; }
+.dictation__hint.is-danger { color: var(--superego-status-error); font-weight: 500; }
+.dictation__transcribing, .dictation__preparing { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; font-size: 13.5px; color: var(--superego-muted); }
+.dictation__shimmer { background: linear-gradient(90deg, var(--superego-muted) 0%, var(--superego-text) 50%, var(--superego-muted) 100%);
+  background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: dictation-shimmer 1.1s linear infinite; font-weight: 500; }
+@keyframes dictation-shimmer { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+.dictation__label { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dictation__progress { flex: 1; min-width: 48px; max-width: 120px; height: 4px; border-radius: 999px; background: var(--superego-fill); overflow: hidden; }
+.dictation__progress-fill { display: block; height: 100%; border-radius: 999px; background: var(--superego-accent); transition: width 120ms linear; }
 .composer .superego-textarea::placeholder { color: var(--superego-faint); }
 /* Send and Answer: an arrow, in a round button that fills in once there's something to send. */
 .composer__send { width: 28px; height: 28px; min-height: 28px; border-radius: 999px; box-shadow: none; background: var(--superego-accent); color: var(--superego-accent-text); }
@@ -1407,6 +1441,8 @@ button.app__mobiletitle > .superego-status { font-size: 12px; }
 /* A line of words as tall as send (32px), so one line sits at the capsule's middle, level with + and send. */
 .app.is-narrow .composer .superego-textarea { line-height: 22px; padding-block: 5px; min-height: 32px; }
 .app.is-narrow .composer__send { width: 32px; height: 32px; min-height: 32px; }
+.app.is-narrow .composer__mic { width: 32px; height: 32px; min-height: 32px; }
+.app.is-narrow .dock:has(.composer__plus) .dictation-ribbon { margin-left: calc(44px + var(--superego-space-2)); border-radius: 18px 18px 0 0; }
 .app.is-narrow .composer__send:disabled { background: none; color: var(--superego-faint); }
 .app.is-narrow .composer__steer, .app.is-narrow .composer__unarchive { height: 32px; min-height: 32px; }
 /* With nothing at its end (a profile's slot drawing nothing leaves an empty mark) and no chip at its start: no footer. */

@@ -40,6 +40,26 @@ export type SuperegoEvent = { machine: MachineId; method: string; params: unknow
 
 export type CallResult = { ok: true; result: unknown } | { ok: false; error: { kind: string; message: string; data?: Record<string, unknown> } }
 
+/** Status of the iOS app's bundled on-device speech model (Parakeet). */
+export type IosDictationStatus = { ready: boolean; downloading: boolean; progress?: number }
+
+/** Events pushed by the iOS app while preparing or recording bundled dictation (`superego-ios-dictation`). */
+export type IosDictationEvent =
+  | { type: 'level'; level: number; duration: number }
+  | { type: 'download'; progress: number }
+  | { type: 'stopped'; reason?: string }
+  | { type: 'error'; message: string }
+
+/** Native bundled dictation operations exposed on `window.superego.ios.dictation`. */
+export type IosDictationBridge = {
+  status(): Promise<IosDictationStatus>
+  prepare(): Promise<{ ready: boolean }>
+  start(): Promise<{ started: boolean }>
+  stop(): Promise<{ text: string; duration: number }>
+  cancel(): Promise<{ cancelled: boolean }>
+  onEvent(listener: (event: IosDictationEvent) => void): () => void
+}
+
 export type SuperegoBridge = {
   call(machine: MachineId, method: string, params: unknown): Promise<unknown>
   machines(): Promise<MachineEntry[]>
@@ -47,12 +67,13 @@ export type SuperegoBridge = {
   /** Set in a browser (the daemon's Web access), where there is no desktop: no machines to add, no folders to pick. */
   web?: boolean
   /**
-   * Only inside the iOS app's window (iPhone and iPad): what its native side offers that a page can't do itself. Nothing yet beyond
-   * naming it (`capabilities`); external links use normal browser navigation, and the page closes the keyboard by
-   * `blur()`, as in a browser.
+   * Only inside the iOS app's window (iPhone and iPad): what its native side offers that a page can't do itself
+   * (`capabilities`, and bundled on-device `dictation`). External links use normal browser navigation, and the page
+   * closes the keyboard by `blur()`, as in a browser.
    */
   ios?: {
     capabilities(): Promise<string[]>
+    dictation?: IosDictationBridge
   }
   /** Where an artifact (an HTML file in a thread's folder) is served from, sandboxed, with its relative files beside it. */
   artifactUrl?(machine: MachineId, thread: string, path: string): string

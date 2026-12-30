@@ -152,6 +152,64 @@ it('keeps web RPC and exposes only the iPhone handler’s versioned operations',
   } finally { vi.useRealTimers(); vi.unstubAllGlobals() }
 })
 
+it('forwards iOS dictation operations and CustomEvent notifications', async () => {
+  vi.resetModules()
+  vi.useFakeTimers()
+  const postMessage = vi.fn()
+    .mockResolvedValueOnce({ ready: false, downloading: true, progress: 0.4 })
+    .mockResolvedValueOnce({ ready: true })
+    .mockResolvedValueOnce({ started: true })
+    .mockResolvedValueOnce({ text: 'hello workbox', duration: 1.8 })
+    .mockResolvedValueOnce({ cancelled: true })
+    .mockResolvedValueOnce({ bad: true })
+  const listeners = new Map<string, Set<EventListener>>()
+  vi.stubGlobal('webkit', { messageHandlers: { superegoIOS: { postMessage } } })
+  vi.stubGlobal('addEventListener', (type: string, fn: EventListener) => {
+    let set = listeners.get(type); if (!set) listeners.set(type, set = new Set()); set.add(fn)
+  })
+  vi.stubGlobal('removeEventListener', (type: string, fn: EventListener) => { listeners.get(type)?.delete(fn) })
+  vi.stubGlobal('location', { hash: '', hostname: 'box', host: 'box', protocol: 'https:' })
+  vi.stubGlobal('localStorage', { getItem: () => null })
+  vi.stubGlobal('WebSocket', FakeSocket)
+  try {
+    const { webBridge } = await import('../src/renderer/web-bridge.ts')
+    const bridge = webBridge()
+    await vi.advanceTimersByTimeAsync(0)
+    const dictation = bridge.ios!.dictation!
+    expect(await dictation.status()).toEqual({ ready: false, downloading: true, progress: 0.4 })
+    expect(await dictation.prepare()).toEqual({ ready: true })
+    expect(await dictation.start()).toEqual({ started: true })
+    expect(await dictation.stop()).toEqual({ text: 'hello workbox', duration: 1.8 })
+    expect(await dictation.cancel()).toEqual({ cancelled: true })
+    await expect(dictation.status()).rejects.toThrow('Invalid iOS dictation status')
+    expect(postMessage.mock.calls).toEqual([
+      [{ v: 1, op: 'dictation.status' }],
+      [{ v: 1, op: 'dictation.prepare' }],
+      [{ v: 1, op: 'dictation.start' }],
+      [{ v: 1, op: 'dictation.stop' }],
+      [{ v: 1, op: 'dictation.cancel' }],
+      [{ v: 1, op: 'dictation.status' }],
+    ])
+
+    const seen: unknown[] = []
+    const off = dictation.onEvent((event) => seen.push(event))
+    const emit = (detail: unknown) => { for (const fn of listeners.get('superego-ios-dictation') ?? []) fn({ detail } as CustomEvent) }
+    emit({ type: 'level', level: 0.7, duration: 2.1 })
+    emit({ type: 'download', progress: 0.5 })
+    emit({ type: 'stopped', reason: 'Interrupted' })
+    emit({ type: 'error', message: 'Mic denied' })
+    emit({ type: 'unknown', foo: 1 })
+    off()
+    emit({ type: 'level', level: 0.9, duration: 3.0 })
+    expect(seen).toEqual([
+      { type: 'level', level: 0.7, duration: 2.1 },
+      { type: 'download', progress: 0.5 },
+      { type: 'stopped', reason: 'Interrupted' },
+      { type: 'error', message: 'Mic denied' },
+    ])
+  } finally { vi.useRealTimers(); vi.unstubAllGlobals() }
+})
+
 it('opens a channel to another machine through the daemon serving the page, where it carries them', async () => {
   vi.resetModules()
   vi.stubGlobal('location', { hash: '', hostname: 'box', host: 'box:1', protocol: 'http:', pathname: '/', search: '' })

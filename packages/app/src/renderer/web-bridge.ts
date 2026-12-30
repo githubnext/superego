@@ -6,7 +6,7 @@
 import { Channels, offers, PROTOCOL_VERSION, RELAY, RpcError, RpcPeer, versionOf, type Channel, type Hello, type Notifications } from '@superegotools/protocol'
 import type { SettingsStore } from '@superegotools/settings'
 import { carriesFiles, uploadAttachments } from '@superegotools/client/uploads'
-import type { BridgeChannel, MachineEntry, SuperegoBridge, SuperegoEvent } from '../shared/bridge.ts'
+import type { BridgeChannel, IosDictationEvent, IosDictationStatus, MachineEntry, SuperegoBridge, SuperegoEvent } from '../shared/bridge.ts'
 import { APP } from '../shared/app-settings.ts'
 import { storedThemes } from '../shared/themes.ts'
 import { pageApp } from './page-app.ts'
@@ -63,15 +63,79 @@ const store: SettingsStore = {
   save: async (values) => localStorage.setItem(SETTINGS, JSON.stringify(values)),
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+function parseDictationEvent(detail: unknown): IosDictationEvent | undefined {
+  if (!isRecord(detail) || typeof detail.type !== 'string') return
+  if (detail.type === 'level' && typeof detail.level === 'number' && typeof detail.duration === 'number') {
+    return { type: 'level', level: detail.level, duration: detail.duration }
+  }
+  if (detail.type === 'download' && typeof detail.progress === 'number') {
+    return { type: 'download', progress: detail.progress }
+  }
+  if (detail.type === 'stopped' && (detail.reason === undefined || typeof detail.reason === 'string')) {
+    return detail.reason === undefined ? { type: 'stopped' } : { type: 'stopped', reason: detail.reason }
+  }
+  if (detail.type === 'error' && typeof detail.message === 'string') {
+    return { type: 'error', message: detail.message }
+  }
+}
+
 function iosBridge(): SuperegoBridge['ios'] {
   type Handler = { postMessage(message: { v: number; op: string }): Promise<unknown> }
   const handler = (globalThis as { webkit?: { messageHandlers?: { superegoIOS?: Handler } } }).webkit?.messageHandlers?.superegoIOS
   if (typeof handler?.postMessage !== 'function') return
+  const call = (op: string) => handler.postMessage({ v: 1, op })
   return {
     async capabilities() {
-      const reply = await handler.postMessage({ v: 1, op: 'capabilities' })
+      const reply = await call('capabilities')
       if (!Array.isArray(reply) || !reply.every((item) => typeof item === 'string')) throw new Error('Invalid iOS capabilities')
       return reply
+    },
+    dictation: {
+      async status(): Promise<IosDictationStatus> {
+        const reply = await call('dictation.status')
+        if (!isRecord(reply) || typeof reply.ready !== 'boolean' || typeof reply.downloading !== 'boolean' || (reply.progress !== undefined && typeof reply.progress !== 'number')) {
+          throw new Error('Invalid iOS dictation status')
+        }
+        return reply.progress === undefined
+          ? { ready: reply.ready, downloading: reply.downloading }
+          : { ready: reply.ready, downloading: reply.downloading, progress: reply.progress }
+      },
+      async prepare() {
+        const reply = await call('dictation.prepare')
+        if (!isRecord(reply) || typeof reply.ready !== 'boolean') throw new Error('Invalid iOS dictation prepare reply')
+        return { ready: reply.ready }
+      },
+      async start() {
+        const reply = await call('dictation.start')
+        if (!isRecord(reply) || typeof reply.started !== 'boolean') throw new Error('Invalid iOS dictation start reply')
+        return { started: reply.started }
+      },
+      async stop() {
+        const reply = await call('dictation.stop')
+        if (!isRecord(reply) || typeof reply.text !== 'string' || typeof reply.duration !== 'number') {
+          throw new Error('Invalid iOS dictation stop reply')
+        }
+        return { text: reply.text, duration: reply.duration }
+      },
+      async cancel() {
+        const reply = await call('dictation.cancel')
+        if (!isRecord(reply) || typeof reply.cancelled !== 'boolean') throw new Error('Invalid iOS dictation cancel reply')
+        return { cancelled: reply.cancelled }
+      },
+      onEvent(listener) {
+        const target = globalThis as { addEventListener?: Window['addEventListener']; removeEventListener?: Window['removeEventListener'] }
+        if (typeof target.addEventListener !== 'function') return () => {}
+        const onNative = (event: Event) => {
+          const parsed = parseDictationEvent((event as CustomEvent).detail)
+          if (parsed) listener(parsed)
+        }
+        target.addEventListener('superego-ios-dictation', onNative)
+        return () => target.removeEventListener?.('superego-ios-dictation', onNative)
+      },
     },
   }
 }

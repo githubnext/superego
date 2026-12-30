@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- On iOS, the composer adds a microphone button beside Send for bundled on-device dictation, with hold-to-send (slide left to cancel), tap-to-lock, an adaptive live audio spectrum, auto-send, and a local project/thread lingo snap pass.
 - Failed tool calls in a background turn no longer dump their raw output inline as an error callout; open the folded run row (`1 failed`) to inspect them.
 - The type check of a new profile refuses an `enum`, a `namespace` with code and constructor parameter properties, which used to pass and then fail as the daemon loaded the file. For a profile you have, add `"erasableSyntaxOnly": true` to its `tsconfig.json`.
 - In extension tests, closing or restarting a test daemon under a mounted window no longer prints that the profile's UI didn't load. The window shows its machine as disconnected.
