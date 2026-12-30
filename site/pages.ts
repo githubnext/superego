@@ -37,7 +37,7 @@ export const sections: Section[] = [
       { slug: 'tools', title: 'Tools and prompts', src: 'packages/cli/skill/tools.md' },
       { slug: 'daemon', title: 'The daemon half', src: 'packages/cli/skill/daemon.md' },
       { slug: 'notices', title: 'Notices and waking the agent', src: 'packages/cli/skill/notices.md' },
-      { slug: 'keys', title: 'Provider keys', src: 'packages/cli/skill/keys.md' },
+      { slug: 'keys', title: 'Provider keys and secrets', src: 'packages/cli/skill/keys.md' },
       { slug: 'services', title: 'Calling the bundled extensions', src: 'packages/cli/skill/services.md' },
       { slug: 'other-machines', title: 'Other machines', src: 'packages/cli/skill/machines.md' },
       { slug: 'ui', title: 'The UI half', src: 'packages/cli/skill/ui.md' },

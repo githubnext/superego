@@ -131,7 +131,7 @@ it does all of this, and the user sees and stops them.
 | `toolCalls(({ thread, call, result }) => …)` | hear each tool call once it ends: [Watching tool calls](#watching-tool-calls) |
 | `reportToolCall({ thread, call, result })` | (API ^5.20) an agent kind's: tell `toolCalls` of a call its own agent made. See [A kind of agent](#a-kind-of-agent) |
 | `beforeSend(({ thread, text, attachments, content, by, exposure, from }) => …)` | rewrite what a message gives the agent before its turn. `content`: blocks so far (`{ type: 'text', text }`, `{ type: 'image', data, mimeType }`), text first; return new blocks, or nothing. `by`: the sending extension (absent for the user's); `exposure`: `outside`, `cli`, or what `threads.send` passed; `from`: the sending thread (a child's prompt: its parent); `view` (API ^5.92): what the sending window showed beside the thread (`PaneView`: the pane last worked in, those on screen, lines selected in one), absent but for a window's message. Run in order, each given the last one's; a throw fails the send |
-| `mention(kind, ({ ref, kind, id, thread }) => …)` | (API ^5.16) say what `@<kind>:<id>` names in a message sent: [Mentions](#mentions) |
+| `mention(kind, ({ ref, kind, id, thread }) => …)` | (API ^5.16) say what `@<kind>:<id>` names in a message sent: [What a mention names](composer.md#what-a-mention-names) |
 
 Hooks, `state`, `facts`, `beforeSend`, `mention` and `toolCalls` skip threads that go without the extension; a profile's apply
 only to its own threads.
@@ -156,7 +156,7 @@ only to its own threads.
 | `settings.register({ id, title, settings, ui?, data? \| value? })` | a settings section `<name>`, keys `<name>.<key>`. `ui` names a UI-half component for it. `data` is read with each snapshot (for watchers, again only once a setting it reads changes: an async one's are `dataReads: [keys]`, else any); or `value: '<name>.<key>'`, a live value given to the component as `section.data`, kept current. A profile's half's is there while its profile is loaded: [declare](#declared-settings) a plain one instead |
 | `settings.get(key)`, `settings.snapshot()`, `settings.onChange(fn)` | read any setting; all, with sections (a `value` section's as `data`); hear changes |
 | `settings.retire(key)` | (API ^5.81) take a setting of its own that no section declares any longer out of the settings, answering its value (undefined: none): to carry it over elsewhere (a project setting) once, leaving nothing behind |
-| `secrets.get(key)`, `secrets.onChange(key, fn)` | (API ^5.8) one of its own `secret` settings, or undefined while unset; hear it set, replaced or cleared. See [Secrets](#secrets) |
+| `secrets.get(key)`, `secrets.onChange(key, fn)` | (API ^5.8) one of its own `secret` settings, or undefined while unset; hear it set, replaced or cleared. See [Secrets](keys.md#secrets) |
 | `secrets.set(key, value)` | (API ^5.97) keep a secret it was given itself (a key a sign-in ended with) under a key a section of its declares (`hidden`); `null` forgets it. One the user types is theirs to set |
 | `dir` | (API ^5.8) its folder, `<dataDir>/extensions/<name>`, made 0700 when first read: JSON files, a `node:sqlite` database, a cache. Kept through teardown, being switched off and its profile going (`superego extensions` lists orphaned ones). The Superego agent never reads its files, so the extension's own credentials (a refresh token) may go there |
 | `jsonFile(name, { empty, check?, trouble })` | (API ^5.21) its JSON state file, `name` in `dir`: [A state file](#a-state-file) |
@@ -247,44 +247,6 @@ instead of a model. Claude Agent (`extensions/claude-agent`) is one.
   `{ tokens, max }`), as `ThreadInfo.agent`, `model`, `provider`, `thinking`, `context`. Asked as the info is made:
   keep it quick.
 
-## Secrets
-
-A key or token is a setting of type `secret` in the extension's section. Its value lives in the machine's secret store;
-every client (the window, `superego settings`, the Superego agent, `settings.get` over RPC, snapshots) sees only `true` or `false`.
-
-- The user sets it in Settings (Save, Replace, Clear) or with `superego secrets set <key>` in their own terminal. That's
-  a consent action (`secrets.set`), refused to a thread's shell and to every extension (`dispatch`, `machines.call`),
-  here or on another machine. The action log shows `•••`, and a `validate` message never contains it.
-- Secrets, like `dir`, belong to the name: two profiles' extensions of one name share them.
-- A secret's key is the extension's name, a dot, then lowercase letters, digits, `.`, `_` or `-` (`mail.api-token`);
-  others are refused at registration.
-
-<!-- check: daemon; declare function connect(token: string): void -->
-```ts
-superego.settings.register({ id: 'mail', title: 'Mail', settings: [
-  { key: 'mail.token', title: 'API token', description: 'From your mail provider’s settings.', type: { type: 'secret', placeholder: 'fmu1-…' } },
-] })
-const reconnect = async () => { const token = await superego.secrets.get('mail.token'); if (token) connect(token) }
-superego.secrets.onChange('mail.token', () => void reconnect())
-void reconnect()
-```
-
-| Where | Store |
-|---|---|
-| macOS | the login keychain (`security`): a generic password, service `superego-secrets-<hash of the data folder>`, account the key |
-| Linux with a Secret Service | `secret-tool` (GNOME Keyring, KWallet) |
-| neither, or `SUPEREGO_SECRETS=file` | AES-256-GCM, each value bound to its key, in `~/.superego/secrets.json`, key in `~/.superego/secrets.key`, both 0600 |
-
-`secrets.json` also records which keys are set and where, so a snapshot never asks the keychain. Settings shows where
-each is kept.
-
-It keeps tokens out of settings, snapshots, `superego settings`, the data folder as the Superego agent reads it, transcripts and logs.
-It isn't a vault: code running as the user can read the keychain (`security find-generic-password`) or the key file,
-and an allowed project profile has that reach.
-
-A key in a `string` setting is plain text everywhere (a string's `secret: true` is gone; such a setting is refused).
-Change its type to `secret` under the same key: the value moves into the store at the next setup.
-
 ## Common patterns
 
 **A tool that needs the thread's folder:**
@@ -330,33 +292,6 @@ live value as `setup` runs and on each `changed`, contribute `status` so the thr
 later one. Mark the tool `replay: 'safe'`: it runs again with the answer. In a Claude Agent or Antigravity thread a call
 can't park (`await canPark(api, context)` is false): wait in `execute` there, a resolver in a `Map`, as long as the turn
 lasts.
-
-## Mentions
-
-(API ^5.16) `superego.mention(kind, resolve)` says what a mention of yours names, once a message with one is sent
-(`@note:roadmap`, `@canvas:"Fox & Rhino"`: your UI half offers them, `composer.mention`, [composer](composer.md#mentions)).
-The bundled Mentions extension asks `resolve` with `{ ref, kind, id, thread }` (the id unquoted) and tells the agent
-in the block that goes with the message, a line each: `<ref> is a <kind>: <what resolve said>`, or what one is called
-in place of the kind, given `mention(kind, resolve, { noun })` (API ^5.23: `'pull request'`, a few words with no colon,
-comma or full stop). Say what it is and how
-to read it, in a line; nothing inlined. Answer `undefined` for one that names nothing: it stays as typed, and isn't
-drawn as a link. Each answer gets 2s: a slower one, or a throw, counts as nothing (logged), and never holds up the
-send. `kind` is lowercase letters, digits and dashes, one resolver per kind (not `thread`, `file` or `folder`).
-`mentionResolver(kind, thread)` finds the resolver a thread has, for an extension that reads mentions itself.
-
-```ts
-import { defineDaemonExtension } from 'superego'
-
-export default defineDaemonExtension({
-  name: 'notes', api: '^5.16',
-  setup(superego) {
-    superego.mention('note', async ({ id }) => {
-      const note = await fetch(`http://localhost:4000/notes/${encodeURIComponent(id)}`).then((r) => r.ok ? r.json() as Promise<{ title: string }> : undefined)
-      return note && `${JSON.stringify(note.title)}. Read it with note_read (slug: ${JSON.stringify(id)}).`
-    })
-  },
-})
-```
 
 ## Stills of pages
 

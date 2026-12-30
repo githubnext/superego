@@ -16,10 +16,10 @@ one. Names are `<extension>.<something>`, except tools and pane kinds.
 | `threads.notice(id, notice)` | tell the user in a thread without a run, or wake its agent ([notices](notices.md)) |
 | `thread({ starting, archived, … })`, `state()`, `facts()`, `waiting()` | a thread's life and the extension's state with it ([A thread's life](lifecycle.md#a-threads-life), [state](daemon.md#a-threads-life-and-state)) |
 | `status()`, `invalidate()`, `quiet()`, `recap()` | a thread needing the user; whose runs someone else hears; a run's line |
-| `beforeSend()`, `mention()`, `toolCalls()` | rewrite what a message gives the agent; say what `@kind:id` names ([Mentions](daemon.md#mentions)); hear tool calls ([Watching tool calls](daemon.md#watching-tool-calls)) |
+| `beforeSend()`, `mention()`, `toolCalls()` | rewrite what a message gives the agent; say what `@kind:id` names ([Mentions](composer.md#what-a-mention-names)); hear tool calls ([Watching tool calls](daemon.md#watching-tool-calls)) |
 | `agentFor()`, `agentParts()`, `agentKind()`, `complete()` | choose a thread's agent; add parts to any; a kind of agent ([A kind of agent](daemon.md#a-kind-of-agent)); ask a model once |
 | `settings.register()`, `settings` on the half | machine settings of its own ([Declared settings](daemon.md#declared-settings)) |
-| `secrets.get()`, `providerKey()` | its `secret` settings ([Secrets](daemon.md#secrets)); the user's API keys ([keys](keys.md)) |
+| `secrets.get()`, `providerKey()` | its `secret` settings ([Secrets](keys.md#secrets)); the user's API keys ([keys](keys.md)) |
 | `dir`, `jsonFile()` | its folder; a JSON state file ([A state file](daemon.md#a-state-file)) |
 | `projects.*`, `projectSetting()` | the machine's projects, and a setting of its own on them ([Projects](daemon.md#projects)) |
 | `machines.*` | other machines: calls, their threads, git between checkouts ([machines](machines.md)) |

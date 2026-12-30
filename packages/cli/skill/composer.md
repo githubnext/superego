@@ -33,7 +33,7 @@ changes or after 800ms: a slow source offers nothing for that word and never hol
 3 of yours beside threads and files, 10 in all. A `MentionItem` is `{ id, label, detail?, icon?, keywords?, order? }`:
 `keywords` match too (below the label), `order` breaks ties (higher first).
 
-Once sent, your daemon half says what each one names (`superego.mention`, [daemon.md](daemon.md#mentions)), and the
+Once sent, your daemon half says what each one names (`superego.mention`, [below](#what-a-mention-names)), and the
 transcript draws the mentions it named as links: `href(id)`, by default `<kind>:<id>` with the id URI-encoded
 (`mentionHref`), which your `link` opens (a pane, say). `href: false` leaves them as text. A
 mention your daemon half didn't name stays as typed. An app extension's sources (bundled or installed) are offered in
@@ -61,6 +61,33 @@ export default defineUiExtension({
       // `@canvas:fox` links to canvas:fox, which this opens.
     })
     superego.link({ match: 'canvas:', open: (href) => console.log('open', decodeURIComponent(href.slice('canvas:'.length))) })
+  },
+})
+```
+
+### What a mention names
+
+(API ^5.16) `superego.mention(kind, resolve)` says what a mention of yours names, once a message with one is sent
+(`@note:roadmap`, `@canvas:"Fox & Rhino"`: your UI half offers them, `composer.mention` above).
+The bundled Mentions extension asks `resolve` with `{ ref, kind, id, thread }` (the id unquoted) and tells the agent
+in the block that goes with the message, a line each: `<ref> is a <kind>: <what resolve said>`, or what one is called
+in place of the kind, given `mention(kind, resolve, { noun })` (API ^5.23: `'pull request'`, a few words with no colon,
+comma or full stop). Say what it is and how
+to read it, in a line; nothing inlined. Answer `undefined` for one that names nothing: it stays as typed, and isn't
+drawn as a link. Each answer gets 2s: a slower one, or a throw, counts as nothing (logged), and never holds up the
+send. `kind` is lowercase letters, digits and dashes, one resolver per kind (not `thread`, `file` or `folder`).
+`mentionResolver(kind, thread)` finds the resolver a thread has, for an extension that reads mentions itself.
+
+```ts
+import { defineDaemonExtension } from 'superego'
+
+export default defineDaemonExtension({
+  name: 'notes', api: '^5.16',
+  setup(superego) {
+    superego.mention('note', async ({ id }) => {
+      const note = await fetch(`http://localhost:4000/notes/${encodeURIComponent(id)}`).then((r) => r.ok ? r.json() as Promise<{ title: string }> : undefined)
+      return note && `${JSON.stringify(note.title)}. Read it with note_read (slug: ${JSON.stringify(id)}).`
+    })
   },
 })
 ```
