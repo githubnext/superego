@@ -115,6 +115,7 @@ runs with no timeout stops after 15 minutes.
 
 **Layout.** Where views sit (the title bar, beside the thread, the pane menu, the header) is
 `~/.superego/layout.json`: Edit layout… in `⌘K` opens it, and it applies as you save. Or right-click a view to move it.
+Views placed nowhere are in the pane menu's More views.
 See [How the window is put together](interface.md).
 
 ## Focus mode

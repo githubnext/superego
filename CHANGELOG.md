@@ -10,6 +10,9 @@
 - Select element in the Browser pane no longer waits indefinitely for the element's image: after 3 seconds the element shows without one. The pane says when no image could be taken.
 - Fixed checking Antigravity never finishing when a process `agy` left behind kept its output open.
 - Lead can cancel a lane still waiting in the queue. Lanes at once says that on Claude Agent and Antigravity, Lead and its lanes always work one at a time.
+- Files is in the pane menu from the start. A layout that already places or hides it is kept.
+- The pane menu's More views opens what isn't placed anywhere, such as Thread details and Skills. Views your layout hides stay hidden.
+- Thread details shows the thread's profile, and whether it's yours, the project's or Superego's, in a project's conversation too.
 
 ## 0.24.0
 

@@ -5,7 +5,7 @@ import { defineApp, type Json, type ThreadInfo } from '@superegotools/protocol'
 import { defineUiExtension, type UiExtension } from '../src/renderer/extension-api.ts'
 import { createRegistry, profileScope } from '../src/renderer/registry.tsx'
 import { paneMenu, placedFor, viewsIn } from '../src/renderer/placement.tsx'
-import { isLayout, parseLayout, placesNow, placeView, resolveLayout, withoutGone, type Layout, type Placeable } from '../src/shared/layout.ts'
+import { isLayout, parseLayout, placesNow, placeView, resolveLayout, unplacedIn, withoutGone, type Layout, type Placeable } from '../src/shared/layout.ts'
 import { layoutOf } from '../src/renderer/placement.tsx'
 
 const app = defineApp({ name: 'superego', id: 'superego' })
@@ -70,6 +70,18 @@ describe('resolving the layout', () => {
     expect(resolveLayout(bundled, { place: { 'files.folder': 'beside' } }, { narrow: true }).beside).toEqual(['files.folder'])
     // The phone's own layer beats the wide one.
     expect(resolveLayout(bundled, { place: { 'clock.time': null }, narrow: { place: { 'clock.time': 'header' } } }, { narrow: true }).header).toContain('clock.time')
+  })
+})
+
+describe('the views placed nowhere', () => {
+  it('are those with no default, until the user places or hides them', () => {
+    expect(unplacedIn(bundled, undefined)).toEqual(['threads.details', 'files.folder'])
+    expect(unplacedIn(bundled, { place: { 'threads.details': 'beside', 'files.folder': null, 'git.changes': null } })).toEqual([])
+    // The wide layout's say holds on a phone, and the phone's own only there.
+    expect(unplacedIn(bundled, { place: { 'files.folder': null } }, { narrow: true })).toEqual(['threads.details'])
+    const phone: Layout = { narrow: { place: { 'threads.details': null } } }
+    expect(unplacedIn(bundled, phone, { narrow: true })).toEqual(['files.folder'])
+    expect(unplacedIn(bundled, phone)).toEqual(['threads.details', 'files.folder'])
   })
 })
 

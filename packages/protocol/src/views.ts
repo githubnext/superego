@@ -56,7 +56,7 @@ export type DataView = {
   context: 'window' | 'thread'
   /** The places it can be drawn in. A `window` view fits `beside`; a `thread` view, `beside` and `pane`. */
   fits: DataPlace[]
-  /** Where it goes unless the user's layout says otherwise; none: offered, not placed. */
+  /** Where it goes unless the user's layout says otherwise; none: not placed, offered in the pane menu's More views. */
   default?: DataPlace | DataPlace[] | false
   /** On a phone, where it goes by default instead. */
   narrow?: DataPlace | DataPlace[] | false

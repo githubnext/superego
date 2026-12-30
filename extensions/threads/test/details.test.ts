@@ -51,6 +51,20 @@ it('renders the compact summary: model, cost pill (omitted for agent threads), m
   await agentDrawn.unmount()
 })
 
+it("names the thread's profile and whose it is, telling the app's own from the user's of that name", async () => {
+  const of = (id: string, scope: 'app' | 'user' | 'project') => testThread({ id, title: id, profile: { name: 'lead', scope, dir: `/${scope}/lead` } })
+  const threadsOf = [of('t1', 'app'), of('t2', 'user'), of('t3', 'project')]
+  const plain = testThread({ id: 't4', title: 'Plain', profile: null })
+  ui = await mountUi({ extensions: [threads], machines: [fakeMachine({ threads: [...threadsOf, plain], methods: watch([]) })] })
+  const said: (string | undefined)[] = []
+  for (const thread of [...threadsOf, plain]) {
+    const drawn = await ui.render({ view: 'threads.details', place: 'beside', thread })
+    said.push(drawn.find('.threads-details__profile')?.textContent ?? undefined)
+    await drawn.unmount()
+  }
+  expect(said).toEqual([`lead·${ui.registry.app.name}`, 'lead·User', 'lead·Project', undefined])
+})
+
 it('lists child threads and transcript-referenced threads, deduplicated and excluding self', async () => {
   const lead = testThread({ id: 'lead1', title: 'Lead thread', cwd: '/Users/mikker/repo' })
   const child = testThread({ id: 'lane1', title: 'Add Delete project', parent: 'lead1', status: { state: 'done' } })
@@ -106,7 +120,7 @@ it('renders collapsible Files touched (open when <= 5), Tools called (collapsed)
   expect(toolsEl!.open).toBe(false)
   expect(toolsEl!.querySelector('.threads-details__disclosure-meta')?.textContent).toBe('3 · 1 failed')
   expect(metaEl!.open).toBe(false)
-  expect(metaEl!.querySelector('.threads-details__disclosure-meta')?.textContent).toContain('lead')
+  expect(metaEl!.querySelector('.threads-details__disclosure-meta')?.textContent).toMatch(/Dec/)
   await drawn.unmount()
 })
 

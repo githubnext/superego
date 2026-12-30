@@ -1,6 +1,6 @@
 // threads: a thread's details and model, and the thread tools' rows. (Its list of threads is gone: the sidebar is the
 // core's, and every thread is in ⌘L.) Its views:
-// - details (`threads.details`): a compact utility rail — model, machine/folder, context meter, active surfaces and
+// - details (`threads.details`): a compact utility rail — model, profile, machine/folder, context meter, active surfaces and
 //   open panes, related & referenced threads, and collapsible Files touched / Tools called / Metadata disclosures;
 //   beside the thread or in a pane, ⌘I
 // - the model (`threads.model`), in the title bar: its provider's mark, a button that shows or hides the details, and
@@ -8,11 +8,11 @@
 // It also draws the thread tools' rows and `thread:` links (rows.tsx); the tools themselves are thread-tools'.
 import { Fragment, useMemo, useState, type MouseEvent } from 'react'
 import {
-  defineAction, defineUiExtension, fileKind, paneKind, paneTitle, shownPanes, Slot, useAllThreads, useDispatch,
+  defineAction, defineUiExtension, fileKind, paneKind, paneTitle, shownPanes, Slot, useAllThreads, useApp, useDispatch,
   useMachines, usePlacement, useRegistry, useShortcut, useThreadView, type MachineEntry, type WindowContext,
 } from '@superegotools/app/ui'
-import { summarizeAgentCapabilities, threadPaneParams, type AgentCapability, type AgentCapabilityAction, type ThreadInfo } from '@superegotools/protocol'
-import { CaretRightIcon, HoverCard, machineColour, Popover, ProviderMark, providerOf, SparkleIcon, SquareSplitHorizontalIcon, StatusGlyph } from '@superegotools/ui'
+import { shipsWithApp, summarizeAgentCapabilities, threadPaneParams, type AgentCapability, type AgentCapabilityAction, type ThreadInfo } from '@superegotools/protocol'
+import { CaretRightIcon, HoverCard, IdentificationBadgeIcon, machineColour, Popover, ProviderMark, providerOf, SparkleIcon, SquareSplitHorizontalIcon, StatusGlyph } from '@superegotools/ui'
 import './styles.css'
 import { ago } from './ago.ts'
 import { linkedThread, registerLinks, registerRows } from './rows.tsx'
@@ -343,6 +343,7 @@ const shortDate = (at: number) => new Date(at).toLocaleDateString(undefined, { m
 export function DetailsPane({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }) {
   const registry = useRegistry()
   const dispatch = useDispatch()
+  const app = useApp().name
   const machines = useMachines()
   const view = useThreadView(machine.id, machine.state === 'connected', thread.id)
   const { tools, totalCalls, failedCalls, files, refs } = useMemo(
@@ -358,7 +359,6 @@ export function DetailsPane({ machine, thread }: { machine: MachineEntry; thread
   const modelTitle = thread.model ?? thread.agent?.title ?? 'No model yet'
   const showCost = thread.cost !== undefined && !thread.agent
   const contextPct = thread.context?.max ? Math.min(100, Math.max(0, Math.round((thread.context.tokens / thread.context.max) * 100))) : 0
-  const metaSummary = [shortDate(thread.createdAt), thread.profile?.name].filter(Boolean).join(' · ')
   const toolsSummary = totalCalls > 0 ? `${totalCalls}${failedCalls ? ` · ${failedCalls} failed` : ''}` : undefined
   const capabilitySummary = summarizeAgentCapabilities(thread.agent?.capabilities)
   const capabilityActions = remedyActions(capabilitySummary.gaps)
@@ -391,7 +391,7 @@ export function DetailsPane({ machine, thread }: { machine: MachineEntry; thread
 
   return (
     <div className="threads-details">
-      {/* Top summary: model + cost pill, machine dot + folder, context bar */}
+      {/* Top summary: model + cost pill, profile and whose it is, machine dot + folder, context bar */}
       <header className="threads-details__summary">
         <div className="threads-details__head">
           <span className="threads-details__mark" aria-hidden>
@@ -400,6 +400,14 @@ export function DetailsPane({ machine, thread }: { machine: MachineEntry; thread
           <span className="threads-details__model superego-selectable" title={modelTitle}>{modelTitle}</span>
           {showCost && <span className="threads-details__cost">${thread.cost!.toFixed(2)}</span>}
         </div>
+        {thread.profile && (
+          <div className="threads-details__sub threads-details__profile" title={thread.profile.dir}>
+            <IdentificationBadgeIcon size={14} aria-label="Profile" />
+            <span className="threads-details__profile-name superego-selectable">{thread.profile.name}</span>
+            <span className="threads-details__sep" aria-hidden>·</span>
+            <span>{thread.profile.scope === 'project' ? 'Project' : shipsWithApp(thread.profile) ? app : 'User'}</span>
+          </div>
+        )}
         <div className="threads-details__sub">
           <span className="threads-details__machine">
             <span className="threads-details__dot" style={{ background: machineColour(machine.colour) ?? 'var(--superego-faint)' }} aria-hidden />
@@ -545,12 +553,11 @@ export function DetailsPane({ machine, thread }: { machine: MachineEntry; thread
           <summary className="threads-details__disclosure-head">
             <CaretRightIcon size={10} weight="fill" className="threads-details__caret" aria-hidden />
             <span className="threads-details__disclosure-label">Metadata</span>
-            <span className="threads-details__disclosure-meta">{metaSummary}</span>
+            <span className="threads-details__disclosure-meta">{shortDate(thread.createdAt)}</span>
           </summary>
           <dl className="threads-details__dl superego-selectable">
             <dt>Started</dt><dd>{time(thread.createdAt)}</dd>
             <dt>Active</dt><dd>{ago(thread.activeAt)}</dd>
-            {thread.profile && <><dt>Profile</dt><dd>{thread.profile.name}</dd></>}
             {thread.thinking && <><dt>Thinking</dt><dd>{thread.thinking}</dd></>}
             {thread.modelFrom && <><dt>Chosen by</dt><dd>{MODEL_FROM[thread.modelFrom](thread)}</dd></>}
             {thread.provider && <><dt>Provider</dt><dd>{providerOf(thread.provider)}</dd></>}

@@ -2,7 +2,7 @@
 // conversation: the project's name), then tiles for what's done most (rename, pin, snooze, archive), then its rows in
 // iOS's inset groups, by what they're for: what the thread is and how it runs (its profile, where it came from,
 // extensions' chips, header views, what it has cost), each its name with its value under it; what to do with it (copy
-// its ref, hand it off, extensions' actions (`thread.menu`), the commands); the panes to open beside it; what destroys
+// its ref, hand it off, extensions' actions (`thread.menu`), the commands); the panes to open beside it, and the views placed nowhere; what destroys
 // something, apart at the end. A chip with a menu opens it as a page of the sheet, with a way back. Under them, the
 // views the layout puts beside the thread, which are panels, not rows.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
@@ -18,7 +18,7 @@ import { continueThread } from './thread-actions.tsx'
 import { sayFailure } from './sidebar/state.ts'
 import type { ViewProps } from './extension-api.ts'
 import { useRegistry, type Registry, styleScope } from './registry.tsx'
-import { PlacedViews, Slot, useLayout, usePaneMenu, viewsIn, ViewScopeProvider } from './placement.tsx'
+import { placingIn, PlacedViews, Slot, useLayout, usePaneMenu, viewsIn, ViewScopeProvider, type MoreOffer } from './placement.tsx'
 import { withMenuButton } from './view-menu.tsx'
 import { Contained } from './contained.tsx'
 import { controlOf } from './overflow.tsx'
@@ -49,7 +49,7 @@ export function ThreadSheet({ machine, thread, open, onOpenChange, handle, conta
   const registry = useRegistry()
   const where = { machine: machine.id, thread }
   const { placed } = useLayout(where)
-  const { kinds } = usePaneMenu(machine, thread)
+  const { kinds, more } = usePaneMenu(machine, thread)
   const besides = viewsIn(registry, placed, 'beside', where)
   const pinned = isPinned(useProjects().pins, { machine: machine.id, thread: thread.id })
   const renaming = useRenaming() === `${machine.id}/${thread.id}`
@@ -76,6 +76,10 @@ export function ThreadSheet({ machine, thread, open, onOpenChange, handle, conta
     run('pane.open', { thread: thread.id, kind })
     if (selection?.machine !== machine.id || selection.thread !== thread.id) select({ machine: machine.id, thread: thread.id })
   }
+  // One that isn't a pane shows under the sheet's rows, the sheet left open on it.
+  const showBeside = ({ kind, title }: MoreOffer) => void registry.router
+    .dispatch('layout.place', { view: kind, place: 'beside', on: true, narrow: true, ...placingIn(where) }, { source: 'sheet' })
+    .catch((error: unknown) => sayFailure('Views', `Couldn’t show ${title}`, error))
   const close = useCallback(() => onOpenChange(false), [onOpenChange])
   const ref = { machine: machine.id, thread: thread.id }
   // A start's: where it's to be.
@@ -167,6 +171,17 @@ export function ThreadSheet({ machine, thread, open, onOpenChange, handle, conta
                       <div className="thread-sheet__header" id="thread-sheet-panes">Open in pane</div>
                       <div className="thread-sheet__group" role="group" aria-labelledby="thread-sheet-panes">
                         {kinds.map(({ kind, title, icon }) => <SheetItem key={kind} id={`pane:${kind}`} icon={icon ?? SquareSplitHorizontalIcon} onClick={() => openPane(kind)}>{title}</SheetItem>)}
+                      </div>
+                    </>
+                  )}
+                  {more.length > 0 && (
+                    <>
+                      <div className="thread-sheet__header" id="thread-sheet-more">More views</div>
+                      <div className="thread-sheet__group" role="group" aria-labelledby="thread-sheet-more">
+                        {more.map((view) => (
+                          <SheetItem key={view.kind} id={`view:${view.kind}`} icon={view.icon ?? SquareSplitHorizontalIcon}
+                            onClick={() => view.opens === 'pane' ? openPane(view.kind) : showBeside(view)}>{view.title}</SheetItem>
+                        ))}
                       </div>
                     </>
                   )}

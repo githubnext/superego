@@ -140,7 +140,7 @@ export type ViewProps<C extends ViewContext = ViewContext> = C extends 'thread'
 
 /**
  * A view: UI an extension offers, which the layout puts in places. `fits` says which places it can be
- * drawn in; `default` where it goes unless the user's layout says otherwise (none: offered, not placed).
+ * drawn in; `default` where it goes unless the user's layout says otherwise (none: not placed, offered in the pane menu's More views).
  */
 export type View<C extends ViewContext = ViewContext> = {
   title: string

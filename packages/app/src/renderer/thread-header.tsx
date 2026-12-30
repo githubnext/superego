@@ -4,10 +4,10 @@
 // Superego's own is Superego (its mark and name).
 import { useLayoutEffect, useRef, type ComponentType, type ReactElement, type ReactNode } from 'react'
 import { isShared, isStart, type ThreadInfo } from '@superegotools/protocol'
-import { ArchiveIcon, ArrowElbowDownRightIcon, AtIcon, ClockIcon, Glyph, IconButton, IdentificationBadgeIcon, MachineName, Menu, PencilSimpleIcon, PanePlusIcon, PushPinIcon, SquareSplitHorizontalIcon, StatusGlyph, StatusWord, SuperegoMark, Tooltip } from '@superegotools/ui'
+import { ArchiveIcon, ArrowElbowDownRightIcon, AtIcon, ClockIcon, DotsThreeIcon, Glyph, IconButton, IdentificationBadgeIcon, MachineName, Menu, PencilSimpleIcon, PanePlusIcon, PushPinIcon, SquareSplitHorizontalIcon, StatusGlyph, StatusWord, SuperegoMark, Tooltip } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { useRegistry, styleScope } from './registry.tsx'
-import { PlacedViews, Slot, usePaneMenu, ViewScopeProvider } from './placement.tsx'
+import { placingIn, PlacedViews, Slot, usePaneMenu, ViewScopeProvider, type MoreOffer } from './placement.tsx'
 import { ViewContextPopup, withContextMenu } from './view-menu.tsx'
 import { useDoing, useJob } from './away.tsx'
 import { isLive } from './machine-state.ts'
@@ -19,6 +19,7 @@ import { ProfileBadge } from './profile-card.tsx'
 import { startRename, stopRename, useRenaming } from './rename.ts'
 import { isPinned } from './pins.ts'
 import { useShortcut } from './keys.ts'
+import { useNarrow } from './media.ts'
 import { useAllProjects, useProjects } from './state.tsx'
 import { ProjectIcon } from './project-icon.tsx'
 import { conversationOf } from './sidebar/conversation.ts'
@@ -216,16 +217,24 @@ export function PaneMenu({ machine, thread }: { machine: MachineEntry; thread: T
 
 /**
  * The menu of panes to open beside the thread, from `trigger` (the title bar's button; on a phone, the bar's). A pane
- * opened from it takes the focus, so the row brings it into view (on a phone, scrolls to its card). Nothing to open:
- * no menu, the trigger disabled (`disabled`), or nothing at all.
+ * opened from it takes the focus, so the row brings it into view (on a phone, scrolls to its card). Views placed nowhere
+ * are under More views; on a phone, only those that open as a pane (what's beside the thread is in its sheet, which
+ * offers the rest). Nothing to open: no menu, the trigger disabled (`disabled`), or nothing at all.
  */
 export function PaneOpenMenu({ machine, thread, source, trigger, disabled, children }: {
   machine: MachineEntry; thread: ThreadInfo; source: string; trigger: ReactElement; disabled?: ReactNode; children: ReactNode
 }) {
   const registry = useRegistry()
-  const { kinds, thread: awake } = usePaneMenu(machine, thread)
-  if (!kinds.length) return disabled ?? null
+  const { kinds, more: all, thread: awake } = usePaneMenu(machine, thread)
+  const narrow = useNarrow()
+  const more = narrow ? all.filter((view) => view.opens === 'pane') : all
+  if (!kinds.length && !more.length) return disabled ?? null
   const open = (kind: string) => void registry.router.dispatch('pane.open', { thread: thread.id, kind }, { machine: machine.id, source }).catch((error) => console.error(error))
+  const show = ({ kind, title, opens }: MoreOffer) => {
+    if (opens === 'pane') return open(kind)
+    void registry.router.dispatch('layout.place', { view: kind, place: 'beside', on: true, ...placingIn({ machine: machine.id, thread }) }, { source })
+      .catch((error: unknown) => sayFailure('Views', `Couldn’t show ${title}`, error))
+  }
   return (
     <Menu.Root>
       <Menu.Trigger render={trigger}>{children}</Menu.Trigger>
@@ -239,6 +248,17 @@ export function PaneOpenMenu({ machine, thread, source, trigger, disabled, child
             </Menu.Item>
           )
         })}
+        {more.length > 0 && (
+          <Menu.SubmenuRoot>
+            <Menu.SubmenuTrigger><DotsThreeIcon size={15} aria-hidden />More views</Menu.SubmenuTrigger>
+            <Menu.SubmenuPopup className="pane-open-menu">
+              {more.map((view) => {
+                const Icon = view.icon ?? SquareSplitHorizontalIcon
+                return <Menu.Item key={view.kind} data-view={view.kind} onClick={() => show(view)}><Icon size={15} aria-hidden />{view.title}</Menu.Item>
+              })}
+            </Menu.SubmenuPopup>
+          </Menu.SubmenuRoot>
+        )}
       </Menu.Popup>
     </Menu.Root>
   )

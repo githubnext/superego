@@ -23,7 +23,7 @@ export const THREAD_PLACES: Place[] = ['beside', 'pane', 'header']
  */
 export const GONE_PLACES: readonly string[] = ['sidebar', 'rail', 'drawer']
 
-/** Where a view goes: a place, several, or none (`false`, `null`: offered, not placed). */
+/** Where a view goes: a place, several, or none (`false`, `null`: not placed; as a view's default, offered in the pane menu's More views). */
 export type Placement = Place | Place[] | false | null
 
 /** The app setting `LAYOUT` (shared/app-settings.ts): only what differs from the views' own defaults, by view id. Unknown ids are ignored. */
@@ -100,6 +100,13 @@ export function resolveLayout(views: readonly Placeable[], layout: Layout | unde
   }
   return placed
 }
+
+/**
+ * The views that are nowhere, and not because the user said so: offered by their extension, not placed by default. One
+ * the layout hides (`null`) isn't among them.
+ */
+export const unplacedIn = (views: readonly Placeable[], layout: Layout | undefined, { narrow = false }: { narrow?: boolean } = {}): string[] =>
+  once(views).filter((view) => { const { places, chosen } = placesOf(view, layout, narrow); return !chosen && !places.length }).map((view) => view.id)
 
 /** The places `view` is in now. */
 export const placesNow = (views: readonly Placeable[], layout: Layout | undefined, view: string, { narrow = false }: { narrow?: boolean } = {}): Place[] =>

@@ -7,7 +7,7 @@ import { useAllThreads, useMachines, useSelection } from './state.tsx'
 import { useSettings } from './client.ts'
 import { useNarrow } from './media.ts'
 import { APP, LAYOUT } from '../shared/app-settings.ts'
-import { isLayout, PLACES, resolveLayout, THREAD_PLACES, withoutGone, type Layout, type Place, type Placed } from '../shared/layout.ts'
+import { isLayout, PLACES, resolveLayout, THREAD_PLACES, unplacedIn, withoutGone, type Layout, type Place, type Placed } from '../shared/layout.ts'
 import { Inspected, viewInfo } from './inspect.tsx'
 import { Contained } from './contained.tsx'
 import type { BehaviourSlot, SlotProps, View, ViewProps } from './extension-api.ts'
@@ -102,8 +102,11 @@ export function scopedViews(registry: Registry, where?: Where): Registry['views'
 export const placedFor = (registry: Registry, layout: Layout | undefined, { narrow = false, where }: { narrow?: boolean; where?: Where | undefined } = {}): Placed =>
   resolveLayout(scopedViews(registry, where), layout, { narrow })
 
-/** Where every view goes now for `where` (the window's, without), place by place: the views' defaults and the user's layout, narrow on a phone. */
-export function useLayout(where?: Where): { placed: Placed; narrow: boolean } {
+/**
+ * Where every view goes now for `where` (the window's, without), place by place: the views' defaults and the user's
+ * layout, narrow on a phone; `unplaced`, those nowhere that the user didn't hide.
+ */
+export function useLayout(where?: Where): { placed: Placed; unplaced: string[]; narrow: boolean } {
   const registry = useRegistry()
   const version = useRegistryVersion(registry)
   const stored = useSettings(APP, true)?.values[LAYOUT]
@@ -111,8 +114,11 @@ export function useLayout(where?: Where): { placed: Placed; narrow: boolean } {
   const key = JSON.stringify(stored ?? null)
   // What it's resolved for: the machine and profile (`scopeOf`), and the extensions the thread goes without.
   const scope = where ? `${scopeOf(where) ?? where.machine}\u0000${where.thread.without?.join() ?? ''}\u0000${atHand(where.thread)}` : ''
-  const placed = useMemo(() => placedFor(registry, layoutOf(stored), { narrow, where }), [version, key, narrow, scope])
-  return { placed, narrow }
+  const resolved = useMemo(() => {
+    const layout = layoutOf(stored)
+    return { placed: placedFor(registry, layout, { narrow, where }), unplaced: unplacedIn(scopedViews(registry, where), layout, { narrow }) }
+  }, [version, key, narrow, scope])
+  return { ...resolved, narrow }
 }
 
 /** The views in `place` for `where` (see `scopedViews`), in the layout's order; `placed` resolved for the same `where`. */
@@ -188,6 +194,8 @@ export function usePlacement(view: string, place: Place, where?: Where): [boolea
 }
 
 export type PaneOffer = { kind: string; title: string; icon?: View['icon'] }
+/** A view not placed anywhere, offered from the pane menu's More views: opened as a pane, or, one that isn't a pane, shown beside the thread. */
+export type MoreOffer = PaneOffer & { opens: 'pane' | 'beside' }
 
 /** The panes a thread's menu offers: the views the layout puts in `pane` that it has a kind of, in order; each with an icon, the view's or else its kind's. */
 export function paneMenu(registry: Registry, placed: Placed, where: Where): PaneOffer[] {
@@ -199,13 +207,25 @@ export function paneMenu(registry: Registry, placed: Placed, where: Where): Pane
   })
 }
 
+/** What a thread's More views offers: of the `unplaced` views, those that can be a pane or go beside the thread. */
+export function moreViews(registry: Registry, unplaced: readonly string[], where: Where): MoreOffer[] {
+  return scopedViews(registry, where).filter((view) => unplaced.includes(view.id)).flatMap(({ id, title, icon, fits }): MoreOffer[] => {
+    const kind = paneKind(registry, id, where)
+    const opens = kind ? 'pane' : fits.includes('beside') ? 'beside' : undefined
+    const shown = icon ?? kind?.icon
+    return opens ? [{ kind: id, title, opens, ...(shown ? { icon: shown } : {}) }] : []
+  })
+}
+
 /**
  * The pane menu of a thread, wherever it's offered (the title bar, ⌘⇧P, the mat, a phone's sheet), and the thread as it's
  * worked out for: its machine at rest, what it has awake (`asAwake`). Picking one wakes it (`pane.open`, actions.tsx).
+ * `more`: the views placed nowhere, for the menus' More views.
  */
-export function usePaneMenu(machine: MachineEntry | undefined, thread: ThreadInfo): { kinds: PaneOffer[]; thread: ThreadInfo } {
+export function usePaneMenu(machine: MachineEntry | undefined, thread: ThreadInfo): { kinds: PaneOffer[]; more: MoreOffer[]; thread: ThreadInfo } {
   const registry = useRegistry()
   const awake = asAwake(machine, thread)
   const where = { machine: machine?.id ?? '', thread: awake }
-  return { kinds: paneMenu(registry, useLayout(where).placed, where), thread: awake }
+  const { placed, unplaced } = useLayout(where)
+  return { kinds: paneMenu(registry, placed, where), more: moreViews(registry, unplaced, where), thread: awake }
 }

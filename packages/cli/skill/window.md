@@ -23,7 +23,7 @@ superego.view('threads.model', { title: 'Model', icon: SparkleIcon, context: 'th
 
 | Option | |
 |---|---|
-| `default` | a place, several, or none (offered only, for the user to place) |
+| `default` | a place, several, or none (in the pane menu's More views, for the user to place) |
 | `narrow` | where it goes on a phone instead |
 
 (API ^5.73) There are no `sidebar`, `rail` or `drawer` places, nor spaces: make such a view a pane
@@ -74,6 +74,8 @@ So `default` is only where a view starts:
 - Don't keep a setting of your own for where it shows: `usePlacement` and `layout.place` are that setting.
 - Declare only places it can really be drawn in. A profile's views fit only `beside`, `pane` and `header`, in its own
   threads.
+- One with no `default` is still found: the pane menu's *More views* opens it as a pane, or shows it beside the thread if
+  it doesn't fit `pane`, until the user places or hides it.
 - `pane(kind, { menu: true })` is a view of the pane menu, of the kind's name, placed there by default.
 
 **Slots** are places behaviour decides, so the layout doesn't move them (a question sits on its composer,

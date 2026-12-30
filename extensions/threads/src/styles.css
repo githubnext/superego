@@ -11,7 +11,7 @@
 /* Leave room for the view's ··· menu button when placed in .app__beside (top-right). */
 .app__beside .threads-details__head { padding-right: 22px; }
 
-/* Top summary block: model + cost pill, machine dot + cwd, context meter. */
+/* Top summary block: model + cost pill, profile, machine dot + cwd, context meter. */
 .threads-details__summary {
   display: flex;
   flex-direction: column;
@@ -63,6 +63,15 @@
   min-width: 0;
   font-size: var(--superego-text-sm);
   color: var(--superego-muted);
+}
+
+.threads-details__profile > * { flex: none; }
+.threads-details__profile > .threads-details__profile-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .threads-details__machine {

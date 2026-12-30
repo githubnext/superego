@@ -2,7 +2,7 @@
 // (⌘P): any file in the selected thread's folder by a few letters of its name, opened beside the thread in the pane
 // kind that takes it. Clicking a file in the tree shows it in that editor; ⌘-click opens it beside. A folder a thread
 // names opens in a pane of its own (`folder`), as a tree to open files from, read from disk (ignored files too). The thread's whole folder is a view too
-// (`files.folder`), offered beside the thread or in the pane menu: not placed until the user puts it somewhere.
+// (`files.folder`), in the pane menu, and beside the thread where the user puts it there.
 // The agent reads a folder pane (the tree as shown) and reveals a file or folder in it (`usePaneActs`): the folders on
 // the way opened, it selected and marked, nothing opened in an editor, the keyboard left where it was.
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
@@ -41,7 +41,7 @@ export default defineUiExtension({
       title: (pane) => folderTitle((pane.params as { path?: string } | undefined)?.path), icon: FolderSimpleIcon, component: FolderPane, folders: true,
     })
     superego.view('files.folder', {
-      title: 'Files', icon: FolderSimpleIcon, context: 'thread', fits: ['beside', 'pane'],
+      title: 'Files', icon: FolderSimpleIcon, context: 'thread', fits: ['beside', 'pane'], default: 'pane',
       component: ({ machine, thread }: ViewProps<'thread'>) => <FolderPane machine={machine} thread={thread} pane={{ id: 'files.folder', kind: FOLDER, params: { path: '' } }} />,
     })
     superego.action(defineAction({ id: 'files.tree', title: 'Toggle file tree', keys: 'mod+shift+t', run: () => treeShown.set((shown) => !shown) }))
