@@ -2,7 +2,8 @@
 // thread names, opened beside; a dev server; any site), an HTML file in the thread's folder (`{ path }`), or, opened
 // from the pane menu or with ⌘T, a blank page with its address bar to type in. On the desktop each page is a view of
 // its own over the pane (the app's WebView): its cookies hold, its redirects through other ports and sites work, its
-// history goes back and forward. In a browser it's framed. A file's page reloads whenever the file has changed (looked
+// history goes back and forward. In a browser it's framed: Back from a link followed goes to the address the pane last
+// went to, as the frame tells no other. A file's page reloads whenever the file has changed (looked
 // at as the thread moves on). A web page at `localhost` on another machine than this computer loads from that machine's,
 // forwarded here by the app (the bridge's `forward`).
 //
@@ -347,7 +348,7 @@ function BrowserPane({ machine, thread, pane }: PaneProps) {
           </PaneItem>
         )}
       </PaneHeader>}
-      <BrowserToolbar view={view} frame={frame} native={native} history={state} loading={loading} shown={shown}
+      <BrowserToolbar view={view} frame={frame} native={native} history={src ? state : undefined} loading={loading} shown={shown}
         progress={state?.loading ? state.progress : undefined} busy={busy} src={src} current={current} address={address} where={where} web={Boolean(url)}
         blank={blank} agentHas={page.kept?.driving?.by === 'agent'} allowed={control.access === 'allowed' ? control.site : undefined} revisionError={revisionError} waiting={waiting} picking={picking} pickable={pickable} framedAway={framedAway}
         viewport={viewport} scale={fitted?.scale ?? 1} begin={begin} stop={stop} go={go} resize={resize} />
@@ -413,13 +414,9 @@ function useSize(ref: RefObject<HTMLElement | null>): [number, number] {
  */
 function useForwarded(machine: PaneProps['machine'], url: string | undefined) {
   const [shown, setShown] = useState<{ for: string; at?: string; error?: string }>()
+  const { forward } = window.superego
   useEffect(() => {
-    if (!url) return
-    const forward = window.superego.forward
-    if (!forward) {
-      setShown({ for: url, at: url })
-      return
-    }
+    if (!url || !forward) return
     let current = true
     forward(machine.id, url).then((at) => { if (current) setShown({ for: url, at }) }, (error: Error) => {
       console.error(`${url} on ${machine.label}:`, error)
@@ -427,7 +424,8 @@ function useForwarded(machine: PaneProps['machine'], url: string | undefined) {
     })
     return () => { current = false }
   }, [machine.id, machine.label, url])
-  return shown
+  // In a browser nothing is forwarded, so there's no wait in which the page's frame would go, and its history with it.
+  return forward ? shown : url ? { for: url, at: url } : undefined
 }
 
 /**

@@ -18,7 +18,7 @@ type ToolbarProps = {
   view: RefObject<WebViewHandle | null>
   /** The pane's frame: the page's view in it takes the keyboard back as the address is left. */
   frame: RefObject<HTMLElement | null>
-  /** Whether the page is in a view of its own (the desktop's): Back, Forward and Stop are its. */
+  /** Whether the page is in a view of its own (the desktop's): Stop is its. */
   native: boolean
   history: { canGoBack: boolean; canGoForward: boolean } | undefined
   loading: boolean
@@ -66,8 +66,8 @@ export function BrowserToolbar(props: ToolbarProps) {
   const isWeb = Boolean(current && /^https?:/i.test(current))
   return (
     <PaneToolbar className="browser-toolbar" label="More page actions">
-      {native && <PaneItem label="Back" icon={ArrowLeftIcon} priority={30}><IconButton label="Back" variant="ghost" disabled={!history?.canGoBack} onClick={() => { begin(); view.current?.go(-1) }}><ArrowLeftIcon size={14} aria-hidden /></IconButton></PaneItem>}
-      {native && <PaneItem label="Forward" icon={ArrowRightIcon} priority={30}><IconButton label="Forward" variant="ghost" disabled={!history?.canGoForward} onClick={() => { begin(); view.current?.go(1) }}><ArrowRightIcon size={14} aria-hidden /></IconButton></PaneItem>}
+      <PaneItem label="Back" icon={ArrowLeftIcon} priority={30}><IconButton label="Back" variant="ghost" disabled={!history?.canGoBack} onClick={() => { begin(); view.current?.go(-1) }}><ArrowLeftIcon size={14} aria-hidden /></IconButton></PaneItem>
+      <PaneItem label="Forward" icon={ArrowRightIcon} priority={30}><IconButton label="Forward" variant="ghost" disabled={!history?.canGoForward} onClick={() => { begin(); view.current?.go(1) }}><ArrowRightIcon size={14} aria-hidden /></IconButton></PaneItem>
       {native && loading
         ? <PaneItem label="Stop" icon={XIcon} priority={60}><IconButton label="Stop" variant="ghost" onClick={stop}><XIcon size={14} aria-hidden /></IconButton></PaneItem>
         : <PaneItem label="Reload" icon={ArrowClockwiseIcon} priority={60}><IconButton label="Reload" variant="ghost" disabled={!src} onClick={() => { begin(); view.current?.reload() }}><ArrowClockwiseIcon size={14} aria-hidden /></IconButton></PaneItem>}

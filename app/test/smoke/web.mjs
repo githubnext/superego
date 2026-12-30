@@ -1,5 +1,6 @@
 // Web access: the daemon serves the same window to a browser, to devices paired from Settings → Remote & Access → Web access, by their
-// cookie: a phone's layout there, images and artifacts over it, another origin refused, a code typed in, a device revoked.
+// cookie: a phone's layout there, images and artifacts over it, a framed page's Back, another origin refused, a code typed in, a device revoked.
+import { createServer } from 'node:http'
 import { BrowserWindow } from 'electron'
 import { fitted } from './common.mjs'
 
@@ -124,8 +125,55 @@ export default async function web(t, s) {
   const crossSite = await b.run(`new Promise((resolve) => { const ws = new WebSocket('ws://localhost:' + location.port + '/rpc'); ws.onopen = () => resolve('open'); ws.onerror = () => resolve('refused') })`)
   if (crossSite !== 'refused') t.fail(`a WebSocket from another origin got in: ${crossSite}`)
 
-  // A page on the home screen keeps its own cookies: a browser of its own. The link again is spent; it asks for a code.
+  // Wide again: panes side by side.
   browser.setContentSize(1280, 760)
+  // Back in a framed page: from another site a link led to, to where the pane sent it, and on along the pane's addresses.
+  // The window's own history is every frame's in it: the other pane's page, which went on last, and the window stay put.
+  const site = async (html) => {
+    const server = createServer((_request, response) => { response.setHeader('content-type', 'text/html'); response.end(html) })
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+    return { server, url: `http://127.0.0.1:${server.address().port}/` }
+  }
+  const example = await site('<title>example</title>')
+  const docs = await site(`<title>docs</title><a href="${example.url}">Example</a>`)
+  const framing = (await b.call('thread.start', { title: 'framed pages' })).id
+  const framingRow = `[...document.querySelectorAll('.superego-list-item')].find((li) => li.textContent.includes('framed pages'))`
+  await b.until(`Boolean(${framingRow})`, 'the thread of framed pages')
+  await b.run(`${framingRow}.click()`)
+  const paged = []
+  for (const name of ['one', 'two']) {
+    await b.call('pane.open', { thread: framing, kind: 'browser', params: { url: `${docs.url}?${name}` } })
+    paged.push((await b.call('thread.list')).find((x) => x.id === framing).panes.at(-1).id)
+  }
+  const pages = browser.webContents.mainFrame
+  const framed = () => pages.frames.map((f) => f.url).filter((url) => url.startsWith(docs.url) || url.startsWith(example.url)).sort()
+  const shows = (urls, what) => b.until(() => framed().join() === [...urls].sort().join(), what)
+  const button = (at, label) => `[...document.querySelectorAll('.browser-frame')].find((f) => f.querySelector('iframe')?.src === ${JSON.stringify(at)})?.querySelector('button[aria-label="${label}"]')`
+  const press = async (at, label) => {
+    await b.until(`${button(at, label)}?.disabled === false`, `${label} from ${at}`)
+    await b.run(`${button(at, label)}.click()`)
+  }
+  const [one, two] = [`${docs.url}?one`, `${docs.url}?two`]
+  await shows([one, two], 'two framed pages')
+  for (const url of [one, two]) {
+    await b.until(`${button(url, 'Back')}?.disabled === true && !${button(url, 'Back')}.closest('[aria-busy="true"]')`, `no Back yet at ${url}`)
+    await pages.frames.find((f) => f.url === url).executeJavaScript(`document.querySelector('a').click()`)
+    await b.until(`${button(url, 'Back')}?.disabled === false`, `Back once a link led off ${url}`)
+  }
+  await shows([example.url, example.url], 'both at the other site')
+  const lengthBefore = await b.run('history.length')
+  await press(one, 'Back')
+  await shows([one, example.url], 'Back in one pane only')
+  await b.call('pane.update', { thread: framing, pane: paged[0], params: { url: example.url } })
+  await shows([example.url, example.url], 'the pane pointed on')
+  await press(example.url, 'Back')
+  await shows([one, example.url], 'Back to the address before')
+  await press(one, 'Forward')
+  await shows([example.url, example.url], 'Forward again')
+  if (await b.run('history.length') !== lengthBefore || await b.run('location.href') !== `http://127.0.0.1:${port}/`) t.fail("a pane's Back moved the window's history")
+  for (const { server } of [docs, example]) { server.close(); server.closeAllConnections() }
+
+  // A page on the home screen keeps its own cookies: a browser of its own. The link again is spent; it asks for a code.
   const phone = new BrowserWindow({ show: false, width: 1280, height: 760, webPreferences: { sandbox: true, contextIsolation: true, partition: 'smoke-phone' } })
   const p = t.on(() => phone.webContents, 'phone')
   await phone.loadURL(url)

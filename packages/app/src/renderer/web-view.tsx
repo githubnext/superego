@@ -77,8 +77,8 @@ export type WebViewProps = {
   /** Framed (in a browser): what the frame may do, as its `sandbox`. */
   sandbox: string
   /**
-   * Where the page is now, and what it did. Framed, only loading (its `state`, at `src`) and keyboard focus:
-   * a frame's page doesn't say where it went.
+   * Where the page is now, and what it did. Framed, only its `state` and keyboard focus: a frame's page doesn't say
+   * where it went, so its address is the last it was sent to, and Back from a link followed goes there.
    */
   onEvent?(event: WebViewEvent): void
   /**
@@ -111,7 +111,7 @@ export type WebViewProps = {
  */
 export const WebViewPane = createContext<PaneRef | undefined>(undefined)
 
-/** Whether pages show in views of their own here (the desktop), with their history to go along, or framed (a browser). */
+/** Whether pages show in views of their own here (the desktop), or framed (a browser). */
 export const hasWebViews = () => Boolean(window.superego?.webView)
 
 /**
@@ -142,24 +142,51 @@ function useWaiting(waiting: boolean, onWaiting: WebViewProps['onWaiting']) {
   useEffect(() => () => listener.current?.(false), [])
 }
 
+/**
+ * Where a framed page has been sent from here, as its history: a frame of another origin tells nothing of its own, and
+ * the window's (`history.back()`) is shared by every frame in it, and the window's page. `load` counts the loads, each in
+ * a frame of its own; `away` is the page having gone on since, to where can't be known.
+ */
+type FramedVisits = { src: string; partition: WebViewPartition; sandbox: string; urls: string[]; at: number; load: number; away: boolean }
+
+/** Where it is loaded again: the address it was last sent to. */
+const again = (v: FramedVisits): FramedVisits => ({ ...v, load: v.load + 1, away: false })
+/** Sent to `url` (where it is already: again): what was forward of here goes. */
+const visit = (v: FramedVisits, url: string) => again(!v.away && v.urls[v.at] === url ? v : { ...v, urls: [...v.urls.slice(0, v.at + 1), url], at: v.at + 1 })
+/** Back from where the page went on to is where it was sent; from there, and forward, the addresses it was sent to. */
+const step = (v: FramedVisits, by: -1 | 1) => by < 0 && v.away ? again(v) : v.urls[v.at + by] === undefined ? v : again({ ...v, at: v.at + by })
+
 function FramedWebView({ src, partition, title, sandbox, revision, onEvent, onWaiting, releaseOnShiftEscape, ref }: WebViewProps) {
-  const [key, setKey] = useState(0)
+  const start = (load: number): FramedVisits => ({ src, partition, sandbox, urls: [src], at: 0, load, away: false })
+  const [visits, setVisits] = useState(() => start(0))
+  // Pointed elsewhere: there next. Under another sandbox its history starts over, so no address loads with more than it had.
+  if (visits.partition !== partition || visits.sandbox !== sandbox) setVisits(start(visits.load + 1))
+  else if (visits.src !== src) setVisits({ ...visit(visits, src), src })
+  const { load: key, away } = visits
+  const url = visits.urls[visits.at]!
   // What it shows changed: loaded again.
   const shown = useRef(revision)
   useEffect(() => {
     if (revision === undefined || shown.current === revision) return
-    if (shown.current !== undefined) setKey((k) => k + 1)
+    if (shown.current !== undefined) setVisits(again)
     shown.current = revision
   }, [revision])
   const frame = useRef<HTMLIFrameElement>(null)
   // The box itself has the focus (the page has it once the frame does).
   const [held, setHeld] = useState(false)
   useWaiting(held, onWaiting)
-  // Loading from when it's put there until its frame says it loaded.
+  // Loading from when it's put there until its frame says it loaded. The same frame loading once more is the page going
+  // on by itself (a link in it).
   const listener = useRef(onEvent)
   listener.current = onEvent
-  const loading = (loading: boolean) => listener.current?.({ type: 'state', state: { url: src, title: '', loading, canGoBack: false, canGoForward: false } })
-  useEffect(() => { loading(true) }, [src, key])
+  const loaded = useRef<number>(undefined)
+  const tell = (loading: boolean) => listener.current?.({ type: 'state', state: { url, title: '', loading, canGoBack: away || visits.at > 0, canGoForward: visits.at < visits.urls.length - 1 } })
+  useEffect(() => { tell(loaded.current !== key) }, [visits])
+  const onLoad = () => {
+    if (loaded.current === key) return setVisits((v) => ({ ...v, urls: v.urls.slice(0, v.at + 1), away: true }))
+    loaded.current = key
+    tell(false)
+  }
   // Entering a cross-origin frame blurs this window before activeElement settles. While
   // inside, only the child hears a window switch, so recheck just that frame until we leave.
   useEffect(() => {
@@ -214,10 +241,9 @@ function FramedWebView({ src, partition, title, sandbox, revision, onEvent, onWa
       if (active) listener.current?.({ type: 'keyboard', active: false })
     }
   }, [key, releaseOnShiftEscape])
-  // A framed page's own moves aren't seen: going somewhere is going to `src`, as the pane points it there. Nor can its
-  // loading be stopped, its document being another origin's: the pane stops waiting for it.
+  // Its loading can't be stopped, its document being another origin's: the pane stops waiting for it.
   useImperativeHandle(ref, () => ({
-    load: () => setKey((k) => k + 1), go: () => {}, reload: () => setKey((k) => k + 1), stop: () => loading(false), focus: () => frame.current?.focus(), reveal: () => {}, answer: () => {}, answerOpen: () => {}, answerDialog: () => {}, drive: () => {},
+    load: (to) => setVisits((v) => visit(v, to)), go: (by) => setVisits((v) => step(v, by)), reload: () => setVisits(again), stop: () => tell(false), focus: () => frame.current?.focus(), reveal: () => {}, answer: () => {}, answerOpen: () => {}, answerDialog: () => {}, drive: () => {},
     // A framed page of this origin is reached directly; another's (or one sandboxed to no origin) throws on its document.
     run: async (fn, ...args) => {
       const page = frame.current?.contentWindow
@@ -225,14 +251,14 @@ function FramedWebView({ src, partition, title, sandbox, revision, onEvent, onWa
       return await fn(page as Window & typeof globalThis, ...args) as never
     },
     capture: async () => undefined,
-  }), [src])
+  }), [visits])
   return (
     <div className="web-view web-view--framed" tabIndex={-1} data-focus onKeyDown={onReturn(() => frame.current?.focus())}
       onFocus={(event) => setHeld(event.target === event.currentTarget)} onBlur={(event) => { if (event.target === event.currentTarget) setHeld(false) }}>
-      <iframe ref={frame} key={key} src={src} title={title} sandbox={sandbox} onLoad={() => loading(false)} />
+      <iframe ref={frame} key={key} src={url} title={title} sandbox={sandbox} onLoad={onLoad} />
       {partition === 'browser' && (
         <p className="web-view__framed">
-          Framed here, where many sites refuse to show or to sign in. <a href={src} target="_blank" rel="noreferrer">Open in a new tab</a>
+          Framed here, where many sites refuse to show or to sign in. <a href={url} target="_blank" rel="noreferrer">Open in a new tab</a>
         </p>
       )}
     </div>

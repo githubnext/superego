@@ -2,9 +2,9 @@
 // own first), and nowhere while the thread goes without browser; a page framed in a browser, and in a view of its own
 // on the desktop, a web page's with the cookies and permissions of the web, an HTML file's with neither.
 import { afterEach, expect, it, vi } from 'vitest'
-import { defineUiExtension, fileKind, type SitePermission, type WebViewEvent } from '@superegotools/app/ui'
+import { defineUiExtension, fileKind, WebView, type SitePermission, type WebViewEvent, type WebViewHandle } from '@superegotools/app/ui'
 import { fakeMachine, mountUi, testThread, type TestWindow } from '@superegotools/sdk/testing'
-import { act, createElement } from 'react'
+import { act, createElement, createRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import browser from '../src/ui.tsx'
 import { FINISH, SHOW_AFTER } from '../src/toolbar.tsx'
@@ -13,6 +13,12 @@ import { stripCount } from '../src/steps.tsx'
 
 const profile = { scope: 'user' as const, name: 'default', dir: '/home/me/.superego/profiles/default' }
 const View = () => null
+/** A frame's `load`, as this DOM takes one. */
+const loadEvent = () => {
+  const event = document.createEvent('Event')
+  event.initEvent('load', false, false)
+  return event
+}
 let ui: TestWindow | undefined
 afterEach(async () => { await ui?.unmount() })
 
@@ -76,8 +82,7 @@ it('shows a page through the bridge\'s forward: at the address it gives, said wh
   await vi.waitFor(() => expect(same.text()).not.toContain('Enter to use the page'))
   // A readable frame allows release. Navigation to a different origin drops the listener.
   const iframe = same.find('iframe') as HTMLIFrameElement
-  const load = document.createEvent('Event')
-  load.initEvent('load', false, false)
+  const load = loadEvent()
   const child = document.implementation.createHTMLDocument()
   Object.defineProperty(iframe, 'contentDocument', { configurable: true, value: child })
   iframe.dispatchEvent(load)
@@ -224,6 +229,95 @@ it('frames a page in a browser: a web page as the web, saying sites may refuse; 
   expect(file.find('iframe')?.getAttribute('sandbox')).not.toContain('allow-same-origin')
   expect(file.text()).not.toContain('many sites refuse to show')
   expect(file.find('.browser-address__text')?.textContent).toBe('page.html')
+})
+
+it("goes back in a framed page: from where a link led to the address it was sent to, never the window's history", async () => {
+  ui = await mountUi({ extensions: [browser] })
+  window.superego.webView = undefined
+  window.superego.forward = undefined
+  const moved = [vi.spyOn(history, 'back'), vi.spyOn(history, 'forward'), vi.spyOn(history, 'go')]
+  const pane = await ui.render({ pane: { kind: BROWSER, params: { url: 'https://docs.example/' } } })
+  const frame = () => pane.find('iframe') as HTMLIFrameElement
+  const button = (label: string) => pane.find(`button[aria-label="${label}"]`) as HTMLButtonElement
+  const can = () => [!button('Back').disabled, !button('Forward').disabled]
+  /** The frame's page loaded: what it was sent to, or, loaded already, where a link in it led. */
+  const load = () => act(() => { frame().dispatchEvent(loadEvent()) })
+  await vi.waitFor(() => expect(frame()?.getAttribute('src')).toBe('https://docs.example/'))
+  expect(can()).toEqual([false, false])
+  load()
+  expect(can()).toEqual([false, false])
+
+  // Two links on: Back is to where the pane sent it, in a new frame.
+  const first = frame()
+  load()
+  load()
+  expect(can()).toEqual([true, false])
+  await pane.click('Back')
+  expect(frame()).not.toBe(first)
+  expect(frame().getAttribute('src')).toBe('https://docs.example/')
+  load()
+  expect(can()).toEqual([false, false])
+
+  // Nothing of the window's own history is touched: every other frame, and the window's page, share it.
+  for (const spy of moved) {
+    expect(spy).not.toHaveBeenCalled()
+    spy.mockRestore()
+  }
+})
+
+it('keeps a framed page\'s history as its pane points it elsewhere: back and forward along those addresses, started over under another sandbox', async () => {
+  ui = await mountUi({ extensions: [browser] })
+  window.superego.webView = undefined
+  const box = document.createElement('div')
+  document.body.append(box)
+  const root = createRoot(box)
+  const view = createRef<WebViewHandle>()
+  let state: { url: string; loading: boolean; canGoBack: boolean; canGoForward: boolean } | undefined
+  const show = (src: string, sandbox = 'allow-scripts allow-same-origin') => act(() => root.render(createElement(WebView, {
+    ref: view, src, sandbox, title: 'Page', partition: sandbox.includes('same-origin') ? 'browser' : 'artifact', onEvent: (event) => { if (event.type === 'state') state = event.state },
+  })))
+  const frame = () => box.querySelector('iframe')!
+  const load = () => act(() => { frame().dispatchEvent(loadEvent()) })
+  const now = () => [frame().getAttribute('src'), state!.url === frame().getAttribute('src'), state!.canGoBack, state!.canGoForward]
+  try {
+    show('https://a.example/')
+    expect(state).toMatchObject({ loading: true })
+    load()
+    expect(state).toMatchObject({ loading: false })
+    show('https://b.example/')
+    load()
+    expect(now()).toEqual(['https://b.example/', true, true, false])
+    act(() => view.current!.go(-1))
+    expect(state).toMatchObject({ loading: true })
+    load()
+    expect(now()).toEqual(['https://a.example/', true, false, true])
+    act(() => view.current!.go(-1))
+    expect(now()).toEqual(['https://a.example/', true, false, true])
+    act(() => view.current!.go(1))
+    load()
+    expect(now()).toEqual(['https://b.example/', true, true, false])
+    // A link followed from the first: what was forward goes, as in any browser.
+    act(() => view.current!.go(-1))
+    load()
+    load()
+    expect(now()).toEqual(['https://a.example/', true, true, false])
+    act(() => view.current!.go(-1))
+    load()
+    expect(now()).toEqual(['https://a.example/', true, false, false])
+    // Sent where it is already, it's loaded again, not a step on.
+    act(() => view.current!.load('https://a.example/'))
+    load()
+    expect(now()).toEqual(['https://a.example/', true, false, false])
+    // An HTML file may do less than a web page: neither is ever loaded with the other's sandbox.
+    show('/artifact/t1/page.html', 'allow-scripts')
+    load()
+    expect(now()).toEqual(['/artifact/t1/page.html', true, false, false])
+    act(() => view.current!.go(-1))
+    expect(now()).toEqual(['/artifact/t1/page.html', true, false, false])
+  } finally {
+    act(() => root.unmount())
+    box.remove()
+  }
 })
 
 it("shows an HTML file of another thread's folder (a lane's worktree) beside this one: served from that folder, its version read there", async () => {

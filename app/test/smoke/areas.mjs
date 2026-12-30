@@ -22,8 +22,8 @@ export const AREAS = [
   { name: 'session', phase: 'first', needs: ['threads', 'panes'], paths: ['packages/app/src/renderer/notifications', 'packages/app/src/renderer/local-state', 'packages/app/src/main/notify.ts', 'packages/app/src/main/windows.ts', 'packages/app/src/main/app-windows.ts'] },
   // The second machine is set up here (shared.second), for remote and outside.
   { name: 'settings', phase: 'first', needs: ['threads'], paths: ['packages/app/src/renderer/settings/', 'packages/app/src/renderer/fonts', 'packages/app/src/main/machines.ts', 'packages/app/src/main/menu-bar.ts', 'packages/app/src/main/tray-host.ts'] },
-  // Over the web: the images' thread (images.mjs) and the thread panes.mjs made.
-  { name: 'web', phase: 'first', needs: ['threads', 'images', 'panes'], paths: ['packages/app/src/renderer/web-bridge', 'packages/app/src/renderer/web-access', 'packages/app/src/renderer/page-app', 'packages/app/src/renderer/pair-gate'] },
+  // Over the web (where web-view frames its pages): the images' thread (images.mjs) and the thread panes.mjs made.
+  { name: 'web', phase: 'first', needs: ['threads', 'images', 'panes'], paths: ['packages/app/src/renderer/web-view', 'packages/app/src/renderer/web-bridge', 'packages/app/src/renderer/web-access', 'packages/app/src/renderer/page-app', 'packages/app/src/renderer/pair-gate'] },
   { name: 'remote', phase: 'first', needs: ['threads', 'settings'], paths: ['packages/app/src/renderer/profile-ui', 'packages/app/src/renderer/machine-', 'packages/app/src/main/forwards.ts'] },
   { name: 'outside', phase: 'first', needs: ['threads', 'settings'], paths: ['packages/app/src/renderer/sidebar/'] },
   { name: 'project', phase: 'first', needs: ['threads'] },
