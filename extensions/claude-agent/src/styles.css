@@ -17,3 +17,9 @@
 .claude-agent-settings__out { color: var(--superego-status-blocked-text, var(--superego-status-blocked)); }
 .claude-agent-settings__buttons { display: flex; gap: var(--superego-space-2); }
 .claude-agent-settings code { font: var(--superego-text-sm) var(--superego-mono); }
+
+/* Under it, the tool rules always allowed there, by folder (always-settings.tsx). */
+.claude-agent-always { display: flex; flex-direction: column; margin-top: 18px; }
+.claude-agent-always__heading { margin: 0; font-size: var(--superego-text-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--superego-faint); }
+.claude-agent-always section { margin-top: var(--superego-space-3); }
+.claude-agent-always__rule { font: var(--superego-text-sm) var(--superego-mono); overflow-wrap: anywhere; }

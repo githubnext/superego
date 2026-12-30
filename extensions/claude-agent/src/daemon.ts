@@ -32,7 +32,7 @@ import { ClaudeProcesses } from './session.ts'
 import { writePlugin } from './plugin.ts'
 import { projectConfig, ProjectAllowances } from './project.ts'
 import {
-  about, ALLOW, ANSWER, authDetail, CHECK, CLAUDE, modelLabel, DEFAULT_MODES, EFFORTS, KEPT, LIMIT, limitOf, MAKE_PROFILE, MODELS, optionsProblem, PARALLEL, PROFILE_KEY, PROFILE_NAME, RECONNECT, SECTION,
+  about, ALLOW, ALWAYS, ALWAYS_REVISION, ANSWER, authDetail, CHECK, CLAUDE, modelLabel, DEFAULT_MODES, EFFORTS, KEPT, LIMIT, limitOf, MAKE_PROFILE, MODELS, optionsProblem, PARALLEL, PROFILE_KEY, PROFILE_NAME, RECONNECT, REVOKE, SECTION,
   SETTINGS, SIGN_IN, SIGNED_OUT, TERMINAL, WAITING,
   type Answer, type ClaudeCheck, type Approval, type ClaudeAgentOptions, type Effort, type Kept, type Limit, type PermissionMode, type ProjectFacts, type QuotaRejection, type SubagentSteps, type ToolsHealth,
 } from './shared.ts'
@@ -151,7 +151,8 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
       // The skills as a plugin of the daemon's own, made again as it starts (the build it runs may be new).
       const plugin = skills.length ? await writePlugin(join(superego.dataDir, 'claude-agent', 'plugin'), skills) : undefined
       // ── What Claude Code waits on the user for ──────────────────────────────────────────────────────────────────
-      const always = new AlwaysAllowed(await keptFile<string[]>(superego, 'always-allowed.json', isRules, 'lists of rules'))
+      const revision = superego.value<number>(ALWAYS_REVISION, 0)
+      const always = new AlwaysAllowed(await keptFile<string[]>(superego, 'always-allowed.json', isRules, 'lists of rules'), () => revision.set(revision.get() + 1))
       await always.load()
       const approvals = createApprovalQueue<Approval & Json, Answer>(superego, { key: WAITING, vendor: 'Claude Code' })
 
@@ -164,6 +165,21 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
         description: 'Allow what a Claude Agent thread waits on (once, or always, as Claude Code offers), or deny it, saying why or what to do instead.',
         params: obj({ id: str(), choice: union([lit('allow'), lit('always'), lit('deny')]), message: opt(str()) }),
         run: ({ id, choice, message }) => approvals.answer(id, { choice, ...(message?.trim() ? { message: message.trim() } : {}) }),
+      }))
+
+      // Only the user sees or revokes what's always allowed (consent actions): agents can read the action log, so it
+      // doesn't say which rule either.
+      superego.action(defineAction({
+        id: ALWAYS, title: 'List what Claude Code may always do', runs: 'machine', consent: true, quiet: true,
+        description: 'The tool rules always allowed in Claude Agent threads here, by folder.',
+        params: obj({}),
+        run: () => always.list(),
+      }))
+      superego.action(defineAction({
+        id: REVOKE, title: 'Revoke what Claude Code may always do', runs: 'machine', consent: true, secret: ['folder', 'rule'],
+        description: "Ask again before what a tool rule always allowed in a folder. A turn already running there keeps it until it ends.",
+        params: obj({ folder: str(), rule: str() }),
+        async run({ folder, rule }) { await always.revoke(folder, rule); return null },
       }))
 
       // ── Claude Code here: whether it's installed and signed in, for setup, Settings and the model menus ────────────
@@ -394,6 +410,7 @@ export function claudeAgent({ skills = [], executable, env = () => claudeEnv(), 
           options: (thread) => ({ permissionMode: superego.settings.get<PermissionMode>(SETTINGS.permissionMode), ...chosen.get(thread) }),
           place: (thread, signal) => parallel.take(thread, signal),
           rules: (cwd) => always.rules(cwd),
+          revocations: (cwd) => always.revocations(cwd),
           remember: (cwd, rules) => always.remember(cwd, rules),
           ask: (approval, signal) => approvals.ask(approval as Approval & Json, signal),
           subagent,

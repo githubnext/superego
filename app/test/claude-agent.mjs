@@ -1,8 +1,8 @@
 // Screenshots of Claude Agent (run by `test/look.sh <dir> claude-agent`): a thread waiting on a permission, the user's
 // own `claude` (look.sh's wrapper, `SUPEREGO_CLAUDE`) asking to run a command, shown above the composer with Allow, Deny
 // and Always; the title bar's model card; the plan's limit as Claude Code reports it, noted over the composer; a thread
-// waiting for Claude Code to be signed in; Settings → Agents & Profiles → Claude Agent, saying what Claude Code is on this computer; and
-// ⌘N's model menu with its group. Light and dark, into $SUPEREGO_SHOWCASE_OUT. `claude` talks to a stand-in for
+// waiting for Claude Code to be signed in; Settings → Agents & Profiles → Claude Agent, saying what Claude Code is on this computer
+// and what's always allowed there; and ⌘N's model menu with its group. Light and dark, into $SUPEREGO_SHOWCASE_OUT. `claude` talks to a stand-in for
 // the Messages API here, so nothing needs an account or costs anything.
 import { createServer } from 'node:http'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -99,8 +99,10 @@ await openApp({ name: 'claude-agent', timeout: 180_000, size: [1280, 760] }, asy
   await t.click('.psb-settings')
   await until(`[...document.querySelectorAll('.settings__nav button')].some((b) => b.textContent.trim() === 'Agents & Profiles')`, 'Settings')
   await t.run(`[...document.querySelectorAll('.settings__nav button')].find((b) => b.textContent.trim() === 'Agents & Profiles').click()`)
-  await until(`document.querySelector('.claude-agent-settings')?.textContent.includes('Signed in with your Claude Max plan')`, 'Settings → Agents & Profiles → Claude Agent')
+  await until(`document.querySelector('.claude-agent-settings')?.textContent.includes('Claude Max plan')`, 'Settings → Agents & Profiles → Claude Agent')
   await t.both('claude-agent-settings', `document.querySelector('.claude-agent-settings').closest('.settings-section').scrollIntoView({ block: 'center' })`)
+  await until(`document.querySelectorAll('.claude-agent-always section').length === 2`, "what's always allowed")
+  await t.both('claude-agent-always', `document.querySelector('.claude-agent-always').scrollIntoView({ block: 'end' })`)
   t.key('Escape', [])
 
   // ⌘N's model menu: Claude Agent's models in a group of their own.

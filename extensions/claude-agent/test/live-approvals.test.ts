@@ -3,7 +3,7 @@ import { existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { PROTOCOL_VERSION } from '@superegotools/protocol'
-import { ANSWER } from '../src/shared.ts'
+import { ALWAYS, ANSWER, REVOKE, type FolderRules } from '../src/shared.ts'
 import { CLASSIFIER } from './mock-anthropic.ts'
 import { answerer, api, ask, asking, claude, folder, live, modes, start, useClaudeAgent } from './live.ts'
 
@@ -86,6 +86,26 @@ describe.skipIf(!claude)("a Claude Agent thread, on the user's claude against a 
       const again = await d.send(thread, 'Run touch always.txt')
       expect(again.status.state).toBe('done')
       expect(existsSync(join(cwd, 'always.txt'))).toBe(true)
+    }, 60_000)
+
+    it('asks again from the next turn once a rule is revoked, with no restart, in the Claude Code that was told to allow it too', async () => {
+      const d = await start({ profile: asking })
+      const cwd = folder()
+      const thread = await d.thread(undefined, { cwd })
+      const { approval } = await ask(d, thread, 'Run touch revoked.txt')
+      await d.dispatch(ANSWER, { id: approval.id, choice: 'always' })
+      await d.idle(thread)
+      rmSync(join(cwd, 'revoked.txt'))
+      // Revoked with no turn since: that Claude Code, started without the rule, was told it in the turn, and still runs.
+      const [remembered] = await d.dispatch(ALWAYS) as FolderRules[]
+      expect(remembered!.folder).toBe(cwd)
+      for (const rule of remembered!.rules) await d.dispatch(REVOKE, { folder: cwd, rule })
+      expect(await d.dispatch(ALWAYS)).toEqual([])
+      const again = await ask(d, thread, 'Run touch revoked.txt')
+      expect(again.approval.title).toBe('Bash: touch revoked.txt')
+      expect(existsSync(join(cwd, 'revoked.txt'))).toBe(false)
+      await d.dispatch(ANSWER, { id: again.approval.id, choice: 'deny' })
+      expect((await d.idle(thread)).status.state).toBe('done')
     }, 60_000)
   })
 })

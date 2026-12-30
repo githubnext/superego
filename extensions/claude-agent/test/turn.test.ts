@@ -111,7 +111,7 @@ it.each([false, true])('Stop during take closes only a new Claude process (reuse
   const process = { attach: vi.fn(), close: vi.fn(), send: vi.fn() }
   const host = {
     executable: async () => '/unused', env: () => ({}), sources: async () => [],
-    threadOf: () => '1', options: () => ({}), rules: () => [],
+    threadOf: () => '1', options: () => ({}), rules: () => [], revocations: () => 0,
     place: async (_thread: string, signal: AbortSignal) => {
       signal.addEventListener('abort', stopped)
       return () => {}
@@ -147,7 +147,7 @@ it('Stop during warm-process MCP status probe aborts cleanly without sending or 
   }
   const host = {
     executable: async () => '/unused', env: () => ({}), sources: async () => [],
-    threadOf: () => '1', options: () => ({}), rules: () => [],
+    threadOf: () => '1', options: () => ({}), rules: () => [], revocations: () => 0,
     place: async () => () => {},
     idleMs: 1000,
     processes: { take: async () => ({ process, reused: true }) },

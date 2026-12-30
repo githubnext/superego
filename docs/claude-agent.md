@@ -38,7 +38,9 @@ Not Superego's models, compaction or coding tools, nor other extensions' tools a
 ### Permissions
 
 A tool request, question or plan blocks the thread, with Allow, Deny and, where offered, Always allow (kept per
-folder). A rate-limit warning shows over the message box.
+folder). Settings → Agents & Profiles → Claude Agent lists what's always allowed, by folder, to
+revoke. A turn already running keeps a revoked permission until it ends, for messages you send meanwhile too; the next
+turn asks again. A rate-limit warning shows over the message box.
 
 Its settings:
 

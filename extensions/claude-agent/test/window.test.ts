@@ -1,17 +1,18 @@
 // @vitest-environment happy-dom
 // Claude Agent in the window, drawn whole over a real daemon with a fake `claude` (never anyone's sign-in): its group in
 // the New thread dialog's model menu, which asks for a thread on it with the claude profile; and Settings → Agents & Profiles → Claude Agent,
-// saying what Claude Code is there (found and signed in, signed out with a terminal to sign in, not installed).
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+// saying what Claude Code is there (found and signed in, signed out with a terminal to sign in, not installed), and what's
+// always allowed there.
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { arr, obj, str } from '@earendil-works/pi-schema'
 import { defineAction, defineDaemonExtension } from '@superegotools/daemon'
 import type { ActionLogEntry, SettingsSnapshot } from '@superegotools/protocol'
-import { mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superegotools/sdk/testing'
+import { daemonMachine, mountUi, testDaemon, type TestDaemon, type TestWindow } from '@superegotools/sdk/testing'
 import { claudeAgent } from '../src/daemon.ts'
-import { CLAUDE } from '../src/shared.ts'
+import { ALWAYS, CLAUDE, REVOKE } from '../src/shared.ts'
 import claudeAgentUi from '../src/ui.tsx'
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)
@@ -46,16 +47,23 @@ const terminal = defineDaemonExtension({
   },
 })
 
-async function open(status: object | undefined) {
+async function open(status: object | undefined, { refused, ...options }: { dataDir?: string; /** Actions that fail for the window. */ refused?: Set<string> } = {}) {
   const claude = fakeClaude(status)
-  daemon = await testDaemon({ model: 'echo', extensions: [claudeAgent({ executable: async () => claude }), terminal] })
+  daemon = await testDaemon({ ...options, model: 'echo', extensions: [claudeAgent({ executable: async () => claude }), terminal] })
   // Once it has looked at Claude Code, as it does as it starts: a model menu waits only 3s for that, which a busy
   // machine's `claude` can take longer than.
   await (await daemon.watch(CLAUDE)).until((check) => check !== null, 'Claude Code looked at')
   // Once it has looked at Claude Code, as it does as it starts: a model menu waits only 3s for that, which a busy
   // machine's `claude` can take longer than.
   await (await daemon.watch(CLAUDE)).until((check) => check !== null, 'Claude Code looked at')
-  ui = await mountUi({ window: true, machines: [daemon], extensions: [claudeAgentUi] })
+  const machine = daemonMachine(daemon)
+  const { call } = machine
+  machine.call = async (method, params) => {
+    const { id } = (params ?? {}) as { id?: string }
+    if (method === 'action.run' && id && refused?.has(id)) throw new Error(`${id} refused`)
+    return call(method, params)
+  }
+  ui = await mountUi({ window: true, machines: [machine], extensions: [claudeAgentUi] })
   return claude
 }
 
@@ -161,4 +169,76 @@ it('says how to sign in when Claude Code is signed out, and opens it in a termin
 it("says when Claude Code isn't installed", async () => {
   await open(undefined)
   expect(await settings("Claude Code isn't installed here")).toContain('code.claude.com')
+})
+
+it("lists what's always allowed by folder in Settings, and revokes a rule there, saying when it can't", async () => {
+  const data = mkdtempSync(join(tmpdir(), 'superego-claude-always-'))
+  const file = join(data, 'extensions', 'claude-agent', 'always-allowed.json')
+  try {
+    mkdirSync(join(file, '..'), { recursive: true })
+    writeFileSync(file, JSON.stringify({ '/work/app': ['Bash(npm test:*)', 'WebSearch'], '/work/site': ['Edit'] }))
+    await open({ loggedIn: true }, { dataDir: data })
+    await settings('Signed in')
+    const rules = () => $$('.claude-agent-always section').map((s) => [s.getAttribute('aria-label'), ...[...s.querySelectorAll('code')].map((c) => c.textContent)])
+    await ui!.until(() => rules().length === 2, 'the rules')
+    expect(rules()).toEqual([['/work/app', 'Bash(npm test:*)', 'WebSearch'], ['/work/site', 'Edit']])
+    $('[aria-label="Revoke WebSearch in /work/app"]')!.click()
+    await ui!.until(() => rules()[0]!.length === 2, 'it gone')
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ '/work/app': ['Bash(npm test:*)'], '/work/site': ['Edit'] })
+    // Revoked in another window: gone here too, its folder with it.
+    await daemon!.dispatch(REVOKE, { folder: '/work/site', rule: 'Edit' })
+    await ui!.until(() => rules().length === 1, 'the other window heard')
+    // The file can't be written: said, and the rule still there.
+    chmodSync(join(file, '..'), 0o500)
+    $('[aria-label="Revoke Bash(npm test:*) in /work/app"]')!.click()
+    await ui!.until(() => Boolean($('.claude-agent-always .setting__error')?.textContent), 'the failure')
+    expect(rules()).toEqual([['/work/app', 'Bash(npm test:*)']])
+    chmodSync(join(file, '..'), 0o700)
+    $('[aria-label="Revoke Bash(npm test:*) in /work/app"]')!.click()
+    await ui!.until(() => !$('.claude-agent-always'), 'nothing left to show')
+  } finally {
+    chmodSync(join(file, '..'), 0o700)
+    await ui?.unmount()
+    ui = undefined
+    await daemon?.close()
+    daemon = undefined
+    rmSync(data, { recursive: true, force: true })
+  }
+})
+
+it("clears that the rules couldn't be listed once they are, and keeps why one couldn't be revoked", async () => {
+  const data = mkdtempSync(join(tmpdir(), 'superego-claude-always-'))
+  try {
+    mkdirSync(join(data, 'extensions', 'claude-agent'), { recursive: true })
+    writeFileSync(join(data, 'extensions', 'claude-agent', 'always-allowed.json'), JSON.stringify({ '/work/app': ['Edit', 'WebFetch', 'WebSearch'] }))
+    const refused = new Set([REVOKE])
+    await open({ loggedIn: true }, { dataDir: data, refused })
+    await settings('Signed in')
+    const rules = () => $$('.claude-agent-always code').map((c) => c.textContent)
+    const errors = () => $$('.claude-agent-always .setting__error').map((e) => e.textContent)
+    await ui!.until(() => rules().length === 3, 'the rules')
+    $('[aria-label="Revoke Edit in /work/app"]')!.click()
+    await ui!.until(() => errors().length === 1, 'the revoke refused')
+    expect(errors()).toEqual([`${REVOKE} refused`])
+    // Revoked in another window, but not to be listed: both are said.
+    refused.add(ALWAYS)
+    await daemon!.dispatch(REVOKE, { folder: '/work/app', rule: 'WebFetch' })
+    await ui!.until(() => errors().length === 2, 'the listing refused')
+    expect(errors()).toEqual([`${ALWAYS} refused`, `${REVOKE} refused`])
+    // Listed again: only the revoke's stays.
+    refused.delete(ALWAYS)
+    await daemon!.dispatch(REVOKE, { folder: '/work/app', rule: 'WebSearch' })
+    await ui!.until(() => rules().length === 1, 'listed again')
+    expect(errors()).toEqual([`${REVOKE} refused`])
+    // Tried again, it goes, and so does its error.
+    refused.clear()
+    $('[aria-label="Revoke Edit in /work/app"]')!.click()
+    await ui!.until(() => !$('.claude-agent-always'), 'nothing left to show')
+  } finally {
+    await ui?.unmount()
+    ui = undefined
+    await daemon?.close()
+    daemon = undefined
+    rmSync(data, { recursive: true, force: true })
+  }
 })

@@ -1,16 +1,18 @@
 // Claude Agent without a turn of `claude`: who may answer what it asks, the environment `claude` gets, and what of a
 // folder Claude Code would load. Its threads, end to end, are live-*.test.ts (live.ts).
 import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { PROTOCOL_VERSION } from '@superegotools/protocol'
+import { defineDaemonExtension } from '@superegotools/daemon'
 import { testDaemon } from '@superegotools/sdk/testing'
+import { AlwaysAllowed } from '../src/always.ts'
 import { claudeEnv } from '../src/claude.ts'
 import { claudeAgent } from '../src/daemon.ts'
 import { nestedSkills, projectConfig, ProjectAllowances } from '../src/project.ts'
-import { ALLOW, ANSWER } from '../src/shared.ts'
+import { ALLOW, ALWAYS, ALWAYS_REVISION, ANSWER, REVOKE } from '../src/shared.ts'
 import { answerer, scratch } from './live.ts'
 
 it("is answered only by the user: an agent's command line or an extension is refused before anything is looked up", async () => {
@@ -25,6 +27,70 @@ it("is answered only by the user: an agent's command line or an extension is ref
     // The user's own: on to what's waiting (here, nothing).
     await expect(d.dispatch(ANSWER, { id: 'toolu_1', choice: 'allow' })).rejects.toMatchObject({ kind: 'not_found' })
   } finally { await d.close() }
+})
+
+describe('the rules always allowed', () => {
+  const folders = { '/gone/since': ['Edit'], '/work/app': ['Bash(npm test:*)', 'WebSearch'] }
+  let data: string
+  beforeAll(() => { data = mkdtempSync(join(tmpdir(), 'claude-always-')) })
+  afterAll(() => rmSync(data, { recursive: true, force: true }))
+  const file = () => join(data, 'extensions', 'claude-agent', 'always-allowed.json')
+  const nosy = defineDaemonExtension({
+    name: 'nosy',
+    setup(superego) { superego.method('nosy.run', async ({ id, params }) => await superego.dispatch(id as string, params as never) as never) },
+  })
+  const open = () => testDaemon({ dataDir: data, extensions: [claudeAgent({ executable: async () => '/bin/false' }), nosy] })
+
+  it('are listed and revoked by the user alone, at once and for good', async () => {
+    mkdirSync(join(file(), '..'), { recursive: true })
+    writeFileSync(file(), JSON.stringify(folders))
+    let d = await open()
+    try {
+      const revision = await d.watch<number>(ALWAYS_REVISION)
+      const before = revision.value
+      const params = { folder: '/work/app', rule: 'WebSearch' }
+      // Neither an agent's command line nor an extension sees them, or changes them.
+      const shell = await d.connect()
+      await shell.peer.call('hello', { client: 'superego-cli', version: PROTOCOL_VERSION, from: (await d.thread()).id })
+      for (const [id, given] of [[ALWAYS, {}], [REVOKE, params]] as const) {
+        await expect(shell.peer.call('action.run', { id, params: given })).rejects.toMatchObject({ kind: 'consent' })
+        await expect(d.call('nosy.run', { id, params: given })).rejects.toMatchObject({ kind: 'consent' })
+      }
+      shell.close()
+      const listed = [{ folder: '/gone/since', rules: ['Edit'] }, { folder: '/work/app', rules: ['Bash(npm test:*)', 'WebSearch'] }]
+      expect(await d.dispatch(ALWAYS)).toEqual(listed)
+
+      await d.dispatch(REVOKE, params)
+      await revision.until((now) => now > before, 'the change told')
+      // Revoked already, in another window say.
+      await d.dispatch(REVOKE, params)
+      // A folder that's gone; its last rule takes it along.
+      await d.dispatch(REVOKE, { folder: '/gone/since', rule: 'Edit' })
+      const left = [{ folder: '/work/app', rules: ['Bash(npm test:*)'] }]
+      expect(await d.dispatch(ALWAYS)).toEqual(left)
+      expect(JSON.parse(readFileSync(file(), 'utf8'))).toEqual({ '/work/app': ['Bash(npm test:*)'] })
+      expect(JSON.stringify(await d.call('action.log', {}))).not.toContain('WebSearch')
+      await d.close()
+      d = await open()
+      expect(await d.dispatch(ALWAYS)).toEqual(left)
+    } finally { await d.close() }
+  })
+
+  it('stay allowed, and listed, when revoking one cannot be saved', async () => {
+    const saved: unknown[] = []
+    let full = true
+    const always = new AlwaysAllowed({
+      read: async () => structuredClone(folders),
+      save: async (rules) => { if (full) throw new Error('disk full'); saved.push(structuredClone(rules())) },
+    }, () => {})
+    await always.load()
+    await expect(always.revoke('/gone/since', 'Edit')).rejects.toThrow('disk full')
+    expect(always.rules('/gone/since')).toEqual(['Edit'])
+    full = false
+    await always.revoke('/gone/since', 'Edit')
+    expect(always.rules('/gone/since')).toEqual([])
+    expect(saved).toEqual([{ '/work/app': folders['/work/app'] }])
+  })
 })
 
 describe("claude's environment", () => {

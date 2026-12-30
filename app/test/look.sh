@@ -266,6 +266,9 @@ EOF
   # can't answer, and refuses the call without asking the user.
   echo "export default { agent: 'claude-agent', claudeAgent: { permissionMode: 'default' } }" > "$SUPEREGO_HOME/profiles/claude/profile.ts"
   export SUPEREGO_CLAUDE="$SUPEREGO_HOME/bin/claude"
+  # What's always allowed, as Settings lists it to revoke.
+  mkdir -p "$SUPEREGO_HOME/extensions/claude-agent"
+  echo '{"/Users/me/code/hamster-farm":["Bash(npm run lint:*)","WebFetch(domain:nodejs.org)"],"/Users/me/code/site":["Edit"]}' > "$SUPEREGO_HOME/extensions/claude-agent/always-allowed.json"
 fi
 # `antigravity-agent`: an Antigravity thread on the fake ACP server (`extensions/antigravity-agent/test/fake-agy.mjs`).
 if [ "$2" = antigravity-agent ]; then

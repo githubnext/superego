@@ -13,6 +13,7 @@
 - Files is in the pane menu from the start. A layout that already places or hides it is kept.
 - The pane menu's More views opens what isn't placed anywhere, such as Thread details and Skills. Views your layout hides stay hidden.
 - Thread details shows the thread's profile, and whether it's yours, the project's or Superego's, in a project's conversation too.
+- Settings → Agents & Profiles → Claude Agent lists what you always allow Claude Code to do, by folder. Revoke a rule there and it asks again from the next turn. A turn already running keeps the permission until it ends, for messages you send meanwhile too.
 
 ## 0.24.0
 

@@ -1,13 +1,18 @@
 // Settings → Agents & Profiles → Claude Agent, under its settings: Claude Code on this machine as last looked at (where it is, its version,
 // whether it's signed in), looked at again as it's shown. Not signed in, how to: Claude Code's own `/login`, in a
 // terminal beside a thread on that machine (the one shown, else its newest), which Superego opens running `claude` and
-// leaves to the user. Superego never signs in for them.
+// leaves to the user. Superego never signs in for them. Below it, what's always allowed there (always-settings.tsx).
 import { useEffect, useState } from 'react'
 import { useAllThreads, useDispatch, useSelection, type SettingsComponentProps } from '@superegotools/app/ui'
 import { Button } from '@superegotools/ui'
+import { AlwaysSettings } from './always-settings.tsx'
 import { CHECK, signedIn, TERMINAL, type ClaudeCheck } from './shared.ts'
 
-export function ClaudeSection({ target, section }: SettingsComponentProps) {
+export function ClaudeSection(props: SettingsComponentProps) {
+  return <><ClaudeHere {...props} /><AlwaysSettings key={props.target} machine={props.target} /></>
+}
+
+function ClaudeHere({ target, section }: SettingsComponentProps) {
   const dispatch = useDispatch()
   const { selection, select } = useSelection()
   const threads = useAllThreads()[target]

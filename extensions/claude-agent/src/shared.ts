@@ -19,6 +19,14 @@ export const CLAUDE = 'claude-agent.claude'
 export const TERMINAL = 'claude-agent.terminal'
 /** Reset a thread's idle Claude Code process so Superego's MCP tools reconnect on the next message. */
 export const RECONNECT = 'claude-agent.reconnect'
+/** The tool rules always allowed here, by folder (`FolderRules[]`): the user's to see, so a consent action. */
+export const ALWAYS = 'claude-agent.alwaysAllowed'
+/** Revoke one of them: `{ folder, rule }`, as `ALWAYS` says them. */
+export const REVOKE = 'claude-agent.revokeAlwaysAllowed'
+/** A number that changes with them, a live value: when to ask for `ALWAYS` again. Any client may read it, so not the rules. */
+export const ALWAYS_REVISION = 'claude-agent.alwaysAllowedRevision'
+/** A folder, and the tool rules the user always allows Claude Code there. */
+export type FolderRules = { folder: string; rules: string[] }
 /** The Settings section. */
 export const SECTION = 'claude-agent'
 /** Settings: the permission mode threads start in when their profile says none, and how many turns run at once. */

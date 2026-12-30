@@ -74,6 +74,8 @@ export type TurnHost = {
   options(thread: string): ClaudeAgentOptions
   /** The tool rules the user said to always allow in `cwd` (always.ts). */
   rules(cwd: string): string[]
+  /** How many times one was revoked there (always.ts). */
+  revocations(cwd: string): number
   /** Always allow `rules` in `cwd` from now on. */
   remember(cwd: string, rules: string[]): Promise<void>
   /** Wait for the user's answer to what Claude Code asks; rejects once `signal` aborts (the ask is withdrawn). */
@@ -312,8 +314,9 @@ async function buildClaudeTurnConfig(
     ...(host.plugin ? { plugins: [{ type: 'local' as const, path: host.plugin }] } : {}),
   } satisfies ClaudeBaseOptions
   // The thread's Claude Code, as this turn would start it: the one running when it was started so (and for the session
-  // this turn goes on: a thread started over starts a new one), else a new one, resuming the session.
-  const key = JSON.stringify({ ...baseOptions, env: undefined, head, tools: tools.map((t) => t.name) })
+  // this turn goes on: a thread started over starts a new one), else a new one, resuming the session. Not one from before
+  // a rule was revoked there: it may have been told to allow it while it ran, which `allowedTools` doesn't show.
+  const key = JSON.stringify({ ...baseOptions, env: undefined, revocations: host.revocations(cwd), head, tools: tools.map((t) => t.name) })
   return { cwd, tools, baseOptions, key }
 }
 

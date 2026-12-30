@@ -216,6 +216,7 @@ describe('Claude Agent missing resume session recovery (fake Claude)', () => {
             threadOf: (id) => superego.threads.of(id),
             options: () => ({ permissionMode: 'auto' }),
             rules: () => [],
+            revocations: () => 0,
             remember: async () => {},
             ask: async () => { throw new Error('recovery dialog broken') },
             subagent() {},
