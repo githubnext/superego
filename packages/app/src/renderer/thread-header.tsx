@@ -156,8 +156,9 @@ export function TitleField({ machine, thread, className = 'titlebar__field', sou
 /**
  * What the title bar says about the thread, at its right: where it runs (the thread that started it, here or on another
  * machine, extensions' chips
- * like its worktree's branch), what extensions add to the header, and panes to open. (On a phone, the thread's sheet
- * lists the same as rows: thread-sheet.tsx.)
+ * like its worktree's branch) and what extensions add to the header. It comes and goes, so it's before the strip: the
+ * tabs and the pane controls after it, at the bar's end, stay put. (On a phone, the thread's sheet lists the same as
+ * rows: thread-sheet.tsx.)
  */
 export function ThreadTools({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }) {
   const where = { machine: machine.id, thread }
@@ -179,8 +180,6 @@ export function ThreadTools({ machine, thread }: { machine: MachineEntry; thread
           {inMenu(view, drawn)}
         </OverflowBox>
       )} />
-      {/* The one way to open a pane, last in the title bar, with panes shown or not. */}
-      <PaneMenu machine={machine} thread={thread} />
     </span>
   )
 }
@@ -201,8 +200,8 @@ function ViewRow({ view, machine, thread }: { view: Registry['views'][number]; m
 }
 
 /**
- * Open a pane beside the thread: the kinds that show something without being told what (Changes, a profile's own).
- * Each is a view the layout puts in the pane menu: a right-click on it moves it elsewhere or takes it out.
+ * Open a pane beside the thread, last in the title bar, with panes shown or not: the kinds that show something without
+ * being told what (Changes, a profile's own). Each is a view the layout puts in the pane menu: a right-click on it moves it elsewhere or takes it out.
  */
 export function PaneMenu({ machine, thread }: { machine: MachineEntry; thread: ThreadInfo }) {
   const keys = useShortcut('pane.pick')

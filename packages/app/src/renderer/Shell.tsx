@@ -24,7 +24,7 @@ import { withContextMenu, withMenuButton } from './view-menu.tsx'
 import { refreshFontsSoon } from './fonts.ts'
 import { ThreadConnection } from './MachineAuthNotice.tsx'
 import { ThreadView } from './ThreadView.tsx'
-import { PaneOpenMenu, ThreadTitle, ThreadTools } from './thread-header.tsx'
+import { PaneMenu, PaneOpenMenu, ThreadTitle, ThreadTools } from './thread-header.tsx'
 import { Overflow, OverflowMenu, OverflowProvider, titlebarSlack } from './overflow.tsx'
 import { MachineMark, markWords } from './machine-mark.tsx'
 import { ThreadSheet } from './thread-sheet.tsx'
@@ -225,10 +225,12 @@ export function Shell() {
             {tab !== 'settings' && active && <Button className="destination-back" onClick={close}>
               <ArrowLeftIcon size={14} aria-hidden /><span>{previous ? `Back to thread${back ? ` · ${back.title}` : ''}` : 'Close'}</span>
             </Button>}
-            <span className="app__strip" ref={setStrip} />
+            {/* What comes and goes, then what stays put as it does: the strip and the pane menu, held to the bar's end. */}
             {tab !== 'settings' && !holding && selection && thread && machine && <ThreadTools machine={machine} thread={thread} />}
+            <OverflowMenu />
+            <span className="app__strip" ref={setStrip} />
+            {tab !== 'settings' && !holding && selection && thread && machine && <PaneMenu machine={machine} thread={thread} />}
           </span>
-          <OverflowMenu />
         </header>
       )}
       <div className="app__body">

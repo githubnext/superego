@@ -89,6 +89,8 @@ export function PaneStrip({ tabs, current, stacked, kept, narrow, thumb, scroll,
   }, [slot])
   const strip = (
     <div ref={stripRef} className={`strip ${narrow ? 'strip--narrow' : ''}`} role="tablist" aria-label="The thread and its panes">
+      {/* The row in small, to scrub along and jump from (see RowMap): first, as it's the first to go short of room. */}
+      {!narrow && !stacked && <RowMap tabs={tabs} current={current} kept={kept} scroll={scroll} onShow={onShow} mapRef={mapRef} />}
       {/* Stacked, the thread stands on its own beside the stack's tabs: one tablist still, in the same order. */}
       {(stacked ? [tabs.filter((tab) => !tab.id), tabs.filter((tab) => tab.id)] : [tabs]).map((group, i) => (
         <div key={i} className={`strip__tabs ${stacked && i === 0 ? 'strip__tabs--thread' : ''}`}>
@@ -99,8 +101,6 @@ export function PaneStrip({ tabs, current, stacked, kept, narrow, thumb, scroll,
       ))}
       {!narrow && (
         <>
-          {/* The row in small, to scrub along and jump from (see RowMap). */}
-          {!stacked && <RowMap tabs={tabs} current={current} kept={kept} scroll={scroll} onShow={onShow} mapRef={mapRef} />}
           {/* Scrolled, the pin keeping the thread in view. */}
           {!stacked && (
             <OverflowBox id="strip:keep" priority={PRIORITY.keepThread} className="strip__keep-item"

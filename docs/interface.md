@@ -17,8 +17,9 @@ computer), its title and what it's doing in a word (Working, Question, Failed), 
 double click on the title), Copy ref (@: the thread as a mention writes it, `@thread:42`), Pin and Archive.
 
 At the right, what's said about the thread: the thread that started it, extensions' chips (its worktree's branch, its
-pull request, its MCP servers), the views in the `header`, and last the pane menu. When the bar runs out of room, what
-doesn't fit goes in its ··· menu.
+pull request, its MCP servers), the views in the `header`, then its panes' tabs and layout, and last the pane menu.
+When the bar runs out of room, what doesn't fit goes in the ··· menu before the tabs. The tabs and the buttons after
+them stay in place as chips come and go.
 
 ## The sidebar
 
@@ -95,7 +96,7 @@ draw it.
 | Place | Is | Example | Whose |
 |---|---|---|---|
 | `titlebar` | the title bar's start, after back and forward | — | the window's |
-| `header` | the title bar's end, before the pane menu | the model chip | the thread's |
+| `header` | the title bar's right, before the panes' tabs | the model chip | the thread's |
 | `beside` | a column right of the thread | thread details (`⌘I`) | the thread's |
 | `pane` | the thread's pane menu; the view opens as a pane | Changes | the thread's |
 

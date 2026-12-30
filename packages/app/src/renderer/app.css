@@ -101,7 +101,7 @@
 .app.has-sidebar:has(.app__sidebar > :not(template)) .app__sidebar-button { position: absolute; top: 50%; left: var(--lights); margin: 0; translate: 0 -50%; }
 .app.is-web.has-sidebar:has(.app__sidebar > :not(template)) .app__sidebar-button { top: calc(50% + var(--bar-inset) / 2); }
 /* Short of room, the bar gives way in one order (overflow.tsx): its items keep their size and go, in turn, to the ···
-   at its end; the title takes what's left, truncating. Nothing in it shrinks, wraps or overlaps another, nor makes the
+   before the tabs; the title takes what's left, truncating. Nothing in it shrinks, wraps or overlaps another, nor makes the
    window wider; nor does anything come and go with the pointer: what fits shows. */
 .titlebar__crumb { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 0 1 auto; font-weight: 500; }
 .titlebar__seg { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; border-radius: var(--superego-radius-sm); white-space: nowrap; min-width: 0; }
@@ -143,7 +143,7 @@
 .app.has-sidebar:has(.app__sidebar > :not(template)) .app__history { position: absolute; top: var(--bar-inset, 0px); bottom: 0; margin: 0; right: calc(100% - var(--side-width) + 10px); }
 .app__titlebar-end { margin-left: auto; display: flex; align-items: center; gap: var(--superego-space-2); flex: none; white-space: nowrap; }
 @container (max-width: 520px) { .titlebar__archived, .titlebar__snoozed { display: none; } }
-/* An item of the bar: its own width, never squeezed. Gone, it's still drawn, at the bar's end under the ···, unseen: it
+/* An item of the bar: its own width, never squeezed. Gone, it's still drawn, unseen, under the ···: it
    measures as it would show, and a click on it from the menu opens what it opens there. */
 .titlebar__item { display: inline-flex; align-items: center; flex: none; white-space: nowrap; }
 /* One that draws nothing (a view with nothing to say for this thread) takes no room, nor a gap: empty, or holding only
@@ -151,7 +151,7 @@
 .titlebar__item:not(:has(> :not(template))), .titlebar__item:has(> .superego-context:empty):not(:has(> :not(.superego-context, template))),
 .titlebar__item:has(.profile-scope:empty):not(:has(:not(.superego-context, .profile-scope, template))) { display: none; }
 /* Of any bar that gives way (overflow.tsx: the title bar, a pane's header, a pane's toolbar): an item gone is still
-   drawn, at the bar's end under the ···, unseen. */
+   drawn, unseen, at the bar's end, or under the ··· once chosen there (--overflow-end). */
 .overflow-bar [data-out] { position: absolute; top: 50%; right: var(--overflow-end, 12px); translate: 0 -50%; visibility: hidden; pointer-events: none; }
 /* A tab shrunk: its glyph alone (its parts out of the flow, still measured). */
 .overflow-bar [data-compact]:not([data-out]) .overflow-part { position: absolute; visibility: hidden; }
@@ -2308,10 +2308,13 @@ a.pane-header__url:hover { color: var(--superego-link); }
 .app__strip .strip { flex: none; height: auto; padding: 0; border-bottom: 0; gap: 4px; }
 .app__strip .strip__tabs { flex: none; overflow: visible; padding: 2px; border-radius: var(--superego-radius); background: var(--superego-fill); }
 .app__strip .strip__tabs--thread { margin-right: 4px; }
-.app__strip .strip__tab { flex: none; padding: 0 9px; color: var(--superego-muted); }
+.app__strip .strip__tab { flex: none; padding: 0 13px 0 9px; color: var(--superego-muted); }
 .app__strip .strip__tab.is-focused { background: var(--superego-segment); color: var(--superego-text); box-shadow: var(--superego-segment-edge); }
 .app__strip .strip__tab.is-away { color: var(--superego-faint); }
 .app__strip .strip__tab:not(.is-focused):hover { background: var(--superego-hover); color: var(--superego-text); }
+/* Which way a tab's column is, in the tab's own end padding: it takes no room (its margins take back its width and the
+   gap before it), so no tab changes width as the row scrolls. */
+.app__strip .strip__away { margin: 0 -13px 0 -4px; }
 .strip__layout { margin-left: 2px; }
 .strip__keep { width: 26px; height: 26px; min-height: 26px; border-radius: var(--superego-radius-sm); box-shadow: none; background: none; color: var(--superego-faint); }
 .strip__keep:hover { background: var(--superego-hover); color: var(--superego-text); }

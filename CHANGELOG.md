@@ -30,6 +30,7 @@
 - An agent that needs a project's profile allowed can ask you in its thread: `superego profile allow` there shows a card with the folder and its files to read, and Allow or Don't allow. Only the version you were asked about is allowed.
 - The Browser pane has Back and Forward on iPad and in a browser. After following links in the page, Back returns to the last address opened from the pane.
 - Lead's board no longer has an Answered section. Your answers stay in the thread, and a lane's latest under the lane. Direction folds by its heading, and a link to a decision opens it.
+- The title bar's tabs and pane buttons stay in place as you move between panes. Chips such as MCP servers, and the ··· menu, now sit before the tabs.
 
 ## 0.24.0
 

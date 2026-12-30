@@ -14,8 +14,8 @@
 // changing what it says), and each render of an item (`useOverflowItem`) or of the title. Each time, one read of what's
 // laid out (the room left, how far the title's squeezed, each item's natural width: an item that's gone is still drawn,
 // hidden and out of the flow, so it measures as it would be shown), then the attributes that say what's gone, written
-// before the frame is drawn: no flicker. An item that's gone stays mounted where it was, hidden at the bar's end, under
-// the ···: choosing its row clicks it there, so its menu or popover opens from the ···. While the ··· is open, its rows
+// before the frame is drawn: no flicker. An item that's gone stays mounted where it was, hidden in the bar: choosing
+// its row clicks it under the ···, so its menu or popover opens from the ···. While the ··· is open, its rows
 // follow what's gone as it changes (a control coming on, what an item says), drawn or not by its own component.
 import { createContext, Fragment, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
 import { DotsThreeIcon, IconButton, Menu } from '@superegotools/ui'
@@ -30,7 +30,8 @@ const FIT = 4
 /**
  * Who goes first (the lowest): the strip's map, where the thread came from, extensions' chips, the header's views (the
  * last first), the strip's switch, the profile's badge, copy ref, archive, snooze, pin, rename; then the strip's other tabs
- * shrink to icons, then go; the pane opener last.
+ * shrink to icons, then go; the pane opener last. What goes first (the map, chips, views), and the ···, is before the
+ * tabs in the title bar, so these stay put as it goes.
  */
 export const PRIORITY = { map: 10, parent: 20, chips: 25, header: 30, keepThread: 39, layout: 40, profile: 50, copyRef: 55, archive: 60, snooze: 62, pin: 64, rename: 68, tabsCompact: 80, tabs: 90, panes: 95 }
 
@@ -216,10 +217,11 @@ export class Overflow {
     return this.gone.flatMap((key) => this.entries.get(key) ?? []).filter(hasRow)
   }
 
-  /** Choose a gone item's row: its own action, else a click on its first control (or on it, if it's one). */
+  /** Choose a gone item's row, where the ··· is now (what it opens, opens there): its own action, else a click on its first control (or on it, if it's one). */
   choose(key: string) {
     const entry = this.entries.get(key)
     if (!entry?.el) return
+    if (this.bar && this.more) this.bar.style.setProperty('--overflow-end', `${this.bar.getBoundingClientRect().right - this.more.getBoundingClientRect().right}px`)
     if (entry.select) return entry.select()
     const control = controlOf(entry.el)
     if (control) control.click()
@@ -241,7 +243,7 @@ export class Overflow {
     // Unneeded, it's still drawn (as an item that's gone is): it measures as it would show.
     const moreShown = Boolean(this.more && !this.more.hasAttribute('data-out'))
     if (this.more && !always) this.moreWidth = this.more.getBoundingClientRect().width
-    const moreCost = always ? 0 : this.moreWidth + barGap
+    const moreCost = always || !this.more ? 0 : this.moreWidth + gapOf(this.more.parentElement)
     const slack = this.slack(bar, barGap)
     const measures = new Map<string, Measure>()
     // One that draws nothing (a view with nothing to say for this thread) isn't an item: there's nothing to move.

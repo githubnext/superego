@@ -344,6 +344,48 @@ async function reorder(t, paned, panesOf) {
   await t.until(async () => JSON.stringify(await ids()) === JSON.stringify([c, a]), "a middle click closes a pane's tab")
   await t.call('pane.close', { thread: paned, pane: a })
   await t.until(`document.querySelectorAll('.strip__tab[data-pane]').length === 1`, 'one pane again')
+  await steady(t)
+}
+
+/**
+ * At one width, the title bar's tabs and pane controls stay where they are, the same ones shown: as the row scrolls (a
+ * tab says which way its column is), as another column takes the focus, and as a header view comes, grows and goes.
+ */
+async function steady(t) {
+  const [width, height] = t.win().getContentSize()
+  await t.call('app.settings.set', { key: 'app.panes.keepThread', value: false }, 'app')
+  await t.until(`!document.querySelector('.panes--keep')`, 'the thread let scroll')
+  const controls = { thread: '.strip__tab:not([data-pane])', pane: '.strip__tab[data-pane]', pin: '.strip__keep-item', layout: '.strip__layout-item', open: '.thread__panes' }
+  const places = () => t.run(`JSON.stringify(Object.entries(${JSON.stringify(controls)}).map(([name, selector]) => {
+    const el = document.querySelector(selector), r = el.getBoundingClientRect()
+    return el.closest('[data-out]') ? name + ' gone' : name + ' ' + Math.round(r.left) + '–' + Math.round(r.right)
+  }))`)
+  const away = (on) => t.until(`Boolean(document.querySelector('.strip__tab[data-pane] .strip__away')) === ${on}`, `the pane ${on ? 'out of' : 'in'} view`)
+  const states = {
+    'scrolled to the pane': async () => { await t.run(`document.querySelector('.panes').scrollTo({ left: 1e6, behavior: 'instant' })`); await away(false) },
+    'scrolled to the thread': async () => { await t.run(`document.querySelector('.panes').scrollTo({ left: 0, behavior: 'instant' })`); await away(true) },
+    'the pane focused': async () => { await t.click('.strip__tab[data-pane]'); await away(false) },
+    'the thread focused': async () => { await t.click('.strip__tab:not([data-pane])'); await away(true) },
+  }
+  // The profile's badge, as a chip that isn't there, is, and says more.
+  const views = { 'no badge': 'display: none', 'a badge': '', 'a longer badge': 'padding-right: 90px' }
+  for (const at of [744, 834]) {
+    await t.resize(at, height)
+    let first
+    for (const [view, style] of Object.entries(views)) {
+      await t.run(`document.querySelector('.titlebar__item:has(.smoke-badge)').style.cssText = ${JSON.stringify(style)}`)
+      await t.settled()
+      for (const [state, reach] of Object.entries(states)) {
+        await reach()
+        const now = await places()
+        first ??= now
+        if (now !== first) t.fail(`at ${at}, ${view}, ${state}: the pane controls moved from ${first} to ${now}`)
+      }
+    }
+  }
+  await t.run(`document.querySelector('.titlebar__item:has(.smoke-badge)').removeAttribute('style')`)
+  await t.call('app.settings.set', { key: 'app.panes.keepThread', value: true }, 'app')
+  await t.resize(width, height)
 }
 
 /**
