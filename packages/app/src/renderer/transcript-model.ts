@@ -283,20 +283,12 @@ export function batched(items: Item[], { opening, shown, results, blocked, parts
     let count = 0
     let task: string | undefined
     const answer = turn.findIndex((item) => item.type === 'text' && !item.narration)
-    const visible: Item[] = []
     for (const [index, item] of turn.entries()) {
-      visible.push(item)
       if (item.type !== 'work') continue
       if (answer >= 0 && index > answer) routine = false
       for (const block of item.blocks) {
         if (block.type !== 'toolCall') continue
-        const unfolded = shown(block.name ?? '')
-        if (unfolded) routine = false
-        const result = results.get(block.id ?? '')
-        if (result?.isError) {
-          routine = false
-          if (!unfolded) visible.push({ type: 'error', key: `error:${block.id}`, text: result.text || `${block.name} failed` })
-        }
+        if (shown(block.name ?? '') || results.get(block.id ?? '')?.isError) routine = false
       }
       const divided = parts(item.blocks)
       if (divided.some((part) => part.status === 'failure')) routine = false
@@ -317,7 +309,7 @@ export function batched(items: Item[], { opening, shown, results, blocked, parts
       }
     } else {
       close()
-      out.push(...visible)
+      out.push(...turn)
     }
     turn = []
     background = false

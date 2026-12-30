@@ -108,7 +108,9 @@ it('keeps one disclosure through live work and the answer, but not across failur
 
   await api.threads.send(thread.id, 'Broken finished.')
   await daemon.idle(thread.id)
-  await ui.until(() => Boolean($('.transcript > .transcript__error')?.textContent?.includes('Not landed')), 'the failed result')
+  await ui.until(() => $$('.msg-from__line').some((l) => l.textContent === 'Broken finished.'), 'the failed turn')
+  expect($$('.msg-from__line').find((l) => l.textContent === 'Broken finished.')!.closest('.transcript__batch')).toBeNull()
+  expect($('.transcript > .transcript__error')).toBeNull()
   await api.threads.send(thread.id, 'Charts ready.')
   await daemon.idle(thread.id)
   await ui.until(() => Boolean($('.shown')), 'what it shows')

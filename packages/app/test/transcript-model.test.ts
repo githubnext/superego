@@ -82,7 +82,7 @@ describe('transcript-model', () => {
       blocked: false,
       parts: (blocks) => [{ blocks }],
     })
-    expect(out.map((i) => i.type)).toEqual(['entry', 'work', 'error'])
+    expect(out.map((i) => i.type)).toEqual(['entry', 'work'])
   })
 
   it('folds routine notes and work in quiet mode while surfacing prominent calls and failed tasks', () => {

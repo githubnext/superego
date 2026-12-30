@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Failed tool calls in a background turn no longer dump their raw output inline as an error callout; open the folded run row (`1 failed`) to inspect them.
 - The type check of a new profile refuses an `enum`, a `namespace` with code and constructor parameter properties, which used to pass and then fail as the daemon loaded the file. For a profile you have, add `"erasableSyntaxOnly": true` to its `tsconfig.json`.
 - In extension tests, closing or restarting a test daemon under a mounted window no longer prints that the profile's UI didn't load. The window shows its machine as disconnected.
 - Antigravity threads start with a shorter prompt: the agent loads extensions as it needs them, and a profile's `load` gives it some from the start.
