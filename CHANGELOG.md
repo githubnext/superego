@@ -6,8 +6,7 @@
 - In extension tests, closing or restarting a test daemon under a mounted window no longer prints that the profile's UI didn't load. The window shows its machine as disconnected.
 - Antigravity threads start with a shorter prompt: the agent loads extensions as it needs them, and a profile's `load` gives it some from the start.
 - Antigravity has an Allow all mode, which runs tools, edits and commands without asking. Changing the mode takes effect with your next message.
-- Claude Agent and Antigravity Leads allow compatible non-Lead lane profiles (`lane_start`'s `profile` and Project settings → Lanes run as), keeping the parent's agent, model, and thinking.
-- Claude Agent and Antigravity Leads allow compatible non-Lead lane profiles (`lane_start`'s `profile` and Project settings → Lanes run as), keeping the parent's agent, model, and thinking.
+- On Claude Agent and Antigravity, Lead's lanes can run as a profile that allows that agent, named for the lane or picked in Project settings → Lanes run as. They keep Lead's agent, model and thinking. Extensions can read what a profile runs on (`profiles.resolve`, API 5.106).
 
 ## 0.24.0
 

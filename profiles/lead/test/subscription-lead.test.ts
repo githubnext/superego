@@ -1214,6 +1214,24 @@ describe('subscription-backed Lead coordination e2e', () => {
     expect((await h.call<ThreadInfo[]>('thread.list', {})).filter((t) => t.parent === claudeLead.id)).toHaveLength(2)
     expect(existsSync(unallowedMarker)).toBe(false)
 
+    // An allowed profile for another agent, as Lanes run as or as the folder's default: the lane runs with no profile, on Lead's agent.
+    await h.dispatch('profile.setDefault', { id: project.id, profile: 'native-only' })
+    for (const [i, setting] of ['native-only', null].entries()) {
+      await h.dispatch('project.update', { id: project.id, here: { [LANES_PROFILE]: setting } })
+      const before = (await h.call<ThreadInfo[]>('thread.list', {})).filter((t) => t.parent === claudeLead.id).map((t) => t.id)
+      expect(before).toHaveLength(2 + i)
+      await h.call('thread.send', { thread: claudeLead.id, text: 'Try setting lane once' })
+      const lane = await until(
+        async () => (await h.call<ThreadInfo[]>('thread.list', {})).find((t) => t.parent === claudeLead.id && !before.includes(t.id)),
+        (t) => Boolean(t && t.status.state !== 'working' && t.activeAt > t.createdAt),
+        `profile-free lane with Lanes run as ${setting}`,
+      )
+      expect(lane!.profile).toBeUndefined()
+      expect(lane!.agent?.kind).toBe('claude-agent')
+      expect(lane!.chosen?.model).toBe('claude-agent/sonnet')
+      await until(() => h.threadOf(claudeLead.id), (t) => t?.status.state !== 'working', 'claude lead idle after its lane')
+    }
+
     await h.dispatch('project.update', { id: project.id, here: { [LANES_PROFILE]: 'implementer' } })
     await h.call('settings.set', { key: 'extensions.thread-reports', value: false })
     await h.call('thread.send', { thread: claudeLead.id, text: 'Try setting lane once' })

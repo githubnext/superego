@@ -127,6 +127,9 @@ export default defineProfile({ extends: 'app:lead', prompt: 'Merge with a rebase
 ```
 
 It runs on what `lead` does, Superego's agent, Claude Agent or Antigravity, unless it says its own `agent` or `model`.
+On Claude Agent or Antigravity its lanes run on the same agent, model and thinking, as the profile named for the lane or
+in **Lanes run as** if that allows the agent. One named for the lane that doesn't is refused; the setting's is left out,
+as the folder's default always is, and the lane runs with no profile.
 
 ### Lead
 

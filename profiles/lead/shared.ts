@@ -3,7 +3,7 @@ import type { Json, ThreadActivity, WorktreeChanges, WorktreeStatus } from 'supe
 import type { Intent } from './intent.ts'
 
 export const about = {
-  name: 'lead', api: '^5.100', title: 'Lead',
+  name: 'lead', api: '^5.106', title: 'Lead',
   panes: {
     'lead-board': {
       about: "the user's overview of this thread's work, drawn as a git graph: what landed on main above a Now " +

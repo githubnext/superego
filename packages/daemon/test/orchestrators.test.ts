@@ -2,7 +2,7 @@
 // its own threads however its profile is extended (`threads.list({ mine })`), the tool call a thread is in now
 // (`threads.activity`), threads started without an extension (`NewThread.without`), the default profile for a folder
 // (`profiles.defaultFor`), and a settings section of its own.
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -240,7 +240,6 @@ it('keeps profiles.find and defaultFor metadata-only while profiles.resolve load
     const found = await api.profiles.find(dir, 'unapproved')
     expect(found).toEqual({ name: 'unapproved', scope: 'project', dir: join(dir, '.superego', 'profiles', 'unapproved') })
     await expect(api.profiles.resolve(dir, 'unapproved')).rejects.toMatchObject({ kind: 'profile_not_allowed' })
-    const { existsSync } = await import('node:fs')
     expect(existsSync(ranMarker)).toBe(false)
 
     // Allowed broken profile surfaces its load failure through resolve.

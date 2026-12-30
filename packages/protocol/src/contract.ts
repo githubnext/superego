@@ -388,11 +388,13 @@ import type { ExtensionAbout } from './app.ts'
  * page while the agent drives it. Its `access` event: whether the agent may use the site it's on. The daemon half's
  * `pages.onTaken` (bundled extensions'): the pages the user has, over an app's or a daemon's restart; `pages.handBack` is of one pane.
  * 5.105: `link` previews on hover and keyboard focus; `withPreview` for custom link drawings.
+ * 5.106: the daemon half's `profiles.resolve(cwd, name)`: one profile loaded, for the agents it may run on and what it
+ * goes without; `profiles.find` and `profiles.defaultFor` still load nothing.
  * Minor: something added (an extension that uses it asks for `^5.<minor>`); major: something an extension could rely
  * on changed or went, from 2.5 on without exception. An extension whose `api` range this doesn't satisfy is refused
  * when it's set up.
  */
-export const EXTENSION_API = '5.105.0'
+export const EXTENSION_API = '5.106.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

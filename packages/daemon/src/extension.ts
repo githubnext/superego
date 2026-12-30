@@ -956,9 +956,8 @@ export type DaemonApi = {
     /** (API ^5.47) The profile `name` a thread in `cwd` would start as (the project's before yours), with `mine` as `defaultFor` has it; undefined when there's none. */
     find(cwd: string, name: string): Promise<(ProfileRef & { mine?: boolean }) | undefined>
     /**
-     * Resolve one profile `name` in `cwd` through `profileOf` (as `thread.resolve` does): returns its permitted
-     * `agents`, `without` exclusions, and (for a profile's half) `mine`; undefined when there's none. Throws if a
-     * project profile isn't allowed or fails to load.
+     * (API ^5.106) As `find`, but loads that one profile (running its code), for the `agents` its threads may run on and
+     * the extensions it goes `without`, those of one it extends included. Throws when it isn't allowed or doesn't load.
      */
     resolve(cwd: string, name: string): Promise<(ProfileRef & { mine?: boolean; agents: string[]; without: string[] }) | undefined>
   }
