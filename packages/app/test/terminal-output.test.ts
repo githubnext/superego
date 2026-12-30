@@ -29,6 +29,19 @@ describe('TerminalOutput', () => {
     expect(lines()).toEqual(['100%', 'done'])
   })
 
+  it('keeps the colours of a redrawn line while it’s being written', () => {
+    let text = ''
+    for (const [chunk, line] of [['\u001b[3', ''], ['2m10%', '10%'], ['\r', '10%'], ['50%', '50%'], ['\r100%', '100%']] as const) {
+      draw(text += chunk)
+      if (line) expect(span(line).getAttribute('style')).toContain('--superego-terminal-green')
+    }
+    draw(text += '\u001b[0m\rdone')
+    expect(span('done').getAttribute('style')).toBeNull()
+    draw(text + '\nnext')
+    expect(lines()).toEqual(['done', 'next'])
+    for (const line of ['done', 'next']) expect(span(line).getAttribute('style')).toBeNull()
+  })
+
   it('goes on from what it had as the text grows, an escape cut in two too, and starts over for another', () => {
     draw('one\n\u001b[3')
     const first = host.querySelector('.terminal-output')!.firstChild
@@ -50,6 +63,32 @@ it('reads 256 and 24-bit colours', () => {
     { fg: 'var(--superego-terminal-bright-red)', bg: 'rgb(255, 0, 0)' },
     { fg: 'rgb(1, 2, 3)', bg: 'rgb(255, 0, 0)' },
   ])
+})
+
+it('applies the colours and resets of what a carriage return overwrote', () => {
+  const green = { fg: 'var(--superego-terminal-green)' }
+  // Set before the return, and carried to the next line.
+  expect(parseLine('\u001b[32m10%\r50%\r100%\r')).toEqual({ runs: [{ text: '100%', style: green }], style: green })
+  // Reset before the return, whether set in the line or before it.
+  expect(parseLine('\u001b[32m10%\u001b[0m\r100%')).toEqual({ runs: [{ text: '100%', style: {} }], style: {} })
+  expect(parseLine('10%\u001b[0m\r100%', green)).toEqual({ runs: [{ text: '100%', style: {} }], style: {} })
+  // Only in part.
+  expect(parseLine('\u001b[1;32m10%\u001b[22m\r100%').runs).toEqual([{ text: '100%', style: green }])
+  // A line cleared and left empty stays empty.
+  expect(parseLine('\u001b[32m10%\r\u001b[2K')).toEqual({ runs: [], style: green })
+})
+
+it('gives the same lines however a progress update is cut', () => {
+  const text = '\u001b[1;32m10%\r50%\u001b[22m\r100%\r\nstill\u001b[0m\rplain\nend\n'
+  const whole = terminalTail()
+  appendTerminal(whole, text)
+  expect(whole.lines.map((runs) => runs.map((r) => r.text))).toEqual([['100%'], ['plain'], ['end']])
+  for (let cut = 1; cut < text.length; cut++) {
+    const tail = terminalTail()
+    appendTerminal(tail, text.slice(0, cut))
+    appendTerminal(tail, text.slice(cut))
+    expect(tail).toEqual(whole)
+  }
 })
 
 it('keeps the last lines of a tail, counting what went, the style from before them kept', () => {

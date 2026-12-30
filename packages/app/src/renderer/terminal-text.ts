@@ -54,24 +54,28 @@ const ESCAPE = /\u001b\[([0-?]*)([ -/]*)([@-~])|\u001b\][^\u0007\u001b]*(?:\u000
 
 /** One line (no `\n`) as runs, starting in `style`; and the style it leaves for the next line. */
 export function parseLine(line: string, style: Style = {}): { runs: Run[]; style: Style } {
-  // A redrawn line (a progress bar): only what was drawn after the last carriage return.
-  const cr = line.replace(/\r$/, '').lastIndexOf('\r')
-  const visible = cr >= 0 ? line.slice(cr + 1) : line
+  line = line.replace(/\r$/, '')
   const runs: Run[] = []
   let at = 0
   let current = style
   const push = (text: string) => {
+    // A redrawn line (a progress bar): only what was drawn after the last carriage return, in the style set before it.
+    const cr = text.lastIndexOf('\r')
+    if (cr >= 0) {
+      runs.length = 0
+      text = text.slice(cr + 1)
+    }
     if (!text) return
     const last = runs.at(-1)
     if (last && last.style === current) last.text += text
     else runs.push({ text, style: current })
   }
-  for (const match of visible.matchAll(ESCAPE)) {
-    push(visible.slice(at, match.index))
+  for (const match of line.matchAll(ESCAPE)) {
+    push(line.slice(at, match.index))
     at = match.index! + match[0].length
     if (match[3] === 'm' && !match[2]) current = apply(current, (match[1] || '0').split(/[;:]/).map((n) => Number(n) || 0))
   }
-  push(visible.slice(at).replace(/\r$/, ''))
+  push(line.slice(at))
   return { runs, style: current }
 }
 

@@ -19,6 +19,7 @@
 - Agents can list the threads of every project (`scope: "all"` on `thread_list`), to read or message one elsewhere. Unless asked, they still list only those around them.
 - The Superego agent knows which extension to load to run a command or read a web page.
 - Processes' output uses the chosen theme's terminal colours.
+- Fixed progress bars in Processes' output losing their colours, or keeping ones already reset, as they update.
 - Extensions can draw a command's output in its colours with `TerminalOutput`, and a data view can take the icons `play` and `stop` (API 5.107).
 
 ## 0.24.0
