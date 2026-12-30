@@ -701,7 +701,7 @@ describe('Antigravity Agent shared host tools e2e (fake-agy ACP/stdio)', () => {
 
     const byId = (id: string) => rep.results.find((r) => r.id === id)!.result!
     expect(byId('pre_proc').isError).toBe(true)
-    expect(byId('pre_proc').content[0]!.text).toContain("process_start isn't loaded yet")
+    expect(byId('pre_proc').content[0]!.text).toBe('process_start isn\'t loaded yet. Call load_extension with {"name":"processes"} first.')
 
     const firstLoad = byId('load_proc')
     expect(firstLoad.isError, firstLoad.content[0]?.text).toBeFalsy()
@@ -711,7 +711,7 @@ describe('Antigravity Agent shared host tools e2e (fake-agy ACP/stdio)', () => {
     expect(byId('post_proc').isError).toBeFalsy()
     expect(byId('stop_proc').isError).toBeFalsy()
     expect(byId('pre_browser').isError).toBe(true)
-    expect(byId('pre_browser').content[0]!.text).toContain("browser_snapshot isn't loaded yet")
+    expect(byId('pre_browser').content[0]!.text).toBe('browser_snapshot isn\'t loaded yet. Call load_extension with {"name":"browser"} first.')
     expect(byId('load_browser').isError).toBeFalsy()
     expect(byId('load_browser').content[0]!.text).toContain('<browser>')
 
@@ -730,10 +730,10 @@ describe('Antigravity Agent shared host tools e2e (fake-agy ACP/stdio)', () => {
 
     // Transcript reflects both sides of load_extension: refused pre-load calls, successful load, and post-load execution.
     const { results: transcriptResults } = await transcriptTools(daemon, thread.id)
-    expect(transcriptResults.find((r) => r.toolCallId === 'pre_proc')).toMatchObject({ toolName: 'process_start', isError: true })
+    expect(transcriptResults.find((r) => r.toolCallId === 'pre_proc')).toMatchObject({ toolName: 'process_start', isError: true, content: [{ text: expect.stringContaining('{"name":"processes"}') }] })
     expect(transcriptResults.find((r) => r.toolCallId === 'load_proc')).toMatchObject({ toolName: 'load_extension', isError: false })
     expect(transcriptResults.find((r) => r.toolCallId === 'post_proc')).toMatchObject({ toolName: 'process_start', isError: false })
-    expect(transcriptResults.find((r) => r.toolCallId === 'pre_browser')).toMatchObject({ toolName: 'browser_snapshot', isError: true })
+    expect(transcriptResults.find((r) => r.toolCallId === 'pre_browser')).toMatchObject({ toolName: 'browser_snapshot', isError: true, content: [{ text: expect.stringContaining('{"name":"browser"}') }] })
 
     // Turn 2 after loading a non-first deferred extension (`browser`) keeps the warm agy process alive.
     await daemon.send(thread, 'Count')
@@ -767,7 +767,8 @@ describe('Antigravity Agent shared host tools e2e (fake-agy ACP/stdio)', () => {
       name: 'mixed', version: '1.0.0', api: '^5', title: 'Mixed',
       setup(superego) {
         superego.agent(defineExtension({
-          name: 'mixed',
+          // Not the extension's own name: what it's loaded by is.
+          name: 'mixed-tools',
           tools: [
             defineTool({ name: 'schedule', description: 'Portable tool.', parameters: obj({}), replay: 'safe', async execute() { return { output: [{ type: 'text', text: 'ok' }] } } }),
             defineTool({ name: 'native_secret', description: 'Native only.', parameters: obj({}), replay: 'safe', async execute() { return { output: [{ type: 'text', text: 'no' }] } } }),
@@ -778,13 +779,23 @@ describe('Antigravity Agent shared host tools e2e (fake-agy ACP/stdio)', () => {
     })
     const { daemon, fake, cwd, report } = await setup({ onRequest: true, extensions: [mixed] })
     const thread = await daemon.thread(undefined, { cwd })
-    await daemon.send(thread, `McpSteps ${JSON.stringify([{ name: 'load_extension', arguments: { name: 'mixed' } }])}`)
+    await daemon.send(thread, `McpSteps ${JSON.stringify([
+      { id: 'early', name: 'schedule', arguments: {} },
+      { id: 'secret', name: 'native_secret', arguments: {} },
+      { id: 'load', name: 'load_extension', arguments: { name: 'mixed' } },
+      { id: 'after', name: 'schedule', arguments: {} },
+    ])}`)
 
     const append = fake.calls('session/new')[0]._meta.antigravity.systemPrompt.append as string
     expect(append).toContain('- mixed: tools schedule')
     expect(append).not.toContain('native_secret')
     expect(append).not.toContain('<schedules>')
-    const loadedText = report().results[0]!.result!.content[0]!.text!
+    // Refused by the extension to load, without the native-only tool it has too; that one is as unknown as any.
+    const said = (id: string) => report().results.find((r) => r.id === id)!.result!.content[0]!.text!
+    expect(said('early')).toBe('schedule isn\'t loaded yet. Call load_extension with {"name":"mixed"} first.')
+    expect(said('secret')).toBe('No tool native_secret here')
+    expect(said('after')).toBe('ok')
+    const loadedText = said('load')
     expect(loadedText).toContain('Loaded mixed: schedule.')
     expect(loadedText).toContain('<schedules>\nMixed guide.\n</schedules>')
     expect(loadedText).not.toContain('native_secret')

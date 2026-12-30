@@ -11,6 +11,7 @@ import {
   type RpcPeer, type ThreadInfo, WAITING_FACT, type PaneKindAbout, paneKindAbout,
 } from '@superegotools/protocol'
 import type { SectionSpec, SettingSpec } from '@superegotools/settings'
+import type { OnRequestTool } from './agent-tools.ts'
 import { aboutOf, isAppExtension, isOptionalApp, isReady, type DaemonRecord, type ExtensionRecord, type Source } from './extension-records.ts'
 import { createExtensionBuiltins } from './extension-builtins.ts'
 import { createExtensionKinds } from './extension-kinds.ts'
@@ -167,7 +168,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
     if (!onRequest(owner)) return part
     return {
       ...part,
-      ...(part.tools ? { tools: part.tools.map((tool) => ({ ...tool, deferred: true as const })) } : {}),
+      ...(part.tools ? { tools: part.tools.map((tool): OnRequestTool => ({ ...tool, deferred: true, extension: owner })) } : {}),
       ...(part.sections ? {
         sections: part.sections.map((section) => ({
           ...section, render: (input: Parameters<typeof section.render>[0], context: Parameters<typeof section.render>[1]) => isLoaded(owner, input.agent.tools) ? section.render(input, context) : undefined,

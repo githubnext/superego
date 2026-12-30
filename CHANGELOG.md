@@ -8,6 +8,7 @@
 - Antigravity has an Allow all mode, which runs tools, edits and commands without asking. Changing the mode takes effect with your next message.
 - On Claude Agent and Antigravity, Lead's lanes can run as a profile that allows that agent, named for the lane or picked in Project settings → Lanes run as. They keep Lead's agent, model and thinking. Extensions can read what a profile runs on (`profiles.resolve`, API 5.106).
 - Select element in the Browser pane no longer waits indefinitely for the element's image: after 3 seconds the element shows without one. The pane says when no image could be taken.
+- Fixed checking Antigravity never finishing when a process `agy` left behind kept its output open.
 
 ## 0.24.0
 

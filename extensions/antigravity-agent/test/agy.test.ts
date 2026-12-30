@@ -1,5 +1,5 @@
 // The user's `agy`: where it's found, what `agy models` lists, and whether it's signed in (on a fake `agy`).
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -108,5 +108,49 @@ describe('checkAgy', () => {
     const result = await checkAgy(fake.path, {}, 100, undefined, 150)
     expect(result).toMatchObject({ loggedIn: false, error: 'agy models took over 0.1s' })
     expect(Date.now() - started).toBeLessThan(3_000)
+  })
+
+  /** An `agy` whose `models` first leaves a process in a session of its own, holding its output open, then runs `then`. */
+  const leaving = (then: string) => {
+    fake = fakeAgy()
+    const pidFile = join(fake.dir, 'left')
+    writeFileSync(fake.path, `#!/bin/bash
+[ "$1" = "--version" ] && echo 1.5.25 && exit 0
+"${process.execPath}" -e '
+  const left = require("node:child_process").spawn("sleep", ["30"], { detached: true, stdio: ["ignore", "inherit", "inherit"] })
+  require("node:fs").writeFileSync(process.argv[1], String(left.pid))
+  left.unref()
+' "${pidFile}"
+${then}
+`)
+    return { left: () => Number(readFileSync(pidFile, 'utf8')) }
+  }
+  const pipes = () => process.getActiveResourcesInfo().filter((r) => r === 'PipeWrap').length
+
+  it.skipIf(process.platform === 'win32')('settles when a process out of its reach holds its output past SIGKILL, and lets go of the pipes', async () => {
+    for (const how of ['timeout', 'abort'] as const) {
+      const { left } = leaving('trap "" TERM\nwhile :; do sleep 1; done')
+      const before = pipes()
+      const ac = new AbortController()
+      const started = Date.now()
+      const checking = checkAgy(fake.path, {}, how === 'timeout' ? 3_000 : 20_000, ac.signal, 150)
+      if (how === 'abort') void expect.poll(() => existsSync(join(fake.dir, 'left')), { timeout: 10_000 }).toBe(true).then(() => ac.abort())
+      try {
+        expect(await checking).toMatchObject({ version: '1.5.25', loggedIn: false, error: expect.any(String) })
+        expect(Date.now() - started).toBeLessThan(10_000)
+        // Still there, holding its end: only ours is closed.
+        expect(() => process.kill(left(), 0)).not.toThrow()
+        await expect.poll(pipes).toBe(before)
+      } finally { process.kill(left(), 'SIGKILL'); fake.remove() }
+    }
+  }, 30_000)
+
+  it.skipIf(process.platform === 'win32')('takes what agy said once it exits, whoever still holds its output', async () => {
+    const { left } = leaving("printf 'orchestrator\\tOrchestrator\\n'")
+    const started = Date.now()
+    try {
+      expect(await checkAgy(fake.path, {}, 20_000, undefined, 150)).toEqual({ version: '1.5.25', loggedIn: true, models: [{ value: 'orchestrator', label: 'Orchestrator', thinking: [] }] })
+      expect(Date.now() - started).toBeLessThan(5_000)
+    } finally { process.kill(left(), 'SIGKILL') }
   })
 })

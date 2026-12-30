@@ -54,6 +54,13 @@ export function offeredTools(agent: Agent, allowed: ReadonlySet<string> = OFFERE
   )
 }
 
+/** A tool of an extension loaded on request, as the extension host defers it: `extension` is what `load_extension` loads it by. */
+export type OnRequestTool = ToolRegistration & { readonly deferred: true; readonly extension: string }
+
+/** The extension that `load_extension` loads the agent's tool `name` with; undefined for a tool that isn't one's on request. */
+export const loadedBy = (agent: Agent, name: string): string | undefined =>
+  (agent.extensions.flatMap((part) => part.tools ?? []).findLast((tool) => tool.name === name) as Partial<OnRequestTool> | undefined)?.extension
+
 /** A tool's first sentence: its summary line in the prompt. */
 export const firstSentence = (text: string): string =>
   (/^[\s\S]*?[.!?](?=\s|$)/.exec(text.trim())?.[0] ?? text.trim()).replace(/\s+/g, ' ')

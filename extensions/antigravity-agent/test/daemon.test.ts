@@ -9,7 +9,8 @@ import type { LiveState } from '@earendil-works/pi-durable'
 import type { ModelCatalog, SettingsSnapshot, ThreadInfo } from '@superegotools/protocol'
 import { defineDaemonExtension, type ToolCallRecord } from '@superegotools/daemon'
 import { testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
-import { AgyProcesses } from '../src/acp.ts'
+import { deferred } from '@superegotools/daemon/agent-runner'
+import { AgyProcesses, type PermissionOutcome } from '../src/acp.ts'
 import { antigravityAgent } from '../src/daemon.ts'
 import { about, AGY, ANSWER, CHECK, KEPT, MAKE_PROFILE, RECONNECT, SECTION, SESSION_RECOVERY_KIND, SETTINGS, SIGN_IN, SIGNED_OUT, WAITING, type AgyCheck, type Approval, type Kept } from '../src/shared.ts'
 import { turnTask } from '../src/turn.ts'
@@ -352,6 +353,65 @@ describe('Stop', () => {
     expect(fake.calls('session/cancel')).toHaveLength(1)
     await d!.until(async () => (await d!.toolCalls(thread))[0]?.result !== undefined, 'the call closed')
     expect((await d!.toolCalls(thread))[0]).toMatchObject({ name: 'bash', result: { isError: true, text: 'Stopped' } })
+  })
+
+  it('allows nothing once stopped, Allow all or not, when Stop comes while the call it asks about is being recorded', async () => {
+    fake = fakeAgy()
+    cwd = mkdtempSync(join(tmpdir(), 'agy-stop-race-'))
+    const pool = new AgyProcesses()
+    let permission: Promise<PermissionOutcome> | undefined
+    let signal: AbortSignal | undefined
+    const recorded = deferred()
+    const take = pool.take.bind(pool)
+    pool.take = async (...args) => {
+      const taken = await take(...args)
+      const attach = taken.process.attach.bind(taken.process)
+      taken.process.attach = (id, handlers) => attach(id, { ...handlers, permission: (request) => permission = handlers.permission(request) })
+      return taken
+    }
+    const harness = defineDaemonExtension({
+      name: 'stop-race-harness', version: '0.1.0', api: '^5.82',
+      setup(superego) {
+        superego.agentKind({
+          name: 'stop-race-harness',
+          runner: turnTask('stop-race-harness.turn', {
+            executable: async () => fake.path,
+            env: () => ({ ...process.env as Record<string, string> }),
+            threadOf: (id) => superego.threads.of(id),
+            options: () => ({ mode: 'bypass-permissions' }),
+            ask: async () => { throw new Error('asked') },
+            place: async () => () => {},
+            // Once the turn is under way, its writes wait on `recorded`: the call's row first.
+            mcpTools: ({ runtime }) => {
+              signal = runtime.signal
+              const commit = runtime.commit.bind(runtime)
+              Object.defineProperty(runtime, 'commit', {
+                value: async (...args: Parameters<typeof commit>) => {
+                  if (fake.calls('session/prompt').length) await recorded.promise
+                  return commit(...args)
+                },
+              })
+              return undefined
+            },
+            processes: pool, idleMs: 50, version: '0.2.0',
+            ran() {}, signedOut() {}, ended() {},
+          }),
+        })
+        return () => pool.closeAll()
+      },
+    })
+    d = await testDaemon({
+      extensions: [harness], profile: { 'profile.ts': "export default { agent: 'stop-race-harness' }\n" },
+    } as Parameters<typeof testDaemon>[0])
+    const thread = await d.thread(undefined, { cwd })
+    await d.call('thread.send', { thread: thread.id, text: 'Run it' })
+    await d.until(() => permission !== undefined, 'the permission asked for')
+    const stopping = d.call('thread.stop', { thread: thread.id })
+    await d.until(() => signal!.aborted, 'the turn stopped')
+    recorded.resolve()
+    expect(await permission).toEqual({ outcome: { outcome: 'cancelled' } })
+    await stopping
+    await d.idle(thread)
   })
 
   it('aborts promptly during hung initialize, session/new, and session/set_config_option, closing the setup process without committing stale SessionDoc', async () => {

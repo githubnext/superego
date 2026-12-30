@@ -40,10 +40,14 @@ export async function findAgy(given?: string, loginEnv?: () => Promise<LoginEnv>
 
 /** How long a look at `agy` may take: `agy models` asks Google. */
 const CHECK_MS = 20_000
-/** Grace before escalating a cancelled or timed-out `agy` check subprocess from SIGTERM to SIGKILL. */
+/** How long a check's process gets at each step of ending: from SIGTERM to SIGKILL, and from there (or its exit) for its output to close. */
 const KILL_MS = 2_000
 
-/** What `file` prints, run with `args` in `env` (stdout, stderr), or why it failed. */
+/**
+ * What `file` prints, run with `args` in `env` (stdout, stderr), or why it failed. Settles by `timeout` and twice
+ * `killMs` whatever it does: a process it started in a session of its own is out of our reach, and may hold its output
+ * open for as long as it lives, so nothing waits on that (nor on `execFile`'s own timeout, which does).
+ */
 function run(file: string, args: string[], env: Record<string, string>, timeout: number, signal?: AbortSignal, killMs = KILL_MS): Promise<{ stdout: string; stderr: string; error?: Error }> {
   if (signal?.aborted) return Promise.resolve({ stdout: '', stderr: '', error: new Error('Aborted') })
   return new Promise((done) => {
@@ -51,17 +55,16 @@ function run(file: string, args: string[], env: Record<string, string>, timeout:
     const child = spawn(file, args, { env, detached, stdio: ['ignore', 'pipe', 'pipe'] })
     const out: Buffer[] = []
     const err: Buffer[] = []
-    child.stdout?.on('data', (chunk: Buffer) => out.push(chunk))
-    child.stderr?.on('data', (chunk: Buffer) => err.push(chunk))
+    child.stdout.on('data', (chunk: Buffer) => out.push(chunk))
+    child.stderr.on('data', (chunk: Buffer) => err.push(chunk))
 
     let settled = false
-    let timedOut = false
-    let aborted = false
+    /** Why it was told to end, if it was. */
+    let ended: Error | undefined
     let killTimer: ReturnType<typeof setTimeout> | undefined
-    let timeoutTimer: ReturnType<typeof setTimeout> | undefined
+    let closeTimer: ReturnType<typeof setTimeout> | undefined
 
     const send = (sig: NodeJS.Signals) => {
-      if (settled) return
       if (detached && child.pid) {
         try {
           process.kill(-child.pid, sig)
@@ -72,16 +75,12 @@ function run(file: string, args: string[], env: Record<string, string>, timeout:
       }
       child.kill(sig)
     }
-    const escalate = () => {
-      if (settled || killTimer) return
-      killTimer = setTimeout(() => send('SIGKILL'), killMs)
-      killTimer.unref?.()
-    }
     const finish = (error?: Error) => {
       if (settled) return
       settled = true
-      if (timeoutTimer) clearTimeout(timeoutTimer)
-      if (killTimer) clearTimeout(killTimer)
+      clearTimeout(timeoutTimer)
+      clearTimeout(killTimer)
+      clearTimeout(closeTimer)
       signal?.removeEventListener('abort', onAbort)
       done({
         stdout: Buffer.concat(out).toString('utf8'),
@@ -89,35 +88,35 @@ function run(file: string, args: string[], env: Record<string, string>, timeout:
         ...(error ? { error } : {}),
       })
     }
-    const onAbort = () => {
-      aborted = true
-      send('SIGTERM')
-      escalate()
+    const failure = () => {
+      if (ended) return ended
+      if (child.signalCode) return new Error(`Killed by ${child.signalCode}`)
+      return child.exitCode === 0 ? undefined : new Error(`Exited with code ${child.exitCode}`)
     }
-
-    // Manage timeout and process-group teardown ourselves: `execFile`'s built-in timeout only invokes its callback
-    // after stdio closes, so a child (or grandchild) ignoring SIGTERM would hang before escalating to SIGKILL.
-    timeoutTimer = setTimeout(() => {
-      if (settled) return
-      timedOut = true
+    /** Its output has a while yet to close; then go on with what it said, letting go of the pipes. */
+    const closeSoon = () => {
+      closeTimer ??= setTimeout(() => {
+        send('SIGKILL')
+        child.stdout.destroy()
+        child.stderr.destroy()
+        child.unref()
+        finish(failure())
+      }, killMs)
+    }
+    const end = (why: Error) => {
+      if (ended) return
+      ended = Object.assign(why, { killed: true })
       send('SIGTERM')
-      escalate()
-    }, timeout)
-    timeoutTimer.unref?.()
+      killTimer = setTimeout(() => { send('SIGKILL'); closeSoon() }, killMs)
+    }
+    const onAbort = () => end(new Error('Aborted'))
+    const timeoutTimer = setTimeout(() => end(new Error(`Command timed out: ${file} ${args.join(' ')}`)), timeout)
+    timeoutTimer.unref()
     signal?.addEventListener('abort', onAbort, { once: true })
 
-    child.once('error', (error) => finish(error))
-    child.once('close', (code, sig) => {
-      if (timedOut) {
-        finish(Object.assign(new Error(`Command timed out: ${file} ${args.join(' ')}`), { killed: true }))
-      } else if (aborted) {
-        finish(Object.assign(new Error('Aborted'), { killed: true }))
-      } else if (code !== 0 || sig) {
-        finish(new Error(sig ? `Killed by ${sig}` : `Exited with code ${code}`))
-      } else {
-        finish()
-      }
-    })
+    child.on('error', finish)
+    child.once('exit', () => { clearTimeout(timeoutTimer); closeSoon() })
+    child.once('close', () => finish(failure()))
   })
 }
 
