@@ -233,11 +233,11 @@ let opened = 0
 /** How long a thread's run may take (`idle`, `send`). */
 const RUN_LIMIT = 60_000
 
-/** A restart as it goes: the daemon is `stopping`, then `started` again (on a new connection). */
+/** A daemon closing or restarting: it's `stopping`; restarted, then `started` again (on a new connection). */
 type Restarting = (phase: 'stopping' | 'started') => unknown
-/** Who's told of each daemon's restarts: a window over it, which follows it as the app follows a daemon reconnecting. */
+/** Who's told of each daemon's stops and starts: a window over it, which follows it as the app follows a daemon reconnecting. */
 const restarted = new WeakMap<TestDaemon, Set<Restarting>>()
-/** Be told as `daemon` restarts (awaited), until the function returned is called. */
+/** Be told as `daemon` closes or restarts (awaited), until the function returned is called. */
 export function onRestart(daemon: TestDaemon, tell: Restarting): () => void {
   const set = restarted.get(daemon)
   if (!set) return () => {}
@@ -744,10 +744,14 @@ export async function testDaemon(options: TestDaemonOptions = {}): Promise<TestD
       return test
     },
     async close() {
-      const was = running
-      running = undefined
-      watches.clear()
-      await was?.stop()
+      try {
+        if (running) for (const tell of [...tellRestarted]) await tell('stopping')
+      } finally {
+        const was = running
+        running = undefined
+        watches.clear()
+        await was?.stop()
+      }
       if (!given) await rm(dataDir, { recursive: true, force: true })
     },
   }

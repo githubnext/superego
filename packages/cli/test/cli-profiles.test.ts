@@ -111,6 +111,8 @@ ${body}
     expect(failed).toContain('2 type errors: no tests run')
     test(`export const first: string | undefined = results[0]?.text\n`)
     expect(await run()).toMatch(/1 passed/)
+    test(`export enum State { Queued }\n`)
+    expect(await run().then(() => undefined, (error: Error & { stdout: string }) => error.stdout)).toMatch(/notes\.test\.ts\(5,13\): error TS1294/)
     expect(existsSync(join(dir, 'tsconfig.json'))).toBe(false)
     expect(existsSync(join(dir, 'node_modules'))).toBe(false)
   })

@@ -104,8 +104,9 @@ over `extends`.
   value's. Read each turn. Lead sets `commands: { archive: false, clear: false }` and guidance saying its work goes on.
 
 **Imports.** Profile files are TypeScript (types stripped on load) or JavaScript. In a daemon module only types are
-stripped: an `enum`, a `namespace` or a constructor's parameter properties pass the type check but fail as the file
-loads; import types as `import { type Name }`. They may import each other, Node's built-ins (`node:fs/promises`) and
+stripped, so an `enum`, a `namespace` with code or a constructor's parameter properties fail as the file loads. The
+type check refuses them in every file (`erasableSyntaxOnly` in the `tsconfig.json` Superego writes; add it to one
+you already have); import types as `import { type Name }`. They may import each other, Node's built-ins (`node:fs/promises`) and
 `'superego'` (and `'superego/ui'`, `'react'` in UI modules). There's no `npm install`: a package or a `package.json`
 `#` alias imported by name is refused, and the profile doesn't load. A file imported by path is fine wherever it is
 (`node_modules` too), and counts toward what's allowed.

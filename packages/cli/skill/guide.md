@@ -261,7 +261,7 @@ it('queues builds and shows the thread its own', async () => {
 | `profile`, `profileDir` | the ref its threads have; the copy of the profile it runs |
 | `edit(path, content)`, `reload()` | change a file and load it (a helper alone too) |
 | `restart({ model, whileStopped })` | restart on the same folder (`whileStopped` runs in between); the handle, its watches and a window over it reach the new daemon |
-| `close()` | |
+| `close()` | stops it, once a profile UI still loading in a window over it lands; that window then shows its machine disconnected |
 
 <!-- check: daemon; import { expect } from 'vitest'; import { callTool, say, testDaemon } from 'superego/testing'; declare const profile: string -->
 ```ts
@@ -306,7 +306,7 @@ value; `calls` records what the window asked (watches aside).
 | `calls`, `machines`, `registry` | what the window asked of each machine; the machines; the window's registry (unstable) |
 | `setMachine(id, { state: 'disconnected' })`, `installProfile` | |
 | `key(keys)`, `type(selector, text)` | with `window: true`: keys where the focus is; typing into a field |
-| `unmount()` | lets a profile UI still loading land, then tears every extension down (signals abort). Unmount before closing the daemons |
+| `unmount()` | lets a profile UI still loading land, then tears every extension down (signals abort) |
 
 <!-- check: ui; import { expect } from 'vitest'; import { testThread, type TestWindow } from 'superego/testing'; declare const window: TestWindow; declare const thread: ThreadInfo -->
 ```ts

@@ -2,7 +2,7 @@
 // cases an extension has to survive: teardown, being set up twice, a helper edited, one profile on two machines, a
 // machine gone or older, and a phone.
 import { createElement as h } from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { defineDaemonExtension } from '../src/index.ts'
 import { defineAction, defineUiExtension, usePlacement, useValue, type ViewProps } from '../src/ui.ts'
 import { callTool, daemonMachine, fakeMachine, mountUi, say, testDaemon, testThread, type TestDaemon, type TestWindow } from '../src/testing.ts'
@@ -417,6 +417,51 @@ describe('a window on test daemons', () => {
     } finally {
       quiet.mockRestore()
     }
+  })
+
+  it("lets a profile's UI land before its daemon closes or restarts under the window, and still says one that fails to load", async () => {
+    const errors: string[] = []
+    const quiet = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => { errors.push(args.map(String).join(' ')) })
+    onTestFinished(() => quiet.mockRestore())
+    /** A daemon under a window that is still fetching its profile's UI, `body` its module. */
+    const mounted = async (body: string) => {
+      const daemon = keep(await testDaemon({
+        profile: { 'profile.ts': `import { defineProfile } from 'superego'\nexport default defineProfile({ ui: ['./ui.ts'] })\n`, 'ui.ts': body },
+      }))
+      const thread = await daemon.thread()
+      const slow = daemonMachine(daemon)
+      const call = slow.call
+      let fetching = false
+      slow.call = async (method, params) => {
+        if (method === 'profile.module') { fetching = true; await new Promise((r) => setTimeout(r, 200)) }
+        return call(method, params)
+      }
+      const ui = keep(await mountUi({ machines: [slow], select: { thread: thread.id } }))
+      await ui.until(() => fetching, 'the fetch to start')
+      return { daemon, ui }
+    }
+    const good = `import { defineUiExtension } from 'superego/ui'\nexport default defineUiExtension({ name: 'landed', setup() { globalThis.landed = (globalThis.landed ?? 0) + 1 } })\n`
+    const landed = () => (globalThis as { landed?: number }).landed
+
+    const closed = await mounted(good)
+    await closed.daemon.close()
+    expect(landed()).toBe(1)
+    expect(closed.ui.machines[0]!.entry.state).toBe('disconnected')
+    // What's asked of it now fails, saying so.
+    await expect(closed.ui.dispatch('queue.clear', {}, { machine: 'local' })).rejects.toThrow()
+    await closed.ui.unmount()
+
+    const restarted = await mounted(good)
+    await restarted.daemon.restart()
+    expect(landed()).toBe(2)
+    expect(restarted.ui.machines[0]!.entry.state).toBe('connected')
+    // Both at once: neither waits on the other, nor acts in a window that's gone.
+    await Promise.all([restarted.daemon.close(), restarted.ui.unmount()])
+    expect(errors).toEqual([])
+
+    const broken = await mounted(`throw new Error('broken as it runs')\n`)
+    await broken.daemon.close()
+    expect(errors).toEqual([expect.stringContaining('broken as it runs')])
   })
 })
 

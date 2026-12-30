@@ -109,6 +109,16 @@ export function Wrong({ machine }: PaneProps) {
   expect(wrong.output).toMatch(/wrong\.tsx\(3,\d+\): error TS2322: Type 'number' is not assignable to type 'string'/)
   expect(wrong.output).toMatch(/wrong\.tsx\(5,\d+\): error TS/)
   expect(wrong.output).toMatch(/wrong\.tsx\(6,\d+\): error TS2322: .*colour/)
+
+  // What stripping types leaves broken, as the daemon loads the file: the check refuses each.
+  await rm(join(dir, 'wrong.tsx'))
+  await writeFile(join(dir, 'kept.ts'), `export enum State { Queued, Done }
+export namespace Limits { export const most = 3 }
+export class Queue { constructor(readonly size: number) {} }
+export namespace Shapes { export type Item = { id: string } }
+`)
+  const kept = check(dir)
+  expect(kept.output.trim().split('\n').map((line) => line.replace(/,\d+\): error (TS\d+): .*/, ' $1'))).toEqual(['kept.ts(1 TS1294', 'kept.ts(2 TS1294', 'kept.ts(3 TS1294'])
 }, 240_000)
 
 it("sets up a profile made before, and leaves what's an author's own", () => {

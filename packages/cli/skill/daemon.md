@@ -290,6 +290,21 @@ const where = defineTool({
 **Data for a pane:** the pane calls a method with the thread's id; the method returns JSON. Keep actions for changes.
 See [ui](ui.md).
 
+**A file, as it changes:** Node's `watchFile` hears one made, changed or removed, its folder not there yet too, and
+saves that replace it. Publish it as a live value; the UI half reads `useValue(machine, 'builds.config', { scope: dir })`.
+
+<!-- check: daemon; import { readFile } from 'node:fs/promises'; import { unwatchFile, watchFile } from 'node:fs'; import { join } from 'node:path' -->
+```ts
+const config = superego.scopedValue<string | null>('builds.config', null)
+const follow = (dir: string) => {
+  const file = join(dir, '.superego', 'run.json')
+  const read = async () => config.set(dir, await readFile(file, 'utf8').catch(() => null))
+  watchFile(file, { interval: 1000 }, read)
+  superego.signal.addEventListener('abort', () => unwatchFile(file, read))
+  return read()
+}
+```
+
 **Waiting on the user** (as `agent-ui` does; API ^5.102): the tool parks its call rather than waiting in `execute`, so
 the question and its answer outlive a restart. Define the answer (`defineSignal({ name: '<name>.answered', version, schema })`);
 `execute` reads it (`api.readSignal(Answered, 'answer', context)`), and with none yet returns
@@ -371,7 +386,7 @@ file of its own: `superego.jsonFile(name, { empty, check?, trouble })`, `name` a
 <!-- check: daemon -->
 ```ts
 type Kept = { version: 1; orders: string[] }
-const problem = superego.value<string | null>('problem', null)
+const problem = superego.value<string | null>('orders.problem', null)
 const file = superego.jsonFile<Kept>('orders.json', {
   empty: { version: 1, orders: [] },
   check: (data) => Array.isArray((data as Kept).orders) ? undefined : 'it has no list of orders',

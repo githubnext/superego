@@ -425,7 +425,7 @@ export type TestWindow = {
   until(check: () => boolean | Promise<boolean>, what?: string, timeout?: number): Promise<void>
   /**
    * Take everything down: what's drawn, and every extension's setup (its signal aborted, its cleanup run). A profile's UI
-   * it's still fetching lands first: unmount before closing the daemons it's on.
+   * it's still fetching lands first.
    */
   unmount(): Promise<void>
 }
@@ -476,9 +476,14 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
     emit({ machine: m.id, method, params })
     if (method === 'features.changed') emit({ machine: 'app', method: '$machines', params: entries() })
   })))
-  // A test daemon restarted: away while it's stopped, then back (the window watches again), as the app's connection says.
+  // A test daemon stopped (closed or restarted): away, then, restarted, back (the window watches again), as the app's
+  // connection says. A profile's UI still loading from it lands first, as when the window is unmounted.
+  let unmounting = false
   for (const m of machines) {
-    if (m.daemon) offs.push(onRestart(m.daemon, (phase) => ui.setMachine(m.id, { state: phase === 'stopping' ? 'disconnected' : 'connected' })))
+    if (m.daemon) offs.push(onRestart(m.daemon, async (phase) => {
+      if (phase === 'stopping') await profileUisLoaded()
+      if (!unmounting) await ui.setMachine(m.id, { state: phase === 'stopping' ? 'disconnected' : 'connected' })
+    }))
   }
   // Once the window is unmounted, what it asked and wasn't answered yet never is, as a closed page's calls aren't: else an
   // answer (or a daemon closing under it) lands in a component whose DOM is gone, and React throws on it.
@@ -754,7 +759,8 @@ export async function mountUi(options: MountOptions = {}): Promise<TestWindow> {
       }
     },
     async unmount() {
-      // A profile's UI the window is still fetching from a machine lands first: else closing a daemon next fails it.
+      unmounting = true
+      // A profile's UI the window is still fetching from a machine lands first, not once its window is gone.
       await inAct(async () => { await profileUisLoaded() })
       for (const root of [...roots]) await inAct(async () => root.unmount())
       roots.clear()

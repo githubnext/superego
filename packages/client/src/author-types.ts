@@ -58,6 +58,8 @@ export const PROFILE_TSCONFIG = `{
     "types": ["node"],
     "strict": true,
     "noUncheckedIndexedAccess": true,
+    // The daemon only strips types: an enum, a namespace with code or a parameter property would fail as it loads.
+    "erasableSyntaxOnly": true,
     "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "noEmit": true
