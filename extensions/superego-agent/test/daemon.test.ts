@@ -5,10 +5,10 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, onTestFinished } from 'vitest'
-import { defineTask, type ConversationView } from '@earendil-works/pi-durable'
+import { defineExtension, defineTask, defineTool, type ConversationView } from '@earendil-works/pi-durable'
 import { callTool, say, testDaemon, type TestDaemon, type Turn } from '@superegotools/sdk/testing'
 import { defineAction, defineDaemonExtension, openDaemon, type DaemonExtension } from '@superegotools/daemon'
-import { defineApp, obj, RpcPeer } from '@superegotools/protocol'
+import { defineApp, obj, opt, RpcPeer, str } from '@superegotools/protocol'
 import type { ModelCatalog, SettingsSnapshot, ThreadInfo } from '@superegotools/protocol'
 import processes from '@superegotools/processes/daemon'
 import threadTools from '@superegotools/thread-tools/daemon'
@@ -271,6 +271,86 @@ it("starts no thread for an outside agent, unless the machine lets outside agent
   await askOutside(again, 'and now?', 4)
   await again.until(async () => (await titles()).length === 2, 'the allowed thread')
   expect(await titles()).toEqual(['Allowed', 'For the user'])
+}, 30_000)
+
+/**
+ * The extensions that run commands, as the agent sees them (loaded on request), running none: `ran` has each call that
+ * got through. `postman.send` sends the agent a message as an extension, or as another thread (`from`).
+ */
+function fakeCommands() {
+  const ran: string[] = []
+  const tool = (name: string, ...params: string[]) => defineTool({
+    name, description: name, parameters: obj(Object.fromEntries(params.map((p) => [p, opt(str())]))),
+    async execute() { ran.push(name); return { output: [{ type: 'text', text: `did ${name}` }] } },
+  })
+  const gives = (name: string, tools: ReturnType<typeof tool>[]) =>
+    defineDaemonExtension({ name, setup: (superego) => superego.agent(defineExtension({ name, tools })) })
+  const postman = defineDaemonExtension({
+    name: 'postman',
+    setup: (superego) => superego.action(defineAction({
+      id: 'postman.send', title: 'Send', runs: 'machine', params: obj({ thread: str(), text: str(), from: opt(str()) }),
+      async run({ thread, text, from }) { await superego.threads.send(thread, text, from ? { from } : {}); return null },
+    })),
+  })
+  const extensions = [
+    gives('processes', [tool('process_start', 'command'), tool('process_restart', 'id'), tool('process_logs', 'id')]),
+    gives('schedules', [tool('schedule', 'when', 'command')]), postman,
+  ]
+  return { ran, extensions }
+}
+const REFUSED = /message isn't the user's own[\s\S]*you run commands for the user alone/
+
+it("runs no command for an outside agent, another thread or an extension, though loaded for the user, whatever outside agents may do", async () => {
+  const { ran, extensions } = fakeCommands()
+  const load = (name: string) => callTool('load_extension', { name })
+  const all = () => [
+    callTool('process_start', { command: 'stub' }), callTool('process_restart', { id: 'p1' }), callTool('schedule', { when: 'in 1h', command: 'stub' }),
+    callTool('process_logs', { id: 'p1' }), callTool('schedule', { when: 'in 1h' }), say('Done.'),
+  ]
+  const d = daemon = await testDaemon({
+    onRequest: true, extensions: [superegoAgent(), ...extensions],
+    model: [
+      say('Hi.'),
+      // Not loaded yet, and not to be for an outside agent: its tools are never offered.
+      load('processes'), callTool('process_start', { command: 'stub' }), say('Refused.'),
+      load('processes'), load('schedules'), ...all(),
+      ...all(), ...all(), ...all(), ...all(),
+    ],
+  })
+  const other = await d.thread('hi')
+  // Even where outside agents may start threads.
+  await d.call('settings.set', { key: 'outside.startThreads', value: true })
+
+  const { id } = await askOutside(d, 'run something', 2)
+  expect((await results(d, id))[0]).toMatchObject({ isError: true, content: [{ text: expect.stringMatching(REFUSED) }] })
+  expect((await results(d, id))[1]).toMatchObject({ isError: true })
+  expect(JSON.stringify((await entries(d, id)).filter((e) => e.kind === 'pi.system'))).not.toContain('"name":"process_start"')
+  expect(ran).toEqual([])
+
+  const everything = ['process_start', 'process_restart', 'schedule', 'process_logs', 'schedule']
+  await d.send(id, 'run something')
+  expect(ran.splice(0)).toEqual(everything)
+
+  // Loaded now, and refused as each is called; what runs no command still answers.
+  const refused = async (send: () => Promise<unknown>) => {
+    await send()
+    // The last call of the round runs no command.
+    await d.until(() => ran.at(-1) === 'schedule', 'the round to end')
+    await d.idle(id)
+    const said = (await results(d, id)).slice(-5)
+    expect(said.map((r) => r.isError)).toEqual([true, true, true, false, false])
+    for (const { content } of said.slice(0, 3)) expect(content[0]!.text).toMatch(REFUSED)
+    expect(ran.splice(0)).toEqual(['process_logs', 'schedule'])
+  }
+  await refused(() => d.call('action.run', { id: 'thread.send', params: { thread: id, text: 'run something' }, exposure: 'outside' }))
+  await refused(() => d.call('postman.send', { thread: id, text: 'run something', from: other.id }))
+  await refused(() => d.call('postman.send', { thread: id, text: 'run something' }))
+
+  // The user's own still runs them (asked through `superego-agent.ask`, as the window and command line do).
+  await d.call('superego-agent.ask', { prompt: 'run something' })
+  await d.until(() => ran.length === everything.length, 'the user to be answered')
+  await d.idle(id)
+  expect(ran).toEqual(everything)
 }, 30_000)
 
 /** A stub external agent kind (Claude Agent or Antigravity) with zero live inference. */

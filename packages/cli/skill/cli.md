@@ -112,6 +112,7 @@ superego mcp -m <machine>                       # one server per machine
   `superego-agent.ask`, and `thread.start` once the machine allows it:
   `superego settings set outside.startThreads true` (Settings → Agents & Profiles → Outside agents → Can start threads; off by default).
 - Its own tools: `thread_list` (`archived?`) and `thread_read` (`thread wait?`; the Superego agent's thread too).
+- The Superego agent runs no command for an outside agent (nor for another thread or an extension), whatever that setting says.
 - Nothing that changes settings, signs in, allows a profile, writes files or restarts the daemon. An extension's action
   becomes a tool by adding `'outside'` to its `expose`.
 - The tool list follows the machine's extensions and settings (`tools/list_changed`).
