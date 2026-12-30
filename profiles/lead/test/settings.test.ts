@@ -20,8 +20,8 @@ it('has the machine\'s settings in a section "Lanes", and offers "Lanes run as" 
   expect(lanes.title).toBe('Lanes')
   expect(lanes.settings.map((s) => s.title)).toEqual(['Lanes at once', 'Lanes may run on'])
   expect(lanes.settings.map((s) => s.key)).toEqual([SETTINGS.cap, SETTINGS.machines])
-  // What it doesn't change: an outside agent's lead and lanes share one slot.
-  expect(lanes.settings[0]!.description).toContain('On Claude Agent or Antigravity, Lead and its lanes always work one at a time.')
+  // What it doesn't change: an outside agent's lead and lanes share one slot, all here.
+  expect(lanes.settings[0]!.description).toContain("On Claude Agent or Antigravity, lanes run only on Lead's machine, one at a time, taking turns with Lead.")
 
   // Lead's daemon half set up.
   await t.daemon!.thread('Hi', { title: 'Lead' })

@@ -239,6 +239,27 @@ it('cancels a queued start by its id: off the queue and the plan, its question k
   expect((await lanesOf(lead.id)).map((l) => l.title)).toEqual(['C'])
 }, 30_000)
 
+it("takes a cancelled start out of what other lanes wait on by its id or its title in the plan, not another lane titled as it was started", async () => {
+  await up({ tickMs: 100, cap: 1 }, [callTool('lane_start', { prompt: 'Do it', title: 'Fix' }), say('Queued.')])
+  const lead = await t.daemon!.thread(undefined, { title: 'Lead' })
+  const a = await t.daemon!.call<ThreadInfo>('thread.start', { parent: lead.id, title: 'A' })
+  await t.daemon!.send(lead.id, 'Queue Fix')
+  const { queued: [fix] } = (await t.daemon!.watch<Board>(BOARD, { scope: lead.id })).value
+  await t.daemon!.restart({ model: [
+    callTool('board_plan', { waves: [
+      { lanes: [{ ref: fix!.id, title: 'Repair' }, { ref: a.id, title: 'Fix' }] },
+      { lanes: [{ ref: 'By title', after: ['repair', 'Fix'] }, { ref: 'By id', after: [fix!.id] }] },
+    ] }),
+    callTool('lane_archive', { thread: fix!.id }), say('Cancelled.'),
+  ] })
+  await t.daemon!.send(lead.id, 'Drop it')
+  const watched = await t.daemon!.watch<Board>(BOARD, { scope: lead.id })
+  await watched.until((b) => !b.queued.length && Boolean(b.plan), 'cancelled')
+  expect(watched.value.plan!.waves.map((w) => w.lanes)).toEqual([
+    [{ ref: a.id, title: 'Fix' }], [{ ref: 'By title', after: ['Fix'] }, { ref: 'By id', after: [] }],
+  ])
+}, 20_000)
+
 it('steers lane_sends into a working lane: each goes in after a step, before its turn ends', async () => {
   const work = t.hold('work')
   await up({ tickMs: 100 }, [

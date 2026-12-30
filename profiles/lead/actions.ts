@@ -7,6 +7,7 @@ import {
 } from 'superego'
 import type { BoardAsks } from './board-asks.ts'
 import { LANDING, type LaneLanding, type LeadPaused, type Plan, type Report } from './shared.ts'
+import { withoutLanes } from './graph.ts'
 import type { lander, landingOf } from './land.ts'
 import { linkTo, machineError, named, remoteKey, resting, restingWords, type Remote } from './remote.ts'
 import { quotaOf } from './slots.ts'
@@ -224,12 +225,7 @@ export function registerActions<S extends ActionsState>({
       const namedMatch = (name: string) => names.some((n) => same(n, name))
       await asks.clear(id, (a) => a.about.length > 0 && a.about.every(namedMatch))
       await keep(id, (s) => {
-        const plan = s.plan && {
-          ...s.plan,
-          waves: s.plan.waves
-            .map((w) => ({ ...w, lanes: w.lanes.filter((l) => !refs.includes(l.ref) && !threads.includes(l.ref)).map((l) => l.after ? { ...l, after: l.after.filter((a) => !namedMatch(a)) } : l) }))
-            .filter((w) => w.lanes.length),
-        }
+        const plan = s.plan && withoutLanes(s.plan, (l) => refs.includes(l.ref) || threads.includes(l.ref), names)
         return {
           ...s,
           ...(plan ? { plan } : {}),

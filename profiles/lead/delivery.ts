@@ -10,6 +10,7 @@
 //    explicit `threadNotCreated`), or uncertain (holding its slot until `findLaunch` recovers it or the user releases it).
 import { randomUUID } from 'node:crypto'
 import { RpcError, type DaemonApi, type MachineEntry, type ThreadInfo } from 'superego'
+import { withoutLanes } from './graph.ts'
 import { isRemoteKey, linkTo, machineError, named, remoteKey, type Remote } from './remote.ts'
 import type { HeldNote, LeadPaused, Plan } from './shared.ts'
 import type { EntryLike } from './proof.ts'
@@ -268,9 +269,11 @@ export function createDelivery<S extends DeliveryState>({
       await renameAsked(leadId, id, title)
       await keep(leadId, (s) => {
         const { plan, ...rest } = retire(s, request)
-        // A wave left empty goes too, so the next one waits on the one before it; a plan left empty has nothing to show.
-        const waves = plan?.waves.map((w) => ({ ...w, lanes: w.lanes.filter((l) => l.ref !== id) })).filter((w) => w.lanes.length)
-        return { ...rest, ...(plan && waves?.length ? { plan: { ...plan, waves } } : {}) } as S
+        // By what the plan calls it: the start's own title may be another lane's there.
+        const planned = plan?.waves.flatMap((w) => w.lanes).find((l) => l.ref === id)
+        const left = plan && withoutLanes(plan, (l) => l.ref === id, planned?.title ? [id, planned.title] : [id])
+        // A plan left empty has nothing to show.
+        return { ...rest, ...(left?.waves.length ? { plan: left } : {}) } as S
       })
       return title
     })

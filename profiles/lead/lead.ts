@@ -143,7 +143,7 @@ export function lead({ tickMs = 30_000, stallMs, cap, awayMs = 2 * MINUTE, failT
     settings: [{
       id: 'lead', title: 'Lanes',
       settings: [
-        { key: SETTINGS.cap, title: 'Lanes at once', description: 'On each machine. More wait their turn. On Claude Agent or Antigravity, Lead and its lanes always work one at a time.', default: 4, type: { type: 'number', min: 1, max: 20, step: 1 } },
+        { key: SETTINGS.cap, title: 'Lanes at once', description: "On each machine. More wait their turn. On Claude Agent or Antigravity, lanes run only on Lead's machine, one at a time, taking turns with Lead.", default: 4, type: { type: 'number', min: 1, max: 20, step: 1 } },
         {
           key: SETTINGS.machines, title: 'Lanes may run on',
           description: 'Other machines a project may start lanes on, by name, comma-separated; none for none. Empty: every machine this one reaches.',

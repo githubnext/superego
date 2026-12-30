@@ -154,8 +154,8 @@ what waits on you in it (open questions, stalled or failed lanes) as the thread'
 calls it "the lead": the project's name says who asks ("Ledger asks"). The lead threads an older daemon named (the
 `leadThread` project setting, each machine's) are each machine's conversation once the daemon starts.
 
-Each machine's are in Settings → Agents & Profiles → Lanes: **Lanes at once** (4; more queue; on Claude
-Agent or Antigravity, Lead and its lanes always work one at a time) and **Lanes may run on**
+Each machine's are in Settings → Agents & Profiles → Lanes: **Lanes at once** (4; more queue; on Claude Agent
+or Antigravity, lanes run only on Lead's machine, one at a time, taking turns with Lead) and **Lanes may run on**
 (the other machines a project may start lanes on). Each project's are in its Project settings… (right-click it in the
 sidebar): **Lanes run as** (one of your profiles on that machine; unpicked, the folder's default, unless that's a
 Lead), **Stalled after** (15 minutes without progress before the conversation is told) and **Lanes run on**. Extended, it keeps the board and its tools; your profile adds to them (a

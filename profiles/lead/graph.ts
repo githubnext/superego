@@ -158,6 +158,20 @@ export function planOf({ title, summary, waves }: PlanArgs, at: number, titles: 
 }
 
 /**
+ * A plan without the lanes `gone`, nor their `names` in what the rest wait on: a name left there would later draw a
+ * lane as waiting on another given it since. A wave left empty goes too, so the next one waits on the one before it.
+ */
+export function withoutLanes(plan: Plan, gone: (lane: PlanLane) => boolean, names: string[]): Plan {
+  const left = (name: string) => !names.some((n) => same(n, name))
+  return {
+    ...plan,
+    waves: plan.waves
+      .map((w) => ({ ...w, lanes: w.lanes.filter((l) => !gone(l)).map((l) => l.after ? { ...l, after: l.after.filter(left) } : l) }))
+      .filter((w) => w.lanes.length),
+  }
+}
+
+/**
  * A plan as stored, read tolerantly: whatever version of Lead kept it (lanes as bare strings before they were objects;
  * a `step` lane, or `landed: {}`, from before those went), as the plan it is now. One that won't read as a plan at all
  * is none: undefined, with why (`problem`), for the caller to log. Never throws.
