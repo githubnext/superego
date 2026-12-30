@@ -61,6 +61,29 @@ export type OnRequestTool = ToolRegistration & { readonly deferred: true; readon
 export const loadedBy = (agent: Agent, name: string): string | undefined =>
   (agent.extensions.flatMap((part) => part.tools ?? []).findLast((tool) => tool.name === name) as Partial<OnRequestTool> | undefined)?.extension
 
+/**
+ * The offered tools that only read, by the bundled extension that gives them: each checked in its code to change nothing,
+ * here or on a machine it asks. Left out, though they look like reads: `thread_read`, `process_logs` and `process_wait`
+ * mark what they read as known, so the thread isn't told of it again, and `pr_view` updates the pull request kept here.
+ */
+const READ_ONLY: ReadonlyMap<string, readonly string[]> = new Map([
+  ['thread-tools', ['thread_list', 'thread_machines']],
+  ['processes', ['process_list']],
+  ['schedules', ['schedule_list']],
+])
+const readOnlyTools = new WeakSet<ToolRegistration>()
+
+/** Note which of `tools` only read: the extension host's to call, with a bundled extension's as it installs them. */
+export function noteReadOnly(extension: string, tools: readonly ToolRegistration[] = []): void {
+  for (const tool of tools) if (READ_ONLY.get(extension)?.includes(tool.name)) readOnlyTools.add(tool)
+}
+
+/**
+ * Whether a tool is one of Superego's own that only read. Known by the tool itself, never its name: another extension's
+ * of that name, an MCP server's, or one that wraps it isn't.
+ */
+export const isReadOnly = (tool: ToolRegistration): boolean => readOnlyTools.has(tool)
+
 /** A tool's first sentence: its summary line in the prompt. */
 export const firstSentence = (text: string): string =>
   (/^[\s\S]*?[.!?](?=\s|$)/.exec(text.trim())?.[0] ?? text.trim()).replace(/\s+/g, ' ')
@@ -315,6 +338,7 @@ export type McpToolDescriptor = {
   name: string
   description: string
   inputSchema: { type: 'object'; [key: string]: unknown }
+  annotations?: { readOnlyHint: true }
 }
 
 /** An MCP `tools/call` content block. */
@@ -334,6 +358,7 @@ export function mcpToolList(tools: readonly ToolRegistration[]): McpToolDescript
     name: tool.name,
     description: tool.description,
     inputSchema: { ...(tool.parameters as object), type: 'object' as const },
+    ...(isReadOnly(tool) ? { annotations: { readOnlyHint: true as const } } : {}),
   }))
 }
 

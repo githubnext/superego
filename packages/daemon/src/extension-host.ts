@@ -11,7 +11,7 @@ import {
   type RpcPeer, type ThreadInfo, WAITING_FACT, type PaneKindAbout, paneKindAbout,
 } from '@superegotools/protocol'
 import type { SectionSpec, SettingSpec } from '@superegotools/settings'
-import type { OnRequestTool } from './agent-tools.ts'
+import { noteReadOnly, type OnRequestTool } from './agent-tools.ts'
 import { aboutOf, isAppExtension, isOptionalApp, isReady, type DaemonRecord, type ExtensionRecord, type Source } from './extension-records.ts'
 import { createExtensionBuiltins } from './extension-builtins.ts'
 import { createExtensionKinds } from './extension-kinds.ts'
@@ -1278,9 +1278,15 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
    * until it's loaded again: each giving every thread its agent parts unless the thread goes without it.
    */
   function setUpBuiltin(extension: DaemonExtension, source: 'core' | 'bundled' | 'installed', file?: string) {
+    /** A part given to every thread, as it's loaded: on request or from the start. */
+    const everywhere = (given: Extension) => {
+      const part = lazy(given, extension.name)
+      if (source === 'bundled') noteReadOnly(extension.name, part.tools)
+      return part
+    }
     return setUp(extension, (given, always) => {
-      // Given to every thread: as it's loaded, on request or from the start. A part an agentFor or agentParts gives is as it is.
-      const part = always ? lazy(given, extension.name) : given
+      // A part an agentFor or agentParts gives is as it is.
+      const part = always ? everywhere(given) : given
       registry.install(part)
       if (!always) return { installed: part, undo: () => registry.uninstall(part), replace: (next) => { registry.install(next); return next } }
       const entry = { part, owner: extension.name }
@@ -1288,7 +1294,7 @@ export function createExtensionHost(host: Host, later: { profiles(): ProfileHost
       return {
         installed: part,
         undo: () => { registry.uninstall(entry.part); builtins.splice(builtins.indexOf(entry), 1) },
-        replace: (next) => { const made = lazy(next, extension.name); registry.install(made); entry.part = made; return made },
+        replace: (next) => { const made = everywhere(next); registry.install(made); entry.part = made; return made },
       }
     }, undefined, { source, ...(file ? { file } : {}) })
   }

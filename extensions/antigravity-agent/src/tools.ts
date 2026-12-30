@@ -8,6 +8,7 @@ import {
   applyLoadedTools,
   createMcpToolHost,
   firstSentence,
+  isReadOnly,
   loadedBy,
   OFFERED_TOOLS as BASE_OFFERED,
   offeredTools as daemonOfferedTools,
@@ -29,7 +30,7 @@ export const offeredTools = (
   allowed: ReadonlySet<string> = OFFERED,
 ): ToolRegistration[] => daemonOfferedTools(agent, allowed)
 
-export { applyLoadedTools, BASE_OFFERED, SECTIONS, runTool, type ToolRun }
+export { applyLoadedTools, BASE_OFFERED, isReadOnly, SECTIONS, runTool, type ToolRun }
 
 /** MCP server prefixes Antigravity or ACP clients may prepend to a Superego tool name. */
 const MCP_PREFIXES = [
@@ -256,7 +257,10 @@ export function superegoToolProvider(tools: readonly ToolRegistration[], run: Mc
   }
 }
 
-/** A forwarded server's tools under the server's own short names, each run as the thread has it. */
+/**
+ * A forwarded server's tools under the server's own short names, each run as the thread has it. None is said to only
+ * read, whatever its server says of it or Superego's own tool of that name does.
+ */
 export function forwardedToolProvider(tools: readonly ToolRegistration[], run: McpToolRunner): McpToolProvider {
   const byShortName = new Map(tools.map((tool) => [splitToolName(tool.name)!.tool, tool]))
   return superegoToolProvider(

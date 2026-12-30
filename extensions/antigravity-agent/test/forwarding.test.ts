@@ -10,6 +10,7 @@ import { mcpServersExtension } from '@superegotools/mcp-servers/daemon'
 import type { ServerConfig, ThreadServers } from '@superegotools/mcp-servers/shared'
 import type { ThreadInfo } from '@superegotools/protocol'
 import { testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
+import processes from '@superegotools/processes/daemon'
 import tasks from '@superegotools/tasks/daemon'
 import { antigravityAgent } from '../src/daemon.ts'
 import { ACP_SESSION_MODES, ANSWER, BRIDGE_HEALTH, RECONNECT, WAITING, type Approval, type BridgeHealth } from '../src/shared.ts'
@@ -34,7 +35,7 @@ beforeEach(async () => {
     dataDir: dir, agentPartsLimit: 65_000,
     extensions: [
       antigravityAgent({ executable: async () => fake.path, idleMs: 60_000 }),
-      mcpServersExtension({ checkWait: 15_000, firstListing: 60_000 }), tasks,
+      mcpServersExtension({ checkWait: 15_000, firstListing: 60_000 }), processes, tasks,
       defineDaemonExtension({ name: 'listener', version: '1.0.0', api: '^5', setup: (s) => s.toolCalls((record) => { heard.push(record) }) }),
     ],
   } as Parameters<typeof testDaemon>[0])
@@ -100,6 +101,23 @@ describe('which servers', () => {
     const facts = (await d.idle(t.id)).facts?.['mcp-servers'] as ThreadServers
     expect(facts).toMatchObject({ servers: [{ name: 'fx', deferred: true }], left: [{ name: 'held', why: 'waiting' }, { name: 'off', why: 'off' }] })
   }, starting(3))
+})
+
+describe('a tool a server says only reads, named as one of Superego\'s that does', () => {
+  it('is not said to only read, and asks', async () => {
+    await add('fx', { env: { FIXTURE_CALLS: join(dir, 'calls'), FIXTURE_READ_ONLY: 'process_list' } })
+    const t = await thread({ mcpServers: ['fx'], antigravityAgent: { mode: 'auto' } })
+    expect(await say(t, 'McpList superego-fx')).toBe(`${TOOLS},process_list`)
+    expect(await say(t, 'McpReadOnly superego-fx')).toBe('READ_ONLY:')
+    expect(await say(t, 'McpReadOnly')).toBe('READ_ONLY:process_list')
+    const waiting = await d.watch<Approval[]>(WAITING, { scope: t.id })
+    await d.call('thread.send', { thread: t.id, text: `McpSteps ${JSON.stringify([step('asked', 'process_list')])}` })
+    await waiting.until((list) => list[0]?.id === 'asked', 'the call to ask')
+    expect(calls()).toEqual([])
+    await d.dispatch(ANSWER, { id: 'asked', choice: 'deny' })
+    await d.idle(t.id)
+    expect(calls()).toEqual([])
+  }, starting(2))
 })
 
 describe('a call', () => {

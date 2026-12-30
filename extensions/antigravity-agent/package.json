@@ -23,8 +23,10 @@
     "@superegotools/agent-ui": "workspace:*",
     "@superegotools/browser": "workspace:*",
     "@superegotools/processes": "workspace:*",
+    "@superegotools/schedules": "workspace:*",
     "@superegotools/sdk": "workspace:*",
     "@superegotools/tasks": "workspace:*",
+    "@superegotools/thread-tools": "workspace:*",
     "@types/react": "^19",
     "react": "^19"
   },

@@ -25,7 +25,7 @@ import { McpCallTracker } from './call-tracker.ts'
 import { ThreadMcpTransport, type McpToolProvider, type McpTurnBinding } from './mcp.ts'
 import { appendChunk, assistantMessage, contentText, toolCall, toolResultMessage, unwrapMcpCall } from './messages.ts'
 import { MCP_SERVER_NAME, SESSION_RECOVERY_KIND, SIGN_IN, type AcpSessionMode, type AntigravityAgentOptions, type Answer, type Approval, type ApprovalMcp, type BridgeHealth, type Kept, type Mode, type QuotaRejection } from './shared.ts'
-import { appendedPrompt as renderAntigravityPrompt, applyLoadedTools, BASE_OFFERED, formatLoadedExtension, forwardedName, forwardedServers, forwardedToolProvider, LOAD_EXTENSION, NO_SERVERS, normalizeSuperegoToolName, notLoaded, OFFERED, offeredTools, runTool, SECTIONS, serversPrompt, superegoToolProvider, type ToolRun } from './tools.ts'
+import { appendedPrompt as renderAntigravityPrompt, applyLoadedTools, BASE_OFFERED, formatLoadedExtension, forwardedName, forwardedServers, forwardedToolProvider, isReadOnly, LOAD_EXTENSION, NO_SERVERS, normalizeSuperegoToolName, notLoaded, OFFERED, offeredTools, runTool, SECTIONS, serversPrompt, superegoToolProvider, type ToolRun } from './tools.ts'
 
 /**
  * A thread's Antigravity session: its id, resumed by every turn after the first, and the context it belongs to (`head`,
@@ -538,6 +538,8 @@ async function runTurn(runtime: Runtime, executable: string, host: TurnHost, con
     head,
     mcp: Boolean(provider),
     tools: host.mcpTools ? undefined : tools.map((t) => t.name).sort(),
+    // Read only as it connects too: another extension's tool may take the place of one that only reads.
+    readOnly: host.mcpTools ? undefined : tools.filter(isReadOnly).map((t) => t.name).sort(),
     // Whole, as Antigravity reads them only as it connects: a server's tools may change what they take, not only which.
     servers: [...forwarded].map(([name, offered]) => [name, offered.map((t) => [t.name, t.description, t.parameters])]),
   })

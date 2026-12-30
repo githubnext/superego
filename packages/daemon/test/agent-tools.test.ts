@@ -7,6 +7,7 @@ import {
   firstSentence,
   mcpCallResult,
   mcpToolList,
+  noteReadOnly,
   OFFERED_TOOLS,
   offeredTools,
   PROMPT_SECTIONS,
@@ -449,6 +450,18 @@ describe('MCP tool listing, result conversion, and host dispatch', () => {
       content: [{ type: 'text', text: 'nope' }],
       isError: true,
     })
+  })
+
+  it('says which of all the offered tools only read, each from its own extension alone', () => {
+    const readOnlyOf = (extension: string) => {
+      const tools = [...OFFERED_TOOLS].map((name) => fakeTool(name))
+      noteReadOnly(extension, tools)
+      return mcpToolList(tools).flatMap((tool) => tool.annotations?.readOnlyHint ? [tool.name] : [])
+    }
+    expect(readOnlyOf('thread-tools')).toEqual(['thread_list', 'thread_machines'])
+    expect(readOnlyOf('processes')).toEqual(['process_list'])
+    expect(readOnlyOf('schedules')).toEqual(['schedule_list'])
+    for (const other of ['agent-ui', 'browser', 'github', 'images', 'panes', 'tasks', 'lead', 'other']) expect(readOnlyOf(other), other).toEqual([])
   })
 
   it('dispatches known tools, refuses unknown/disabled tools, and short-circuits aborted calls', async () => {

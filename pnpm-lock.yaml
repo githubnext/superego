@@ -394,12 +394,18 @@ importers:
       '@superegotools/processes':
         specifier: workspace:*
         version: link:../processes
+      '@superegotools/schedules':
+        specifier: workspace:*
+        version: link:../schedules
       '@superegotools/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       '@superegotools/tasks':
         specifier: workspace:*
         version: link:../tasks
+      '@superegotools/thread-tools':
+        specifier: workspace:*
+        version: link:../thread-tools
       '@types/react':
         specifier: ^19
         version: 19.3.0

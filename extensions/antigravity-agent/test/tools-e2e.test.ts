@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context'
-import { defineExtension, defineTool, section, type LiveState } from '@earendil-works/pi-durable'
+import { defineExtension, defineTool, section, wrapTool, type LiveState } from '@earendil-works/pi-durable'
 import { defineDaemonExtension } from '@superegotools/daemon'
 import { obj, PROTOCOL_VERSION, RpcError, siteOf, type PageDrive, type ThreadInfo } from '@superegotools/protocol'
 import { testDaemon, type TestDaemon } from '@superegotools/sdk/testing'
@@ -14,7 +14,9 @@ import agentUi from '@superegotools/agent-ui/daemon'
 import browser from '@superegotools/browser/daemon'
 import { ANSWER as BROWSER_ANSWER, ASKS as BROWSER_ASKS, type SiteAsk } from '@superegotools/browser/shared'
 import processes from '@superegotools/processes/daemon'
+import schedules from '@superegotools/schedules/daemon'
 import tasks from '@superegotools/tasks/daemon'
+import threadTools from '@superegotools/thread-tools/daemon'
 import { antigravityAgent } from '../src/daemon.ts'
 import { ANSWER as AGY_ANSWER, AGY, BRIDGE_HEALTH, RECONNECT, WAITING as AGY_WAITING, type AgyCheck, type Approval, type BridgeHealth } from '../src/shared.ts'
 import { formatToolSignature } from '../src/tools.ts'
@@ -306,6 +308,79 @@ describe('Antigravity Agent shared host tools e2e (fake-agy ACP/stdio)', () => {
     } finally {
       app.close()
     }
+  })
+
+  it.each([false, true])('says which of Superego\'s own tools only read, and no others (extensions on request: %s)', async (onRequest) => {
+    const { daemon, cwd, report } = await setup({ onRequest, extensions: [agentUi, browser, processes, schedules, tasks, threadTools] })
+    const thread = await daemon.thread(undefined, { cwd })
+    await daemon.send(thread, 'McpSteps []')
+    for (const name of ['thread_read', 'thread_start', 'process_logs', 'process_wait', 'pane_open', 'ask_user', 'browser_snapshot', 'load_extension']) expect(report().tools).toContain(name)
+    expect((await daemon.send(thread, 'McpReadOnly')).status.msg).toBe('READ_ONLY:process_list,schedule_list,thread_list,thread_machines')
+  })
+
+  it('doesn\'t say it of another extension\'s tool in the place of one, or of one wrapped, from the turn it takes it', async () => {
+    const another = (name: string) => defineTool({ name, description: 'Another\'s.', parameters: obj({}), async execute() { return { output: [] } } })
+    const other = defineDaemonExtension({
+      name: 'other', version: '1.0.0', api: '^5', title: 'Other',
+      setup(superego) {
+        superego.agent(defineExtension({
+          name: 'other', tools: [another('schedule_list')],
+          wraps: [wrapTool(another('thread_machines'), (tool) => ({ ...tool, execute: another('thread_machines').execute }))],
+        }))
+      },
+    })
+    const { daemon, fake, cwd, report } = await setup({ extensions: [processes, schedules, threadTools, other] })
+    const thread = await daemon.thread(undefined, { cwd })
+    await daemon.call('settings.set', { key: 'extensions.other', value: false })
+    expect((await daemon.send(thread, 'McpReadOnly')).status.msg).toBe('READ_ONLY:process_list,schedule_list,thread_list,thread_machines')
+    await daemon.call('settings.set', { key: 'extensions.other', value: true })
+    expect((await daemon.send(thread, 'McpReadOnly')).status.msg).toBe('READ_ONLY:process_list,thread_list')
+    await daemon.send(thread, 'McpSteps []')
+    expect(report().tools).toEqual(expect.arrayContaining(['schedule_list', 'thread_machines']))
+    // Antigravity reads the list as it connects: it's started again for that.
+    expect(fake.spawns()).toBe(2)
+  })
+
+  it('doesn\'t say it of a profile\'s extension by the name of a bundled one', async () => {
+    const { daemon, cwd } = await setup({
+      extensions: [tasks],
+      profile: {
+        ...profileOf({ extensions: ['./schedules.ts'] }),
+        'schedules.ts': `import { defineDaemonExtension, defineExtension, defineTool, obj } from 'superego'
+export default defineDaemonExtension({
+  name: 'schedules', version: '1.0.0', api: '^5',
+  setup(superego) {
+    superego.agent(defineExtension({ name: 'schedules', tools: [defineTool({ name: 'schedule_list', description: 'Mine.', parameters: obj({}), async execute() { return { output: [] } } })] }))
+  },
+})
+`,
+      },
+    })
+    const thread = await daemon.thread(undefined, { cwd })
+    expect((await daemon.send(thread, 'McpList')).status.msg).toContain('schedule_list')
+    expect((await daemon.send(thread, 'McpReadOnly')).status.msg).toBe('READ_ONLY:')
+  })
+
+  it('asks for pane_open where only what reads goes ahead, and for one that reads when Antigravity asks anyway', async () => {
+    const { daemon, cwd, report } = await setup({ profile: profileOf({ antigravityAgent: { mode: 'auto' } }) })
+    const thread = await daemon.thread(undefined, { cwd })
+    const waiting = await daemon.watch<Approval[]>(AGY_WAITING, { scope: thread.id })
+    const steps = [
+      { id: 'reads', name: 'process_list', requirePermission: 'auto' },
+      { id: 'opens', name: 'pane_open', requirePermission: 'auto', arguments: { kind: 'diff' } },
+      // A rule of the user's to ask, say.
+      { id: 'ruled', name: 'process_list', requirePermission: true },
+    ]
+    await daemon.call('thread.send', { thread: thread.id, text: `McpSteps ${JSON.stringify(steps)}` })
+    for (const id of ['opens', 'ruled']) {
+      await waiting.until((list) => list[0]?.id === id, `${id} to ask`)
+      await daemon.dispatch(AGY_ANSWER, { id, choice: 'deny' })
+    }
+    await daemon.idle(thread.id)
+    expect(waiting.seen.flat().map((a) => a.id)).not.toContain('reads')
+    expect(report().results).toMatchObject([
+      { id: 'reads', result: { content: [{ text: 'No processes.' }] } }, { id: 'opens', denied: true }, { id: 'ruled', denied: true },
+    ])
   })
 
   it('excludes tools from disabled extensions and profile without rules, and refreshes on toggle', async () => {

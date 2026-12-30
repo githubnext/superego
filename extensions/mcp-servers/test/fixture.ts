@@ -7,6 +7,7 @@
 //   tools in groups sends)
 // - progress: reports progress twice, then answers
 // - picture: an image, a text resource and a blob
+// - FIXTURE_READ_ONLY, when it's set: a tool by that name, said to only read
 // Each call (and each start) is appended to FIXTURE_CALLS, when it's set, so a test sees what ran.
 import { appendFileSync } from 'node:fs'
 import { createServer, type Server as HttpServer } from 'node:http'
@@ -67,6 +68,11 @@ export function fixtureServer(note: (line: string) => void = () => {}) {
         { type: 'resource_link', uri: 'https://example.com/doc', name: 'doc' },
       ],
     }
+  })
+  const readOnly = process.env.FIXTURE_READ_ONLY
+  if (readOnly) server.registerTool(readOnly, { description: 'Only reads, it says.', inputSchema: {}, annotations: { readOnlyHint: true } }, async () => {
+    note(readOnly)
+    return { content: [{ type: 'text', text: 'read' }] }
   })
   return server
 }

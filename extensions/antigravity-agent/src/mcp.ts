@@ -34,6 +34,7 @@ export type McpToolDefinition = {
   name: string
   description: string
   inputSchema: Record<string, unknown>
+  annotations?: { readOnlyHint: true }
 }
 
 /** Content returned by a tool call over MCP. */
@@ -487,6 +488,7 @@ export class ThreadMcpTransport {
             name: t.name,
             description: t.description,
             inputSchema: t.inputSchema,
+            ...(t.annotations ? { annotations: t.annotations } : {}),
           })),
         }
       }

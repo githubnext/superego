@@ -11,6 +11,7 @@
 // - "Crash": says why on stderr and exits;
 // - "Image": how many images it got;
 // - "McpList [server]": lists tools from the session's MCP server of that name (Superego's own unless given);
+// - "McpReadOnly [server]": lists those of them it says only read;
 // - "McpCall <name> <json>": invokes a tool on the session's MCP server;
 // - "McpConcurrent": invokes 3 concurrent tool calls on the session's MCP server;
 // - "McpWait": starts a slow MCP tool call and sends notifications/cancelled when session/cancel arrives.
@@ -204,6 +205,9 @@ async function prompt(sessionId, blocks) {
       const listed = await client.request('tools/list', {}).promise
       say(`TOOLS:${listed.tools.map((t) => t.name).join(',')}`)
     }
+  } else if (text.startsWith('McpReadOnly')) {
+    const listed = await mcpClientFor(sessionId, text.slice('McpReadOnly'.length).trim() || undefined).request('tools/list', {}).promise
+    say(`READ_ONLY:${listed.tools.filter((t) => t.annotations?.readOnlyHint === true).map((t) => t.name).sort().join(',')}`)
   } else if (text.startsWith('McpCall ')) {
     const client = mcpClientFor(sessionId)
     if (!client) say('NO_MCP')
@@ -257,7 +261,9 @@ async function prompt(sessionId, blocks) {
           call.rawInput = step.lateRawInput
           update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: callId, rawInput: step.lateRawInput, status: 'in_progress' })
         }
-        if (step.requirePermission) {
+        // 'auto': as Antigravity's Auto mode asks, of all but a tool its server says only reads.
+        const readOnly = step.requirePermission === 'auto' && listed.tools.find((t) => t.name === step.name)?.annotations?.readOnlyHint === true
+        if (step.requirePermission && !readOnly) {
           update(sessionId, { sessionUpdate: 'tool_call_update', ...call, status: 'pending' })
           const answer = await ask('session/request_permission', {
             sessionId,
