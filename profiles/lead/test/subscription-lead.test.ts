@@ -136,6 +136,8 @@ async function startHarness(repo: string, { parallel = 1 }: { parallel?: number 
         }),
       ],
     })
+    // Profiles load in the background after it opens: Lead's settings (lead.cap) are there only from here on.
+    await daemon.profilesLoaded
     const sock = join(dataDir, 'superego.sock')
     server = await listen(daemon, sock)
     const conn = await connectSocket(sock)
@@ -237,8 +239,16 @@ describe('subscription-backed Lead coordination e2e', () => {
     )
     expect(finalBoard.asks[0]!.answer?.by).toBe('user')
 
-    // Wait for Lead to settle idle.
-    await until(() => h.threadOf(lead.id), (t) => t?.status.state !== 'working', 'lead idle')
+    // The answer waits for the landing turn to end, then has a turn of its own: idle between the two isn't settled.
+    await until(
+      async () => {
+        const turns = h.readSessions<{ turns: { prompt: string }[] }>(h.claudeDir).flatMap((s) => s.turns)
+        const relayed = turns.some((t) => t.prompt.includes('Include exclamation mark?') && t.prompt.includes('Yes'))
+        return relayed && (await h.threadOf(lead.id))?.status.state !== 'working'
+      },
+      (ok) => ok,
+      'answer relayed to the lead, and the lead idle',
+    )
 
     // Verify independent sessions, MCP tool inventory and instructions.
     const sessions = h.readSessions<{
