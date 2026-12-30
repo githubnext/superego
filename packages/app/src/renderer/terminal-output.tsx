@@ -16,6 +16,7 @@ export const TerminalLine = memo(function TerminalLine({ runs }: { runs: Run[] }
   return <div>{runs.length ? runs.map((run, i) => <span key={i} style={css(run.style)}>{run.text}</span>) : '\u200b'}</div>
 })
 
+/** (API ^5.107) What `<TerminalOutput>` takes. */
 export type TerminalOutputProps = {
   /** The output as printed, escape codes and all. Given again with more at its end, only what's new is parsed. */
   text: string
