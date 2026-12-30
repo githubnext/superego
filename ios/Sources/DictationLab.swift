@@ -17,11 +17,21 @@ struct DictationLab: View {
             Form {
                 recording
                 if !results.isEmpty {
-                    Section("Results") {
+                    Section {
                         ForEach(DictationModel.all) { model in
                             if let result = results[model.id] {
                                 Transcript(name: model.name, result: result)
                             }
+                        }
+                    } header: {
+                        HStack {
+                            Text("Results")
+                            Spacer()
+                            Button("Copy results", systemImage: "doc.on.doc") {
+                                copy(formattedResults)
+                            }
+                            .textCase(nil)
+                            .font(.subheadline)
                         }
                     }
                 }
@@ -184,6 +194,25 @@ struct DictationLab: View {
             }
         }
     }
+    private var formattedResults: String {
+        var blocks: [String] = ["Recording: \(seconds(recorder.duration))"]
+        for model in DictationModel.all {
+            guard let result = results[model.id] else { continue }
+            switch result {
+            case .success(let output):
+                let timing = "Load \(seconds(output.loadSeconds)) · Inference \(seconds(output.inferenceSeconds))"
+                let body = output.text.isEmpty ? "No speech detected" : output.text
+                blocks.append("### \(model.name)\n\(timing)\n\(body)")
+            case .failure(let error):
+                blocks.append("### \(model.name)\nError: \(error.localizedDescription)")
+            }
+        }
+        return blocks.joined(separator: "\n\n")
+    }
+}
+
+private func copy(_ text: String) {
+    UIPasteboard.general.setItems([["public.utf8-plain-text": text]], options: [.localOnly: true])
 }
 
 private func seconds(_ value: Double) -> String {
@@ -206,7 +235,7 @@ private struct Transcript: View {
                 } else {
                     Text(output.text).textSelection(.enabled)
                     Button("Copy", systemImage: "doc.on.doc") {
-                        UIPasteboard.general.setItems([["public.utf8-plain-text": output.text]], options: [.localOnly: true])
+                        copy(output.text)
                     }.buttonStyle(.borderless)
                 }
             case .failure(let error): Text(error.localizedDescription).foregroundStyle(.red)
