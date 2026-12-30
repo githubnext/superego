@@ -747,6 +747,16 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
   })
 
   /**
+   * The model the Superego agent was given (its thread's own, or its setting's) when it's gone from here (`resolved`:
+   * what its thread would run on instead): it runs on no provider nobody picked. Undefined for any other thread.
+   */
+  function goneModel(meta: ThreadMeta, resolved: { provider: string; modelId: string } | undefined) {
+    if (meta.owner !== 'superego-agent') return undefined
+    const own = meta.model ?? agent.superego()
+    return own && own !== (resolved && `${resolved.provider}/${resolved.modelId}`) ? own : undefined
+  }
+
+  /**
    * Its agent set up as it is now, to run (`doing`: what's refused for an archived one): its profile found (where it
    * moved) and loaded, its model, or its kind's runner. Refused when it's put away, its extension's off, or it has no
    * model.
@@ -763,12 +773,16 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     if (m.meta.owner && (!extensions.offered(m.meta.owner) || without.has(m.meta.owner))) throw new RpcError('invalid', `This thread is the ${m.meta.owner} extension's, which is off here`)
     // A thread of another kind of agent has its turns run by that kind's runner, not a model: one only while it's here.
     const runner = runnerOf(m.meta, without)
+    const gone = goneModel(m.meta, model)
+    if (gone) {
+      throw new RpcError('model_unavailable', `${m.meta.model ? "This conversation's" : `${options.app.name}'s`} model, ${gone}, isn't available here`, {
+        hint: `Pick another on its page${m.meta.model ? '' : ', or in Settings → Models & Providers → Superego agent'}.`,
+      })
+    }
     // Home's built-in agent must not silently bill an unrelated native provider when the machine default is an external
-    // agent and Home has no native model of its own (its thread's, or the Superego agent setting's) that it runs on now:
-    // one gone since falls back to a provider nobody picked. Checked synchronously via `agent.kindModel()` so healthy native
-    // sends never probe external CLIs.
-    const own = m.meta.model ?? agent.superego()
-    if (!runner && m.meta.owner === 'superego-agent' && (!own || own !== (model && `${model.provider}/${model.modelId}`))) {
+    // agent and Home was given no native model of its own. Checked synchronously via `agent.kindModel()` so healthy
+    // native sends never probe external CLIs.
+    if (!runner && m.meta.owner === 'superego-agent' && !m.meta.model && !agent.superego()) {
       const kindModel = agent.kindModel()
       if (kindModel) {
         const title = extensions.kindTitle(kindModel.slice(0, kindModel.indexOf('/')))
@@ -860,7 +874,9 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     // Never silently fall back to an unrelated pi-ai provider when the thread runs on an external agent kind, or when
     // the machine's default is an external agent kind and no thread is named.
     const meta = thread ? (await get(thread)).meta : undefined
-    const base = meta ? await extensions.modelOf(thread!, meta) : agent.kindModel() ? undefined : agent.resolve().model
+    const own = meta ? await extensions.modelOf(thread!, meta) : undefined
+    const gone = meta && goneModel(meta, own)
+    const base = meta ? gone ? undefined : own : agent.kindModel() ? undefined : agent.resolve().model
     const quick = tier === 'quick' ? agent.quick() : undefined
     const picked = pickModel({ tier, ...(quick ? { quick } : {}), ...(base ? { base } : {}), offered: agent.offered, fallback })
     if (picked) {
@@ -871,6 +887,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     if (tier === 'quick' && meta?.agent) {
       throw new RpcError('no_model', quick ? `The Quick model ${quick.provider}/${quick.modelId} isn't available here` : `${extensions.kindTitle(meta.agent)} threads need a Quick model for this`, { hint })
     }
+    if (gone) throw new RpcError('no_model', `The Superego agent's model, ${gone}, isn't available here`, { hint })
     if (base) throw new RpcError('no_model', 'No Quick or light model is available', { hint })
     throw new RpcError('no_model', 'No model is available', { hint: 'Sign in to a provider in Settings.' })
   }

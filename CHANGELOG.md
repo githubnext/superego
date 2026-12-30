@@ -14,7 +14,7 @@
 - The pane menu's More views opens what isn't placed anywhere, such as Thread details and Skills. Views your layout hides stay hidden.
 - Thread details shows the thread's profile, and whether it's yours, the project's or Superego's, in a project's conversation too.
 - Settings → Agents & Profiles → Claude Agent lists what you always allow Claude Code to do, by folder. Revoke a rule there and it asks again from the next turn. A turn already running keeps the permission until it ends, for messages you send meanwhile too.
-- The Superego agent can have a model of its own, so it keeps working when a machine's Model is Claude Agent's or Antigravity's: pick one on its page, or in Settings → Models & Providers. Its page says when that model is no longer available, and works again once you pick another.
+- The Superego agent can have a model of its own, so it keeps working when a machine's Model is Claude Agent's or Antigravity's: pick one on its page, or in Settings → Models & Providers. When that model is no longer available, its page says so and it answers nothing until you pick another, rather than running on a different provider.
 - Agents can start a thread without a profile (`noProfile` on `thread_start`), whatever the project's default is.
 - Agents can list the threads of every project (`scope: "all"` on `thread_list`), to read or message one elsewhere. Unless asked, they still list only those around them.
 - The Superego agent knows which extension to load to run a command or read a web page.

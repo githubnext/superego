@@ -111,9 +111,9 @@ class HomeAvailabilityTracker {
 function useHomeAvailability(tracker: HomeAvailabilityTracker, machine: MachineEntry, thread: ThreadInfo | undefined) {
   const enabled = isAgent(thread) && machine.state === 'connected'
   const chosenModel = thread?.chosen?.model
-  // Checked again as the machine's Model or the Superego agent's own changes, here or anywhere.
+  // Checked again as the machine's Model or the Superego agent's own changes, here or anywhere; first once they're heard.
   const models = useValue<string>(enabled ? machine : undefined, MODELS)
-  const key = enabled && thread ? `${machine.id}\0${thread.id}\0${chosenModel ?? ''}\0${models ?? ''}` : undefined
+  const key = enabled && thread && models !== undefined ? `${machine.id}\0${thread.id}\0${chosenModel ?? ''}\0${models ?? ''}` : undefined
   const check = useSyncExternalStore(tracker.subscribe, () => tracker.snapshot(key))
   useEffect(() => {
     if (!key) return
@@ -251,6 +251,24 @@ function AgentHome({ machine, thread, empty, asked, tracker }: SlotProps['thread
   return <HomeBriefing machines={machines} compact={empty !== true} ask={canAsk ? ask : undefined} />
 }
 
+/** Picks the model to ask Superego on, from Home. */
+function AskOn({ catalog, onAskOn }: { catalog: ModelCatalog; onAskOn(model: string): void }) {
+  const name = agentName(useApp())
+  return <ModelPicker chip side="top" label={`Model for Ask ${name}`} placeholder={`Ask ${name} on…`} catalog={catalog} value={null} onChange={(model) => { if (model) onAskOn(model) }} />
+}
+
+/** Where Home isn't native: the model it was given, if any, which is gone then. The conversation's own comes before the setting's. */
+function GoneModel({ thread, catalog }: { thread: ThreadInfo; catalog: ModelCatalog }) {
+  const name = agentName(useApp())
+  const own = thread.chosen?.model
+  if (!own && !catalog.superegoAgent) return null
+  return (
+    <div className="superego-agent-vendor__status superego-selectable" role="status">
+      {own ? `This conversation's model, ${own},` : `${name}'s model, ${catalog.superegoAgent},`} isn't available here.
+    </div>
+  )
+}
+
 /**
  * Over Home's composer when Home cannot run natively (subscription-only or vendor-agent default without an explicit
  * native model on Home): starts an ordinary visible thread on the user's selected installed agent and chosen folder,
@@ -276,10 +294,7 @@ function VendorStart({
   const machineProjects = useAllProjects()[machine.id] ?? []
   const remembered = vendorAgent.use()
   const [starting, setStarting] = useState(false)
-  const name = agentName(useApp())
   const canAskOn = availability.reason === 'vendor-default' && has(machine, 'superego-agent-model')
-  // Set, yet Home isn't native: gone from this machine. The conversation's own comes before the setting's.
-  const gone = thread.chosen?.model ? `This conversation's model, ${thread.chosen.model},` : catalog.superegoAgent && `${name}'s model, ${catalog.superegoAgent},`
 
   // Pick the remembered agent if still installed, else the machine's default vendor agent, else the first signed-in one.
   const selectedAgent: AgentKindMenu = useMemo(() => {
@@ -345,10 +360,10 @@ function VendorStart({
         )}
         <FolderField value={folder} onChange={(next) => { touched.current = true; setFolder(next) }} folders={folders} />
         {canAskOn && (
-          <ModelPicker chip side="top" label={`Model for Ask ${name}`} placeholder={`Ask ${name} on…`} catalog={catalog} value={null} onChange={(model) => { if (model) onAskOn(model) }} />
+          <AskOn catalog={catalog} onAskOn={onAskOn} />
         )}
       </div>
-      {canAskOn && gone && <div className="superego-agent-vendor__status superego-selectable" role="status">{gone} isn't available here.</div>}
+      {canAskOn && <GoneModel thread={thread} catalog={catalog} />}
       {failed && <span className="superego-agent-modes__failed superego-selectable" role="alert">{failed}</span>}
       {unavailable && (
         <div className="superego-agent-vendor__status" role="status">
@@ -399,6 +414,7 @@ function Modes({ machine, thread, asked, mode, vendorAgent, tracker }: SlotProps
   const name = agentName(useApp())
   // Kept here: Home checks again (and `VendorStart` goes) while a model is being set.
   const [failed, setFailed] = useState<{ machine: string; text: string }>()
+  const catalog = check.status === 'ready' ? check.catalog : undefined
   const native = check.status === 'ready' && check.availability.kind === 'native'
   useEffect(() => { if (native) setFailed(undefined) }, [native])
   if (!agent) return null
@@ -409,7 +425,8 @@ function Modes({ machine, thread, asked, mode, vendorAgent, tracker }: SlotProps
       await dispatch('settings.set', { key: 'agent.superego', value: model }, at)
       // One of the conversation's own would go on coming before it.
       if (thread.chosen?.model) await dispatch('thread.setModel', { thread: thread.id, model: null }, at)
-      retry()
+      // A change is heard (`MODELS`, the thread) and checked then; one saved already, and back since, isn't.
+      else if (catalog?.superegoAgent === model) retry()
     } catch (error) {
       console.error(`Setting ${name}'s model failed`, error)
       setFailed({ machine: machine.id, text: `Couldn't set ${name}'s model: ${error instanceof Error ? error.message : String(error)}` })
@@ -417,18 +434,21 @@ function Modes({ machine, thread, asked, mode, vendorAgent, tracker }: SlotProps
   }
   if (check.status === 'loading') return <UnavailableHome onRetry={retry} />
   if (check.status === 'error') return <UnavailableHome error={check.error} onRetry={retry} />
+  const couldNot = failed?.machine === machine.id ? failed.text : undefined
   if (check.availability.kind === 'vendor-only') {
     return (
       <VendorStart machine={machine} thread={thread} availability={check.availability} catalog={check.catalog} vendorAgent={vendorAgent}
-        failed={failed?.machine === machine.id ? failed.text : undefined} onAskOn={(model) => void askOn(model)} onRefetch={retry} />
+        failed={couldNot} onAskOn={(model) => void askOn(model)} onRefetch={retry} />
     )
   }
-  return <NativeModes machine={machine} thread={thread} asked={asked} mode={mode} />
+  const gone = check.availability.kind === 'model-gone' ? { catalog: check.catalog, failed: couldNot, onAskOn: (model: string) => void askOn(model) } : undefined
+  return <NativeModes machine={machine} thread={thread} asked={asked} mode={mode} gone={gone} />
 }
 
+/** `gone`: the agent's model is gone, so there's no asking it until another's picked; threads of their own still start. */
 function NativeModes({
-  machine, thread, asked, mode,
-}: SlotProps['composer.above'] & { asked: Store<AskDraft>; mode: Store<Mode> }) {
+  machine, thread, asked, mode, gone,
+}: SlotProps['composer.above'] & { asked: Store<AskDraft>; mode: Store<Mode>; gone: { catalog: ModelCatalog; failed: string | undefined; onAskOn(model: string): void } | undefined }) {
   const app = useApp()
   const machines = useMachines()
   const composer = useComposer()
@@ -452,7 +472,7 @@ function NativeModes({
     placeholder: starting.ready ? 'What should a new thread work on?' : 'No machine is connected to start a thread on',
     label: 'Start thread',
     submit: start,
-  } : undefined)
+  } : gone ? { placeholder: `Pick a model to ask ${name} on`, label: 'Send', disabled: true, submit: async () => {} } : undefined)
   // A row's ask, in the composer to send (Ask Superego).
   useEffect(() => {
     if (waiting?.machine !== machine.id || waiting.thread !== thread?.id) return
@@ -482,8 +502,10 @@ function NativeModes({
       <SegmentedControl<Mode> label="What the composer does" value={chosen} onChange={(next) => mode.set(next)}
         options={[{ value: 'ask', label: `Ask ${name}` }, { value: 'new', label: 'New thread' }]} />
       <span className="superego-agent-modes__hint">{chosen === 'ask' ? `${keyLabel('mod+enter')} starts a new thread instead` : starting.where ? `in ${starting.where}` : ''}</span>
-      <BriefingButton machine={machine} onFailed={setFailed} />
-      {failed && <span className="superego-agent-modes__failed superego-selectable" role="alert">{failed}</span>}
+      {gone
+        ? <><AskOn catalog={gone.catalog} onAskOn={gone.onAskOn} /><GoneModel thread={thread} catalog={gone.catalog} /></>
+        : <BriefingButton machine={machine} onFailed={setFailed} />}
+      {(gone?.failed ?? failed) && <span className="superego-agent-modes__failed superego-selectable" role="alert">{gone?.failed ?? failed}</span>}
     </div>
   )
 }

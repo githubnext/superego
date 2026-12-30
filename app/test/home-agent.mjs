@@ -1,6 +1,6 @@
 // Screenshots of the Superego agent where this machine's Model is another kind of agent's (run by
-// `test/look.sh <dir> home-agent`; Antigravity, on its fake ACP server): Home with the agent's saved model gone, and
-// once it's replaced there; Home, which starts Antigravity threads and offers a model to ask Superego on; that menu;
+// `test/look.sh <dir> home-agent`; Antigravity, on its fake ACP server): Home with the agent's saved model gone (Model a
+// native one, then Antigravity's), and once it's replaced there; Home, which starts Antigravity threads and offers a model to ask Superego on; that menu;
 // Ask Superego once one's picked; and Settings → Models & Providers.
 // Light and dark, into $SUPEREGO_SHOWCASE_OUT.
 import { openApp } from './harness.mjs'
@@ -9,9 +9,12 @@ await openApp({ name: 'home-agent', timeout: 180_000, size: [1200, 760] }, async
   const { until, call, run } = t
   // Offered once its menu has been read.
   await until(`window.superego.call('local', 'agent.models', {}).then((c) => Boolean(c.agents?.some((a) => a.kind === 'antigravity-agent' && !a.unavailable)))`, "Antigravity's models", 60_000)
-  await call('settings.set', { key: 'agent.model', value: 'antigravity-agent/gemini-4-neon' })
   await until(`Boolean(document.querySelector('.psb-superego'))`, "the sidebar's Superego row")
   await run(`document.querySelector('.psb-superego').click()`)
+  await until(`Boolean(document.querySelector('.superego-agent-modes'))`, "Home on the machine's own Model")
+  await t.settled()
+  await t.both('home-agent-gone-native')
+  await call('settings.set', { key: 'agent.model', value: 'antigravity-agent/gemini-4-neon' })
   await until(`Boolean(document.querySelector('.superego-agent-vendor'))`, 'Home on Antigravity')
   await t.settled()
   await t.both('home-agent-gone')

@@ -491,6 +491,38 @@ it('runs on a model of its own where Model is another agent\'s, kept across rest
   expect(await after.transcript(home.id)).not.toContain('SURPRISE BILL')
 }, 30_000)
 
+it("never runs on the machine's own native Model instead of a model it was given that's gone, nor asks it on the side", async () => {
+  const aside = defineDaemonExtension({
+    name: 'aside',
+    setup(superego) {
+      superego.action(defineAction({
+        id: 'aside.model', title: 'Model', runs: 'machine', expose: ['cli'], params: obj({ thread: str() }),
+        run: ({ thread }) => superego.completeModel({ thread, tier: 'thread' }),
+      }))
+    },
+  })
+  const d = await open([say('Hello.')], [aside])
+  const home = await d.call<ThreadInfo>('superego-agent.ask', {})
+  await d.send(home.id, 'hello')
+  expect(await d.call('aside.model', { thread: home.id })).toBe('replay/replay')
+  const path = join(d.dataDir, 'settings.json')
+  const after = daemon = await d.restart({
+    model: [say('SURPRISE BILL')],
+    whileStopped: async () => writeFile(path, JSON.stringify({ ...JSON.parse(await readFile(path, 'utf8').catch(() => '{}')), 'agent.superego': 'gone/model' })),
+  })
+  const gone = { kind: 'model_unavailable', message: `${NAME}'s model, gone/model, isn't available here` }
+  const before = (await entries(after, home.id)).length
+  await expect(after.call('superego-agent.ask', { prompt: 'private' })).rejects.toMatchObject(gone)
+  await expect(after.call('thread.send', { thread: home.id, text: 'private' })).rejects.toMatchObject(gone)
+  await expect(after.call('thread.retry', { thread: home.id })).rejects.toMatchObject(gone)
+  await expect(after.call('aside.model', { thread: home.id })).rejects.toMatchObject({ kind: 'no_model' })
+  expect(await entries(after, home.id)).toHaveLength(before)
+  // Told to use the machine's Model again, it does.
+  await after.call('settings.set', { key: 'agent.superego', value: null })
+  await after.send(home.id, 'hello?')
+  expect(await after.transcript(home.id)).toContain('SURPRISE BILL')
+}, 30_000)
+
 it('opens Home without a native model when only external agents exist, and refuses sending with model_unavailable (not no_model)', async () => {
   const dataDir = await mkdtemp(join(tmpdir(), 'superego-agent-subonly-'))
   onTestFinished(() => rm(dataDir, { recursive: true, force: true }))

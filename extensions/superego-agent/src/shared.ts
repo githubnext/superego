@@ -29,6 +29,8 @@ export const outsideBlocks = (blocks: readonly { type: string; text?: string }[]
 export type HomeAvailability =
   | { kind: 'native' }
   | { kind: 'vendor-only'; reason: 'no-native-model' | 'vendor-default'; agents: AgentKindMenu[]; defaultAgent?: AgentKindMenu; defaultModel?: string }
+  /** The model it was given (its thread's own, or the setting's) is gone from here, where the machine's Model is native. */
+  | { kind: 'model-gone' }
   | { kind: 'none' }
 
 const agentForModel = (agents: readonly AgentKindMenu[], model: string | undefined): AgentKindMenu | undefined =>
@@ -36,8 +38,8 @@ const agentForModel = (agents: readonly AgentKindMenu[], model: string | undefin
 
 /**
  * Determine whether Home can run its own privileged native agent without surprise billing.
- * Native Home runs when native models exist and either the machine default is not an external agent or the user chose a
- * native model for it: its thread's own, or the Superego agent setting's.
+ * Native Home runs when native models exist and it was given one of them (its thread's own, or the Superego agent
+ * setting's), or given none and the machine default is not an external agent. Given one that's gone, it runs on no other.
  */
 export function homeAvailability(catalog: ModelCatalog, threadChosenModel?: string): HomeAvailability {
   const agents = catalog.agents ?? []
@@ -45,7 +47,8 @@ export function homeAvailability(catalog: ModelCatalog, threadChosenModel?: stri
   const hasNative = catalog.models.length > 0
   const own = threadChosenModel ?? catalog.superegoAgent
   const ownIsNative = catalog.models.some((m) => m.value === own)
-  if (hasNative && (!defaultAgent || ownIsNative)) return { kind: 'native' }
+  if (hasNative && (own ? ownIsNative : !defaultAgent)) return { kind: 'native' }
+  if (hasNative && !defaultAgent) return { kind: 'model-gone' }
   if (agents.length > 0) {
     return {
       kind: 'vendor-only',
