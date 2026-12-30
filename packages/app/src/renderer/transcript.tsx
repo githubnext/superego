@@ -8,7 +8,7 @@ import type { ThreadDetail } from '../shared/app-settings.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
 import { keyLabel } from '../shared/shortcuts.ts'
 import type { ToolGroup, ToolRowCall, WorkBlock as Block, WorkPart, WorkStatus } from './extension-api.ts'
-import { useRegistry, styleScope } from './registry.tsx'
+import { useRegistry, useRegistryVersion, styleScope } from './registry.tsx'
 import { useShortcut } from './keys.ts'
 import { divideWork, entryOwner, entryView, extensionTitle, noticeView, sentWithIn, toolGroup, toolOwner, toolRow, toolView, unfoldedTool } from './lookups.ts'
 import { useRejections, useSelection, useShell } from './state.tsx'
@@ -37,6 +37,15 @@ const Detailed = createContext(false)
 const Here = createContext<{ machine: MachineEntry; thread: ThreadInfo }>(undefined as never)
 
 /**
+ * `Here`'s value: a new one as extensions come or go too (a profile's UI may load after the transcript is drawn), so
+ * the memoized items, which look up what draws them by it, are drawn again then.
+ */
+function useHere(machine: MachineEntry, thread: ThreadInfo) {
+  const version = useRegistryVersion(useRegistry())
+  return useMemo(() => ({ machine, thread }), [machine, thread, version])
+}
+
+/**
  * Fields of `ThreadInfo` that transcript items actually inspect (profile/without for extension lookups, owner for
  * relayed messages, agent/hidden/archived for fork/reuse actions). Reactive churn like `cost`, `activeAt`, `unread`,
  * or `status` ticks shouldn't invalidate `Here` for every historical item in the transcript.
@@ -52,7 +61,7 @@ export const Transcript = memo(function Transcript({ machine, thread, view, live
   const stableThread = useMemo(() => thread, [threadKey])
   const machineKey = `${machine.id}\0${machine.state}\0${machine.features?.join(',') ?? ''}`
   const stableMachine = useMemo(() => machine, [machineKey])
-  const here = useMemo(() => ({ machine: stableMachine, thread: stableThread }), [stableMachine, stableThread])
+  const here = useHere(stableMachine, stableThread)
   const registry = useRegistry()
   // Tool results render inside the call that asked for them.
   const results = useMemo(() => toolResults(view.entries), [view.entries])
@@ -69,7 +78,7 @@ export const Transcript = memo(function Transcript({ machine, thread, view, live
   const drawnCommitted = useRef(new Map<string, Item>())
   const hasPartial = Boolean(partial)
   const partialBlocks = useMemo(() => partial ? blocks(partial) : [], [partial])
-  const where = useMemo(() => ({ machine: stableMachine.id, thread: stableThread }), [stableMachine.id, stableThread])
+  const where = useMemo(() => ({ machine: here.machine.id, thread: here.thread }), [here])
   const shown = useMemo(() => (tool: string) => unfoldedTool(registry, tool, where), [registry, where])
   const quiet = detail === 'quiet'
   // Browser activity and schedule receipts draw inline in Standard, but unlike forms or images are routine.
@@ -684,7 +693,7 @@ const NO_SLOTS: Slots = new Map()
  * `machine`: for an extension's row of a call whose own steps ran elsewhere (a subagent's, under its call).
  */
 export function ToolSteps({ machine, thread, steps: blocks, results }: { machine: MachineEntry; thread: ThreadInfo; steps: Block[]; results: Record<string, { text: string; isError: boolean }> }) {
-  const here = useMemo(() => ({ machine, thread }), [machine, thread])
+  const here = useHere(machine, thread)
   const map = useMemo(() => new Map(Object.entries(results)), [results])
   return <Here.Provider value={here}><div className="run__steps">{steps(blocks, map, NO_SLOTS)}</div></Here.Provider>
 }

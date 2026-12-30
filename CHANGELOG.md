@@ -20,6 +20,7 @@
 - The Superego agent knows which extension to load to run a command or read a web page.
 - The Superego agent is now stopped from running a command for an outside agent, another thread or an extension, even with Processes loaded. Before, it was only told not to.
 - Processes' output uses the chosen theme's terminal colours.
+- Fixed a Lead thread's steps showing tool names (“Used lane_start 3×”) instead of what they did (“Started 3 lanes”) after the window reloads. The same goes for any profile whose UI loads after its thread is shown.
 - Fixed progress bars in Processes' output losing their colours, or keeping ones already reset, as they update.
 - Extensions can draw a command's output in its colours with `TerminalOutput`, and a data view can take the icons `play` and `stop` (API 5.107).
 - Extensions can run a command as your terminal would, with your PATH and aliases, and stop all of it: `loginShell`, given to `spawnGroup` (API 5.108).
