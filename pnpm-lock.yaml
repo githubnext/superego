@@ -1083,6 +1083,9 @@ importers:
         specifier: workspace:*
         version: link:../../packages/ui
     devDependencies:
+      '@superegotools/processes':
+        specifier: workspace:*
+        version: link:../processes
       '@superegotools/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk

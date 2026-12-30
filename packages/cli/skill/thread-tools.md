@@ -8,10 +8,10 @@ reports back when done (`thread-reports`) and can work in a git worktree of its 
 
 | Tool | Parameters | Does |
 |---|---|---|
-| `thread_start` | `prompt` (its first message), `title`, `cwd`, `profile`, `worktree`, `machine` | starts a child, nested under this thread in the sidebar. Answers its link and id |
+| `thread_start` | `prompt` (its first message), `title`, `cwd`, `profile`, `noProfile`, `model`, `thinking`, `worktree`, `machine` | starts a child, nested under this thread in the sidebar. Answers its link and id |
 | `thread_read` | `thread`, `wait`, `machine` | its status, folder, who started it, its children, and its last answer (clipped at 6,000 characters). `wait: true` waits until it isn't working (its run ended, or it needs the user); Stop ends the wait. A thread can't wait on itself |
 | `thread_send` | `thread`, `text`, `machine` | a message signed `From [this thread](thread:<id>):`, delivered when that thread is next free |
-| `thread_list` | `machine` | this thread's parent, its children and the other threads in its project, with status and folder. On another machine, its newest 30 |
+| `thread_list` | `scope`, `machine` | this thread's parent, its children and the other threads in its project, with status and folder; on another machine, its newest 30. `scope: "all"`: every project's threads there |
 | `thread_archive` | `thread` (default: this one) | puts a thread away and says what that did ([below](#archiving)). Archiving this thread waits until this turn ends |
 | `thread_machines` | none | the other machines this one reaches, for `machine` |
 
@@ -27,9 +27,9 @@ From an extension: `superego.threads` (`start({ prompt, cwd, profile, parent, op
 |---|---|
 | Context | its prompt only: nothing of its parent's conversation |
 | Folder | `cwd`, else its parent's (a parent's worktree included) |
-| Profile | `profile`, else the folder's `default` (the project's, else yours, else none). Never its parent's. A project's profile must be allowed first |
+| Profile | `profile`, else the folder's `default` (the project's, else yours, else none). Never its parent's. `noProfile: true`: none, whatever the default. A project's profile must be allowed first |
 | Worktree | `worktree: true`: branch `superego/<slug>` from the folder's HEAD, in `~/.superego/worktrees/<project id or repo>/<slug>`. Left out, its profile's `options` decide; `worktree: false` overrides them. Outside git, the folder |
-| Model | its profile's, else the machine's default |
+| Model | `model`, else its profile's, else the machine's default |
 
 With `machine`, it starts on that machine (in `cwd` there, or its default folder) as nobody's child: not nested, no
 reports. Read it with `thread_read` and the same `machine`.

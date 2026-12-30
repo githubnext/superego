@@ -21,6 +21,7 @@
     "react": "^19"
   },
   "devDependencies": {
+    "@superegotools/processes": "workspace:*",
     "@superegotools/sdk": "workspace:*",
     "@superegotools/thread-reports": "workspace:*",
     "@types/react": "^19",

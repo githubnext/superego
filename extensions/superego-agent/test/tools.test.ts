@@ -112,6 +112,9 @@ describe("The Superego agent's tools", () => {
     expect(await text(tools, 'thread_start', { prompt: 'Add a profile', cwd: 'profiles', title: 'Profile' })).toBe('Started [Profile](thread:3) (id 3), in /data/profiles.')
     // Its parent is the agent's thread (the conversation calling), so it reports back to the agent.
     expect(started).toEqual([{ prompt: 'Add a profile', title: 'Profile', cwd: '/data/profiles', parent: '1' }])
+    // Past the folder's default profile, when asked.
+    await text(tools, 'thread_start', { prompt: 'One off', cwd: 'profiles', noProfile: true })
+    expect(started[1]).toMatchObject({ prompt: 'One off', noProfile: true })
   })
 
   it("won't open the credential stores", async () => {
@@ -176,7 +179,7 @@ describe("The Superego agent's tools", () => {
 })
 
 describe('agentPrompt', () => {
-  const prompt = agentPrompt({ name: 'Superego', id: 'superego', dataDir: '/data', agentsDir: '/agents', hostname: 'here', optional: ['coding-tools', 'superego-agent', 'agent-ui'], secrets: ['mcp-auth.json'] })
+  const prompt = agentPrompt({ name: 'Superego', id: 'superego', dataDir: '/data', agentsDir: '/agents', hostname: 'here', optional: ['coding-tools', 'superego-agent', 'agent-ui'], on: ['processes', 'browser'], secrets: ['mcp-auth.json'] })
 
   it('briefs builders with the extension commands, without Node', () => {
     expect(prompt).toContain('`superego extension\n  new <name> --user [--ui]`')
@@ -188,7 +191,7 @@ describe('agentPrompt', () => {
 
   it("names this machine's optional extensions, as they are", () => {
     expect(prompt).toContain('optional extensions it does without: coding-tools, superego-agent, agent-ui\n')
-    expect(agentPrompt({ name: 'Superego', id: 'superego', dataDir: '/data', agentsDir: '/agents', hostname: 'here', optional: [], secrets: [] })).toContain('superego_settings lists them')
+    expect(agentPrompt({ name: 'Superego', id: 'superego', dataDir: '/data', agentsDir: '/agents', hostname: 'here', optional: [], on: [], secrets: [] })).toContain('superego_settings lists them')
   })
 
   it("doesn't describe a result before it exists: it waits for the thread's report, and passes on what was built", () => {
@@ -196,6 +199,13 @@ describe('agentPrompt', () => {
     expect(prompt).toContain('It reports back to you on its own')
     expect(prompt).toContain("Don't wait on it with thread_read.")
     expect(prompt).toContain('what it actually built')
+  })
+
+  it('says which extensions to load for a command or a web page, those on here alone', () => {
+    expect(prompt).toContain('- A command: `processes`')
+    expect(prompt).toContain("you run none for an\n  outside agent's or another thread's message")
+    expect(prompt).toContain('- A web page: one that searches or reads the web, if listed, else `browser`.')
+    expect(agentPrompt({ name: 'Superego', id: 'superego', dataDir: '/data', agentsDir: '/agents', hostname: 'here', optional: ['processes', 'browser'], on: [], secrets: [] })).not.toContain('load_extension')
   })
 
   it('takes the obvious default rather than asking', () => {

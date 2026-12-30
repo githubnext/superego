@@ -1,7 +1,7 @@
 // The Superego agent against a real daemon: one hidden thread per machine, its agent chosen for it alone, kept across restarts, and
 // cleared rather than archived; the work it hands to threads of their own, the settings it changes itself, and what it
 // does for an outside agent.
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, onTestFinished } from 'vitest'
@@ -10,6 +10,7 @@ import { callTool, say, testDaemon, type TestDaemon, type Turn } from '@superego
 import { defineAction, defineDaemonExtension, openDaemon, type DaemonExtension } from '@superegotools/daemon'
 import { defineApp, obj, RpcPeer } from '@superegotools/protocol'
 import type { ModelCatalog, SettingsSnapshot, ThreadInfo } from '@superegotools/protocol'
+import processes from '@superegotools/processes/daemon'
 import threadTools from '@superegotools/thread-tools/daemon'
 import { threadReports } from '@superegotools/thread-reports/daemon'
 import { superegoAgent } from '../src/daemon.ts'
@@ -120,6 +121,27 @@ it('clears its thread: the same thread, starting empty again', async () => {
   const after = await d.transcript(thread.id)
   expect(after).toContain('again')
   expect(after).not.toContain('what is a profile?')
+})
+
+it('is told which extension runs a command before it has loaded it, and runs one once it has', async () => {
+  const d = daemon = await testDaemon({
+    onRequest: true, extensions: [superegoAgent(), processes],
+    model: [callTool('load_extension', { name: 'processes' }), callTool('process_start', { command: 'echo from-a-$((40 + 2))', kind: 'task', wait: 20 }), say('Looked.')],
+  })
+  const thread = await d.call<ThreadInfo>('superego-agent.ask', {})
+  await d.send(thread.id, 'what does echo say?')
+  const system = (await entries(d, thread.id)).filter((e) => e.kind === 'pi.system').map((e) => e.model![0] as { sections?: Record<string, string>; toolsAdded?: { name: string }[] })
+  const names = (tools: { name: string }[] | undefined) => (tools ?? []).map((t) => t.name)
+  // Before: named by its prompt and the list, none of its tools. No browser here, so none is told of.
+  expect(system[0]!.sections!.instructions).toContain('- A command: `processes`')
+  expect(system[0]!.sections!.instructions).not.toContain('- A web page')
+  expect(system[0]!.sections!.extensions_to_load).toContain('- processes:')
+  expect(names(system[0]!.toolsAdded)).not.toContain('process_start')
+  // After: its tools, and still none of the coding tools.
+  expect((await results(d, thread.id)).at(-1)).toMatchObject({ isError: false, content: [{ text: expect.stringContaining('from-a-42') }] })
+  const later = system.slice(1).flatMap((s) => names(s.toolsAdded))
+  expect(later).toContain('process_start')
+  expect(later).not.toContain('bash')
 })
 
 it('takes no messages while switched off: its thread is never run as an ordinary one', async () => {
@@ -293,7 +315,6 @@ function fakeVendorAgent(
           name: profileName,
           async make() {
             await mkdir(join(superego.dataDir, 'profiles', profileName), { recursive: true })
-            const { writeFile } = await import('node:fs/promises')
             await writeFile(
               join(superego.dataDir, 'profiles', profileName, 'profile.ts'),
               `import { defineProfile } from 'superego'\nexport default defineProfile({ agent: '${kind}' })\n`,
@@ -357,6 +378,38 @@ it('refuses to run Home on an unrelated native provider when default is Claude A
   expect(menuProbes).toBe(probesBeforeNativeSend)
   expect(await d.transcript(home.id)).toContain('SURPRISE BILL')
 })
+
+it('runs on a model of its own where Model is another agent\'s, kept across restarts, and never on another once that one is gone', async () => {
+  const agy = fakeVendorAgent('antigravity-agent', 'Antigravity', 'antigravity', [{ value: 'gemini-4-neon', label: 'Gemini 4 Neon', thinking: [] }])
+  const d = await open([say('On my own model.')], [agy])
+  await d.call('settings.set', { key: 'agent.model', value: 'antigravity-agent/gemini-4-neon' })
+  const home = await d.call<ThreadInfo>('superego-agent.ask', {})
+  await expect(d.call('superego-agent.ask', { prompt: 'hello' })).rejects.toMatchObject({ kind: 'model_unavailable', hint: expect.stringContaining('Settings → Models & Providers → Superego agent') })
+
+  // Another agent's isn't one it can have.
+  await expect(d.call('settings.set', { key: 'agent.superego', value: 'antigravity-agent/gemini-4-neon' })).rejects.toMatchObject({ kind: 'invalid_setting' })
+  await d.call('settings.set', { key: 'agent.superego', value: 'replay/replay' })
+  expect(await d.call('agent.models', {})).toMatchObject({ default: { model: 'antigravity-agent/gemini-4-neon' }, superegoAgent: 'replay/replay' })
+  await d.send(home.id, 'hello')
+  expect(await d.transcript(home.id)).toContain('On my own model.')
+  const info = (await agentOf(d))!
+  expect(info).toMatchObject({ model: 'replay', provider: 'replay', modelFrom: 'extension' })
+  // Its alone: this machine's Model stays what ordinary threads start on.
+  expect((await d.call<{ value: SettingsSnapshot }>('settings.watch', {})).value.values['agent.model']).toBe('antigravity-agent/gemini-4-neon')
+
+  const again = daemon = await d.restart({ model: [say('Still.')] })
+  await again.send(home.id, 'and now?')
+  expect(await again.transcript(home.id)).toContain('Still.')
+
+  // Its model gone from the machine: refused, not run on whichever provider is signed in.
+  const path = join(again.dataDir, 'settings.json')
+  const after = daemon = await again.restart({
+    model: [say('SURPRISE BILL')],
+    whileStopped: async () => writeFile(path, (await readFile(path, 'utf8')).replace('"replay/replay"', '"gone/model"')),
+  })
+  await expect(after.send(home.id, 'hello?')).rejects.toMatchObject({ kind: 'model_unavailable' })
+  expect(await after.transcript(home.id)).not.toContain('SURPRISE BILL')
+}, 30_000)
 
 it('opens Home without a native model when only external agents exist, and refuses sending with model_unavailable (not no_model)', async () => {
   const dataDir = await mkdtemp(join(tmpdir(), 'superego-agent-subonly-'))

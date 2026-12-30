@@ -145,8 +145,9 @@ export function unsigned(text: string, from: ThreadId): string {
  * extension owns (`MachineEntry.owner`), reached through this daemon alone, which may sleep: `machine.wake`,
  * `machine.keep` and `machine.delete`, copies of their threads (`ThreadInfo.copy`), the HELD value, and `relay` channels
  * to any machine it reaches. `home-ask`: the `home.ask` method, a process here asking the computer whose machine this is.
+ * `superego-agent-model`: the `agent.superego` setting, the Superego agent's own model, and `ModelCatalog.superegoAgent`.
  */
-export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity', 'project-folder-create', 'thread-fork', 'withdraw-returned', 'project-clone', 'project-delete-folders', 'ui-problems', 'thread-replace', 'thread-snooze', 'thread-model', 'thread-handoff-draft', 'pane-layout', 'file-folders', 'pane-view', 'pane-acts', 'pane-resume', 'client-view', 'pane-claim', 'start-once', 'places', 'away', 'home-ask'] as const
+export const FEATURES = ['thread-read', 'forward', 'image-read', 'file-locate', 'pane-move', 'artifact-read', 'model-setup', 'secrets', 'pane-resize', 'relay-as', 'file-create', 'pages', 'default-profile', 'projects', 'project-sync', 'profile-ui-extends', 'project-icon', 'thread-archived', 'project-machine', 'parent-at', 'thread-activity', 'project-folder-create', 'thread-fork', 'withdraw-returned', 'project-clone', 'project-delete-folders', 'ui-problems', 'thread-replace', 'thread-snooze', 'thread-model', 'thread-handoff-draft', 'pane-layout', 'file-folders', 'pane-view', 'pane-acts', 'pane-resume', 'client-view', 'pane-claim', 'start-once', 'places', 'away', 'home-ask', 'superego-agent-model'] as const
 export type Feature = (typeof FEATURES)[number]
 
 /** How a thread's panes are laid out beside it: `scroll`, side by side; `stack`, one tabbed column. */
@@ -386,6 +387,8 @@ export type ModelCatalog = {
   /** Every model that can be used here; `recommended`: one of the few its provider is best started on (setup lists them first). */
   models: { value: string; label: string; group: string; thinking: string[]; recommended?: boolean }[]
   default: { model?: string; thinking: string | null }
+  /** The Superego agent's own model (the `agent.superego` setting); unset, it runs on the default. */
+  superegoAgent?: string
   /**
    * The models shown first in a model menu, in the user's order (the `agent.favourites` setting; until it's set, the
    * default and each signed-in provider's preferred model). One that can't be used here says why (`unavailable`).

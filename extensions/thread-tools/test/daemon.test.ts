@@ -38,6 +38,20 @@ it('starts a thread on the model and thinking asked for, without a profile for i
   await daemon.close()
 })
 
+it("starts a thread past the folder's default profile with noProfile, and refuses one naming a profile too", async () => {
+  const daemon = await testDaemon({
+    extensions: [threadTools], profile: { 'profile.ts': "export default { prompt: 'Answer in haiku.' }\n" },
+    model: [callTool('thread_start', { prompt: 'Go', profile: 'default', noProfile: true }), callTool('thread_start', { prompt: 'Go', title: 'Plain', noProfile: true }), say('Done.'), say('Done.')],
+  })
+  const parent = await daemon.thread('start one', { title: 'Parent' })
+  expect(parent.profile).toMatchObject({ name: 'default' })
+  await daemon.idle(parent.id)
+  const others = (await list(daemon)).filter((t) => t.id !== parent.id)
+  expect(others.map((t) => [t.title, t.profile])).toEqual([['Plain', undefined]])
+  expect(await daemon.transcript(parent.id)).toContain('A profile, or noProfile: not both')
+  await daemon.close()
+})
+
 it('waits on a thread with thread_read until its run ends, and reads its answer', async () => {
   // The child's run holds in a tool until the test lets it go.
   let release!: () => void
@@ -255,6 +269,8 @@ it('leaves out a machine that belongs to one thread, and starts none there; one 
   const away = { ...h, machines: () => machines, remote: async (_machine: string, method: string) => method === 'thread.list' ? [{ ...h.threads[1]!, id: '7' }] : { thread: { ...h.threads[1]!, id: '7' }, answer: 'Shipped.' } }
   expect(await run(away, 'thread_machines', {})).toBe('- box (id m1): connected')
   await expect(run(away, 'thread_start', { prompt: 'Go', machine: 'Fix the seeds' })).rejects.toThrow('belongs to one thread')
+  // One too old to know noProfile would start it on the folder's profile.
+  await expect(run(away, 'thread_start', { prompt: 'Go', machine: 'box', noProfile: true })).rejects.toThrow("box runs a Superego that can't start a thread without a profile: update it")
   await expect(run(away, 'thread_start', { prompt: 'Go', machine: 'nope' })).rejects.toThrow('No machine nope here: box')
   expect(await run(away, 'thread_read', { thread: '7', machine: 'm2' })).toContain('Shipped.')
 })
@@ -273,6 +289,10 @@ it('messages a thread from this one, and lists the threads in its project', asyn
   const listed = await run(h, 'thread_list', {})
   expect(listed).toContain('[Child one](thread:2)')
   expect(listed).not.toContain('Elsewhere')
+  // Asked for, every project's.
+  const all = await run(h, 'thread_list', { scope: 'all' })
+  expect(all).toContain('p (/p):\n- [Parent](thread:1)')
+  expect(all).toContain('q (/q):\n- [Elsewhere](thread:3)')
 })
 
 it("lists all of a machine's threads by project, for an agent that isn't one of them (listTool)", async () => {

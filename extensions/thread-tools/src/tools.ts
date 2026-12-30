@@ -6,11 +6,11 @@
 // its parent isn't in that machine's catalog.
 // Plain tools on a host, so the Superego agent's own (`thread_read`, `thread_list`, its `thread_start`) are built from the same parts.
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable'
-import { bool, obj, opt, str } from '@earendil-works/pi-schema'
+import { bool, lit, obj, opt, str } from '@earendil-works/pi-schema'
 import { isShared, linkTo, machineNamed, offers, type Json, type MachineEntry, type ThreadInfo } from '@superegotools/protocol'
 
 /** A thread to start, as `thread.start` takes it. */
-type NewChild = { prompt: string; title?: string; cwd?: string; profile?: string; model?: string; thinking?: string; options?: Record<string, Json> }
+type NewChild = { prompt: string; title?: string; cwd?: string; profile?: string; noProfile?: boolean; model?: string; thinking?: string; options?: Record<string, Json> }
 
 /** What the tools need of the daemon. Threads are named by id, as strings. */
 export type ThreadsHost = {
@@ -71,6 +71,9 @@ type Place = {
 export const MODEL = opt(str({ description: 'The model it runs on, as `provider/model` (`superego models` lists them); unset, its profile\'s or this machine\'s default.' }))
 export const THINKING = opt(str({ description: 'How hard its model thinks (`low`, `high`, …, or `off`); unset, its profile\'s or the default.' }))
 
+/** A thread on no profile at all, for thread_start: `profile` unset is the folder's default, a project's pinned one say. */
+export const NO_PROFILE = opt(bool({ description: 'Run it without a profile, not even the folder\'s default. Not with `profile`.' }))
+
 const MACHINE = opt(str({ description: 'Another machine this one reaches, by name or id (thread_machines lists them). Unset: this machine.' }))
 
 /** The place `machine` names: this one when unset (or it names this machine), else one the daemon reaches. */
@@ -90,6 +93,8 @@ function placeOf(host: Pick<ThreadsHost, 'info' | 'list' | 'answer' | 'hostname'
     // One that belongs to a thread is read by name (a mention of a thread there, say), and is no other's to start on.
     start: async (params) => {
       if (!isShared(found)) throw new Error(`${found.label} belongs to one thread, and goes with it: no other starts there`)
+      // An older one would start it on the folder's default profile, without a word.
+      if (params.noProfile && !offers(found, 'default-profile')) throw new Error(`${found.label} runs a Superego that can't start a thread without a profile: update it`)
       return call<ThreadInfo>('thread.start', params)
     },
     list,
@@ -141,23 +146,27 @@ export function readTool(host: Pick<ThreadsHost, 'info' | 'list' | 'answer' | 'i
 }
 
 /**
- * `thread_list`: `around` the calling thread (its parent, its children and the others in its project), or `all` of the
- * machine's, by project (for an agent that isn't one of them, as the Superego agent). With `machine`, another machine's: its newest
- * threads around, or all of them by project.
+ * `thread_list`: `around` the calling thread (its parent, its children and the others in its project) unless it asks for
+ * all, or always `all` of the machine's, by project (for an agent that isn't one of them, as the Superego agent). With
+ * `machine`, another machine's: its newest threads around, or all of them by project.
  */
 export function listTool(host: Pick<ThreadsHost, 'info' | 'list' | 'answer' | 'hostname' | 'machines' | 'remote'>, scope: 'around' | 'all') {
   return defineTool({
     name: 'thread_list',
     description: scope === 'around'
-      ? 'The threads around this one: its parent, its children, and the others in its project. With `machine`, the newest threads there.'
+      ? 'The threads around this one: its parent, its children, and the others in its project. With `machine`, the newest threads there. ' +
+        '`scope: "all"` lists every project\'s, to find one to read or message elsewhere.'
       : 'The threads, by project: each as a link, with where it stands and where it works. With `machine`, another machine\'s.',
-    parameters: obj({ machine: MACHINE }),
-    async execute({ machine }, api) {
+    parameters: obj({
+      ...(scope === 'around' ? { scope: opt(lit('all', { description: 'Every project\'s threads, by project. Unset: those around this one.' })) } : {}),
+      machine: MACHINE,
+    }),
+    async execute({ machine, scope: asked }: { machine?: string; scope?: 'all' }, api) {
       const place = placeOf(host, machine)
       const all = await place.list()
       const parentOf = (t: ThreadInfo) => all.find((p) => p.id === t.parent)
       const line = (t: ThreadInfo) => `- ${lineOf(t, place.name)}${parentOf(t) ? `, started by ${place.name(parentOf(t)!)}` : ''}`
-      if (scope === 'all') {
+      if ((asked ?? scope) === 'all') {
         if (!all.length) return text(`No threads ${place.away ? `on ${place.away}` : 'yet'}.`)
         const projects = new Map<string, ThreadInfo[]>()
         for (const t of all) projects.set(t.project.root, [...projects.get(t.project.root) ?? [], t])
@@ -189,7 +198,7 @@ export function threadTools(host: ThreadsHost) {
         parameters: obj({
           prompt: str({ minLength: 1, description: 'Its first message: everything it needs, since it sees nothing of this thread.' }),
           title: opt(str()), cwd: opt(str({ description: 'Its folder, if not this thread\'s (on another machine: a folder there).' })),
-          profile: opt(str()), model: MODEL, thinking: THINKING,
+          profile: opt(str()), noProfile: NO_PROFILE, model: MODEL, thinking: THINKING,
           worktree: opt(bool({ description: 'Work in a git worktree of its own.' })),
           machine: MACHINE,
         }),

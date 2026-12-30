@@ -69,7 +69,7 @@ registerBunOAuthFlows()
  */
 const FAST = new Set(['openai'])
 
-export const KEYS = { model: 'agent.model', thinking: 'agent.thinking', fast: 'agent.fast', quick: 'agent.quick', favourites: 'agent.favourites' } as const
+export const KEYS = { model: 'agent.model', thinking: 'agent.thinking', fast: 'agent.fast', quick: 'agent.quick', superego: 'agent.superego', favourites: 'agent.favourites' } as const
 
 /** Credentials in a JSON file only the user can read, shaped like pi's `auth.json`. */
 class FileCredentialStore implements CredentialStore {
@@ -236,6 +236,8 @@ export type AgentSettings = {
   kindThinking(model: string, own?: string): string | null | undefined
   /** The Quick model set (`agent.quick`), for quick side calls (complete.ts); none set: undefined. */
   quick(): ModelRef | undefined
+  /** The Superego agent's own model (`agent.superego`), as `provider/model`; none set: undefined. */
+  superego(): string | undefined
   /** The models a provider offers with its sign-in now: none while it isn't signed in. */
   offered(provider: string): readonly Model<Api>[]
   /**
@@ -453,6 +455,7 @@ export async function createAgentSettings(settings: SettingsRegistry, dataDir: s
     const provider = kindSet() ? undefined : chosen()?.provider
     return provider && FAST.has(provider) ? provider : undefined
   }
+  const superegoSet = () => settings.get<string | null>(KEYS.superego) ?? undefined
   const chosenModel = () => { const ref = chosen(); return ref && models.getModel(ref.provider, ref.modelId) }
   /** Another kind of agent's model's thinking levels, as its menu last listed them; undefined for a model it doesn't list. */
   const kindLevels = (model: string) => kinds.menus().flatMap((menu) => menu.models).find((m) => m.value === model)?.thinking
@@ -531,6 +534,12 @@ export async function createAgentSettings(settings: SettingsRegistry, dataDir: s
         key: KEYS.quick, title: 'Quick model', default: null,
         description: "For quick side tasks, like suggesting what to send next. Automatic picks a light model of the thread's provider, else the thread's own.",
         type: () => ({ type: 'choice', options: modelOptions(KEYS.quick), nullable: true, nullLabel: 'Automatic' }),
+      },
+      {
+        key: KEYS.superego, title: 'Superego agent', default: null,
+        description: "What Superego's own agent runs on. Set one when Model is another agent's, like Claude Agent's: it can't run on those.",
+        type: () => ({ type: 'choice', options: modelOptions(KEYS.superego), nullable: true, nullLabel: 'Same as Model' }),
+        hidden: () => settings.get<boolean>('extensions.superego-agent') === false,
       },
       {
         key: KEYS.thinking, title: 'Thinking', default: DEFAULT_THINKING,
@@ -718,6 +727,7 @@ export async function createAgentSettings(settings: SettingsRegistry, dataDir: s
       return {
         models: list, favourites: favourites(),
         default: { ...(own ? { model: own } : {}), thinking: settings.get<string | null>(KEYS.thinking) },
+        ...(superegoSet() ? { superegoAgent: superegoSet()! } : {}),
       }
     },
     kindThinking(model, own) {
@@ -726,6 +736,7 @@ export async function createAgentSettings(settings: SettingsRegistry, dataDir: s
       return nearestThinking(own ?? settings.get<string>(KEYS.thinking), has) ?? null
     },
     quick: () => parse(settings.get<string | null>(KEYS.quick)),
+    superego: superegoSet,
     offered: usable,
     useKinds(given) { kinds = given; settings.invalidate() },
     kindDefault,

@@ -62,16 +62,22 @@ export function superegoAgent(): DaemonExtension {
       })
       // An outside agent's message to it says so.
       superego.beforeSend(({ thread, exposure, content }) => exposure === 'outside' && isAgent(thread) ? [{ type: 'text', text: OUTSIDE }, ...content] : undefined)
+      const ownModel = () => superego.settings.get<string | null>('agent.superego') ?? undefined
+      // Its thread says whose choice its model is (`modelFrom`): told again as this setting changes, which Home watches.
+      let told = ownModel()
+      superego.settings.onChange(() => { if (ownModel() !== told) { told = ownModel(); superego.invalidate() } })
       // Its tools are for its thread only.
       superego.agent(tools, { always: false })
       const state = superego.state<true>()
       superego.facts<true>(({ state }) => state === true ? true : undefined)
       // Its agent sets this machine up: other extensions add their setup tools (mcp-servers', say). It tells of this
       // machine's optional extensions (its switches in Settings → Extensions & MCP), as they are at each send.
+      // Its own model when the user set one: this machine's may be another kind of agent's, which it can't run on.
       superego.agentFor<true>(({ state }) => state === true ? {
+        ...(ownModel() ? { model: ownModel()! } : {}),
         instructions: agentPrompt({
           name: superego.app.name, ...(superego.app.agent ? { agent: superego.app.agent } : {}), id: superego.app.id, dataDir, agentsDir: superego.agentsDir, hostname: hostname(),
-          optional: superego.extensions().filter((e) => e.optional).map((e) => e.name), secrets: secrets(),
+          optional: superego.extensions().filter((e) => e.optional).map((e) => e.name), on: superego.extensions().filter((e) => e.on).map((e) => e.name), secrets: secrets(),
         }),
         extensions: [tools], without: WITHOUT, setup: true,
       } : undefined)

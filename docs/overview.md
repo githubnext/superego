@@ -132,7 +132,8 @@ Superego's own conversation is the Superego row at the foot of the sidebar (`⌘
 Superego agent, so if you turned it off (Settings → Extensions & MCP on a machine), the row isn't there. It answers
 questions about Superego and how this computer has it set up, changes settings and machines itself, and hands other
 work (a profile, a skill, code) to a thread it starts in the right project. One such thread per machine; Clear in its
-title bar empties it. From a shell: `superego do superego-agent.ask --prompt "…"`.
+title bar empties it. It runs on the machine's Model, but not on Claude Agent's or Antigravity's: then give it a model of
+its own, in Settings → Models & Providers → Superego agent. From a shell: `superego do superego-agent.ask --prompt "…"`.
 
 Its page is Home: while the conversation is empty, a briefing of what needs you, pull requests and what runs next,
 each row going to its thread; once you're talking, a strip of chips does the same. Give me a briefing asks the agent

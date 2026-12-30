@@ -764,9 +764,11 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
     // A thread of another kind of agent has its turns run by that kind's runner, not a model: one only while it's here.
     const runner = runnerOf(m.meta, without)
     // Home's built-in agent must not silently bill an unrelated native provider when the machine default is an external
-    // agent and Home has no explicit native model chosen. Checked synchronously via `agent.kindModel()` so healthy native
+    // agent and Home has no native model of its own (its thread's, or the Superego agent setting's) that it runs on now:
+    // one gone since falls back to a provider nobody picked. Checked synchronously via `agent.kindModel()` so healthy native
     // sends never probe external CLIs.
-    if (!runner && m.meta.owner === 'superego-agent' && !m.meta.model) {
+    const own = m.meta.model ?? agent.superego()
+    if (!runner && m.meta.owner === 'superego-agent' && (!own || own !== (model && `${model.provider}/${model.modelId}`))) {
       const kindModel = agent.kindModel()
       if (kindModel) {
         const title = extensions.kindTitle(kindModel.slice(0, kindModel.indexOf('/')))
@@ -775,7 +777,7 @@ export function createThreads(host: Host, { harness, extensions, profiles, insta
         throw new RpcError(
           'model_unavailable',
           `${options.app.name}'s built-in agent can't run on ${title}${detail}. Start a regular ${kindDef?.unavailable ? '' : `${title} `}thread instead.`,
-          { hint: 'Start a regular thread on your installed agent instead.' },
+          { hint: 'Or give it a model of its own: Settings → Models & Providers → Superego agent.' },
         )
       }
     }

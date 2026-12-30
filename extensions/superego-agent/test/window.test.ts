@@ -272,6 +272,38 @@ it('shows safe Home for Claude Agent default, switches to Antigravity and chosen
   expect(hiddenView.value.entries).toEqual([])
 })
 
+it("asks Superego from Home once a model is picked for it there, or set in Settings, keeping the draft", async () => {
+  const agy = fakeVendorUiAgent('antigravity-agent', 'Antigravity', 'antigravity', [
+    { value: 'gemini-4-neon', label: 'Gemini 4 Neon', thinking: ['low'] },
+  ])
+  daemon = await testDaemon({ model: 'echo', extensions: [superegoAgent(), agy] })
+  await daemon.call('settings.set', { key: ONBOARDED, value: true })
+  await daemon.call('settings.set', { key: 'agent.model', value: 'antigravity-agent/gemini-4-neon' })
+  ui = await mountUi({ window: true, machines: [daemon], extensions: [agentUi] })
+  await ui.until(() => Boolean($('.psb-superego')), 'Superego row')
+  $('.psb-superego')!.click()
+  await ui.until(() => Boolean($('.superego-agent-vendor .model-picker__chip')), 'the models to ask Superego on')
+  expect($('.superego-agent-vendor .model-picker__chip')!.textContent).toBe('Ask Superego test on…')
+  await ui.type('.dock .composer textarea', 'What is a profile?')
+
+  $('.superego-agent-vendor .model-picker__chip')!.click()
+  await ui.until(() => $$('.model-picker__item').length > 0, 'the menu')
+  // Superego's models alone: it can't run on Antigravity's.
+  expect($$('.model-picker__item').some((o) => o.textContent?.includes('Gemini'))).toBe(false)
+  $$('.model-picker__item')[0]!.click()
+  await ui.until(() => Boolean($('.superego-agent-modes')) && !$('.superego-agent-vendor'), 'Ask Superego')
+  expect(prompt()?.value).toBe('What is a profile?')
+  const { value } = await daemon.call<{ value: SettingsSnapshot }>('settings.watch', {})
+  expect(value.values).toMatchObject({ 'agent.model': 'antigravity-agent/gemini-4-neon', 'agent.superego': 'faux/faux-1' })
+  prompt()!.focus()
+  await ui.key('enter')
+  await ui.until(() => document.body.textContent!.includes('echo: What is a profile?'), 'its answer')
+
+  // Unset (in Settings), Home is Antigravity's again; set there, Superego's.
+  await daemon.call('settings.set', { key: 'agent.superego', value: null })
+  await ui.until(() => Boolean($('.superego-agent-vendor')), 'Home on Antigravity')
+})
+
 it('uses Antigravity default in safe Home and updates Setup welcome copy', async () => {
   const agy = fakeVendorUiAgent('antigravity-agent', 'Antigravity', 'antigravity', [
     { value: 'gemini-4-neon', label: 'Gemini 4 Neon', thinking: ['low'] },
@@ -482,6 +514,35 @@ it('fails closed in Home while agent.models is loading, errored, or stale, prese
   await ui.until(() => started.length === 1, 'vendor thread started')
   expect(started[0]).toMatchObject({ model: 'claude-agent/sonnet', prompt: 'Keep my draft safe' })
   expect(nativeCalls).toEqual([])
+})
+
+it("doesn't offer a model to ask Superego on where the machine's Superego is too old to keep one", async () => {
+  const homeThread = testThread({ id: 'home-old', title: 'Superego test', hidden: true, owner: 'superego-agent', facts: { 'superego-agent': true }, cwd: '/tmp/work' })
+  const catalog: ModelCatalog = {
+    models: [{ value: 'anthropic/claude-sonnet-4', label: 'Claude Sonnet 4', group: 'Anthropic', thinking: [] }],
+    agents: [{ kind: 'claude-agent', title: 'Claude Agent', profile: 'claude', models: [{ value: 'claude-agent/sonnet', label: 'Sonnet', thinking: [] }] }],
+    default: { model: 'claude-agent/sonnet', thinking: null },
+  }
+  const home = async (features: string[]) => {
+    const machine = fakeMachine({
+      id: 'local', features: [...features, 'ext:superego-agent'], threads: [homeThread],
+      methods: {
+        'thread.watch': () => ({ sub: 'sub-home-old', value: { entries: [], docs: {}, status: { state: 'idle' } } }),
+        'unwatch': () => ({}),
+        'agent.models': () => catalog,
+      },
+    })
+    ui = await mountUi({ window: true, machines: [machine], extensions: [agentUi], select: { thread: homeThread.id } })
+    await ui.until(() => Boolean($('.superego-agent-vendor')), 'Home on Claude Agent')
+    const offered = Boolean($('.superego-agent-vendor .model-picker__chip'))
+    // Starting threads works either way.
+    expect(prompt()?.placeholder).toBe('Start a Claude Agent thread…')
+    await ui.unmount()
+    ui = undefined
+    return offered
+  }
+  expect(await home(FEATURES.filter((f) => f !== 'superego-agent-model'))).toBe(false)
+  expect(await home([...FEATURES])).toBe(true)
 })
 
 it('recovers to native Home after a transient agent.models failure while preserving the draft', async () => {

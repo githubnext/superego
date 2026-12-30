@@ -8,7 +8,7 @@
 // row's button (Fix, Commit…) puts the ask in its composer. The composer asks Superego, or starts a thread of its own
 // (New thread, or ⌘⏎ while the agent isn't busy); at its right, Give me a briefing asks it for one (briefing.tsx).
 import {
-  call, Chip, defineAction, defineUiExtension, factsOf, FolderField, has, HomeBriefing, mentionRef, recentFolders, useAllProjects, useApp, useComposer, useComposerClaim,
+  call, Chip, defineAction, defineUiExtension, factsOf, FolderField, has, HomeBriefing, mentionRef, ModelPicker, recentFolders, useAllProjects, useApp, useComposer, useComposerClaim,
   useDispatch, useMachines, useMethod, useSelection, useStartThread, useThreads, type HomeAsk, type SlotProps, type Store, type ViewProps,
 } from '@superegotools/app/ui'
 import { obj, opt, str } from '@earendil-works/pi-schema'
@@ -110,7 +110,8 @@ class HomeAvailabilityTracker {
 function useHomeAvailability(tracker: HomeAvailabilityTracker, machine: MachineEntry, thread: ThreadInfo | undefined) {
   const enabled = isAgent(thread) && machine.state === 'connected'
   const chosenModel = thread?.chosen?.model
-  const key = enabled && thread ? `${machine.id}\0${thread.id}\0${chosenModel ?? ''}` : undefined
+  // `modelFrom` changes as the Superego agent's model is set or unset in Settings: checked again then.
+  const key = enabled && thread ? `${machine.id}\0${thread.id}\0${chosenModel ?? ''}\0${thread.modelFrom ?? ''}` : undefined
   const check = useSyncExternalStore(tracker.subscribe, () => tracker.snapshot(key))
   useEffect(() => {
     if (!key) return
@@ -251,13 +252,15 @@ function AgentHome({ machine, thread, empty, asked, tracker }: SlotProps['thread
 /**
  * Over Home's composer when Home cannot run natively (subscription-only or vendor-agent default without an explicit
  * native model on Home): starts an ordinary visible thread on the user's selected installed agent and chosen folder,
- * preserving unsent drafts and never sending automatically or falling back to an unrelated provider.
+ * preserving unsent drafts and never sending automatically or falling back to an unrelated provider. Where the machine has
+ * native models (and a Superego that keeps one for its agent), one picked here is the Superego agent's from then on, and Home its own again.
  */
 function VendorStart({
-  machine, availability, vendorAgent, onRefetch,
+  machine, availability, catalog, vendorAgent, onRefetch,
 }: {
   machine: MachineEntry
   availability: Extract<HomeAvailability, { kind: 'vendor-only' }>
+  catalog: ModelCatalog
   vendorAgent: Store<string | null>
   onRefetch(): void
 }) {
@@ -267,6 +270,17 @@ function VendorStart({
   const machineProjects = useAllProjects()[machine.id] ?? []
   const remembered = vendorAgent.use()
   const [starting, setStarting] = useState(false)
+  const [failed, setFailed] = useState<string>()
+  const name = agentName(useApp())
+  const askOn = async (model: string | null) => {
+    setFailed(undefined)
+    try {
+      await dispatch('settings.set', { key: 'agent.superego', value: model }, { machine: machine.id, source: 'home' })
+    } catch (error) {
+      console.error(`Setting ${name}'s model failed`, error)
+      setFailed(`Couldn't set ${name}'s model: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
 
   // Pick the remembered agent if still installed, else the machine's default vendor agent, else the first signed-in one.
   const selectedAgent: AgentKindMenu = useMemo(() => {
@@ -331,7 +345,11 @@ function VendorStart({
           <span className="superego-agent-vendor__agent-label">{selectedAgent.title}</span>
         )}
         <FolderField value={folder} onChange={(next) => { touched.current = true; setFolder(next) }} folders={folders} />
+        {availability.reason === 'vendor-default' && has(machine, 'superego-agent-model') && (
+          <ModelPicker chip side="top" label={`Model for Ask ${name}`} placeholder={`Ask ${name} on…`} catalog={catalog} value={null} onChange={(model) => void askOn(model)} />
+        )}
       </div>
+      {failed && <span className="superego-agent-modes__failed superego-selectable" role="alert">{failed}</span>}
       {unavailable && (
         <div className="superego-agent-vendor__status" role="status">
           <span className="superego-selectable">{unavailable.endsWith('.') ? unavailable : `${unavailable}.`}</span>
@@ -381,7 +399,7 @@ function Modes({ machine, thread, asked, mode, vendorAgent, tracker }: SlotProps
   if (check.status === 'loading') return <UnavailableHome onRetry={retry} />
   if (check.status === 'error') return <UnavailableHome error={check.error} onRetry={retry} />
   if (check.availability.kind === 'vendor-only') {
-    return <VendorStart machine={machine} availability={check.availability} vendorAgent={vendorAgent} onRefetch={retry} />
+    return <VendorStart machine={machine} availability={check.availability} catalog={check.catalog} vendorAgent={vendorAgent} onRefetch={retry} />
   }
   return <NativeModes machine={machine} thread={thread} asked={asked} mode={mode} />
 }

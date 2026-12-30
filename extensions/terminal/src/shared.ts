@@ -30,7 +30,7 @@ export type TerminalStatuses = Record<string, TerminalStatus>
 
 export const about = {
   name: 'terminal', version: '2.0.0', api: '^5.94', title: 'Terminal', group: 'beside',
-  description: 'A shell in a pane (⌃`), run by the machine so it outlives the window.',
+  description: 'A shell in a pane (⌃`), run by the machine so it outlives the window. Agents only read it.',
   // What one shows is the user's: the agent is told it's there, nothing more; pane_read and pane_act never reach it (no
   // reveal: that would be keystrokes in the user's shell). terminal_read reads one the agent opened or the user mentions.
   panes: {
