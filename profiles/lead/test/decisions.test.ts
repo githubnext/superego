@@ -74,7 +74,6 @@ it('draws the plan as a graph, a question on the lane it is about, answered by n
   await t.window!.until(() => pane.text().includes('1 needs you'), 'one left open')
   expect(ranger().className).not.toContain('is-ask')
   expect(ranger().textContent).toContain('✓ You answered Keep the pill')
-  expect(pane.text()).toContain('Answered')
 
   // n goes to the other; r answers in words.
   await t.window!.key('n')
@@ -84,15 +83,12 @@ it('draws the plan as a graph, a question on the lane it is about, answered by n
   t.undo.due()
   await t.daemon!.waitFor(lead.id, async () => (await said(lead.id, `Answered: Ship the lookbook?\\n→ Not yet`)) > 0, 'the words sent')
 
-  // Nothing needs you now; Answered unfolds, x dismisses.
+  // Nothing needs you now: the one about no lane is off the board's rows, kept in its state for the thread that asked.
   await t.window!.until(() => !pane.find('.lead-board__needs'), 'nothing open')
   await expect(t.daemon!.dispatch('lead.answer', { id: lead.id, ask: sprite!.id, text: 'Own sprite' })).rejects.toThrow('answered already')
-  await pane.click('[data-key="section:answered"]')
-  await t.window!.until(() => pane.text().includes('→ Keep the pill') && pane.text().includes('→ Not yet'), 'unfolded')
-  await t.window!.key('j')
-  await t.window!.key('d')
-  await watched.until((b) => b.asks.length === 1, 'dismissed')
-  expect(watched.value.asks[0]!.id).toBe(ship!.id)
+  expect(pane.text()).toContain('✓ You answered Keep the pill')
+  expect(pane.text()).not.toContain('Ship the lookbook?')
+  expect(watched.value.asks.map((d) => [d.id, d.answer?.text])).toEqual([[sprite!.id, 'Keep the pill'], [ship!.id, 'Not yet']])
 }, 30_000)
 
 it('keeps the plan and questions across a restart, and lets the lead close one', async () => {

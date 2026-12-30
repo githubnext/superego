@@ -68,11 +68,9 @@ export type Item =
   | { key: string; kind: 'loose'; asked: DrawnAsk }
   | { key: string; kind: 'own'; ask: Waiting }
   | { key: string; kind: 'row'; row: Row }
-  | { key: 'section:answered'; kind: 'section' }
-  | { key: string; kind: 'answered'; asked: DrawnAsk }
 
 /** Where the user answered a question of the board's, after its answer: in the lead's thread (the board's, said by nothing). */
-export const answeredWhere = (d: DrawnAsk) => d.answer?.by === 'user' && d.answer.on === 'thread' ? ' in the thread' : ''
+const answeredWhere = (d: DrawnAsk) => d.answer?.by === 'user' && d.answer.on === 'thread' ? ' in the thread' : ''
 
 /** What a lane waits on the user for, in a line: its ask's title, else its question's first line. */
 export const lineOf = (ask: Waiting) => ask.line || firstLine(ask.question) || 'Waiting for your answer'

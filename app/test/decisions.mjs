@@ -1,5 +1,5 @@
 // A project's decisions where they turn up (run by `test/look.sh <dir> decisions`): a lane's thread, a decision between
-// its tasks, a card of its own (`decisions-lane`); Lead's board, its Direction section (`decisions-board`), and the lead's
+// its tasks, a card of its own (`decisions-lane`); Lead's board, its Direction section (`decisions-board`), folded (`decisions-folded`), and the lead's
 // thread beside it (`decisions-thread`); one on the board pointed at with Change… (`decisions-change`) and, sent, folded
 // under what stands (`decisions-changed`); then the board's menu, the board cleared from it, its decisions opened, and
 // Clear decisions… asked and done (`decisions-menu`, `-cleared`, `-cleared-open`, `-clear`, `-clear-which`, `-retired`). Light and dark, into $SUPEREGO_SHOWCASE_OUT. With SUPEREGO_MOCKUP (the
@@ -77,6 +77,11 @@ await openApp({ name: 'decisions', timeout: 300_000 }, async (t) => {
   // The section in view, at the board's foot.
   await run(`(() => { document.activeElement?.blur(); document.querySelector('.lead-board .decisions-board').scrollIntoView({ block: 'end' }) })()`)
   await both('decisions-board', `document.querySelector('.lead-board')`, ['.places > div:nth-child(2) .frame'])
+  const fold = `document.querySelector('.lead-board .decisions-board h3 button')`
+  await run(`${fold}.click()`)
+  await until(`${fold}.getAttribute('aria-expanded') === 'false' && !document.querySelector('.lead-board .decision')`, 'Direction folded')
+  await both('decisions-folded', `document.querySelector('.lead-board')`)
+  await run(`(() => { ${fold}.click(); document.activeElement?.blur() })()`)
   // The whole window: the lead's thread, the decisions it was told of as cards, the board beside it.
   await both('decisions-thread')
 

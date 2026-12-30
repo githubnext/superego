@@ -138,7 +138,8 @@ follows and lands, a few at once. Its **Board** pane (`lead-board`) draws the pl
 above a Now line, the lanes at work branching off it and merging into what waits on them (`board_plan`'s `after`), the
 plan below, with gates (your OK) and scheduled lanes. The questions it puts to you (answered with a number key there),
 the lanes' own questions, stalls and failures sit on their lane, with what each lane is doing and its report until you
-dismiss it. A stalled lane's chip offers Ignore, or Remind me in 15 minutes or an hour (`i`); the lead can let one be
+dismiss it. An answered question leaves the board: its
+answer stays in the thread, and a lane's latest under the lane. A stalled lane's chip offers Ignore, or Remind me in 15 minutes or an hour (`i`); the lead can let one be
 too (`lane_dismiss_stall`). The lead and its lanes have the thread tools, but it steers lanes through its own
 (`lane_*`), and they start no threads unless briefed to. Lanes land their work the way the project's AGENTS.md says.
 

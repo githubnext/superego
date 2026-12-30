@@ -173,6 +173,44 @@ it('folds those cleared off this board to a line, closed each time it’s opened
   expect(texts(again.container, '.decision__choice')).toEqual([])
 })
 
+it('folds Direction by its heading, open at first, saying how many and what’s new; what’s folded isn’t seen; a link to one opens it', async () => {
+  const all = [made('one', { seen: 1 }), made('away', { seen: 1, clearedFrom: ['1'] }), made('old', { state: 'changed', changedBy: 'user' })]
+  const { w, ran, machine } = await open(all, { methods: { 'decisions.all': () => all as never, [ACTIONS.seen]: () => null } }, { window: true })
+  onScreen()
+  const scrolled: (string | null)[] = []
+  vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) { scrolled.push(this.getAttribute('data-decision')) })
+  const board = await w.render({ slot: 'board.section' })
+  const heading = () => board.find('h3 button')!
+  const list = () => texts(board.container, '.decision__choice')
+  expect(heading().getAttribute('aria-expanded')).toBe('true')
+  expect(heading().textContent).toBe('Direction')
+  // Its keys press it, not the board under it.
+  const outer = vi.fn()
+  board.container.addEventListener('keydown', outer)
+  for (const key of ['Enter', ' ']) heading().dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+  expect(outer.mock.calls.every(([e]) => !(e as KeyboardEvent).defaultPrevented)).toBe(true)
+
+  await board.click('h3 button')
+  expect(heading().getAttribute('aria-expanded')).toBe('false')
+  expect(board.text()).toBe('Direction (1)')
+  all.push(made('new'))
+  machine.setValue(RECORDS, [...all] as never, 'shop')
+  await w.until(() => board.text() === 'Direction (2)1 new', 'a new one, folded')
+  await new Promise((resolve) => { setTimeout(resolve, 1_300) })
+  expect(ran(ACTIONS.seen)).toEqual([])
+
+  const follow = (id: string) => w.linkHandler(`decision:${id}`, 'link', { thread })!.open(`decision:${id}`, { machine: machine.entry.id, thread, beside: false, kind: 'link' } as never)
+  // Made in another thread, which it goes to; the board has it in view.
+  await follow('new')
+  await w.until(() => scrolled.includes('new'), 'scrolled to')
+  expect(heading().getAttribute('aria-expanded')).toBe('true')
+  expect(list()).toEqual(['Choice new', 'Choice one'])
+  await board.click('h3 button')
+  await follow('old')
+  await w.until(() => scrolled.includes('old'), 'the retired one, opened to')
+  expect(list()).toEqual(['Choice new', 'Choice one', 'Choice away', 'Choice old'])
+})
+
 it('asks before it clears, saying how many and where; Cancel and Escape clear nothing; confirmed, just those asked about, or says why not', async () => {
   const all = [made('one', { seen: 1 }), made('two', { clearedFrom: ['1'] }), made('old', { state: 'changed' })]
   let refuse = true

@@ -9,7 +9,7 @@ import { BOARD, EMPTY_BOARD, PANE } from '../shared.ts'
 let w: TestWindow | undefined
 afterEach(async () => { await w?.unmount(); w = undefined })
 
-it('answers an older Lead’s question by its own action, on the board and in its thread, and says how one was settled', async () => {
+it('answers an older Lead’s question by its own action, on the board and in its thread, and draws none settled', async () => {
   const profile = { scope: 'app', name: 'lead', dir: '/lead' } as const
   const thread = testThread({ id: '1', title: 'Lead', profile } as never)
   const old = (id: string, answer?: object) => ({ id, question: `Which ${id}?`, options: [{ label: 'This' }, { label: 'That' }], about: [], at: Date.now() - 1_000, ...(answer ? { answer } : {}) })
@@ -27,11 +27,10 @@ it('answers an older Lead’s question by its own action, on the board and in it
   ;[...document.querySelectorAll<HTMLElement>('[data-ask*="bb22"] .ask-option')].find((b) => b.textContent?.includes('This'))!.click()
   await w.until(() => calls.length === 2, 'answered in the thread')
   expect(calls[1]).toEqual({ id: '1', decision: 'bb22', text: 'This', on: 'thread' })
-  await pane.click('[data-key="section:answered"]')
-  await w.until(() => pane.text().includes('→ Moot (closed in'), 'how one was settled')
+  expect(pane.text()).not.toContain('Which cc33?')
 }, 20_000)
 
-it('answers a Lead’s from when its questions were the project’s records by Decisions’ own action, and dismisses by its param', async () => {
+it('answers a Lead’s from when its questions were the project’s records by Decisions’ own action', async () => {
   const profile = { scope: 'app', name: 'lead', dir: '/lead' } as const
   const thread = testThread({ id: '1', title: 'Lead', profile } as never)
   // Its board as it published it then: its questions numbered records, under `decisions`.
@@ -45,7 +44,7 @@ it('answers a Lead’s from when its questions were the project’s records by D
   const took = (method: string) => (params: unknown) => { calls.push({ method, params }); return null }
   const machine = fakeMachine({
     threads: [thread], extensions: [{ name: 'lead', version: '1.0.0' }, { name: 'decisions', version: '1.0.0' }], values: { [BOARD]: { 1: board } as never },
-    methods: { 'lead.lanes': () => [], 'decisions.answer': took('decisions.answer'), 'lead.dismiss': took('lead.dismiss') },
+    methods: { 'lead.lanes': () => [], 'decisions.answer': took('decisions.answer') },
   })
   w = await mountUi({ window: true, machines: [machine], profile: { ref: profile as never, extensions: [leadBoard({ later: (send) => { send(); return () => {} } })] }, select: { thread: '1' } })
   const pane = await w.render({ pane: { kind: PANE }, thread: '1' })
@@ -53,11 +52,7 @@ it('answers a Lead’s from when its questions were the project’s records by D
   ;[...pane.container.querySelectorAll<HTMLElement>('.lead-board__options button')].find((b) => b.textContent?.includes('That'))!.click()
   await w.until(() => calls.length === 1, 'answered on the board')
   expect(calls[0]).toEqual({ method: 'decisions.answer', params: { id: 'aa11', text: 'That', on: 'board' } })
-  await pane.click('[data-key="section:answered"]')
-  await w.until(() => Boolean(pane.find('[data-key="answered:bb22"]')), 'the answered one')
-  await pane.click('[data-key="answered:bb22"] button')
-  await w.until(() => calls.length === 2, 'dismissed')
-  expect(calls[1]).toEqual({ method: 'lead.dismiss', params: { id: '1', decision: 'bb22' } })
+  expect(pane.text()).not.toContain('Which bb22?')
 }, 20_000)
 
 it('offers to clear decisions only where its machine’s Decisions can: an older one’s alone leave nothing to clear', async () => {

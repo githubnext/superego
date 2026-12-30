@@ -194,6 +194,7 @@ export function registerActions<S extends ActionsState>({
   }))
 
   // A report or an answered question off the board (with neither: every report and answered question).
+  // `ask` is an earlier window's: this one lists no answered questions.
   superego.action(defineAction({
     id: 'lead.dismiss', title: 'Dismiss a report or an answered question', expose: ['ui'],
     params: obj({ id: str(), lane: opt(str()), ask: opt(str()) }),

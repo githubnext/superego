@@ -1,8 +1,8 @@
 // decisions, UI half: the row (row.tsx), drawn where a decision was made (a small card between the steps, never in
 // the way), in the thread that started that one, and in a section of its own on a board (Lead's), Direction: the
-// project's standing decisions, new ones marked, those cleared off that board folded away (Decisions (2)), and those that
-// no longer stand. Asks before every standing one is cleared, and draws what points at one in a message as a chip.
-import { useEffect, useState } from 'react'
+// project's standing decisions, new ones marked, folded by its heading, those cleared off that board folded away (Decisions (2)),
+// and those that no longer stand. Asks before every standing one is cleared, and draws what points at one in a message as a chip.
+import { useEffect, useRef, useState } from 'react'
 import { call, CaretRightIcon, Chip, ConfirmDialog, Dialog, defineAction, defineUiExtension, has, type EntryProps, type SlotProps, type Store, type ToolCallProps, useDispatch } from '@superegotools/app/ui'
 import { obj, str } from '@earendil-works/pi-schema'
 import { decisionName, type Decision } from '@superegotools/protocol'
@@ -38,16 +38,31 @@ function MadeThere({ machine, thread, entry }: EntryProps) {
   return list.length ? <Rows machine={machine} thread={thread} list={list} scope={scope} all={all!} /> : null
 }
 
+/** A line that folds what's under it: folded, it says how many are and which of them are new. */
+function FoldLine({ title, open, toggle, count, unseen, away }: { title: string; open: boolean; toggle(): void; count: number | undefined; unseen: number; away?: boolean }) {
+  return (
+    <button type="button" className={`decisions-board__fold${away ? ' decisions-board__away' : ''}`} aria-expanded={open} onClick={(e) => { e.stopPropagation(); toggle() }}>
+      <CaretRightIcon size={12} aria-hidden />{title}{count !== undefined && ` (${count})`}{unseen > 0 && <span>{unseen} new</span>}
+    </button>
+  )
+}
+
+/** The boards in this window, each unfolding what holds a decision and scrolling to it as a link to it is followed. */
+const boards = new Set<(machine: string, id: string) => void>()
+
 /**
  * On a board, a section of its own, Direction: what stands in the project, newest first, what's new marked (and kept so while the
  * board's open), what was there as the board was cleared folded to a line, and what no longer stands folded under that.
- * Nothing while there's none.
+ * Its heading folds it all. Nothing while there's none.
  */
 function OnBoard({ machine, thread }: SlotProps['board.section']) {
   const { scope, all } = useDecisions({ machine, thread })
   const [kept] = useState(() => new Set<string>())
+  const [folded, setFolded] = useState(false)
   const [retired, setRetired] = useState(false)
   const [open, setOpen] = useState(false)
+  const box = useRef<HTMLElement>(null)
+  const [linked, setLinked] = useState<{ id: string }>()
   for (const d of all ?? []) if (isNew(d)) kept.add(d.id)
   const sorted = [...all ?? []].sort(newestFirst)
   const [standing, gone] = [sorted.filter((d) => d.state === 'decided'), sorted.filter((d) => d.state === 'changed')]
@@ -56,21 +71,35 @@ function OnBoard({ machine, thread }: SlotProps['board.section']) {
   // Cleared again, what's just folded away isn't left open to see.
   const lastAway = Math.max(0, ...sorted.filter(isAway).map((d) => d.number ?? 0))
   useEffect(() => setOpen(false), [lastAway])
+  useEffect(() => {
+    const show = (on: string, id: string) => {
+      if (on !== machine.id || !all?.some((d) => d.id === id)) return
+      setFolded(false)
+      setOpen((was) => was || !shown.some((d) => d.id === id))
+      setRetired((was) => was || gone.some((d) => d.id === id))
+      setLinked({ id })
+    }
+    boards.add(show)
+    return () => { boards.delete(show) }
+  })
+  useEffect(() => {
+    if (linked) box.current?.querySelector(`[data-decision="${CSS.escape(linked.id)}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [linked])
   if (!standing.length && !gone.length) return null
-  const unseen = away.filter(isNew).length
+  // Only under its heading: with nothing in view it has none, and nothing to fold.
+  const hidden = folded && shown.length > 0
   return (
     // Its buttons and rows take the keys that press them, not the board's cursor.
-    <section className="decisions-board" aria-label="Decisions" onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation() }}>
-      {shown.length > 0 && <><h3>Direction</h3><Rows board machine={machine} thread={thread} list={shown} scope={scope} all={all!} fresh={kept} /></>}
-      {away.length > 0 && (
-        <button type="button" className="decisions-board__away" aria-expanded={open} onClick={(e) => { e.stopPropagation(); setOpen(!open) }}>
-          <CaretRightIcon size={12} aria-hidden />Decisions ({away.length}){unseen > 0 && <span>{unseen} new</span>}
-        </button>
-      )}
-      {open && away.length > 0 && <Rows board machine={machine} thread={thread} list={away} scope={scope} all={all!} fresh={kept} />}
-      {gone.length > 0 && (open || !away.length) && <>
-        <button type="button" className="decisions-rows__more" aria-expanded={retired} onClick={(e) => { e.stopPropagation(); setRetired(!retired) }}>{retired ? 'Hide retired' : `${gone.length} retired`}</button>
-        {retired && <Rows board machine={machine} thread={thread} list={gone} scope={scope} all={all!} />}
+    <section ref={box} className="decisions-board" aria-label="Decisions" onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation() }}>
+      {shown.length > 0 && <h3><FoldLine title="Direction" open={!folded} toggle={() => setFolded(!folded)} count={folded ? shown.length : undefined} unseen={folded ? shown.filter(isNew).length : 0} /></h3>}
+      {!hidden && <>
+        {shown.length > 0 && <Rows board machine={machine} thread={thread} list={shown} scope={scope} all={all!} fresh={kept} />}
+        {away.length > 0 && <FoldLine away title="Decisions" open={open} toggle={() => setOpen(!open)} count={away.length} unseen={away.filter(isNew).length} />}
+        {open && away.length > 0 && <Rows board machine={machine} thread={thread} list={away} scope={scope} all={all!} fresh={kept} />}
+        {gone.length > 0 && (open || !away.length) && <>
+          <button type="button" className="decisions-rows__more" aria-expanded={retired} onClick={(e) => { e.stopPropagation(); setRetired(!retired) }}>{retired ? 'Hide retired' : `${gone.length} retired`}</button>
+          {retired && <Rows board machine={machine} thread={thread} list={gone} scope={scope} all={all!} />}
+        </>}
       </>}
     </section>
   )
@@ -163,6 +192,7 @@ export default defineUiExtension({
         const all = await records(machine, thread.id)
         const d = named(all, ref)
         if (!d) return `No decision ${ref} in ${thread.project.name}`
+        for (const show of boards) show(machine, d.id)
         if (!d.thread || d.thread.id === thread.id) shown.set({ d, all })
         else await superego.dispatch('thread.select', { machine, thread: d.thread.id })
         return undefined
