@@ -2486,6 +2486,9 @@ a.pane-header__url:hover { color: var(--superego-link); }
 [data-highlighted] .place-name__detail { color: inherit; opacity: .75; }
 .new-thread__from { direction: ltr; font-family: var(--superego-font); }
 
+/* ── What a command printed, in its colours (terminal-output.tsx) ── */
+.terminal-output { font-family: var(--superego-mono); font-size: var(--superego-text-mono, 12px); line-height: 1.5; color: var(--superego-text); white-space: pre-wrap; overflow-wrap: anywhere; }
+
 /* ── At a transcript's end, what this computer says of the thread (job-row.tsx): its job, its machine, how it ended ── */
 .held-message { display: flex; flex-direction: column; align-items: flex-end; margin-top: 14px; font-size: var(--superego-text-body); line-height: var(--superego-leading-body); }
 .held-message + :is(.job-row, .job-ask) { margin-top: var(--superego-space-6); }

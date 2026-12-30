@@ -106,7 +106,8 @@ superego.view('orders.open', { title: 'Orders', icon: 'list', context: 'window',
 ```
 
 - **Icon:** one of `list`, `table`, `folder`, `file`, `bell`, `check`, `gear`, `globe`, `sparkle`, `terminal`,
-  `wrench`, `chats`, `archive`, `columns` (`DATA_ICONS`).
+  `wrench`, `chats`, `archive`, `columns`, and (API ^5.107) `play`, `stop` (`DATA_ICONS`). A window older than an icon
+  leaves the view out, with a console warning.
 - **Source:** a live value (`value`) or a method (`method`), read again as the thread moves on and after a button ran.
   A `thread` view's value is a `scopedValue` (each thread's blocks in its scope, or a plain value keyed by thread id,
   of which the window watches one entry); its method gets `{ thread }`. A thread view's buttons name their thread in

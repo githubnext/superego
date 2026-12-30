@@ -56,6 +56,6 @@ In components, from `'superego/ui'` ([From 'superego/ui'](ui.md#from-superegoui)
 - **in a pane:** `PaneHeader`, `PaneNote`, `PaneAction`, `PaneItem`, `PaneTabs`, `PaneToolbar`, `PaneMessage`,
   `useTabNote`, `useTabGlyph`, `usePaneMention` ([Inside a pane](ui.md#inside-a-pane))
 - **to build from:** `Markdown`, `FileEditor`, `TextEditor`, `Diff`, `Picker`, `Question`, `ThreadRef`, `Lightbox`,
-  `SignInFlow`, `ConfirmDialog`, `PromptDialog`, `Dialog`, `Button`, `HeaderChip`, `ThreadBadge`, `Chip`, the icons
+  `TerminalOutput`, `SignInFlow`, `ConfirmDialog`, `PromptDialog`, `Dialog`, `Button`, `HeaderChip`, `ThreadBadge`, `Chip`, the icons
 
 Machines update at different times: see [Versions and compatibility](lifecycle.md#versions-and-compatibility).

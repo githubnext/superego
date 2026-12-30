@@ -35,7 +35,7 @@ export type DataPlace = 'beside' | 'pane'
 export const DATA_PLACES: DataPlace[] = ['beside', 'pane']
 
 /** The glyphs a data view can take, by name: its tab's. */
-export const DATA_ICONS = ['list', 'table', 'folder', 'file', 'bell', 'check', 'gear', 'globe', 'sparkle', 'terminal', 'wrench', 'chats', 'archive', 'columns'] as const
+export const DATA_ICONS = ['list', 'table', 'folder', 'file', 'bell', 'check', 'gear', 'globe', 'sparkle', 'terminal', 'wrench', 'chats', 'archive', 'columns', 'play', 'stop'] as const
 export type DataIcon = (typeof DATA_ICONS)[number]
 
 /**

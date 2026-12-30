@@ -57,11 +57,11 @@ await openApp({ name: 'processes', timeout: 300_000 }, async (t) => {
   step('the pane')
   const build = (await list(id)).find((p) => p.command === 'npm run build')
   await call('pane.open', { thread: id, kind: 'processes', params: { id: build.id } })
-  await until(`[...document.querySelectorAll('.processes-line')].some((l) => l.textContent.includes('TS2322'))`, 'the build’s output')
+  await until(`[...document.querySelectorAll('.processes-output > div')].some((l) => l.textContent.includes('TS2322'))`, 'the build’s output')
   await until(`document.querySelectorAll('.processes-row').length >= 3`, 'its list')
   // Its output, command and folder are text to select; the rows and buttons aren't.
   await t.selectable([
-    ['its output', `document.querySelector('.processes-line')`, 'text'],
+    ['its output', `document.querySelector('.processes-output > div')`, 'text'],
     ['its command', `document.querySelector('.processes-bar__command')`, 'text'],
     ['its folder', `document.querySelector('.processes-bar__cwd')`, 'text'],
     ['a row', `document.querySelector('.processes-row__title')`, 'none'],
@@ -71,12 +71,12 @@ await openApp({ name: 'processes', timeout: 300_000 }, async (t) => {
 
   step('lost')
   await run(`[...document.querySelectorAll('.processes-row')].find((r) => r.textContent.includes('storybook'))?.click()`)
-  await until(`!!document.querySelector('.processes-row.is-selected.is-lost') && [...document.querySelectorAll('.processes-line')].some((l) => l.textContent.includes('gone with a restart'))`, 'the lost one selected')
+  await until(`!!document.querySelector('.processes-row.is-selected.is-lost') && [...document.querySelectorAll('.processes-output > div')].some((l) => l.textContent.includes('gone with a restart'))`, 'the lost one selected')
   await t.both('processes-lost')
 
   step('the dev server')
   await run(`[...document.querySelectorAll('.processes-row')].find((r) => r.title === 'npm run dev')?.click()`)
-  await until(`[...document.querySelectorAll('.processes-line')].some((l) => l.textContent.includes('localhost:5173'))`, 'the dev server’s output')
+  await until(`[...document.querySelectorAll('.processes-output > div')].some((l) => l.textContent.includes('localhost:5173'))`, 'the dev server’s output')
   await t.both('processes-dev')
 
   step('the chip’s tooltip and menu')

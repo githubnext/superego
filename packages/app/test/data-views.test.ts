@@ -6,9 +6,9 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import { defineApp, type DataViewInfo, type ThreadInfo } from '@superegotools/protocol'
+import { DATA_ICONS, defineApp, type DataViewInfo, type ThreadInfo } from '@superegotools/protocol'
 import { checkDataViews, LIMITS } from '../src/renderer/data-view-check.ts'
-import { runViewAction, ViewBlocks } from '../src/renderer/data-views.tsx'
+import { dataIcon, runViewAction, ViewBlocks } from '../src/renderer/data-views.tsx'
 import { defineUiExtension } from '../src/renderer/extension-api.ts'
 import { createRegistry, RegistryProvider } from '../src/renderer/registry.tsx'
 import { paneKind } from '../src/renderer/lookups.ts'
@@ -36,6 +36,14 @@ describe('data views in the registry', () => {
     expect(paneMenu(registry, placed, where)).toEqual([{ kind: 'orders.notes', title: 'Notes' }])
     // A thread that goes without the extension: none of it.
     expect(paneMenu(registry, placed, { machine: 'local', thread: thread({ without: ['orders'] }) })).toEqual([])
+  })
+
+  it('takes every icon there is a name for, and gives each its glyph', () => {
+    const { views, dropped } = checkDataViews(DATA_ICONS.map((icon) => ({ ...recent, id: `orders.${icon}`, icon })), () => true)
+    expect(dropped).toEqual([])
+    expect(views.map((v) => v.icon)).toEqual([...DATA_ICONS])
+    expect(DATA_ICONS).toEqual(expect.arrayContaining(['play', 'stop']))
+    expect(new Set(views.map((v) => dataIcon(v.icon))).size).toBe(DATA_ICONS.length)
   })
 
   it("shows a thread's only from its machine, and one view however many machines have it", () => {

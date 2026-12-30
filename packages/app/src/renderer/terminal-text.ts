@@ -4,8 +4,9 @@
 export type Style = { fg?: string; bg?: string; bold?: boolean; dim?: boolean; italic?: boolean; underline?: boolean; inverse?: boolean }
 export type Run = { text: string; style: Style }
 
-/** The 16 colours, by index: CSS variables the stylesheet sets for light and dark. */
-const basic = (n: number) => `var(--processes-c${n})`
+const NAMES = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white']
+/** The 16 colours, by index: the theme's terminal roles. */
+const basic = (n: number) => `var(--superego-terminal-${n < 8 ? '' : 'bright-'}${NAMES[n % 8]})`
 
 /** An xterm 256-colour index as CSS. */
 function indexed(n: number): string {
@@ -74,12 +75,22 @@ export function parseLine(line: string, style: Style = {}): { runs: Run[]; style
   return { runs, style: current }
 }
 
-/** Text as lines of runs, the style carried from one line to the next. */
-export function parseLines(text: string): Run[][] {
-  let style: Style = {}
-  return text.split('\n').map((line) => {
-    const parsed = parseLine(line, style)
-    style = parsed.style
-    return parsed.runs
-  })
+/** Output as lines of runs, built as it arrives: whole lines parsed once, the line still being written kept raw. */
+export type TerminalTail = { lines: Run[][]; dropped: number; pending: string; style: Style }
+export const terminalTail = (): TerminalTail => ({ lines: [], dropped: 0, pending: '', style: {} })
+
+/** Add output to `tail`. Past `max` lines (by a fifth, so it isn't at every line) the first ones go, counted in `dropped`. */
+export function appendTerminal(tail: TerminalTail, text: string, max = Infinity) {
+  const parts = (tail.pending + text).split('\n')
+  tail.pending = parts.pop()!
+  for (const line of parts) {
+    const parsed = parseLine(line, tail.style)
+    tail.style = parsed.style
+    tail.lines.push(parsed.runs)
+  }
+  if (tail.lines.length > max * 1.2) {
+    const drop = tail.lines.length - max
+    tail.lines.splice(0, drop)
+    tail.dropped += drop
+  }
 }

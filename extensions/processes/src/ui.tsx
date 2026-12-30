@@ -12,17 +12,16 @@
 // (`usePaneActs`): `select` shows a process, `follow` scrolls its output to the end and follows it; marked, with what
 // the agent showed under the header (Back, ×) until the user's next click or key in the pane, the keyboard left where
 // it was. Its output is process_logs', not the read's.
-import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react'
 import {
-  call, defineUiExtension, factsOf, has, HeaderChip, PaneMessage, PaneMoved, refuse, ThreadBadge, ThreadMenuItem, urlKind, useDispatch, usePaneActs, usePaneMention, useRegistry, useShortcut, useValue,
-  type EntryProps, type MachineEntry, type PaneActHow, type ToolRowCall, type PaneProps, type PaneSuggestion, type SlotProps, type ThreadInfo,
+  appendTerminal, call, defineUiExtension, factsOf, has, HeaderChip, PaneMessage, PaneMoved, parseLine, refuse, TerminalLine, terminalTail, ThreadBadge, ThreadMenuItem, urlKind, useDispatch, usePaneActs, usePaneMention, useRegistry, useShortcut, useValue,
+  type EntryProps, type MachineEntry, type PaneActHow, type ToolRowCall, type PaneProps, type PaneSuggestion, type SlotProps, type TerminalRun, type TerminalTail, type ThreadInfo,
 } from '@superegotools/app/ui'
 import type { PaneActAnswer } from '@superegotools/protocol'
 import {
   ArrowClockwiseIcon, ArrowDownIcon, Button, CaretRightIcon, CheckIcon, Glyph, GlobeIcon, IconButton, PlayIcon, PulseIcon, Select, StopIcon, TerminalIcon, Tooltip, XIcon,
 } from '@superegotools/ui'
 import './styles.css'
-import { parseLine, type Run, type Style } from './ansi.ts'
 import {
   about, ended, endedHow, lastLine, LIST, live, MENTION, OUTPUT, ownRestart, PANE, READ, REPORT, SCHEME, span, stateWords, titleOf, TROUBLE,
   type OutputMark, type OutputSlice, type ProcessFacts, type ProcessInfo, type ReportData, type ToolDetails,
@@ -500,41 +499,12 @@ function Selected({ machine, thread, p, act, output }: { machine: MachineEntry; 
 
 const MAX_LINES = 5000
 
-/** Output as lines of runs, built as it arrives: whole lines parsed once, the line still being written kept raw. */
-type Tail = { lines: Run[][]; dropped: number; pending: string; style: Style; have: number | undefined; earlier: boolean }
-const emptyTail = (): Tail => ({ lines: [], dropped: 0, pending: '', style: {}, have: undefined, earlier: false })
+/** What's been read: up to where, and whether output before it isn't shown (`TerminalTail.dropped`: cut here since). */
+type Tail = TerminalTail & { have: number | undefined; earlier: boolean }
+const emptyTail = (): Tail => ({ ...terminalTail(), have: undefined, earlier: false })
 
-function append(tail: Tail, text: string) {
-  const parts = (tail.pending + text).split('\n')
-  tail.pending = parts.pop()!
-  for (const line of parts) {
-    const parsed = parseLine(line, tail.style)
-    tail.style = parsed.style
-    tail.lines.push(parsed.runs)
-  }
-  if (tail.lines.length > MAX_LINES * 1.2) {
-    const drop = tail.lines.length - MAX_LINES
-    tail.lines.splice(0, drop)
-    tail.dropped += drop
-    tail.earlier = true
-  }
-}
-
-const css = (style: Style): CSSProperties | undefined => {
-  if (!style.fg && !style.bg && !style.bold && !style.dim && !style.italic && !style.underline && !style.inverse) return undefined
-  const [fg, bg] = style.inverse ? [style.bg ?? 'var(--superego-bg)', style.fg ?? 'var(--superego-text)'] : [style.fg, style.bg]
-  return {
-    color: fg, background: bg, fontWeight: style.bold ? 600 : undefined, opacity: style.dim ? 0.6 : undefined,
-    fontStyle: style.italic ? 'italic' : undefined, textDecoration: style.underline ? 'underline' : undefined,
-  }
-}
-
-const Line = memo(function Line({ runs }: { runs: Run[] }) {
-  // A line of the runner's own (dim, `── … ──`): set apart, centred.
-  const own = runs.length === 1 && runs[0]!.style.dim && /^── .* ──$/.test(runs[0]!.text)
-  if (own) return <div className="processes-line processes-line--own">{runs[0]!.text}</div>
-  return <div className="processes-line">{runs.length ? runs.map((run, i) => <span key={i} style={css(run.style)}>{run.text}</span>) : '\u200b'}</div>
-})
+/** A line of the runner's own (dim, `── … ──`), set apart, centred. */
+const isOwn = (runs: TerminalRun[]) => runs.length === 1 && runs[0]!.style.dim && /^── .* ──$/.test(runs[0]!.text)
 
 function Output({ machine, p, control }: { machine: MachineEntry; p: ProcessInfo; control?: { current: OutputControl | undefined } }) {
   const mark = useValue<OutputMark>(machine, OUTPUT, { scope: p.id })
@@ -562,7 +532,7 @@ function Output({ machine, p, control }: { machine: MachineEntry; p: ProcessInfo
           if (!mounted.current) break
           if (t !== tail.current) continue
           if (slice.from > since) t.earlier = true
-          append(t, slice.text)
+          appendTerminal(t, slice.text, MAX_LINES)
           t.have = slice.end
           redraw((n) => n + 1)
           setProblem(undefined)
@@ -612,10 +582,10 @@ function Output({ machine, p, control }: { machine: MachineEntry; p: ProcessInfo
   if (empty) return <PaneMessage>{p.state === 'idle' ? 'Not started.' : t.have === undefined ? 'Loading…' : 'No output yet.'}</PaneMessage>
   return (
     <div className="processes-output-wrap">
-      <div className="processes-output superego-selectable" ref={scroller} onScroll={onScroll}>
-        {t.earlier && <div className="processes-line processes-line--own">Earlier output is in its log</div>}
-        {t.lines.map((runs, i) => <Line key={t.dropped + i} runs={runs} />)}
-        {pending && <Line runs={pending} />}
+      <div className="processes-output terminal-output superego-selectable" ref={scroller} onScroll={onScroll}>
+        {(t.earlier || t.dropped > 0) && <div className="processes-own">Earlier output is in its log</div>}
+        {t.lines.map((runs, i) => isOwn(runs) ? <div key={t.dropped + i} className="processes-own">{runs[0]!.text}</div> : <TerminalLine key={t.dropped + i} runs={runs} />)}
+        {pending && <TerminalLine runs={pending} />}
       </div>
       {!following && (
         <button type="button" className="processes-follow" onClick={follow}><ArrowDownIcon size={12} aria-hidden />Follow</button>

@@ -9,7 +9,7 @@ import type { ComponentType, ReactNode } from 'react'
 import type { Block, DataIcon, DataViewInfo, Json, ThreadInfo } from '@superegotools/protocol'
 import {
   ArchiveIcon, BellIcon, ChatsIcon, CheckIcon, ColumnsIcon, FileTextIcon, FolderSimpleIcon, GearSixIcon, GlobeIcon, ListIcon,
-  SparkleIcon, TableIcon, TerminalIcon, WrenchIcon,
+  PlayIcon, SparkleIcon, StopIcon, TableIcon, TerminalIcon, WrenchIcon,
 } from '@superegotools/ui'
 import { isLive, resting } from './machine-state.ts'
 import type { MachineEntry } from '../shared/bridge.ts'
@@ -23,6 +23,7 @@ type IconComponent = ComponentType<{ size?: number; 'aria-hidden'?: boolean }>
 const ICONS: Record<DataIcon, IconComponent> = {
   list: ListIcon, table: TableIcon, folder: FolderSimpleIcon, file: FileTextIcon, bell: BellIcon, check: CheckIcon, gear: GearSixIcon,
   globe: GlobeIcon, sparkle: SparkleIcon, terminal: TerminalIcon, wrench: WrenchIcon, chats: ChatsIcon, archive: ArchiveIcon, columns: ColumnsIcon,
+  play: PlayIcon, stop: StopIcon,
 }
 /** The glyph a data view names, if it names one there is. */
 export const dataIcon = (name: DataIcon | undefined): IconComponent | undefined => name ? ICONS[name] : undefined

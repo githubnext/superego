@@ -182,7 +182,9 @@ export const about = { name: 'orders', version: '1.2.0', api: '^5', title: 'Orde
   Superego*. A bundled one fails the build's tests; a profile's fails the profile's load (the thread says so); a
   profile UI's is left out, the rest set up. Unset: any.
 - The host's `EXTENSION_API` goes up a minor when the API grows, and a major when something extensions rely on changes
-  or goes (which also moves every bundled extension's `api`).
+  or goes (which also moves every bundled extension's `api`). Some minors broke that rule and took things away
+  (5.73, 5.75, 5.83, 5.87 and 5.88 the most; the history above `EXTENSION_API` says what). `^5` still lets in an
+  extension that used those, so test an older one against the Superego it's for.
 
 ### Checking them
 
