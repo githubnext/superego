@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { defineApp, PROFILE_APPROVAL_ANSWER, PROFILE_APPROVAL_FILE, PROFILE_APPROVALS, PROFILES_ALLOWED, PROTOCOL_VERSION, type ProfileApproval, type ProfileInfo, type ThreadInfo } from '@superegotools/protocol'
+import { defineApp, PROFILE_APPROVAL_ANSWER, PROFILE_APPROVAL_FILE, PROFILE_APPROVALS, PROFILES_ALLOWED, PROTOCOL_VERSION, RpcPeer, type ProfileApproval, type ProfileInfo, type ThreadInfo } from '@superegotools/protocol'
 import { connectSocket, defineAction, defineDaemonExtension, listen, openDaemon } from '../src/index.ts'
 import { createProfileApprovals } from '../src/profile-approvals.ts'
 import { until } from './until.ts'
@@ -51,7 +51,7 @@ async function open() {
   const card = async (id = thread.id) => { await until(async () => (await asks(id)).length); return (await asks(id))[0]! }
   const allowed = async () => (await user.call<ProfileInfo[]>('profile.list', { cwd: project })).find((p) => p.name === 'support')!.allowed
   const agent = (from = thread.id) => connect({ from })
-  return { user, connect, start, thread, asks, card, allowed, agent }
+  return { daemon, user, connect, start, thread, asks, card, allowed, agent }
 }
 const ask = { get cwd() { return project }, name: 'support' }
 /** A request under way, how it ends kept until it's looked at. */
@@ -143,6 +143,22 @@ it('is one card however often asked, there until the last that asks is gone', as
   expect((await asks()).map((a) => a.id)).toEqual([id])
   two.socket.destroy()
   await until(async () => !(await asks()).length)
+})
+
+it('leaves no card when its connection closes as it asks', async () => {
+  const { daemon, thread, asks } = await open()
+  const sent: { id?: number; error?: unknown }[] = []
+  const peer = new RpcPeer((line) => { sent.push(JSON.parse(line)); return true })
+  const close = daemon.serve(peer)
+  const receive = (id: number, method: string, params: object) => peer.receive(JSON.stringify({ jsonrpc: '2.0', id, method, params }))
+  receive(1, 'hello', { client: 'test', label: hostname(), version: PROTOCOL_VERSION, from: thread.id })
+  await until(() => sent.some((m) => m.id === 1))
+  // Gone in the same turn, before the daemon has looked anything up.
+  receive(2, 'profile.requestAllow', ask)
+  close()
+  await until(() => sent.some((m) => m.id === 2))
+  expect(sent.find((m) => m.id === 2)!.error).toBeTruthy()
+  expect(await asks()).toEqual([])
 })
 
 it('is withdrawn as its thread is stopped or archived, and answered by an allow from elsewhere', async () => {

@@ -234,11 +234,12 @@ export function serveClient(peer: RpcPeer, { via, hangUp }: { via?: Via; hangUp?
       const info = clients.get(self)
       if (!caller.from || info?.via !== 'socket' || info.elsewhere) throw new RpcError('denied', "Only an agent's shell on this machine asks the user to allow a profile")
       const id = String(Number(caller.from))
-      if (isArchived((await threads.get(id)).meta)) throw new RpcError('invalid', 'This thread is archived: nobody would see it ask')
+      // Held before anything is awaited: a connection gone meanwhile leaves no card behind.
       const waiting = sub()
       const stop = new AbortController()
       subs.set(waiting, () => stop.abort())
       try {
+        if (isArchived((await threads.get(id)).meta)) throw new RpcError('invalid', 'This thread is archived: nobody would see it ask')
         return await profiles.requestAllow(id, { ...(cwd ? { cwd } : {}), ...(name ? { name } : {}) }, stop.signal)
       } finally {
         subs.delete(waiting)

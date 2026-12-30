@@ -317,7 +317,7 @@ export const ThreadBody = memo(function ThreadBody({ machine, thread, readOnly =
             <AskHosts board={asks} machine={machine} thread={thread} />
             <WaitingAsks board={asks} waiting={waiting} machine={machine} thread={thread} />
             <WaitingList keys={!readOnly} />
-            <ProfileApprovals machine={machine} thread={thread} />
+            <ProfileApprovals key={`${machine.id}/${thread.id}`} machine={machine} thread={thread} />
           </LinkPlace.Provider>
           {!connected && <ThreadConnection machine={machine} />}
           </div>

@@ -8,7 +8,10 @@ import { bool, defineAction, int, obj, PROFILE_APPROVALS, PROFILE_APPROVAL_ANSWE
 import type { DaemonExtension } from './extension.ts'
 import type { ProfileRef, ReviewedFile } from './profiles.ts'
 
-/** How long a request waits for the user: less than an agent's command runs (agent-shell.ts), so the agent hears why it ended. */
+/**
+ * How long a request waits for the user, at most: it goes sooner with the command that asks, which its own agent's tool may
+ * stop first (Superego's `bash` after 15 minutes unless told otherwise, another agent's perhaps after two).
+ */
 const WAIT = 10 * 60_000
 /** How much of a file the card shows. */
 const SHOWN = 256 * 1024
@@ -23,11 +26,11 @@ type Pending = {
   timer: NodeJS.Timeout
 }
 
-/** A promise and what settles it. One rejected with nobody waiting any more is no failure. */
+/** A promise and what settles it. */
 function settling() {
   let resolve!: () => void, reject!: (error: Error) => void
   const answered = new Promise<void>((done, fail) => { resolve = done; reject = fail })
-  answered.catch(() => {})
+  answered.catch(() => {}) // Rejected with nobody waiting any more: no failure. Who waits hears it from their own await.
   return { answered, resolve, reject }
 }
 

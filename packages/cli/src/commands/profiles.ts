@@ -37,7 +37,7 @@ const whoseProfile = (p: ProfileRef, app: AppConfig) =>
 
 /** What an agent that made or changed a project's profile tells the user: it runs once they allow it. */
 const waitsForUser = (name: string, app: AppConfig) =>
-  `${name} is a project's profile, so it runs only once the user allows it, as it is then: in the window (Settings → Agents & Profiles, or Allow where a thread asks), or with ${app.id} profile allow ${name} in their own terminal. ${app.id} profile allow ${name} from your shell asks them in this thread, and waits for their answer.`
+  `${name} is a project's profile, so it runs only once the user allows it, as it is then: in the window (Settings → Agents & Profiles, or Allow where a thread asks), or with ${app.id} profile allow ${name} in their own terminal. ${app.id} profile allow ${name} from your shell asks them in this thread, for as long as the command runs, up to ten minutes: give it that long a timeout, or run it in the background if your tool stops commands sooner.`
 
 /** What a default is, in words: the profile, and whose choice it is. */
 const sayDefault = (d: Pick<ProfileDefault, 'profile' | 'from'>) =>

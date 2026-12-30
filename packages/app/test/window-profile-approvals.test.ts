@@ -53,5 +53,8 @@ it('names the profile, shows its files, and answers with a click', async () => {
   await ui.until(() => Boolean(document.querySelector('.asks .ask__error')), 'why it failed, its card gone')
   expect(card()).toBeNull()
   expect(document.querySelector('.asks .ask__error')!.textContent).toContain('changed')
+  // Said until something new is asked.
+  machine.setValue(PROFILE_APPROVALS, [{ ...(request as object[])[0], id: 'r2', at: 2 }] as Json, '1')
+  await ui.until(() => Boolean(document.querySelector('.ask[data-ask="r2"]')) && !document.querySelector('.asks .ask__error'), 'asked anew, the error before gone')
   expect(answers).toEqual([{ id: 'r1', allow: false }, { id: 'r1', allow: true }])
 })

@@ -312,8 +312,9 @@ undo edits or code already run. Remote profiles and remote UI consent are separa
 
 Allowing is the user's consent, never an agent's: `profile new` and `extension new` from a thread's shell leave a
 project's profile waiting. `superego profile allow [name]` there asks the user: a card in the thread names the folder
-and its files, and the command waits up to 10 minutes for Allow or Don't allow. Finish editing first: a file changed
-after asking means asking again. It asks only for a profile on the thread's own machine (no `-m`), and `allow-ui` is
+and its files, and the command waits for Allow or Don't allow. The card is there only while the command runs, ten minutes
+at most: give the command a timeout that long, or run it in the background where your tool stops commands sooner. Finish
+editing first: a file changed after asking means asking again. It asks only for a profile on the thread's own machine (no `-m`), and `allow-ui` is
 refused. The user can also allow it in Settings → Agents & Profiles or in their own terminal.
 
 Another machine's profile UI is asked about on this computer too, since it runs in the window with reach to every

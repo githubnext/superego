@@ -2,7 +2,7 @@
 // and every file allowing it covers, each to read as it was when asked. The window's own card, at the transcript's end
 // beside the extensions' asks but not one of them: no extension is handed its answer (`useThreadAsks`), and the
 // composer's keys don't give it. A click here is the user's consent.
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { PROFILE_APPROVAL_ANSWER, PROFILE_APPROVAL_FILE, PROFILE_APPROVALS, type ProfileApproval, type ProfileApprovalFile, type ThreadInfo } from '@superegotools/protocol'
 import { Button, Glyph } from '@superegotools/ui'
 import type { MachineEntry } from '../shared/bridge.ts'
@@ -14,6 +14,13 @@ export function ProfileApprovals({ machine, thread }: { machine: MachineEntry; t
   const asks = useValue<ProfileApproval[]>(machine, PROFILE_APPROVALS, { scope: thread.id }) ?? []
   // Kept here: a request that couldn't be allowed is gone, and its card with it.
   const [error, setError] = useState<string>()
+  // Until something new is asked: it's about the one before.
+  const seen = useRef(new Set<string>())
+  useEffect(() => {
+    const fresh = asks.filter((ask) => !seen.current.has(ask.id))
+    for (const { id } of fresh) seen.current.add(id)
+    if (fresh.length) setError(undefined)
+  }, [asks])
   if (!asks.length && !error) return null
   return (
     <div className="asks">
