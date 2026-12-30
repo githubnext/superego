@@ -61,6 +61,20 @@ Its environment is the daemon's, which has taken in the user's login shell's (th
 exports: [cli.md](cli.md#environment)), however the daemon was started. It runs the command itself, not through their
 shell: no aliases or shell functions.
 
+(API ^5.108) To run a command line as their terminal would, with their aliases and functions, wrap it in
+`loginShell(command, { shell? })`, not `$SHELL -ilc` yourself:
+
+<!-- check: daemon; declare const cwd: string; import { loginShell } from 'superego' -->
+```ts
+const { file, args } = loginShell('pnpm build && pnpm test')
+const run = spawnGroup(file, args, { cwd, signal: superego.signal })
+```
+
+An interactive shell puts background jobs in groups of their own and ignores SIGTERM; in sh, bash, zsh, ksh, dash and
+mksh, `loginShell` undoes both, so `stop()` reaches everything at once (exit code 143), and leaves out what the shell
+says of having no terminal. In fish it only turns job control off; another shell gets the command as it is. The user's
+startup files run first (slow for some), and what they print comes before the command's output. POSIX only.
+
 (API ^5.18) What should outlive the daemon (it restarts on every update): `spawnGroup(…, { outlive: true })`, its
 output to a file rather than a pipe, its leader's pid, `(await processTable.lookup(pid)).start` and
 `await processTable.boot()` kept; after a restart, check the machine hasn't booted since and the pid is still that

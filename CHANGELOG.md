@@ -22,6 +22,7 @@
 - Processes' output uses the chosen theme's terminal colours.
 - Fixed progress bars in Processes' output losing their colours, or keeping ones already reset, as they update.
 - Extensions can draw a command's output in its colours with `TerminalOutput`, and a data view can take the icons `play` and `stop` (API 5.107).
+- Extensions can run a command as your terminal would, with your PATH and aliases, and stop all of it: `loginShell`, given to `spawnGroup` (API 5.108).
 
 ## 0.24.0
 

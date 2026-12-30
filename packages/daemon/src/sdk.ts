@@ -25,6 +25,7 @@ export type { LoadedSpec, ProfileSpec, ProfileRef, ProfileKey } from './profiles
 export { defineExtension, defineSignal, defineTool, GenerationTask, hook, section, wrapSection, wrapTool } from '@earendil-works/pi-durable'
 export type { Extension as AgentExtension } from '@earendil-works/pi-durable'
 export { WAKES_PER_HOUR, arr, blockErrors, bool, currentDecision, decisionName, decisionWords, int, lit, mentionHref, mentionRef, nullable, num, obj, opt, questionLine, RpcError, standingFor, str, union, unknown } from '@superegotools/protocol'
+export { loginShell } from './login-shell.ts'
 export { adoptGroup, processTable, spawnGroup } from './process-group.ts'
 export type { AdoptedExit, AdoptedGroup, GroupExit, ProcessEntry, ProcessTable, SpawnedGroup, SpawnGroupOptions } from './process-group.ts'
 export type {

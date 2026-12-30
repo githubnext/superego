@@ -231,6 +231,7 @@ import {
   wrapTool, wrapSection, hook, GenerationTask,       // decorating other extensions' tools and sections, a model request
   defineDaemonExtension, defineAction, RpcError, spawnGroup,   // daemon halves (`runs: 'machine'` is implied)
   adoptGroup, processTable,                          // a process group that outlives the daemon, taken back
+  loginShell,                                        // a command line in the user's shell, for spawnGroup (daemon.md#running-commands)
   describeReport, reportExcerpt,                     // a thread's report in thread-reports' words (machines.md)
   blockErrors, mentionHref, mentionRef,              // checking blocks; writing and linking `@<kind>:<id>` mentions
   WAKES_PER_HOUR,                                    // a thread's wake budget (daemon.md)

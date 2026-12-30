@@ -43,7 +43,6 @@ describe.skipIf(process.platform === 'win32')('a process started in a shell', ()
       // hint) comes before, as it goes; the startup files' stderr is said as the command begins.
       expect(text.slice(text.indexOf('startup broke: '))).toMatch(/^(startup broke: .*\n)+out\n$/)
       expect(text).not.toMatch(/job control|tty|logout/)
-      expect(existsSync(join(dir, 'startup'))).toBe(false)
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

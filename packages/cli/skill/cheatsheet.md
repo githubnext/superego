@@ -27,7 +27,7 @@ one. Names are `<extension>.<something>`, except tools and pane kinds.
 | `pages.capture()` | a still of a web page ([Stills of pages](daemon.md#stills-of-pages)) |
 | `auth.flow()` | a sign-in flow for the client running an action |
 | `signal`, `problem()` | aborted at teardown ([lifecycle](lifecycle.md#lifecycle-and-ownership)); say something failed after setup |
-| `spawnGroup()`, `adoptGroup()` (from `'superego'`) | commands as a process group ([Running commands](daemon.md#running-commands)); for long-lived ones, [Processes](services.md#processes) |
+| `spawnGroup()`, `adoptGroup()`, `loginShell()` (^5.108) (from `'superego'`) | commands as a process group, in the user's shell if need be ([Running commands](daemon.md#running-commands)); for long-lived ones, [Processes](services.md#processes) |
 
 | UI half (`superego.` in `setup`) | For |
 |---|---|

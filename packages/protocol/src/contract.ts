@@ -392,12 +392,14 @@ import type { ExtensionAbout } from './app.ts'
  * goes without; `profiles.find` and `profiles.defaultFor` still load nothing.
  * 5.107: `TerminalOutput` on 'superego/ui': what a command printed, in the theme's terminal colours. A data view's icons
  * `play` and `stop` (a window from before leaves out a view that names one).
+ * 5.108: `loginShell(command, { shell? })` on 'superego': how to run a command line in the user's login, interactive
+ * shell, for `spawnGroup`: nothing started in the background outlives a stop, and SIGTERM ends it.
  * Minor: something added (an extension that uses it asks for `^5.<minor>`); major: something an extension could rely
  * on changed or went, the rule from 2.5 on. Some minors above took things away all the same (5.73, 5.75, 5.83, 5.87 and
  * 5.88 the most, each saying what): lapses from the rule, and `^5` still lets in an extension that used those. An
  * extension whose `api` range this doesn't satisfy is refused when it's set up.
  */
-export const EXTENSION_API = '5.107.0'
+export const EXTENSION_API = '5.108.0'
 
 /** What a machine says of an extension set up there: `hello.extensions` and `features.changed` carry one each. */
 /** `title`: what the window calls it (over a message it sent, a notice of its), when it says. */

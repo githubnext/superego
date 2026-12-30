@@ -6,9 +6,8 @@
 // extensions' programs alike, however the daemon was started. Keys a provider looks for are taken from it too
 // (agent-settings.ts), and extensions have it as read (`superego.loginEnv()`).
 import { delimiter } from 'node:path'
-import { userInfo } from 'node:os'
 import { envName, type AppConfig } from '@superegotools/protocol'
-import { askLoginShell } from './login-shell.ts'
+import { askLoginShell, userShell } from './login-shell.ts'
 import { isOwnVariable, withoutOwnVariables } from './own-env.ts'
 
 /**
@@ -27,8 +26,7 @@ export const resolvingMark = (app: AppConfig) => envName(app, 'RESOLVING_ENVIRON
  * editors do (VSCODE_RESOLVING_ENVIRONMENT), so a `~/.zshrc` can skip a prompt theme or a greeting; not in what's read.
  */
 export function readLoginEnv({ shell, timeout = 5000, mark: marked }: { shell?: string; timeout?: number; mark?: string } = {}): Promise<LoginEnv> {
-  let program = shell ?? process.env.SHELL
-  if (!program) try { program = userInfo().shell ?? undefined } catch { /* no passwd entry: no shell to ask */ }
+  const program = shell ?? userShell()
   if (!program) return Promise.resolve({ env: {} })
   // Not as Electron's Node, as the daemon runs (own-env.ts).
   const env = { ...withoutOwnVariables(process.env), ...(marked ? { [marked]: '1' } : {}) }

@@ -5,7 +5,7 @@ const sdk = (globalThis as { __superegoSdk?: Record<string, never> }).__superego
 const get = (key: string) => (...args: unknown[]) => (sdk[key] as unknown as (...a: unknown[]) => unknown)(...args)
 export const defineProfile = get('defineProfile'), defineExtension = get('defineExtension'), defineSignal = get('defineSignal'), canPark = get('canPark'), defineTool = get('defineTool')
 export const section = get('section'), hook = get('hook'), wrapTool = get('wrapTool'), wrapSection = get('wrapSection')
-export const defineDaemonExtension = get('defineDaemonExtension'), defineAction = get('defineAction'), spawnGroup = get('spawnGroup'), adoptGroup = get('adoptGroup')
+export const defineDaemonExtension = get('defineDaemonExtension'), defineAction = get('defineAction'), spawnGroup = get('spawnGroup'), adoptGroup = get('adoptGroup'), loginShell = get('loginShell')
 export const processTable = (sdk as Record<string, unknown>).processTable
 export const RpcError = (sdk as Record<string, unknown>).RpcError, GenerationTask = (sdk as Record<string, unknown>).GenerationTask
 export const arr = get('arr'), blockErrors = get('blockErrors'), bool = get('bool'), int = get('int'), lit = get('lit'), nullable = get('nullable'), num = get('num')

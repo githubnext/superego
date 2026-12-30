@@ -1,12 +1,15 @@
-// askLoginShell: the user's login shell asked something, whatever its startup files do. Detached from the terminal
+// loginShell: a command run in the user's login, interactive shell, stopped as one with what it started, its output its
+// own. askLoginShell: the user's login shell asked something, whatever its startup files do. Detached from the terminal
 // (it can't take it from whoever started it, nor wait on it), and gone, all of it, by its timeout and a grace.
 import { execFile } from 'node:child_process'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { askLoginShell } from '../src/login-shell.ts'
+import { askLoginShell, loginShell } from '../src/login-shell.ts'
+import { spawnGroup } from '../src/process-group.ts'
 import { readLoginEnv } from '../src/login-env.ts'
 
 const isRunning = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
@@ -20,6 +23,78 @@ const bash = async (profile: string) => {
   await writeFile(join(home, '.bash_profile'), profile)
   return { ...process.env, HOME: home }
 }
+
+const shells = ['/bin/sh', '/bin/bash', '/bin/dash', '/bin/zsh', '/bin/ksh', '/bin/mksh'].filter((shell) => existsSync(shell))
+
+describe.skipIf(process.platform === 'win32')('loginShell', () => {
+  /** `command` started in `shell`, whose startup files (whichever it reads) are `profile`; its output as it's done. */
+  const start = async (shell: string, command: string, profile = '') => {
+    for (const file of ['.profile', '.bash_profile', '.zshrc']) await writeFile(join(home, file), profile)
+    const tmp = join(home, 'tmp')
+    await mkdir(tmp)
+    const { file, args } = loginShell(command, { shell })
+    const run = spawnGroup(file, args, { cwd: home, env: { ...process.env, HOME: home, ZDOTDIR: home, TMPDIR: tmp }, stdio: ['ignore', 'pipe', 'pipe'], grace: 10_000 })
+    const out = { stdout: '', stderr: '' }
+    run.child.stdout!.on('data', (chunk) => { out.stdout += chunk })
+    run.child.stderr!.on('data', (chunk) => { out.stderr += chunk })
+    const closed = new Promise((resolve) => run.child.once('close', resolve))
+    return { run, out, tmp, done: async () => { const exit = await run.exited; await closed; return exit } }
+  }
+
+  it.each(shells)("in %s, has the user's PATH and aliases, and keeps stdout and stderr apart, less what the shell says itself", async (shell) => {
+    const { out, tmp, done } = await start(shell, "hi there; echo \"$FROM_PROFILE\"; echo err >&2; sh -c 'echo child >&2'; exit 3", "export FROM_PROFILE=yes\nalias hi='echo hello'\necho 'startup broke' >&2\n")
+    expect(await done()).toEqual({ code: 3, signal: null, stopped: false })
+    // After what the system's own startup files print.
+    expect(out.stdout).toMatch(/(^|\n)hello there\nyes\n$/)
+    expect(out.stderr).toMatch(/startup broke\nerr\nchild\n$/)
+    expect(out.stderr).not.toMatch(/job control|tty|logout/)
+    expect(await readdir(tmp)).toEqual([])
+  })
+
+  it.each(shells)('in %s, stops on SIGTERM well within the grace, with what it started in the background', async (shell) => {
+    const { run, done } = await start(shell, 'sleep 30 & echo $! > sleeper.pid; while :; do sleep 0.05; done')
+    let sleeper = 0
+    await expect.poll(async () => sleeper = Number(await readFile(join(home, 'sleeper.pid'), 'utf8').catch(() => '')), { timeout: 10_000 }).toBeGreaterThan(0)
+    const started = Date.now()
+    void run.stop()
+    expect(await done()).toEqual({ code: 143, signal: null, stopped: true })
+    expect(Date.now() - started).toBeLessThan(5000)
+    expect(isRunning(sleeper)).toBe(false)
+  })
+
+  it('says what the startup files said when they end the shell before the command', async () => {
+    const { out, done } = await start('/bin/sh', 'echo never', 'echo "giving up" >&2\nexit 7\n')
+    expect((await done()).code).toBe(7)
+    expect(out.stderr).toMatch(/giving up\n$/)
+    expect(out.stdout).not.toContain('never')
+  })
+
+  it('says so when there is no such shell', async () => {
+    const { out, done } = await start('/nonexistent/bash', 'echo never')
+    expect((await done()).code).toBe(127)
+    expect(out.stderr).toContain('/nonexistent/bash')
+  })
+
+  it("still runs, with the shell's stderr as it comes, when there's no file to keep it in", async () => {
+    const { file, args } = loginShell('echo out; echo err >&2', { shell: '/bin/sh' })
+    const run = spawnGroup(file, args, { env: { ...process.env, HOME: home, TMPDIR: '/nonexistent' }, stdio: ['ignore', 'pipe', 'pipe'] })
+    let text = ''
+    for (const stream of [run.child.stdout!, run.child.stderr!]) stream.on('data', (chunk) => { text += chunk })
+    const closed = new Promise((resolve) => run.child.once('close', resolve))
+    expect((await run.exited).code).toBe(0)
+    await closed
+    expect(text).toContain('out\n')
+    expect(text).toContain('err\n')
+  })
+
+  it("is the user's shell unless given one; fish and shells it doesn't know run by themselves", () => {
+    const saved = process.env.SHELL
+    process.env.SHELL = '/opt/bin/zsh'
+    try { expect(loginShell('true').args).toContain('/opt/bin/zsh') } finally { if (saved === undefined) delete process.env.SHELL; else process.env.SHELL = saved }
+    expect(loginShell('make', { shell: '/usr/bin/fish' })).toEqual({ file: '/usr/bin/fish', args: ['-l', '-i', '-c', 'status job-control none; make'] })
+    expect(loginShell('make', { shell: '/usr/bin/nu' })).toEqual({ file: '/usr/bin/nu', args: ['-l', '-i', '-c', 'make'] })
+  })
+})
 
 describe.skipIf(process.platform === 'win32')('askLoginShell', () => {
   it('answers', async () => {
