@@ -196,3 +196,6 @@ xcodebuild -exportArchive -archivePath "$PWD/.build/Superego.xcarchive" \
    Add the build to an internal group and invite testers. Install via TestFlight.
    For external testers supply beta details, contact and working reviewer access to a test
    instance, then submit for Beta App Review. Don't give reviewers personal tailnet access.
+   For an isolated review VM behind HTTPS (`web.host`), set `SUPEREGO_WEB_PAIR_CODE` on the
+   daemon (at least 8 letters/digits, e.g. `ABCD-EFGH`) so reviewers can pair with a static
+   code that does not expire after 5 minutes.

@@ -35,7 +35,7 @@ export async function openWebAccess({ options, settings, router, clients, relay,
   /** A thread's folder, for the artifacts it serves. */
   cwdOf(thread: string): Promise<string>
 }) {
-  const webDevices = await WebDevices.open(options.dataDir)
+  const webDevices = await WebDevices.open(options.dataDir, { staticCode: process.env.SUPEREGO_WEB_PAIR_CODE })
   /** What it listens to, let go of as it closes: no change after that serves again. */
   const life = new Lifetime('Web access')
   life.add(webDevices.onRevoke((id) => void webUi.forget(id).catch((error: Error) => console.error(`Forgetting ${id}'s allowed UI: ${error.message}`))))

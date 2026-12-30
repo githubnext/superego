@@ -40,6 +40,9 @@ type State = { devices: Stored[]; nodes: Node[] }
 export type DeviceInfo = { id: string; name: string; created: number; lastSeen: number; address: string; tailscale?: true; os?: string; waiting?: true }
 export type Ticket = { ticket: string; code: string; expires: number }
 
+/** Minimum normalized length of an opt-in static pairing code (SUPEREGO_WEB_PAIR_CODE). */
+export const STATIC_CODE_MIN = 8
+
 const hash = (secret: string) => createHash('sha256').update(secret).digest()
 const sameHash = (secret: string, stored: string) => { const a = hash(secret), b = Buffer.from(stored, 'hex'); return a.length === b.length && timingSafeEqual(a, b) }
 /** A code as typed: `abcd efgh`, `ABCD-EFGH`. */
@@ -57,6 +60,7 @@ export function deviceName(agent = ''): string {
 export class WebDevices {
   readonly #write: (text: string) => Promise<void>
   readonly #now: () => number
+  readonly #staticCodeHash?: Buffer
   #state: State
   readonly #tickets = new Map<string, { code: string; expires: number }>()
   readonly #failures = new Map<string, { count: number; until: number }>()
@@ -65,10 +69,15 @@ export class WebDevices {
   #saved = 0
   #saving: Promise<void> = Promise.resolve()
 
-  constructor(dataDir: string, { now = Date.now }: { now?: () => number } = {}) {
+  constructor(dataDir: string, { now = Date.now, staticCode }: { now?: () => number; staticCode?: string } = {}) {
     const path = join(dataDir, 'web.json')
     this.#write = writeQueue(path)
     this.#now = now
+    if (staticCode?.trim()) {
+      const normalized = normalCode(staticCode)
+      if (normalized.length >= STATIC_CODE_MIN) this.#staticCodeHash = hash(normalized)
+      else console.error(`Web access: ignoring SUPEREGO_WEB_PAIR_CODE (needs at least ${STATIC_CODE_MIN} letters/digits)`)
+    }
     this.#state = (() => {
       try {
         // What an earlier version kept of the owner's login (`tailscale`: every device it came from) is let go: those
@@ -80,7 +89,7 @@ export class WebDevices {
   }
 
   /** Open the devices of `dataDir`. */
-  static async open(dataDir: string, options?: { now?: () => number }): Promise<WebDevices> {
+  static async open(dataDir: string, options?: { now?: () => number; staticCode?: string }): Promise<WebDevices> {
     return new WebDevices(dataDir, options)
   }
 
@@ -98,15 +107,20 @@ export class WebDevices {
 
   /**
    * Pair a device with a ticket or its code: a new device, and the cookie value that is it; undefined if neither is
-   * (still) good. Either way the ticket is spent only by success.
+   * (still) good. Either way a one-time ticket is spent only by success; an opt-in static code stays reusable.
    */
   async redeem(given: { ticket?: string; code?: string }, from: { agent?: string; address: string }): Promise<{ cookie: string; device: DeviceInfo } | undefined> {
     this.#sweep()
     const code = given.code ? normalCode(given.code) : undefined
     const found = given.ticket ? (this.#tickets.has(given.ticket) ? given.ticket : undefined)
       : code ? [...this.#tickets].find(([, t]) => t.code === code)?.[0] : undefined
-    if (!found) return undefined
-    this.#tickets.delete(found)
+    if (found) {
+      this.#tickets.delete(found)
+    } else if (!given.ticket && code && this.#staticCodeHash && timingSafeEqual(hash(code), this.#staticCodeHash)) {
+      // Reusable static pairing code for isolated review/demo daemons.
+    } else {
+      return undefined
+    }
     const secret = randomBytes(32).toString('base64url')
     const now = this.#now()
     const device: Stored = { id: randomBytes(9).toString('base64url'), name: deviceName(from.agent), hash: hash(secret).toString('hex'), created: now, lastSeen: now, address: from.address }

@@ -94,6 +94,32 @@ describe('devices', () => {
     await devices.saved()
   })
 
+  it('pairs repeatedly with an opt-in static code, ignores short ones, and never writes it to disk', async () => {
+    let now = 1_000_000
+    const devices = await WebDevices.open(dir, { now: () => now, staticCode: 'REVW-2026' })
+    const first = await devices.redeem({ code: 'revw 2026' }, { address: '1.2.3.4', agent: 'Mozilla/5.0 (iPhone) Safari/604.1' })
+    expect(first?.device.name).toBe('Safari on iPhone')
+    // Stays reusable past TICKET_TTL.
+    now += TICKET_TTL * 100
+    const second = await devices.redeem({ code: 'REVW-2026' }, { address: '5.6.7.8', agent: 'Mozilla/5.0 (iPad) Safari/604.1' })
+    expect(second?.device.name).toBe('Safari on iPad')
+    expect(second?.device.id).not.toBe(first?.device.id)
+    expect(await devices.redeem({ code: 'WRONG-CODE' }, { address: '1.2.3.4' })).toBeUndefined()
+    expect(await devices.redeem({ ticket: 'REVW-2026' }, { address: '1.2.3.4' })).toBeUndefined()
+    const stored = await readFile(join(dir, 'web.json'), 'utf8')
+    expect(stored).not.toContain('REVW')
+    await devices.saved()
+
+    const warn = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const weak = await WebDevices.open(dir, { staticCode: 'SHORT-1' })
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('SUPEREGO_WEB_PAIR_CODE'))
+      expect(await weak.redeem({ code: 'SHORT-1' }, { address: '1.2.3.4' })).toBeUndefined()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   it('forgets a device unused for 90 days, and says so to whoever holds its connections', async () => {
     let now = 1_000_000
     const devices = new WebDevices(dir, { now: () => now })
