@@ -43,10 +43,11 @@ export const PROMPT_SECTIONS: readonly string[] = [
   'pull_request', 'processes', 'schedules', 'browser', 'instructions',
 ]
 
-export function offeredTools(
-  agent: Agent,
-  allowed: ReadonlySet<string> = OFFERED_TOOLS,
-): ToolRegistration[] {
+/**
+ * The thread's offered host tools, as its agent has them now (both eager and deferred, deduplicated). Tools whose
+ * extension is disabled or excluded by the profile aren't on `agent` and are never advertised.
+ */
+export function offeredTools(agent: Agent, allowed: ReadonlySet<string> = OFFERED_TOOLS): ToolRegistration[] {
   const seen = new Set<string>()
   return [...agent.tools, ...agent.deferred].filter(
     (tool) => allowed.has(tool.name) && !seen.has(tool.name) && seen.add(tool.name),
@@ -57,6 +58,7 @@ export function offeredTools(
 export const firstSentence = (text: string): string =>
   (/^[\s\S]*?[.!?](?=\s|$)/.exec(text.trim())?.[0] ?? text.trim()).replace(/\s+/g, ' ')
 
+/** Options for rendering the prompt sections of a thread for an external agent. */
 export type PromptSectionsOptions = {
   /** Section keys to render from `agent.sections`, in order. Defaults to `PROMPT_SECTIONS`. */
   sections?: readonly string[]
@@ -76,6 +78,10 @@ function filterAgent(agent: Agent, allowed: ReadonlySet<string>): Agent {
   }
 }
 
+/**
+ * Render the thread's prompt sections as Superego's own threads do. With `includeDeferred` (the default), deferred tools
+ * count as loaded, so their extensions' sections (Processes, Browser, …) are in from the start.
+ */
 export async function renderPromptSections(
   runtime: AgentToolRuntime,
   agent: Agent,
@@ -96,6 +102,7 @@ export async function renderPromptSections(
       const text = await section.render({ conversationId: runtime.conversationId, agent: all, env, shown: {}, read: runtime }, context)
       if (text !== undefined) out.push(section.tag === false ? text : `<${key}>\n${text}\n</${key}>`)
     } catch (error) {
+      // As Superego's own threads do: a section that fails is left out, and logged.
       console.error(`${label}: the prompt section ${key} failed:`, error)
     }
   }
