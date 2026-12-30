@@ -71,11 +71,30 @@ private struct Page: UIViewRepresentable {
 
     func updateUIView(_ view: WKWebView, context: Context) {}
 
+    static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
+        coordinator.teardown()
+    }
+
     @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply {
         private let page: Page
         private weak var view: WKWebView?
         private var ground: NSKeyValueObservation?
+        private var dictation: DictationBridge?
         init(page: Page) { self.page = page }
+
+        func teardown() {
+            _ = dictation?.cancel()
+            dictation = nil
+        }
+
+        private func dictationBridge() -> DictationBridge {
+            if let dictation { return dictation }
+            let bridge = DictationBridge { [weak self] detail in
+                self?.emitDictationEvent(detail)
+            }
+            dictation = bridge
+            return bridge
+        }
 
         // The page's ground sets the status bar's style: its theme-color, which themes.tsx keeps to the theme's
         // --superego-bg for light and for dark. None yet: the system's style, as the page follows the system.
@@ -118,10 +137,22 @@ private struct Page: UIViewRepresentable {
             }
             switch op {
             // Only what a page can't do itself: the page closes the keyboard by blur(), as in a browser.
-            case "capabilities": replyHandler(["externalLinks"], nil)
+            case "capabilities": replyHandler(["externalLinks", "dictation"], nil)
             default:
+                if op.hasPrefix("dictation."), dictationBridge().handle(op, replyHandler: replyHandler) { return }
                 NSLog("Superego: unknown iOS bridge operation")
                 replyHandler(nil, "Unsupported iOS operation")
+            }
+        }
+
+        private func emitDictationEvent(_ detail: [String: Any]) {
+            guard let view, isRoot(view.url),
+                  let data = try? JSONSerialization.data(withJSONObject: detail),
+                  let json = String(data: data, encoding: .utf8) else { return }
+            view.evaluateJavaScript("window.dispatchEvent(new CustomEvent('superego-ios-dictation', { detail: \(json) }))") { _, error in
+                if let error {
+                    NSLog("Superego: failed to dispatch dictation event: %@", error.localizedDescription)
+                }
             }
         }
 
@@ -186,6 +217,7 @@ private struct Page: UIViewRepresentable {
         }
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            _ = dictation?.cancel()
             page.failed("The web view stopped running.")
         }
     }

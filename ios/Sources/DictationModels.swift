@@ -20,6 +20,8 @@ struct DictationModel: Identifiable, Sendable {
         url = URL(string: "https://huggingface.co/handy-computer/\(repo)-gguf/resolve/\(revision)/\(id).gguf")!
     }
 
+    static let defaultModel = all.first { $0.id == "parakeet-ultra-Q4_K_M" }!
+
     // Hugging Face LFS sizes and SHA-256 at the pinned revisions. See DictationModelNotices.txt.
     static let all: [DictationModel] = [
         DictationModel(

@@ -1,6 +1,9 @@
 import CTranscribe
 import Foundation
 import os
+#if canImport(UIKit)
+import UIKit
+#endif
 
 private final class AbortFlag: Sendable {
     let cancelled = OSAllocatedUnfairLock(initialState: false)
@@ -9,8 +12,24 @@ private final class AbortFlag: Sendable {
 actor DictationEngine {
     typealias Result = (text: String, loadSeconds: Double, inferenceSeconds: Double)
 
-    // Even separate windows must never have two models resident. No suspension inside run.
+    // Even separate windows must never have two models resident. No suspension inside run/warmCached.
     private static let worker = DictationEngine()
+    private static let idleTimeout: Duration = .seconds(120)
+
+    private var cachedURL: URL?
+    private var cachedModel: OpaquePointer?
+    private var idleTask: Task<Void, Never>?
+    private var observersInstalled = false
+
+    /// Load and keep a single model warm in memory for subsequent transcriptions.
+    func warm(model: URL) async throws {
+        try await Self.worker.warmCached(model: model)
+    }
+
+    /// Release any cached model from memory.
+    func unload() async {
+        await Self.worker.unloadCached()
+    }
 
     /// One complete recording, 16 kHz mono PCM. A nil language leaves detection to the model.
     func transcribe(model: URL, samples: [Float], language: String?) async throws -> Result {
@@ -20,6 +39,67 @@ actor DictationEngine {
         } onCancel: {
             flag.cancelled.withLock { $0 = true }
         }
+    }
+
+    private func warmCached(model: URL) throws {
+        idleTask?.cancel()
+        idleTask = nil
+        defer { scheduleIdleUnload() }
+        _ = try loadIfNeeded(model: model)
+    }
+
+    private func unloadCached() {
+        idleTask?.cancel()
+        idleTask = nil
+        if let cachedModel {
+            transcribe_model_free(cachedModel)
+            self.cachedModel = nil
+            self.cachedURL = nil
+        }
+    }
+
+    private func installObserversIfNeeded() {
+        #if canImport(UIKit)
+        guard !observersInstalled else { return }
+        observersInstalled = true
+        let center = NotificationCenter.default
+        for name in [UIApplication.didEnterBackgroundNotification, UIApplication.didReceiveMemoryWarningNotification] {
+            center.addObserver(forName: name, object: nil, queue: nil) { _ in
+                Task { await Self.worker.unloadCached() }
+            }
+        }
+        #endif
+    }
+
+    private func scheduleIdleUnload() {
+        idleTask?.cancel()
+        guard cachedModel != nil else {
+            idleTask = nil
+            return
+        }
+        let timeout = Self.idleTimeout
+        idleTask = Task {
+            try? await Task.sleep(for: timeout)
+            guard !Task.isCancelled else { return }
+            await Self.worker.unloadCached()
+        }
+    }
+
+    private func loadIfNeeded(model: URL) throws -> OpaquePointer {
+        let standardized = model.standardizedFileURL
+        if cachedURL == standardized, let cachedModel {
+            return cachedModel
+        }
+        // Single-model residency: always free any previous model before loading another.
+        unloadCached()
+        try Task.checkCancellation()
+        var loaded: OpaquePointer?
+        try check(transcribe_model_load_file(standardized.path, nil, &loaded), "Load model")
+        guard let loaded else { throw Failure("Load model: empty handle") }
+        cachedURL = standardized
+        cachedModel = loaded
+        installObserversIfNeeded()
+        return loaded
     }
 
     private func run(model: URL, samples: [Float], language: String?, flag: AbortFlag) throws -> Result {
@@ -34,10 +114,12 @@ actor DictationEngine {
             throw Failure("Invalid recording length: \(samples.count) samples.")
         }
 
+        idleTask?.cancel()
+        idleTask = nil
+        defer { scheduleIdleUnload() }
+
         let start = ProcessInfo.processInfo.systemUptime
-        var loaded: OpaquePointer?
-        try check(transcribe_model_load_file(model.path, nil, &loaded), "Load model")
-        defer { transcribe_model_free(loaded) }
+        let loaded = try loadIfNeeded(model: model)
         try Task.checkCancellation()
         var session: OpaquePointer?
         try check(transcribe_session_init(loaded, nil, &session), "Open session")

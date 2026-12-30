@@ -84,7 +84,12 @@ and fails on the bar padded twice.
 `packages/app/src/renderer/index.tsx` still installs `webBridge()` in the absence of
 Electron's preload. The only addition is optional `window.superego.ios`, detected via
 `webkit.messageHandlers.superegoIOS`. `await window.superego.ios?.capabilities()` answers
-`['externalLinks']`. The bridge offers only what a page can't do itself: the page closes the
+`['externalLinks', 'dictation']`. On-device dictation uses `dictation.status`,
+`dictation.prepare`, `dictation.start`, `dictation.stop` and `dictation.cancel` against
+the bundled default model (`parakeet-ultra-Q4_K_M`, kept warm in memory until backgrounding,
+memory warning or 2 minutes idle), and streams download progress, ~20 Hz RMS levels and
+automatic stop/error updates back via `superego-ios-dictation` `CustomEvent`s on `window`
+(only while the root document is loaded). The bridge offers only what a page can't do itself: the page closes the
 keyboard with `blur()`, which ends editing in the web view as in Safari. Calls use `{v: 1, op}` with `WKScriptMessageHandlerWithReply`.
 The handler checks the web view, main frame, HTTPS origin including port, root document
 and operation. There is no generic native command or URL opener. An address the user enters
